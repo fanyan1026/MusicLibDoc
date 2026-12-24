@@ -109,11 +109,11 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 	if hook != nil {
 		hook()
 	}
-	j := m.NewJob(core.OrDefault(title, "扫描曲库"), "scan")
-	// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
-	// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
-	j.Request = RequestParams{"full": full, "bi": bi}
-	j.HoldsScanSlot.Store(true)
+	j := m.newJobEx(core.OrDefault(title, "扫描曲库"), "scan", true, func(j *Job) {
+		// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
+		// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
+		j.Request = RequestParams{"full": full, "bi": bi}
+	})
 	j.claimScanSlotLease()
 	r := &scanRun{j: j, full: full, bi: bi, started: time.Now().Unix()}
 	return m.Submit(j, func(j *Job) {
@@ -209,7 +209,7 @@ func (r *scanRun) prepareDirs() bool {
 func (r *scanRun) scan() {
 	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
-	}, r.j.Cancelled)
+	}, r.j.Cancelled, r.j.Logf)
 }
 
 // progress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，

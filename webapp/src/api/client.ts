@@ -275,14 +275,27 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
 }
 
 /** 轮询一个后台任务直到它结束：单张动作（匹配专辑这类）要能直接报结果，
- *  否则用户只看到「已提交」，专辑还是未匹配，像是按钮没生效。 */
-export async function waitJob(jobId: string, timeoutMs = 180000): Promise<Job | null> {
+ *  否则用户只看到「已提交」，专辑还是未匹配，像是按钮没生效。
+ *  传入 signal 后，取消信号会同时中断在途请求与轮询等待，立即返回 null。 */
+export async function waitJob(jobId: string, timeoutMs = 180000, signal?: AbortSignal): Promise<Job | null> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const j = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`);
+    if (signal?.aborted) return null;
+    const j = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`, signal);
     const st = j.status || "";
     if (st === "done" || st === "failed" || st === "error" || st === "cancelled") return j;
-    await new Promise((r) => setTimeout(r, 800));
+    await new Promise<void>((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, 800);
+      if (signal?.aborted) onAbort();
+      else signal?.addEventListener("abort", onAbort, { once: true });
+    });
   }
   return null;
 }

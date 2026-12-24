@@ -109,6 +109,7 @@ func M4AItemReplacement(typ string, updates map[string]string, cover []byte, lyr
 }
 
 // BuildM4AILST 保留未涉及的 item，替换/追加要写的标签与封面。
+// 源文件存在多个 ©lyr 时只替换第一个，其余删除，避免写入重复歌词。
 func BuildM4AILST(data []byte, ilst *M4ABoxRef, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) []byte {
 	written := map[string]bool{}
 	var payload []byte
@@ -118,6 +119,9 @@ func BuildM4AILST(data []byte, ilst *M4ABoxRef, updates map[string]string, cover
 			if replace {
 				if rep == nil {
 					continue // 删除该项
+				}
+				if it.Typ == "\xa9lyr" && written[it.Typ] {
+					continue // 源文件有多个歌词 item 时只保留第一个，其余删除
 				}
 				payload = append(payload, rep...)
 				written[it.Typ] = true

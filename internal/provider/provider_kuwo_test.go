@@ -72,9 +72,9 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	if text != want {
 		t.Fatalf("LRC 拼装错误：\n%q\nwant\n%q", text, want)
 	}
-	// VIP/版权限制：空文本 + nil，让上层按「平台没有」而不是「网络失败」处理
-	if got, err := kuwoLyricEx(Obj{}, "126544"); got != "" || err != nil {
-		t.Fatalf("301 应返回空文本 + nil：%q %v", got, err)
+	// 非成功业务状态不能冒充「平台没有歌词」，返回错误让上层可重试/记录失败
+	if got, err := kuwoLyricEx(Obj{}, "126544"); got != "" || err == nil {
+		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
 	// 关闭平台后连请求都不该发生
 	cfg := Obj{"providers": Obj{"kuwo": false}}
@@ -93,11 +93,37 @@ func TestKuwoLyricBusinessStatusRecordedInDiag(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 	cfg := Obj{"providers": Obj{"kuwo": true}, "_diag": &searchDiag{}}
-	if got, err := kuwoLyricEx(cfg, "MUSIC_126544"); got != "" || err != nil {
-		t.Fatalf("301 仍应返回空文本 + nil：%q %v", got, err)
+	if got, err := kuwoLyricEx(cfg, "MUSIC_126544"); got != "" || err == nil {
+		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
 	errs, items := DiagSnapshotAndClear(cfg)
 	if len(errs) != 1 || !strings.Contains(core.Str(errs[0]), "301") || len(items) != 1 {
 		t.Fatalf("业务 status 301 应记入诊断且区分无版权：errs=%v items=%v", errs, items)
+	}
+}
+
+// 坏 JSON 与非成功业务状态不能当成「平台没有歌词」，成功但无歌词行才返回空文本。
+func TestKuwoLyricBadJSONAndStatusAreErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("musicId") {
+		case "badjson":
+			_, _ = w.Write([]byte(`not-json`))
+		case "risk":
+			_, _ = w.Write([]byte(`{"status":403,"data":null}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":200,"data":{"lrclist":[]}}`))
+		}
+	}))
+	defer srv.Close()
+	withKuwoEndpoints(t, srv.URL)
+
+	if got, err := kuwoLyricEx(Obj{}, "MUSIC_badjson"); got != "" || err == nil {
+		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
+	}
+	if got, err := kuwoLyricEx(Obj{}, "MUSIC_risk"); got != "" || err == nil {
+		t.Fatalf("非成功业务状态应返回错误：%q %v", got, err)
+	}
+	if got, err := kuwoLyricEx(Obj{}, "MUSIC_empty"); got != "" || err != nil {
+		t.Fatalf("成功但无歌词行应返回空文本 + nil：%q %v", got, err)
 	}
 }

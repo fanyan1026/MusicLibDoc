@@ -27,3 +27,27 @@ func TestMoveFileVerifiedRefusesExistingTarget(t *testing.T) {
 		t.Fatalf("拒绝后源文件不应消失：%v", err)
 	}
 }
+
+// 上次跨设备移动已把同一份内容发布到目标、只是没删掉源：重试时目标与源
+// 逐字节一致，应清掉源并视作完成，不再误报「目标已存在」。
+func TestMoveFileVerifiedCleansSourceWhenTargetIdentical(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "old.lrc")
+	dst := filepath.Join(dir, "new.lrc")
+	same := []byte("[00:01]same")
+	if err := os.WriteFile(src, same, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, same, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := moveFileVerified(src, dst); err != nil {
+		t.Fatalf("目标内容与源一致时应完成清理，实际 %v", err)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("源文件应已删除：%v", err)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != string(same) {
+		t.Fatalf("目标内容不应改变：%q", got)
+	}
+}

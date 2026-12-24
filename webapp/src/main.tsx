@@ -30,8 +30,8 @@ if (isLogin) {
   );
 } else {
   // 首屏只拉配置、曲库专辑骨架与状态；曲目列表由各页面按需分页请求。
-  // 任何一个失败都不阻塞界面：页面各自会显示自己的错误提示。
-  void useLibrary.getState().loadConfig().catch(() => undefined);
+  // 失败不阻塞界面：页面各自显示错误提示（配置失败可在设置页重试）。
+  void useLibrary.getState().loadConfig();
   void useLibrary.getState().loadLibrary();
   void useAuth.getState().loadViewer();
   // 断网/网关临时不可用导致首次 health 失败时，网络恢复后立刻再探测一次。

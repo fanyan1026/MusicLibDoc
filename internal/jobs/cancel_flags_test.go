@@ -47,3 +47,30 @@ func resetSlotFlags() {
 	cueSlot.running.Store(false)
 	regionJobRunning.Store(false)
 }
+
+// 回归：watchscan 在 NewJob 暴露后、claimScanSlotLease 之前被取消（执行器已满、
+// 任务还在排队），也必须释放 ScanJobBusy，否则之后所有扫描/自动任务永久 409。
+func TestCancelQueuedWatchScanReleasesScanBusy(t *testing.T) {
+	newTestManager(t)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(resetScanSlotLeaseForTest)
+	ScanJobBusy.Store(true)
+	j := Default.NewJob("实时监控 · 增量扫描", "watchscan")
+	if !j.HoldsScanSlot.Load() {
+		t.Fatal("watchscan 创建时就应持有扫描槽位标记")
+	}
+	if !j.RequestCancel() {
+		t.Fatal("排队中的 watchscan 应可取消")
+	}
+	if ScanJobBusy.Load() {
+		t.Fatal("取消排队 watchscan 后必须释放 ScanJobBusy")
+	}
+	// 取消后迟到的 claim 不能登记 owner，以免抢占后来者刚拿到的槽位。
+	j.claimScanSlotLease()
+	scanSlotLease.mu.Lock()
+	owner := scanSlotLease.jobID
+	scanSlotLease.mu.Unlock()
+	if owner != "" {
+		t.Fatalf("取消后的迟到 claim 不应登记槽位 owner：%q", owner)
+	}
+}

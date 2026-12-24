@@ -63,8 +63,8 @@ func planAdoptNamedLrc(out Obj, track, issue Obj) error {
 	if target == "" {
 		return errors.New("没有找到可改用的规范歌词")
 	}
-	if _, err := os.Stat(target); err != nil {
-		return errors.New("规范歌词已不存在：" + filepath.Base(target))
+	if err := adoptableLrcError(target, core.Str(track["id"]), "规范歌词已不存在："); err != nil {
+		return err
 	}
 	if err := requireMusicPath(target); err != nil {
 		return err
@@ -74,6 +74,23 @@ func planAdoptNamedLrc(out Obj, track, issue Obj) error {
 	out["new_path"] = core.Str(track["lrc_path"])
 	out["adopt_path"] = target
 	out["reason"] = "同目录已有同名歌词，将直接改用（原歌词保留）"
+	return nil
+}
+
+// adoptableLrcError 校验「直接把曲目指向已有 .lrc」的目标：必须存在且是普通
+// 文件（Lstat 不跟随软链，目录/软链一律拒绝），并且没有被曲库里另一首曲目
+// 登记——否则两首歌会共用一份 .lrc，之后给任一首修歌词都会整份改写另一首。
+func adoptableLrcError(target, selfID, missing string) error {
+	fi, err := os.Lstat(target)
+	if err != nil {
+		return errors.New(missing + filepath.Base(target))
+	}
+	if !fi.Mode().IsRegular() {
+		return errors.New("目标歌词路径不是普通文件，无法改用同名歌词：" + filepath.Base(target))
+	}
+	if lrcOwnedByOther(target, selfID) {
+		return errors.New("目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）")
+	}
 	return nil
 }
 
@@ -97,8 +114,12 @@ func planRenameLrc(out Obj, track Obj) error {
 	if err := requireMusicPath(p, audio, dest); err != nil {
 		return err
 	}
-	if _, err := os.Stat(dest); err == nil {
-		// 与执行侧一致：目标已存在时改用，不新建也不覆盖。
+	if _, err := os.Lstat(dest); err == nil {
+		// 与执行侧一致：目标已存在时改用，不新建也不覆盖；但目录/软链或已被
+		// 其他曲目占用的 .lrc 不能直接登记。
+		if err := adoptableLrcError(dest, core.Str(track["id"]), "目标歌词已不存在："); err != nil {
+			return err
+		}
 		out["kind"] = RenameKindAdopt
 		out["new_path"] = p
 		out["adopt_path"] = dest
@@ -157,14 +178,9 @@ func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected st
 	}
 	moveLrc, adoptLrc := false, false
 	if curLrc != "" && !core.AbsEqual(curLrc, newLrc) {
-		if fi, err := os.Stat(newLrc); err == nil {
-			if fi.IsDir() {
-				return errors.New("目标歌词路径是目录，无法改用同名歌词：" + filepath.Base(newLrc))
-			}
-			// 目标歌词已被曲库里另一首曲目使用时不能「改用」：两首歌会共用一份
-			// .lrc，之后给其中任一首修歌词都会整份改写另一首，静默串歌词。
-			if lrcOwnedByOther(newLrc, core.Str(track["id"])) {
-				return errors.New("目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）")
+		if _, err := os.Lstat(newLrc); err == nil {
+			if err := adoptableLrcError(newLrc, core.Str(track["id"]), "目标歌词已不存在："); err != nil {
+				return err
 			}
 			adoptLrc = true
 		} else {

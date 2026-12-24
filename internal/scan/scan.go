@@ -39,6 +39,22 @@ var (
 	LoadAlbumMeta func() Obj
 )
 
+// scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 Logf。
+func scanLogf(hook func(level, msg string), level, msg string) {
+	if hook != nil {
+		hook(level, msg)
+		return
+	}
+	Logf(level, msg)
+}
+
+func pickScanLogf(hooks []func(level, msg string)) func(level, msg string) {
+	if len(hooks) > 0 && hooks[0] != nil {
+		return hooks[0]
+	}
+	return Logf
+}
+
 var issueLabels = map[string]string{
 	"lyric_missing":      "缺歌词",
 	"lrc_orphan":         "歌词待配对",

@@ -13,9 +13,13 @@ import (
 var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作曲|编曲|制作人|监制|出品|演唱|和声|吉他|贝斯|鼓|混音|母带|录音|词曲|词|曲|翻译|校对|策划|统筹|发行|版权|人声|器乐|编配|助理|制作|后期|原唱|翻唱|来源|整理)\s*[:：]`)
 var requestRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(OP|SP|OST|主题曲|片头曲|片尾曲|插曲)\s*[:：]`)
 var noiseRe = regexp.MustCompile(`^(?:纯音乐|暂无歌词|请欣赏|无歌词)[，,。.、 ]*$`)
-var creditWordRe = regexp.MustCompile(`(?i)作词|作曲|编曲|制作|监制|出品|录音|混音|母带|发行|版权|策划|统筹|翻译|校对|助理|后期|钢琴|贝斯|吉他|鼓|弦乐|合成器|打击|和声|合唱|音效|配唱|编写|混声|企划|Studio|Records|Publishing|Engineer|Producer|Composed|Arranger|Arrangement|Composer|Lyricist|Lyrics|Instrument|Mix(?:ing)?\s*Engineer|Mastering|Vocal|Chorus|Guitar|Bass|Drum|Piano|Keyboard|Synthes|Strings`)
-var roleRe = regexp.MustCompile(`(?i)Backing|Vocals?|Recorded?\s*By|Recording|Directed|Direction|Design|Photograph|Styling|Make.?Up|Hair|Management|A&R|Marketing|Supervisor|Coordinator|Assisted|Mixed|Mastered|Executive|Producer|Lead|Chorus|Strings|Conductor|Orchestra|Programming|Guitarist|Drummer|Bassist|Keyboardist|Engineer|Editing|Editor|Promotion|Publicity|Legal|Licen`)
-var dashRe = regexp.MustCompile(`[：:–—-]`)
+
+// 英文制作行只认两种形态：行首角色词 + 分隔符 + 内容，或「角色词 + by/at + 内容」。
+// 不能再对任意短句做子串匹配，否则 "I hear the chorus - right now"、
+// "Sing the chorus"、"Follow the lead"、"Turn up the bass - yeah" 这些正常歌词
+// 都会被当成制作名单剔除；中文也只认 creditsRe 的行首角色 + 冒号。
+var enLeadRoleRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(?:A&R|Backing\s+Vocals?|Lead\s+Vocals?|Vocals?|Record(?:ed)?|Recording|Directed|Direction|Design(?:er)?|Photograph(?:y|er)?|Styling|Make.?Up|Hair|Management|Marketing|Supervisor|Coordinator|Assisted|Mixed|Mastered|Executive\s+Producer|Producer|Lead|Chorus|Strings|Conductor|Orchestra|Programming|Guitarist|Drummer|Bassist|Keyboardist|Engineer(?:ing)?|Editing|Editor|Promotion|Publicity|Legal|Licen[cs]e|Composer|Lyricist|Lyrics?|Arranger|Arrangement|Piano|Keyboards?|Synthesi[sz]ers?|Guitar|Bass|Drums?|Instruments?|Music)\s*(?:[:：]|[-–—]\s*)\s*\S`)
+var enRoleByRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(?:(?:Strings?|Chorus|Vocals?|Guitar|Bass|Drums?|Piano|Keyboards?|Lyrics?|Music|Arrangement|Instruments?)\s+)?(?:A&R|Backing\s+Vocals?|Lead\s+Vocals?|Vocals?|Record(?:ed)?|Directed|Design(?:ed)?|Photograph(?:ed|y|er)?|Assisted|Mixed|Mastered|Executive\s+Producer|Producer|Produced|Composed|Arranged|Written|Performed|Lyrics?|Music|Guitar|Bass|Drums?|Piano|Keyboards?|Strings|Chorus|Engineer(?:ed|ing)?|Instruments?|Arrangement)\s+(?:by|at)\s*[:：]?\s*\S`)
 
 // 假名/谚文：出现就不是中文行。日文汉字全落在 cjkRe 范围内，只靠汉字区
 // 判断会把「今日はいい天気」当成中文行，再和英文行合并成「英文 / 日文」。
@@ -113,15 +117,10 @@ func IsCreditLine(text string) bool {
 	if creditsRe.MatchString(t) || requestRe.MatchString(t) {
 		return true
 	}
-	if dashRe.MatchString(t) && creditWordRe.MatchString(t) {
-		return true
+	if hasCJK(t) {
+		return false
 	}
-	fields := strings.Fields(t)
-	if len(fields) > 1 && len(fields) <= 6 && !hasCJK(t) && roleRe.MatchString(t) &&
-		strings.Trim(t, "*·-—") == t {
-		return true
-	}
-	return false
+	return enLeadRoleRe.MatchString(t) || enRoleByRe.MatchString(t)
 }
 
 var chantTokens = map[string]bool{}

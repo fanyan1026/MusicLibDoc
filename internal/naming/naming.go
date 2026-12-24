@@ -33,6 +33,59 @@ func quoteAll(ws []string) []string {
 	return out
 }
 
+// bracketSubstringNoise 是允许按子串判断的噪声词：组合词（DeluxeEdition）
+// 或本身足够长不会误伤版本名的词。其余短英文词必须整词匹配，
+// 否则 (Reprise)/(Step)/(Lost)/(Ghost)/(Disco) 会被 ep/ost/disc 子串误删。
+var bracketSubstringNoise = map[string]bool{
+	"deluxe": true, "edition": true, "remaster": true, "remastered": true,
+}
+
+func isASCIIWord(w string) bool {
+	for i := 0; i < len(w); i++ {
+		if w[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+// containsWholeWord 判断 ASCII 词 w 是否以独立词出现在 low 中（前后不是字母/数字）。
+func containsWholeWord(low, w string) bool {
+	for start := 0; ; {
+		i := strings.Index(low[start:], w)
+		if i < 0 {
+			return false
+		}
+		i += start
+		before := i == 0 || !asciiWordByte(low[i-1])
+		end := i + len(w)
+		after := end == len(low) || !asciiWordByte(low[end])
+		if before && after {
+			return true
+		}
+		start = i + 1
+	}
+}
+
+func bracketNoise(low string) bool {
+	for _, w := range noiseWords {
+		if !isASCIIWord(w) || bracketSubstringNoise[w] {
+			if strings.Contains(low, w) {
+				return true
+			}
+			continue
+		}
+		if containsWholeWord(low, w) {
+			return true
+		}
+	}
+	return false
+}
+
 func CleanAlbumName(name string) string {
 	s := strings.TrimSpace(name)
 	prev := "\x00"
@@ -45,10 +98,8 @@ func CleanAlbumName(name string) string {
 			if yearInBracket.MatchString(inner) {
 				return " "
 			}
-			for _, w := range noiseWords {
-				if strings.Contains(low, w) {
-					return " "
-				}
+			if bracketNoise(low) {
+				return " "
 			}
 			if oneTwoDigitRe.MatchString(inner) {
 				return " "

@@ -53,7 +53,6 @@ func (m *Manager) startWatchScan(dirs []string) *Job {
 	}
 	title := "实时监控 · 增量扫描"
 	j := m.NewJob(title, "watchscan")
-	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &watchRun{j: j, dirs: dirs}
 	return m.Submit(j, func(j *Job) {
@@ -116,7 +115,7 @@ func (r *watchRun) scan() {
 			r.j.SetTotal(total)
 		}
 		tickScanProgress(r.j, i, p)
-	}, r.j.Cancelled)
+	}, r.j.Cancelled, r.j.Logf)
 }
 
 // guardResult 只拦取消：单个目录暂时不可访问（挂载抖动）不是致命错误，
@@ -263,7 +262,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	// 这里只认「本次新增」——曲目 id 由路径生成，移动会表现为一增一删，
 	// 所以新增判定足以覆盖「用户投放」和「整理落位」两种情况。
 	// 已经由整理任务记过 placed 的，改成 scanned；其余记为手动投放。
-	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried)
+	recordIntakeOnScan(r.prevTracks, r.tmap, r.res.AliasCarried, r.j.Logf)
 	r.j.Tick(len(r.tmap), "完成")
 	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
 		model.NoteParams{"updated": len(r.tmap), "removed": len(r.removeIDs)})

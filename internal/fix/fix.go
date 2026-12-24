@@ -66,21 +66,21 @@ func WriteTextVerified(path, text string) error {
 // 机器输出（补抬头/繁简/双语合并/补轴/内嵌导出）覆盖用户校对过的歌词后
 // 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
 // 内容相同不留；新文件（无旧内容）也不留。
-func WriteTextWithBackup(path, text string) error {
+func WriteTextWithBackup(path, text string, logf ...LogFunc) error {
 	if old, err := os.ReadFile(path); err == nil && len(old) > 0 && // #nosec G304 -- path 为已校验音乐目录内歌词
 		strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
 		// #nosec G306 -- 备份跟随原歌词文件，0644 可读即可
 		if berr := os.WriteFile(path+".bak", old, 0o644); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
-			Logf("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
+			pickLogf(logf)("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
 		}
 	}
 	return WriteTextVerified(path, text)
 }
 
-func WriteTextLocked(path, text string) error {
+func WriteTextLocked(path, text string, logf ...LogFunc) error {
 	unlock := store.LockPath(path)
 	defer unlock()
-	return WriteTextWithBackup(path, text)
+	return WriteTextWithBackup(path, text, logf...)
 }
 
 func lrcNewline(raw []byte) string {
@@ -133,22 +133,38 @@ func moveFileVerified(src, dst string) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, storage.ErrSourceKept):
+		// 目标已经发布并校验，只是源没删掉：不能报成「目标已存在」。
+		return fmt.Errorf("歌词已复制到目标位置，但删除原歌词文件失败（%v）；请手动删除原歌词文件后重试", err)
 	case errors.Is(err, fs.ErrExist):
+		// 上次跨设备移动可能已把同一份内容发布到目标、只是没删掉源：重试时
+		// 确认目标与源逐字节一致后删掉源即算完成，不再误报「目标已存在」。
+		if sameFileContent(src, dst) {
+			if rmErr := os.Remove(src); rmErr == nil {
+				return nil
+			}
+		}
 		return errors.New("目标歌词文件已存在，未覆盖")
 	default:
 		return err
 	}
 }
 
+func sameFileContent(a, b string) bool {
+	ab, errA := os.ReadFile(a) // #nosec G304 -- 两侧都是已校验音乐目录内的歌词文件
+	bb, errB := os.ReadFile(b) // #nosec G304 -- 同上
+	return errA == nil && errB == nil && bytes.Equal(ab, bb)
+}
+
 // PathMoved 在音频文件真的被改名之后调用，让上层把账本等「按路径索引」的记录跟着改。
 // fix 包不直接依赖入库账本，避免把整理这一层的概念塞进修复逻辑。
 var PathMoved func(oldPath, newPath string)
 
-func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	if issue == nil {
 		issue = Obj{}
 	}
-	msg, err := runAction(track, action, issue, dryRun, opt)
+	msg, err := runAction(track, action, issue, dryRun, opt, logf...)
 	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
 	// 统一标注未写入；已经自带"预检"字样的动作不重复加。ErrNoChange 原样透传，
 	// 由调用方计入 skipped。
@@ -158,28 +174,28 @@ func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt 
 	return msg, err
 }
 
-func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	switch action {
 	case "convert_encoding":
-		return ActConvertEncoding(track, issue, dryRun)
+		return ActConvertEncoding(track, issue, dryRun, logf...)
 	case "repair_timeline":
-		return ActRepairTimeline(track, issue, dryRun)
+		return ActRepairTimeline(track, issue, dryRun, logf...)
 	case "merge_bilingual":
-		return ActMergeBilingual(track, issue, dryRun, opt.Bi)
+		return ActMergeBilingual(track, issue, dryRun, opt.Bi, logf...)
 	case "to_simplified":
-		return ActZhConvert(track, dryRun, false)
+		return ActZhConvert(track, dryRun, false, logf...)
 	case "to_traditional":
-		return ActZhConvert(track, dryRun, true)
+		return ActZhConvert(track, dryRun, true, logf...)
 	case "adopt_lrc":
-		return ActAdoptLrc(track, issue, dryRun)
+		return ActAdoptLrc(track, issue, dryRun, logf...)
 	case "rename_lrc":
 		return ActRenameLrc(track, issue, dryRun)
 	case "adopt_named_lrc":
 		return ActAdoptNamedLrc(track, issue, dryRun)
 	case "fix_lrc_meta":
-		return ActFixLrcMeta(track, issue, dryRun)
+		return ActFixLrcMeta(track, issue, dryRun, logf...)
 	case "replace_lyric":
-		return ActReplaceLyric(track, issue, dryRun, opt)
+		return ActReplaceLyric(track, issue, dryRun, opt, logf...)
 	case "rename_audio":
 		return ActRenameAudio(track, issue, dryRun)
 	case "fix_tags":
@@ -187,7 +203,7 @@ func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricW
 	case "write_inline_lyrics":
 		return ActWriteInline(track, issue, dryRun)
 	case "export_inline_lyrics":
-		return ActExportInline(track, issue, dryRun)
+		return ActExportInline(track, issue, dryRun, logf...)
 	}
 	return "", errors.New("未知动作：" + action)
 }

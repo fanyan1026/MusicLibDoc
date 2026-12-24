@@ -53,7 +53,7 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 	rc := cfg.Regions
 	inboxReal, err := store.ResolveWalkRoot(inbox)
 	if err != nil {
-		return nil, err
+		return nil, ErrBadConfig
 	}
 	rootReal, err := store.ResolveWalkRoot(root)
 	if err != nil {
@@ -195,7 +195,7 @@ func (c *collectRun) probe(dst string) (bool, int) {
 	}
 	st, err := os.Stat(dst)
 	if err != nil {
-		return probeStatError(err)
+		return probeStatError(err, dst)
 	}
 	if st.IsDir() {
 		// 目标同名路径是目录：执行时 checkTarget 会报 organize_target_is_dir，
@@ -211,11 +211,15 @@ func (c *collectRun) probe(dst string) (bool, int) {
 
 // probeStatError 区分「目标不存在」「目录被文件占住」和「无法确认目标状态」：
 // 权限/IO 错误不能当成不存在放行，ENOTDIR 也要给出与执行阶段一致的目录失败提示。
-func probeStatError(err error) (bool, int) {
+// Windows 上祖先被普通文件占住时 stat 返回 ErrNotExist，必须向上查祖先确认。
+func probeStatError(err error, dst string) (bool, int) {
 	if errors.Is(err, syscall.ENOTDIR) {
 		return true, probeTargetParentNotDir
 	}
 	if errors.Is(err, fs.ErrNotExist) {
+		if PathBlockedByFile(dst) {
+			return true, probeTargetParentNotDir
+		}
 		return false, 0
 	}
 	return true, probeTargetUnknown

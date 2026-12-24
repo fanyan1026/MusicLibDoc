@@ -66,7 +66,7 @@ func (a *autoRun) writePlaceholder(t model.Track, pending, pendingBase *[]model.
 	}
 	base := track.Clone()
 	rec := track.Obj()
-	p := fix.WritePlaceholder(rec)
+	p := fix.WritePlaceholder(rec, a.j.Logf)
 	if p == "" {
 		j.LogP("warn", track.Name+"：纯音乐占位歌词写入失败（目录可能无写权限）",
 			"inst_write_failed", model.NoteParams{"name": track.Name})
@@ -213,7 +213,7 @@ func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base m
 	j := a.j
 	name := track.Name
 	rec := track.Obj()
-	_, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, false, a.lyricOpt)
+	_, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, false, a.lyricOpt, a.j.Logf)
 	if err != nil {
 		a.downloadFailed++
 		j.LogP("warn", fmt.Sprintf("%s：%s", name, err.Error()),

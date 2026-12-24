@@ -18,14 +18,15 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	// 前端启动任务时标题已按当前语言翻译过；后端自动触发的任务只能给中文
 	// 兜底，动态标题用 title_code/title_params 让英文界面也能翻。
 	titleParams := decodeRawObject(req.TitleParams)
-	j := m.newJobC(core.OrDefault(title, "全自动整理"), "auto", req.TitleCode, titleParams)
-	// 保存原始请求：被取消后「继续整理」要按同样的专辑范围和 full 重发，
-	// 否则会退化成整库全自动（下载/修复/写标签全开）。
-	j.Request = req.rawRequest()
+	j := m.newJobEx(core.OrDefault(title, "全自动整理"), "auto", true, func(j *Job) {
+		j.TitleCode = req.TitleCode
+		j.TitleParams = core.CloneObj(titleParams)
+		// 保存原始请求：被取消后「继续整理」要按同样的专辑范围和 full 重发，
+		// 否则会退化成整库全自动（下载/修复/写标签全开）。
+		j.Request = req.rawRequest()
+	})
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
-	j.HoldsAutoSlot.Store(true)
-	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	return m.Submit(j, func(j *Job) {
 		a := newAutoRun(j, req)

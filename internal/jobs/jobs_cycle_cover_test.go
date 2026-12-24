@@ -211,7 +211,15 @@ func TestAutoIngestRevertedCollectsLatestPerSource(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("撤销集合应只含 a.mp3，实际 %v", got)
 	}
-	if at := got[`C:\inbox\a.mp3`]; at != 200 {
+	// 同一份记录在 Windows 上大小写写法不同也必须命中同一个键。
+	if _, err := led.Add(intake.Entry{Src: `c:\INBOX\A.MP3`, Status: intake.StatusReverted, At: 250}); err != nil {
+		t.Fatal(err)
+	}
+	got = autoIngestReverted(led)
+	if len(got) != 1 {
+		t.Fatalf("大小写不同仍是同一源，撤销集合应只含一条，实际 %v", got)
+	}
+	if at := got[intake.SourceKey(`C:\inbox\a.mp3`)]; at != 250 {
 		t.Fatalf("同一源路径应取较晚的撤销时间，实际 %d", at)
 	}
 
@@ -224,13 +232,13 @@ func TestAutoIngestRevertedCollectsLatestPerSource(t *testing.T) {
 		t.Fatal(err)
 		return
 	}
-	if !autoIngestWasReverted(src, map[string]int64{filepath.Clean(src): 200}) {
+	if !autoIngestWasReverted(src, map[string]int64{intake.SourceKey(src): 200}) {
 		t.Fatal("修改时间早于撤销时间时应判为已撤销")
 	}
 	if err := os.Chtimes(src, time.Unix(250, 0), time.Unix(250, 0)); err != nil {
 		return
 	}
-	if autoIngestWasReverted(src, map[string]int64{filepath.Clean(src): 200}) {
+	if autoIngestWasReverted(src, map[string]int64{intake.SourceKey(src): 200}) {
 		t.Fatal("撤销之后又变了的新文件应当允许自动入库")
 	}
 }

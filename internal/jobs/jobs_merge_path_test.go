@@ -364,11 +364,11 @@ func TestReqAndIDHelpers(t *testing.T) {
 func TestRollbackRenamed(t *testing.T) {
 	dir := t.TempDir()
 	same := filepath.Join(dir, "a.flac")
-	if !rollbackRenamed(model.Track{Path: same}, model.Track{Path: same}) {
+	if !rollbackRenamed(model.Track{Path: same}, model.Track{Path: same}, Logf) {
 		t.Fatal("路径没变时应视为无需回滚")
 	}
 	if rollbackRenamed(model.Track{Path: filepath.Join(dir, "old.flac")},
-		model.Track{Path: filepath.Join(dir, "new-missing.flac")}) {
+		model.Track{Path: filepath.Join(dir, "new-missing.flac")}, Logf) {
 		t.Fatal("新文件不存在时回滚必须报失败，不能假装成功")
 	}
 }

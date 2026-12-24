@@ -118,6 +118,14 @@ describe("buildPatch：按段保存", () => {
     expect(Object.keys(patch).sort()).toEqual(["exclude_dirs", "music_dirs", "skip_hidden"]);
   });
 
+  it("providers 只归歌词段，保存扫描段不会顺带提交歌词来源改动", () => {
+    const base = draft();
+    const d = { ...base, providers: { ...base.providers, kugou: true } };
+    expect(buildPatch(d, "sec-scan").providers).toBeUndefined();
+    expect(buildPatch(d, "sec-lyric").providers).toEqual(d.providers);
+    expect(buildPatch(d).providers).toEqual(d.providers);
+  });
+
   it("账号段不会顺手把网络段和整理段发上去", () => {
     const patch = buildPatch(draft(), "sec-account");
     expect(patch.notify).toBeDefined();

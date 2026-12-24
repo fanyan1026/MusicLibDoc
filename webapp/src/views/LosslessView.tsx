@@ -169,8 +169,10 @@ export default function LosslessView() {
                   {t.lossless?.eff_bits ? <span className="muted">{__t(`有效 ${t.lossless.eff_bits} bit`)}</span> : null}
                 </div>
                 <div className="row-actions">
-                  <button className="btn tiny" onClick={() => setSpectrum({ id: t.id, title: t.title || t.name || t.id })}>
-                    {__t("看频谱")}</button>
+                  {!viewer ? (
+                    <button className="btn tiny" onClick={() => setSpectrum({ id: t.id, title: t.title || t.name || t.id })}>
+                      {__t("看频谱")}</button>
+                  ) : null}
                 </div>
               </div>
             );

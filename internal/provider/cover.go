@@ -55,6 +55,17 @@ func normalizeImgURL(s string) string {
 	return s
 }
 
+// transportUsesProxy 判断这次请求在传输层是否真的会走代理（配置代理或
+// HTTP(S)_PROXY 环境变量）。走代理时拨号目标是代理本身，不能套 dialChecked
+// 的「拒绝内网目标」；返回 nil 或出错时标准库会直连，按直连处理。
+func transportUsesProxy(tr *http.Transport, req *http.Request) bool {
+	if tr == nil || tr.Proxy == nil {
+		return false
+	}
+	u, err := tr.Proxy(req)
+	return err == nil && u != nil
+}
+
 func FetchCoverImage(cfg Obj, u string) []byte {
 	if u == "" {
 		return nil
@@ -86,12 +97,12 @@ func FetchCoverImage(cfg Obj, u string) []byte {
 	// 直连时把拨号也换成「解析 + 校验 + 连同一批地址」，避免校验与实际拨号
 	// 分离造成的 DNS rebinding。走代理时目标地址由代理解析，这里不能替换
 	// DialContext（拨号目标是代理本身，可能是本机/内网），只能靠逐跳校验。
-	if netCfg, ok := cfg["net"].(Obj); !ok || strings.TrimSpace(core.Str(netCfg["proxy"])) == "" {
-		if tr, ok := client.Transport.(*http.Transport); ok {
-			tr = tr.Clone()
-			tr.DialContext = dialChecked
-			client.Transport = tr
-		}
+	// 配置里没填代理不等于直连：HTTP_PROXY/HTTPS_PROXY 环境变量同样让
+	// Transport 走代理，必须按这次请求实际问一次 Proxy 才能判断。
+	if tr, ok := client.Transport.(*http.Transport); ok && !transportUsesProxy(tr, req) {
+		tr = tr.Clone()
+		tr.DialContext = dialChecked
+		client.Transport = tr
 	}
 	resp, err := client.Do(req)
 	if err != nil {

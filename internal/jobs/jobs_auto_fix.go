@@ -178,7 +178,7 @@ func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
 				break
 			}
 		}
-		msg, err := fix.RunActionWithOptions(rec, act, issue, a.dryRun, a.lyricOpt)
+		msg, err := fix.RunActionWithOptions(rec, act, issue, a.dryRun, a.lyricOpt, a.j.Logf)
 		if err != nil {
 			// 「本来就是目标状态」不是问题：与全自动路径（ErrNoChange 不计
 			// applied 也不刷 warn）保持一致，避免日志噪音看着像出错。
@@ -248,7 +248,7 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 	name := track.Name
 	base := track.Clone()
 	a.j.Tick(70+i*10/core.MaxInt(1, total), name)
-	changed, err := finalizeLocalLyric(track, a.lyricOpt, a.dryRun)
+	changed, err := finalizeLocalLyric(track, a.lyricOpt, a.dryRun, a.j.Logf)
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
 			"format_item_error", model.NoteParams{"name": name, "detail": err.Error()})

@@ -86,10 +86,10 @@ func TestReuseAlbumDirTreatsOccupiedTargetDirectoryAsConflict(t *testing.T) {
 // 目标 stat 返回权限/IO 等非「不存在」错误时，不能当成无冲突：规划阶段标为
 // unknown（预览计入需确认），执行阶段跳过并说明无法确认目标状态。
 func TestProbeStatErrorAndUnknownOutcome(t *testing.T) {
-	if existed, q := probeStatError(os.ErrNotExist); existed || q != 0 {
+	if existed, q := probeStatError(os.ErrNotExist, filepath.Join(t.TempDir(), "x.wav")); existed || q != 0 {
 		t.Fatalf("目标不存在应视为无冲突：existed=%v q=%d", existed, q)
 	}
-	if existed, q := probeStatError(&os.PathError{Op: "stat", Path: "x", Err: os.ErrPermission}); !existed || q != probeTargetUnknown {
+	if existed, q := probeStatError(&os.PathError{Op: "stat", Path: "x", Err: os.ErrPermission}, "x"); !existed || q != probeTargetUnknown {
 		t.Fatalf("权限错误应视为无法确认目标：existed=%v q=%d", existed, q)
 	}
 	b := &planBuilder{
@@ -119,8 +119,20 @@ func TestProbeStatErrorAndUnknownOutcome(t *testing.T) {
 // 目标父路径被普通文件占住（ENOTDIR）时，规划阶段要与执行阶段一样判为
 // 目录建不出来的阻塞冲突，而不是笼统的「无法确认目标状态」。
 func TestProbeStatErrorParentNotDir(t *testing.T) {
-	if existed, q := probeStatError(&os.PathError{Op: "stat", Path: "x", Err: syscall.ENOTDIR}); !existed || q != probeTargetParentNotDir {
+	if existed, q := probeStatError(&os.PathError{Op: "stat", Path: "x", Err: syscall.ENOTDIR}, "x"); !existed || q != probeTargetParentNotDir {
 		t.Fatalf("ENOTDIR 应标记为目标父路径不是目录：existed=%v q=%d", existed, q)
+	}
+	// Windows 上祖先被普通文件占住时 stat 只返回 ErrNotExist，也要识别为父路径不可用。
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "block")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(blocker, "sub", "x.wav")
+	if _, serr := os.Stat(dst); serr == nil {
+		t.Fatal("文件下子路径不应能 stat 成功")
+	} else if existed, q := probeStatError(serr, dst); !existed || q != probeTargetParentNotDir {
+		t.Fatalf("祖先被文件占住应判父路径不是目录：existed=%v q=%d", existed, q)
 	}
 	b := &planBuilder{
 		it: Item{Dst: filepath.Join(t.TempDir(), "x.wav"), Quality: 100},

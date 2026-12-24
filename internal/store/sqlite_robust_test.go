@@ -61,3 +61,21 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 		t.Fatal("新库应读到刚写入的记录")
 	}
 }
+
+// 迁移失败清理必须连 -wal/-shm 一起移除，残留 WAL 会在下次打开时被重放。
+func TestRemoveFailedMigrationFilesCleansSidecars(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tracks.sqlite")
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
+	r.removeFailedMigrationFiles()
+	for _, p := range []string{path, path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("迁移失败残留文件未清理：%s (err=%v)", p, err)
+		}
+	}
+}

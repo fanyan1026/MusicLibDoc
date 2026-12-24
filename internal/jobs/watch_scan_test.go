@@ -33,7 +33,7 @@ func TestAdvancePlacedIntakeConditionalBatch(t *testing.T) {
 		"/lib/b.flac": map[string]any{"id": "b", "path": "/lib/b.flac"},
 		"/lib/c.flac": map[string]any{"id": "c", "path": "/lib/c.flac"},
 	}
-	advancePlacedIntake(led, tracksFromObjIndex(tmap))
+	advancePlacedIntake(led, tracksFromObjIndex(tmap), Logf)
 
 	status := map[string]string{}
 	for _, e := range led.List(0, "", "") {

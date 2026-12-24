@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFmtTimeRounding(t *testing.T) {
@@ -54,6 +55,26 @@ func TestSafeFilenameAndCleanMeta(t *testing.T) {
 	}
 	if got := CleanMeta("[开]场\r\n白"); got != "开场白" {
 		t.Fatalf("方括号与换行应去掉，实际 %q", got)
+	}
+	// Windows 保留设备名（含带扩展名写法）必须转义，非设备名不受影响。
+	for in, want := range map[string]string{
+		"CON": "_CON", "con.txt": "_con.txt", "AUX": "_AUX", "NUL": "_NUL", "PRN": "_PRN",
+		"COM1": "_COM1", "LPT9": "_LPT9", "COM10": "COM10", "console": "console", "COM1x": "COM1x",
+	} {
+		if got := SafeFilename(in); got != want {
+			t.Fatalf("SafeFilename(%q)=%q，期望 %q", in, got, want)
+		}
+	}
+	// 控制字符全部清掉；长名字按 UTF-8 边界截断到字节上限。
+	if got := SafeFilename("a\x00b\x1fc\x7fd"); got != "abcd" {
+		t.Fatalf("控制字符应被清掉，实际 %q", got)
+	}
+	long := SafeFilename(strings.Repeat("音", 100))
+	if len(long) > maxSafeFilenameBytes || !utf8.ValidString(long) || len([]rune(long)) != maxSafeFilenameBytes/3 {
+		t.Fatalf("长名字应按 UTF-8 边界截到上限内：bytes=%d valid=%v runes=%d", len(long), utf8.ValidString(long), len([]rune(long)))
+	}
+	if got := SafeFilename("  长名  "); got != "长名" {
+		t.Fatalf("带空格的正常名字不应变化：%q", got)
 	}
 }
 

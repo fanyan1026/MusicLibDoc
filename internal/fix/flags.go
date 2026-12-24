@@ -46,18 +46,29 @@ func LyricLocked(rec Obj) bool {
 // Logf 由装配层注入，fix 包不直接依赖 main 的日志实现。
 var Logf = func(level, msg string) {}
 
+// LogFunc 是可选的任务日志回调：任务执行器注入带任务 ID 的日志，
+// 未注入时统一回退包级 Logf。
+type LogFunc func(level, msg string)
+
+func pickLogf(hooks []LogFunc) LogFunc {
+	if len(hooks) > 0 && hooks[0] != nil {
+		return hooks[0]
+	}
+	return Logf
+}
+
 // maxLyricReadBytes 是歌词读取的统一上限。超过上限的文件不整份读入内存：
 // 返回 nil（沿用原有「读取失败即空」语义）并记一条日志，避免异常大文件拖垮进程。
 const maxLyricReadBytes = 8 << 20
 
 // readLyricFile 读取歌词文件内容；不存在、不可读或超过上限时返回 false。
-func readLyricFile(path string) ([]byte, bool) {
+func readLyricFile(path string, logf ...LogFunc) ([]byte, bool) {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil, false
 	}
 	if st.Size() > maxLyricReadBytes {
-		Logf("WARN", fmt.Sprintf("Lyrics file exceeds %d MiB read limit; skipped: %s", maxLyricReadBytes>>20, path))
+		pickLogf(logf)("WARN", fmt.Sprintf("Lyrics file exceeds %d MiB read limit; skipped: %s", maxLyricReadBytes>>20, path))
 		return nil, false
 	}
 	b, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，修复流程入口已校验音乐目录
@@ -67,11 +78,11 @@ func readLyricFile(path string) ([]byte, bool) {
 	return b, true
 }
 
-func FileSig(path string) string {
+func FileSig(path string, logf ...LogFunc) string {
 	if path == "" {
 		return ""
 	}
-	b, ok := readLyricFile(path)
+	b, ok := readLyricFile(path, logf...)
 	if !ok {
 		return ""
 	}
@@ -105,8 +116,8 @@ func dropLyricIssues(rec Obj, keepInstrumental bool) {
 
 // IsPlaceholderLrc 判断一份 .lrc 是否已经是「纯音乐，请欣赏」占位歌词。
 // 用两个特征串一起判断，降低误把真实歌词当占位的概率。
-func IsPlaceholderLrc(path string) bool {
-	b, ok := readLyricFile(path)
+func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
+	b, ok := readLyricFile(path, logf...)
 	if !ok {
 		return false
 	}
@@ -124,7 +135,7 @@ func IsPlaceholderLrc(path string) bool {
 // （dryRun 下不写盘但按成功处理，供前端预检提示）。
 // 与候选保存/自动任务共享同一路径锁，并用临时文件原子替换，避免 0 字节
 // 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
-func writePlaceholderEx(rec Obj, overwrite, dryRun bool) (string, bool, bool) {
+func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
 	path := core.Str(rec["path"])
 	if path == "" {
 		return "", false, false
@@ -139,14 +150,14 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool) (string, bool, bool) {
 
 	if _, err := os.Stat(target); err == nil {
 		// 目标已存在：已是占位歌词则幂等跳过；不允许覆盖则跳过。
-		if !overwrite || IsPlaceholderLrc(target) {
+		if !overwrite || IsPlaceholderLrc(target, logf...) {
 			return target, false, true
 		}
 		// 已有非占位歌词，本次要纠偏：预检不写盘，正式执行先留底再校验覆盖。
 		if dryRun {
 			return target, true, true
 		}
-		if err := WriteTextWithBackup(target, text); err != nil {
+		if err := WriteTextWithBackup(target, text, logf...); err != nil {
 			return "", false, false
 		}
 		return target, true, true
@@ -164,8 +175,8 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool) (string, bool, bool) {
 
 // WritePlaceholder 仅在没有占位歌词时新建，不覆盖已有歌词。
 // 保留给「扫描恢复标记 / 批量自动写占位」调用，避免它们误覆盖用户歌词。
-func WritePlaceholder(rec Obj) string {
-	p, _, _ := writePlaceholderEx(rec, false, false)
+func WritePlaceholder(rec Obj, logf ...LogFunc) string {
+	p, _, _ := writePlaceholderEx(rec, false, false, logf...)
 	return p
 }
 
@@ -180,7 +191,7 @@ func (p FlagParams) Empty() bool { return p.Name == "" }
 // SetFlag 返回 (是否成功, 消息码, 中文消息, 消息参数)。
 // 参数由本函数按 code 提供，调用点不要自己猜占位符：以后新增 {path}
 // 这类占位符时改这里就能同步，不会在别的 handler 里漏传。
-func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, FlagParams) {
+func SetFlag(rec Obj, name string, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	// 先判标记名再用 rec：flags_at 一旦写进去，调用方拿到 false 时内存里的
 	// 记录已经被改脏（落盘被跳过），后续读到的 flags_at 会和磁盘不一致。
 	switch name {
@@ -194,7 +205,6 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 		// 下次扫描/刷新才回退，接口回显「已处理」而磁盘上没有）。
 		rec = core.CloneObj(rec)
 	}
-	rec["flags_at"] = time.Now().Unix()
 	// 手工标记先拷一份，各分支改完写回 rec["manual"]，避免漏写或多写。
 	manual := Obj{}
 	for k, v := range ManualOf(rec) {
@@ -204,11 +214,11 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 	case "instrumental":
 		// 只有纯音乐分支要动磁盘（把误挂的歌词改成占位），所以 dryRun 还得往下传；
 		// 另外两个分支只改 rec/manual/issues，已经被上面的副本兜住，不必再传。
-		return setInstrumentalFlag(rec, manual, on, dryRun)
+		return setInstrumentalFlag(rec, manual, on, dryRun, logf...)
 	case "notbilingual":
-		return setNotBilingualFlag(rec, manual, on)
+		return setNotBilingualFlag(rec, manual, on, logf...)
 	case "perfect":
-		return setPerfectFlag(rec, manual, on)
+		return setPerfectFlag(rec, manual, on, logf...)
 	}
 	// 上面的 switch 已经确认过 name，这里只是让编译器看到所有路径都有返回。
 	return false, "flag_unknown", "未知标记：" + name, FlagParams{Name: name}
@@ -217,15 +227,22 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool) (bool, string, string, 
 // setInstrumentalFlag 处理纯音乐标记。人工标记纯音乐时即使已有歌词也要确保是
 // 占位歌词：纯音乐常被错误刮削挂上一份带歌词的 .lrc，这里纠偏成占位歌词。
 // dryRun 只预检，不能改 rec 的歌词字段，否则前端会把没真正落盘的路径显示成已替换。
-func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dryRun bool) (bool, string, string, FlagParams) {
+func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
+		p, replaced, ok := writePlaceholderEx(rec, true, dryRun, logf...)
+		if !ok || p == "" {
+			// 占位歌词写不进去就整条拒绝，不能先把 flags_at/manual/instrumental
+			// 写进 rec：调用方收到 false 不会落盘，但内存里的记录已经改脏，后续
+			// 读到的「已标记纯音乐」会和磁盘上缺占位歌词的现状不一致。
+			return false, "flag_instrumental_placeholder_failed", "标记纯音乐失败：占位歌词写入失败（目录可能没有写权限）", FlagParams{}
+		}
+		rec["flags_at"] = time.Now().Unix()
 		manual["instrumental"] = true
 		manual["instrumental_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["instrumental"] = true
 		rec["instrumental_by"] = "手动标记"
-		p, replaced, ok := writePlaceholderEx(rec, true, dryRun)
-		if ok && p != "" && !dryRun {
+		if !dryRun {
 			rec["lrc_path"] = p
 			rec["lrc_name"] = core.LrcNameOf(p)
 			if replaced {
@@ -233,9 +250,6 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 			}
 		}
 		dropLyricIssues(rec, true)
-		if !ok || (!dryRun && core.Str(rec["lrc_path"]) == "") {
-			return true, "flag_instrumental_placeholder_failed", "已标记纯音乐，但占位歌词写入失败（目录可能没有写权限）", FlagParams{}
-		}
 		if dryRun {
 			if replaced {
 				return true, "flag_instrumental_dry_replace", "预检：将把现有歌词替换为纯音乐占位歌词", FlagParams{}
@@ -247,6 +261,7 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 		}
 		return true, "flag_instrumental_set", "已标记纯音乐，并已确保有占位歌词", FlagParams{}
 	}
+	rec["flags_at"] = time.Now().Unix()
 	delete(manual, "instrumental")
 	delete(manual, "instrumental_at")
 	rec["manual"] = manual
@@ -256,14 +271,15 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 }
 
 // setNotBilingualFlag 处理「非双语」标记：记下歌词文件指纹，文件变了下次扫描重新判定。
-func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool) (bool, string, string, FlagParams) {
+func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
 		p := core.Str(rec["lrc_path"])
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记非双语", FlagParams{}
 		}
+		rec["flags_at"] = time.Now().Unix()
 		manual["notbilingual"] = true
-		manual["notbilingual_sig"] = FileSig(p)
+		manual["notbilingual_sig"] = FileSig(p, logf...)
 		manual["notbilingual_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["notbilingual"] = true
@@ -272,6 +288,7 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool) (bo
 		scan.RecomputeStatus(rec)
 		return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理", FlagParams{}
 	}
+	rec["flags_at"] = time.Now().Unix()
 	delete(manual, "notbilingual")
 	delete(manual, "notbilingual_sig")
 	delete(manual, "notbilingual_at")
@@ -282,14 +299,15 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool) (bo
 }
 
 // setPerfectFlag 处理「已处理」标记：清空问题列表，库没变化时后续跳过处理。
-func setPerfectFlag(rec map[string]any, manual map[string]any, on bool) (bool, string, string, FlagParams) {
+func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
 		p := core.Str(rec["lrc_path"])
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记为已处理", FlagParams{}
 		}
+		rec["flags_at"] = time.Now().Unix()
 		manual["perfect"] = true
-		manual["perfect_sig"] = FileSig(p)
+		manual["perfect_sig"] = FileSig(p, logf...)
 		manual["perfect_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["perfect"] = true
@@ -297,6 +315,7 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool) (bool, s
 		scan.RecomputeStatus(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
 	}
+	rec["flags_at"] = time.Now().Unix()
 	delete(manual, "perfect")
 	delete(manual, "perfect_sig")
 	delete(manual, "perfect_at")

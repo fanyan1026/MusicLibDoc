@@ -128,14 +128,14 @@ func TestHandledSourcesSurviveLedgerTrimAndReopen(t *testing.T) {
 	if _, ok := led.FindByID(old.ID); ok {
 		t.Fatal("前置条件：最早记录应因 maxEntries 裁剪而离开内存账本")
 	}
-	if _, ok := led.HandledSources()[filepath.Clean(oldSrc)]; !ok {
+	if _, ok := led.HandledSources()[SourceKey(oldSrc)]; !ok {
 		t.Fatal("裁剪掉的已入库源仍必须保留在抑制墓碑中")
 	}
 	reopened, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := reopened.HandledSources()[filepath.Clean(oldSrc)]; !ok {
+	if _, ok := reopened.HandledSources()[SourceKey(oldSrc)]; !ok {
 		t.Fatal("重新打开账本后抑制墓碑必须仍然存在")
 	}
 }

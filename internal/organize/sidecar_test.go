@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // 发布时目标已存在，提示必须说清「没覆盖、源文件还在」，不能说成目录不可写。
@@ -347,9 +349,9 @@ func TestRevertSidecars(tt *testing.T) {
 		tt.Fatal(err)
 	}
 
-	moved, kept, shared := RevertSidecars([]string{lyric, blocked}, srcDir)
-	if len(moved) != 1 || len(kept) != 1 || len(shared) != 0 {
-		tt.Fatalf("应退回 1 个、留 1 个、共用封面 0 个，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	moved, kept, shared, leftover := RevertSidecars([]string{lyric, blocked}, srcDir)
+	if len(moved) != 1 || len(kept) != 1 || len(shared) != 0 || len(leftover) != 0 {
+		tt.Fatalf("应退回 1 个、留 1 个、共用封面 0 个、源残留 0 个，得到 moved=%v kept=%v shared=%v leftover=%v", moved, kept, shared, leftover)
 	}
 	if _, err := os.Stat(filepath.Join(srcDir, "01 - 测试.lrc")); err != nil {
 		tt.Error("歌词应退回原目录")
@@ -375,9 +377,9 @@ func TestRevertSidecarsRejectsOutsideAllowedDirs(tt *testing.T) {
 	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
 		tt.Fatal(err)
 	}
-	moved, kept, shared := RevertSidecars([]string{outside}, srcDir, libRoot)
-	if len(moved) != 0 || len(kept) != 1 || len(shared) != 0 {
-		tt.Fatalf("库外路径应拒绝移动并留在 kept，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	moved, kept, shared, leftover := RevertSidecars([]string{outside}, srcDir, libRoot)
+	if len(moved) != 0 || len(kept) != 1 || len(shared) != 0 || len(leftover) != 0 {
+		tt.Fatalf("库外路径应拒绝移动并留在 kept，得到 moved=%v kept=%v shared=%v leftover=%v", moved, kept, shared, leftover)
 	}
 	if _, err := os.Stat(outside); err != nil {
 		tt.Fatal("库外文件不应被移动")
@@ -402,9 +404,9 @@ func TestRevertKeepsAlbumCover(tt *testing.T) {
 	if err := os.WriteFile(cover, []byte("jpeg"), 0o644); err != nil {
 		tt.Fatal(err)
 	}
-	moved, kept, shared := RevertSidecars([]string{cover}, srcDir)
-	if len(moved) != 0 || len(kept) != 0 || len(shared) != 1 {
-		tt.Fatalf("封面应归入 shared，得到 moved=%v kept=%v shared=%v", moved, kept, shared)
+	moved, kept, shared, leftover := RevertSidecars([]string{cover}, srcDir)
+	if len(moved) != 0 || len(kept) != 0 || len(shared) != 1 || len(leftover) != 0 {
+		tt.Fatalf("封面应归入 shared，得到 moved=%v kept=%v shared=%v leftover=%v", moved, kept, shared, leftover)
 	}
 	if _, err := os.Stat(cover); err != nil {
 		tt.Error("封面应留在库里")
@@ -502,5 +504,38 @@ func TestExecuteKeepsLyricSourceWhenLyricCopyFails(tt *testing.T) {
 	}
 	if _, err := os.Stat(it.Lyric); err != nil {
 		tt.Fatalf("歌词没复制成功时不能删源歌词，否则内容彻底丢失：%v", err)
+	}
+}
+
+// 跨设备移动「目标已发布但删源失败」：目标已在原目录，算退回成功；
+// 但库里还残留源文件，必须放进 leftover 单独提示，不能混进 kept 说成「已有同名文件」。
+func TestRevertSidecarsReportsPublishedButSourceKept(tt *testing.T) {
+	root := tt.TempDir()
+	srcDir := filepath.Join(root, "inbox")
+	sc := filepath.Join(root, "lib", "01 - 测试.lrc")
+	if err := os.MkdirAll(filepath.Dir(sc), 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(sc, []byte("[00:01]"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	old := moveSidecar
+	moveSidecar = func(src, dst string) error {
+		if err := os.WriteFile(dst, []byte("[00:01]"), 0o644); err != nil {
+			return err
+		}
+		return storage.ErrSourceKept
+	}
+	tt.Cleanup(func() { moveSidecar = old })
+
+	moved, kept, shared, leftover := RevertSidecars([]string{sc}, srcDir)
+	if len(moved) != 1 || len(kept) != 0 || len(shared) != 0 || len(leftover) != 1 || leftover[0] != sc {
+		tt.Fatalf("已发布但源残留应计入 moved+leftover，得到 moved=%v kept=%v shared=%v leftover=%v", moved, kept, shared, leftover)
+	}
+	if _, err := os.Stat(filepath.Join(srcDir, "01 - 测试.lrc")); err != nil {
+		tt.Fatal("原目录应已有退回的副本")
+	}
+	if _, err := os.Stat(sc); err != nil {
+		tt.Fatal("本用例未真删源，库里源文件应保留")
 	}
 }

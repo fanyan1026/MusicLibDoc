@@ -33,9 +33,14 @@ func TestIntakePathHelpers(t *testing.T) {
 }
 
 func TestIntakeNotesAndOutcome(t *testing.T) {
-	note, parts := intakeRevertNotes("/inbox/a.flac", []string{"lrc"}, []string{"cover"}, []string{"shared"})
+	note, parts := intakeRevertNotes("/inbox/a.flac", []string{"lrc"}, []string{"cover"}, []string{"shared"}, nil)
 	if note == "" || len(parts) != 4 {
 		t.Fatalf("撤销备注不对：%q %v", note, parts)
+	}
+	// 已复制回原目录但库里源残留：单独出一段提示，不能并进「已有同名文件」。
+	note, parts = intakeRevertNotes("/inbox/a.flac", []string{"lrc"}, nil, nil, []string{"lib/a.lrc"})
+	if len(parts) != 3 || parts[2].Code != "intake_undo_sidecars_leftover" || note == "" {
+		t.Fatalf("源残留备注不对：%q %v", note, parts)
 	}
 	e := intake.Entry{ID: "i1", Note: "旧备注", NoteParts: []intake.NotePart{{Text: "旧片段", Code: "old"}}}
 	out := organize.Outcome{Status: organize.ExecPlaced, Note: "落位", Notes: []organize.NotePart{{Text: "细节", Code: "c"}}}
@@ -126,7 +131,7 @@ func TestOrganizeHelpers(t *testing.T) {
 // 改路径的目标检查要和整理阶段一样区分 ENOTDIR：父路径被普通文件占住是
 // 409 可操作冲突，不是无法确认目标的 500。
 func TestIntakeMoveDstStatError(t *testing.T) {
-	if fail := intakeMoveDstStatError(os.ErrNotExist); fail != nil {
+	if fail := intakeMoveDstStatError(os.ErrNotExist, filepath.Join(t.TempDir(), "x.flac")); fail != nil {
 		t.Fatalf("目标不存在不应报错：%+v", fail)
 	}
 	cases := []struct {
@@ -140,9 +145,30 @@ func TestIntakeMoveDstStatError(t *testing.T) {
 		{"permission", &os.PathError{Op: "stat", Path: "x", Err: os.ErrPermission}, 500, "target_check_failed"},
 	}
 	for _, c := range cases {
-		fail := intakeMoveDstStatError(c.err)
+		fail := intakeMoveDstStatError(c.err, "x")
 		if fail == nil || fail.Status != c.status || fail.Code != c.code {
 			t.Errorf("%s: got %+v，应为 %d %s", c.name, fail, c.status, c.code)
 		}
+	}
+}
+
+// Windows 上祖先被普通文件占住时 os.Stat 只报 ErrNotExist（不报 ENOTDIR），
+// 改路径和整理规划都要靠向上查祖先识别出来，不能当成目标不存在。
+func TestAncestorBlockedByFileReportedAsParentNotDir(t *testing.T) {
+	dir := t.TempDir()
+	blocker := filepath.Join(dir, "block")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(blocker, "sub", "a.flac")
+	_, err := os.Stat(dst)
+	if err == nil {
+		t.Fatal("文件下子路径不应能 stat 成功")
+	}
+	if fail := intakeMoveDstStatError(err, dst); fail == nil || fail.Status != 409 || fail.Code != "intake_target_parent_not_dir" {
+		t.Fatalf("父路径被文件占住应报 409 parent_not_dir，实际 %+v", fail)
+	}
+	if !organize.PathBlockedByFile(dst) {
+		t.Fatal("PathBlockedByFile 应识别祖先被普通文件占住")
 	}
 }

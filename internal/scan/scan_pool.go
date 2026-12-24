@@ -30,6 +30,8 @@ type scanPool struct {
 	workers    int
 	pace       *paceGovernor
 	paceCtx    context.Context
+	// logf 是本次扫描注入的日志钩子；为 nil 时回退包级 Logf。
+	logf func(level, msg string)
 	// panics 统计 worker / 喂料 goroutine 的 panic 次数。大于 0 表示本次
 	// 结果缺曲目，调用方必须按「未完成」返回，不能覆盖整库。
 	panics int32
@@ -140,7 +142,7 @@ func (p *scanPool) feed(jobsCh chan<- scanJob, pending []string, workersGone <-c
 		case <-workersGone:
 			// 已经没有 worker 会取任务了：guardWorker 已记过 panics，
 			// 调用方会把本次扫描判成残缺、任务层放弃提交。
-			Logf("ERROR", "扫描 worker 全部退出，停止喂料")
+			scanLogf(p.logf, "ERROR", "扫描 worker 全部退出，停止喂料")
 			p.closeBudget()
 			close(jobsCh)
 			return
@@ -170,7 +172,7 @@ func (p *scanPool) guardWorker(what string, wg *sync.WaitGroup, fn func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			atomic.AddInt32(&p.panics, 1)
-			store.Logf("ERROR", what+"异常退出："+fmt.Sprint(r))
+			scanLogf(p.logf, "ERROR", what+"异常退出："+fmt.Sprint(r))
 		}
 	}()
 	fn()

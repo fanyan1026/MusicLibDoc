@@ -91,10 +91,7 @@ func hasLocalActions(t model.Track, cfg map[string]any) bool {
 // FixJobBusy / ScanJobBusy 置回空闲。
 
 func newBlockedFixJobFor(m *Manager) *Job {
-	j := m.NewJob("批量修复", "fix")
-	j.HoldsFixSlot.Store(false)
-	j.HoldsScanSlot.Store(false)
-	return j
+	return m.newJobEx("批量修复", "fix", false, nil)
 }
 
 func (m *Manager) blockedFixSubmit(msg, code string) *Job {
@@ -165,20 +162,23 @@ func (m *Manager) StartQuickFix(req QuickFixRequest) *Job {
 
 // rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。
 // base 是动作前的记录，fresh 是动作后的记录；只有路径确实变了才动文件。
-// 返回 true 表示要么没改名、要么已成功回滚。
-func rollbackRenamed(base, fresh model.Track) bool {
+// 返回 true 表示要么没改名、要么已成功回滚。logf 由任务执行器传入以带上任务 ID。
+func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool {
+	if logf == nil {
+		logf = Logf
+	}
 	bp, fp := base.Path, fresh.Path
 	ok := true
 	if bp != "" && fp != "" && filepath.Clean(bp) != filepath.Clean(fp) {
 		if _, err := os.Stat(fp); err == nil {
 			if _, err := os.Stat(bp); err != nil {
 				if err := os.Rename(fp, bp); err != nil {
-					Logf("ERROR", "Rename rollback failed: "+fp+" → "+bp+"："+err.Error())
+					logf("ERROR", "Rename rollback failed: "+fp+" → "+bp+"："+err.Error())
 					ok = false
 				}
 			} else {
 				// 原位又出现了同名文件（别处刚放进来），不能覆盖，只能报错。
-				Logf("ERROR", "Rename rollback abandoned: a same-name file already exists at the original path "+bp)
+				logf("ERROR", "Rename rollback abandoned: a same-name file already exists at the original path "+bp)
 				ok = false
 			}
 		} else {
@@ -187,7 +187,7 @@ func rollbackRenamed(base, fresh model.Track) bool {
 		if ok {
 			if led, err := intake.Default(); err == nil {
 				if _, serr := led.RelocateChecked(fp, bp); serr != nil {
-					Logf("WARN", "Failed to update the intake ledger after rename rollback: "+serr.Error())
+					logf("WARN", "Failed to update the intake ledger after rename rollback: "+serr.Error())
 				}
 			}
 		}
@@ -197,7 +197,7 @@ func rollbackRenamed(base, fresh model.Track) bool {
 		if _, err := os.Stat(fl); err == nil {
 			if _, err := os.Stat(bl); err != nil {
 				if err := os.Rename(fl, bl); err != nil {
-					Logf("WARN", "Lyrics rename rollback failed: "+fl+" → "+bl+": "+err.Error())
+					logf("WARN", "Lyrics rename rollback failed: "+fl+" → "+bl+": "+err.Error())
 				}
 			}
 		}

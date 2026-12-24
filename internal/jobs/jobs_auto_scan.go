@@ -51,7 +51,7 @@ func (a *autoRun) scanStage() bool {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
 		}
-	}, j.Cancelled)
+	}, j.Cancelled, j.Logf)
 	defer res.ReleaseEmbeddedCovers()
 	// 取消或目录不可访问时结果残缺，绝不能写库，否则会用半份/空结果
 	// 覆盖整库，丢掉未扫描曲目与人工标记。

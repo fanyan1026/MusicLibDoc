@@ -123,20 +123,28 @@ export default function StatsView() {
   const libRev = useLibrary((s) => s.revision);
   const lang = useUi((s) => s.lang);
   const [data, setData] = useState<LibraryStatsResp | null>(null);
+  const [err, setErr] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
     get<LibraryStatsResp>("/api/library/stats")
       .then((r) => {
-        if (alive) setData(r);
+        if (alive) {
+          setData(r);
+          setErr("");
+        }
       })
-      .catch(() => {
-        if (alive) setData(null);
+      .catch((e) => {
+        if (alive) {
+          setData(null);
+          setErr((e as Error).message);
+        }
       });
     return () => {
       alive = false;
     };
-  }, [libRev]);
+  }, [libRev, attempt]);
 
   const categories = useMemo(
     () => toRows(data?.categories).map((c) => ({ label: t(c.label), n: c.n })),
@@ -163,6 +171,26 @@ export default function StatsView() {
       totalTracks: Number(data?.total) || Number(stats.tracks) || 0,
     };
   }, [data, stats.tracks]);
+
+  if (err) {
+    return (
+      <section className="pane">
+        <header className="pane-head">
+          <div>
+            <h2>{t("入库统计")}</h2>
+          </div>
+        </header>
+        <div className="card" role="alert">
+          <p className="error">{__t("读取失败：{error}", { error: err })}</p>
+          <div className="pane-actions">
+            <button className="btn" onClick={() => setAttempt((n) => n + 1)}>
+              {t("重试")}
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   if (!albums.length && !computed.totalTracks) {
     return (

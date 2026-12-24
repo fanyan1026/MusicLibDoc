@@ -200,6 +200,16 @@ func handledSourceStatus(status string) bool {
 }
 
 // mergeHandledSources 合并历史墓碑与当前成功入库条目，并裁掉最旧的墓碑。
+// SourceKey 把源路径规范化为墓碑/抑制表的查找键：先清理路径，Windows 上
+// 再按大小写不敏感折叠，使同一文件的不同大小写写法命中同一条记录。
+func SourceKey(p string) string {
+	k := filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(k)
+	}
+	return k
+}
+
 func mergeHandledSources(prev map[string]int64, entries []Entry) map[string]int64 {
 	out := make(map[string]int64, len(prev)+len(entries))
 	for src, at := range prev {
@@ -207,7 +217,7 @@ func mergeHandledSources(prev map[string]int64, entries []Entry) map[string]int6
 		if src == "" {
 			continue
 		}
-		k := filepath.Clean(src)
+		k := SourceKey(src)
 		if at > out[k] {
 			out[k] = at
 		}
@@ -220,7 +230,7 @@ func mergeHandledSources(prev map[string]int64, entries []Entry) map[string]int6
 		if src == "" {
 			continue
 		}
-		k := filepath.Clean(src)
+		k := SourceKey(src)
 		if e.At > out[k] {
 			out[k] = e.At
 		}
@@ -352,7 +362,7 @@ func (l *Ledger) HandledSources() map[string]int64 {
 		if src == "" {
 			continue
 		}
-		k := filepath.Clean(src)
+		k := SourceKey(src)
 		if e.At > out[k] {
 			out[k] = e.At
 		}
@@ -537,10 +547,7 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 // sameDstPath 与曲库路径口径一致：Windows 上大小写不敏感（EqualFold），
 // 其他系统 Strict。
 func sameDstPath(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return SourceKey(a) == SourceKey(b)
 }
 
 const relocatedNotePrefix = "路径已更新："

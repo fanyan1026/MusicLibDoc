@@ -46,6 +46,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login.html", http.StatusFound)
 		return
 	}
+	// 只有 GET（跳转登录页）和 POST（提交登录）两种方法；PUT/DELETE/PATCH
+	// 不能进入登录流程，否则会按写操作被审计或绕过前端预期。
+	if r.Method != http.MethodPost {
+		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
+		return
+	}
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return

@@ -167,7 +167,12 @@ function wfColor(v: number): [number, number, number] {
 function wfBitmap(d: Spectrum): HTMLCanvasElement | null {
   const w = Number(d.width) || 0;
   const h = Number(d.height) || 0;
-  const raw = atob(String(d.data || ""));
+  let raw = "";
+  try {
+    raw = atob(String(d.data || ""));
+  } catch {
+    return null;
+  }
   if (!w || !h || raw.length < w * h) return null;
   const off = document.createElement("canvas");
   off.width = w;

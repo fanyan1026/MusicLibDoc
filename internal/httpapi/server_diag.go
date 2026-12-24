@@ -89,13 +89,19 @@ func (s *Server) handleDirProbe(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 		return
 	}
+	// 查询接口只接受 GET/HEAD；POST/PUT/DELETE 不能借道触发体检读取或消费提示。
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
+		return
+	}
 	// 一次拿到 results + at + running：三者分开读时，体检完成或清理的瞬间
 	// 会出现「未体检 + 已有结果」或「空结果 + 有时间」，前端会停止轮询或显示旧结果。
 	results, at, running := store.DirProbeSnapshot(dirProbeFailedJSONCap)
-	// pending 的目录检查结果只在真正渲染体检区的请求里消费：
-	// refreshDirProbe 启动前也会 GET 一次状态，若无条件消费，提示会被吞掉。
+	// pending 的目录检查结果只在真正渲染体检区的 GET 请求里消费：
+	// refreshDirProbe 启动前也会 GET 一次状态，若无条件消费，提示会被吞掉；
+	// HEAD 只是探活，同样不能有副作用。
 	var warns []string
-	if r.URL.Query().Get("consume_warnings") == "1" {
+	if r.Method == http.MethodGet && r.URL.Query().Get("consume_warnings") == "1" {
 		warns = store.TakePendingDirWarnings()
 	}
 	// 每个根只回传前 200 条失败目录，避免整库只读时 JSON 体积失控；

@@ -50,8 +50,9 @@ func resolveLiveItem(albumID string, meta map[string]any) model.LiveItem {
 }
 
 func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
-	j := m.NewJob(core.OrDefault(title, "自动匹配专辑"), "resolve")
-	j.Request = req.rawRequest()
+	j := m.newJobEx(core.OrDefault(title, "自动匹配专辑"), "resolve", true, func(j *Job) {
+		j.Request = req.rawRequest()
+	})
 	ids := req.AlbumIDs
 	force := req.Force
 	return m.submit(j, metaJobQueueCap, func(j *Job) {
@@ -292,7 +293,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 		return
 	}
 	// 增量：歌词没改、规则版本相同、上次已有结论 → 直接跳过
-	if !r.full && track.Verify != nil && verifyReusable(track) {
+	if !r.full && track.Verify != nil && verifyReusable(track, r.j.Logf) {
 		// 复用上轮结论：算「跳过」，不能累加 ok/warn/wrong，
 		// 否则 this_run 会把没发起网络核对的曲目也算进去。
 		r.reused++
@@ -320,12 +321,12 @@ func (r *verifyRun) verifyOne(i int, id string) {
 }
 
 // verifyReusable 判断上次结论能否直接复用（歌词没改且规则版本一致）。
-func verifyReusable(track model.Track) bool {
+func verifyReusable(track model.Track, logf ...fix.LogFunc) bool {
 	v := track.Verify
 	if v == nil {
 		return false
 	}
-	if !scan.SameSig(v.Sig, fix.FileSig(track.LrcPath)) || v.Rules != scan.RulesVer {
+	if !scan.SameSig(v.Sig, fix.FileSig(track.LrcPath, logf...)) || v.Rules != scan.RulesVer {
 		return false
 	}
 	st := v.Status
@@ -361,7 +362,7 @@ func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track
 	}
 	out := model.TrackFromObj(rec)
 	out.Verify = model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
-		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath))
+		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf))
 	return out
 }
 

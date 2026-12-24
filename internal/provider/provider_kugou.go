@@ -241,11 +241,12 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		diagDetail(cfg, LabelKugou, "歌词响应不是合法 JSON："+err.Error())
-		return "", nil
+		return "", fmt.Errorf("酷狗歌词响应不是合法 JSON：%w", err)
 	}
 	if res.Status != 200 {
-		diagDetail(cfg, LabelKugou, fmt.Sprintf("歌词业务状态 %d（疑似风控或坏响应）", res.Status))
-		return "", nil
+		msg := fmt.Sprintf("歌词业务状态 %d（疑似风控或坏响应）", res.Status)
+		diagDetail(cfg, LabelKugou, msg)
+		return "", fmt.Errorf("酷狗歌词获取失败：%s", msg)
 	}
 	if res.Content == "" {
 		diagDetail(cfg, LabelKugou, "歌词业务状态 200 但 content 为空")

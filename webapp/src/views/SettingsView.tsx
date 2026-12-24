@@ -33,6 +33,8 @@ export default function SettingsView() {
   const viewer = useAuth((s) => s.viewer);
   const authLoaded = useAuth((s) => s.loaded);
   const cfg = useLibrary((s) => s.config);
+  const cfgLoading = useLibrary((s) => s.configLoading);
+  const cfgError = useLibrary((s) => s.configError);
   const [version, setVersion] = useState("");
   const [draft, setDraft] = useState<Draft | null>(cfg ? toDraft(cfg) : null);
   const [dirty, setDirty] = useState<Set<SectionId>>(new Set());
@@ -129,8 +131,23 @@ export default function SettingsView() {
         <header className="pane-head">
           <div>
             <h2>{__t("设置面板")}</h2>
-            <p className="muted">{__t("正在读取配置…")}</p>
+            {cfgError && !draft ? (
+              <p className="error">{__t("读取失败：{error}", { error: cfgError })}</p>
+            ) : (
+              <p className="muted">{__t("正在读取配置…")}</p>
+            )}
           </div>
+          {cfgError && !draft ? (
+            <div className="pane-actions">
+              <button
+                className="btn primary"
+                disabled={cfgLoading}
+                onClick={() => void useLibrary.getState().loadConfig()}
+              >
+                {__t("重试")}
+              </button>
+            </div>
+          ) : null}
         </header>
       </section>
     );

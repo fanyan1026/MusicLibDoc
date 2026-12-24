@@ -53,10 +53,10 @@ func (m *Manager) StartFix(req FixRequest, title string) *Job {
 		FixJobBusy.Store(false)
 		return nil
 	}
-	j := m.NewJob(core.OrDefault(title, "修复歌词"), "fix")
+	j := m.newJobEx(core.OrDefault(title, "修复歌词"), "fix", true, func(j *Job) {
+		j.Request = req.rawRequest()
+	})
 	j.claimScanSlotLease()
-	j.HoldsFixSlot.Store(true)
-	j.Request = req.rawRequest()
 	dryRun := true
 	if req.DryRun != nil {
 		dryRun = *req.DryRun
@@ -178,7 +178,7 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 		if i >= len(r.pendingFresh) {
 			break
 		}
-		if ok := rollbackRenamed(r.pendingBase[i], r.pendingFresh[i]); ok {
+		if ok := rollbackRenamed(r.pendingBase[i], r.pendingFresh[i], r.j.Logf); ok {
 			rolled++
 		} else if r.pendingBase[i].Path != r.pendingFresh[i].Path {
 			notRolled++
@@ -324,7 +324,7 @@ func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, 
 	}
 	name := track.Name
 	label := fix.ActionLabels[a]
-	msg, err := fix.RunActionWithOptions(rec, a, isReq, r.dryRun, r.lyricOpt)
+	msg, err := fix.RunActionWithOptions(rec, a, isReq, r.dryRun, r.lyricOpt, r.j.Logf)
 	if errors.Is(err, fix.ErrNoChange) {
 		// 动作检查后确认本来就是目标状态，没有写入任何东西。
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。

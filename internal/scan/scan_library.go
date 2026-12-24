@@ -489,11 +489,12 @@ type ProgressFunc func(done, total int, p Progress)
 
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
 // 该入口启用扫描断点续扫（仅全库任务，局部 watch 扫描不使用断点）。
-func ScanLibraryDeferred(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true)
+// 可选的 logf 由任务执行器注入，让扫描内告警带上任务 ID；省略时回退包级 Logf。
+func ScanLibraryDeferred(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true, pickScanLogf(logf))
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
-func ScanLibraryInDeferred(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true, false)
+func ScanLibraryInDeferred(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true, false, pickScanLogf(logf))
 }

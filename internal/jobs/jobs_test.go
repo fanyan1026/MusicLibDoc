@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -418,5 +419,41 @@ func TestJobInfoDetailDoesNotBecomeInternalError(t *testing.T) {
 	}
 	if _, exists := last.LogParams["detail_code"]; exists {
 		t.Fatalf("正常 info detail 不应变成内部错误：%#v", last)
+	}
+}
+
+// 任务标题/请求参数必须在 NewJob 暴露前就绪：暴露后再写会与 /api/jobs 的快照
+// 读取形成数据竞争（-race 可复现），快照也可能短暂看到 title_code 有值而
+// title_params 为空。占位任务同样必须在暴露前就不持槽位。
+func TestJobMetadataInitializedBeforeExposure(t *testing.T) {
+	newTestManager(t)
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_, _ = Default.List()
+			}
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		j := newJobC("自动刮削", "auto", "auto_scrape_job", map[string]any{"n": i})
+		snap := j.Snapshot()
+		if snap.TitleCode != "auto_scrape_job" || int(core.NumOr(snap.TitleParams["n"], -1)) != i {
+			t.Fatalf("任务暴露时标题参数必须已就绪：%#v", snap)
+		}
+	}
+	close(stop)
+	wg.Wait()
+
+	blocked := newBlockedFixJobFor(Default)
+	if blocked.HoldsFixSlot.Load() || blocked.HoldsScanSlot.Load() {
+		t.Fatalf("占位任务从构造起就不应持槽位：fix=%v scan=%v",
+			blocked.HoldsFixSlot.Load(), blocked.HoldsScanSlot.Load())
 	}
 }

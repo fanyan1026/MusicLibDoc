@@ -270,7 +270,7 @@ func (r *execRun) checkTarget() bool {
 	// 失败与普通「路径还不存在」都会同时匹配 ENOTDIR / fs.ErrNotExist，不能直接
 	// 按错误类型区分，要向上找最近存在的祖先确认是否被普通文件挡路。
 	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, fs.ErrNotExist) {
-		if pathBlockedByFile(r.it.Dst) {
+		if PathBlockedByFile(r.it.Dst) {
 			return r.fail("organize_mkdir_failed", "创建目标目录失败：目标目录位置已有同名文件占住，未落位", model.NoteParams{"detail": "目标目录位置已有同名文件占住", "dir": r.it.DstDir})
 		}
 		return true
@@ -281,10 +281,11 @@ func (r *execRun) checkTarget() bool {
 	return r.fail("organize_target_stat_failed", "无法确认目标文件是否存在，未落位："+detail, model.NoteParams{"detail": detail})
 }
 
-// pathBlockedByFile 判断目标路径的某个已存在祖先是不是普通文件（或其它
+// PathBlockedByFile 判断目标路径的某个已存在祖先是不是普通文件（或其它
 // 非目录节点），导致其下子路径必然无法创建。用于区分「目录还没建」与
-// 「父路径被同名文件占住」。
-func pathBlockedByFile(path string) bool {
+// 「父路径被同名文件占住」；Windows 上被文件挡路时 stat 返回 ErrNotExist，
+// 单看错误类型区分不出来，规划与改路径都要复用这层判断。
+func PathBlockedByFile(path string) bool {
 	dir := filepath.Dir(path)
 	for {
 		fi, err := os.Stat(dir)

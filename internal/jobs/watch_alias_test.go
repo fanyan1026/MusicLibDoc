@@ -42,7 +42,7 @@ func TestRecordIntakeOnScanSkipsAliasCarried(t *testing.T) {
 		"moved": map[string]any{"id": "moved", "path": moved},
 		"fresh": map[string]any{"id": "fresh", "path": fresh},
 	}
-	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), map[string]string{"moved": "old-id"})
+	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), map[string]string{"moved": "old-id"}, Logf)
 
 	led, err := intake.Default()
 	if err != nil {
@@ -71,7 +71,7 @@ func TestRecordIntakeOnScanIgnoresInactiveLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmap := map[string]any{"fresh": map[string]any{"id": "fresh", "path": path}}
-	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), nil)
+	recordIntakeOnScan(nil, tracksFromObjIndex(tmap), nil, Logf)
 	got := led.List(0, intake.SourceManual, intake.StatusScanned)
 	if len(got) != 1 || got[0].Dst != path {
 		t.Fatalf("失效旧记录不应挡住新曲目登记：%+v", got)

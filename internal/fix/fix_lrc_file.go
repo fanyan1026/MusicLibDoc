@@ -15,7 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActAdoptLrc(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, error) {
 	guess := core.Str(scan.GetExtra(issue)["guess_lrc"])
 	// 扫描把孤立歌词存进 db["orphans"]，从不写成曲目 issue，所以这里必须自己
 	// 找回候选，否则「配对歌词」这个动作会一直失败。
@@ -55,7 +55,7 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if err := removeOrphanLrc(guess); err != nil {
-		store.Logf("WARN", "清理孤立歌词记录失败（文件已配对："+filepath.Base(dest)+"）："+err.Error())
+		pickLogf(logf)("WARN", "清理孤立歌词记录失败（文件已配对："+filepath.Base(dest)+"）："+err.Error())
 	}
 	track["lrc_path"] = dest
 	track["lrc_name"] = filepath.Base(dest)
@@ -212,8 +212,8 @@ func ActAdoptNamedLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	if target == "" {
 		return "", errors.New("没有找到可改用的规范歌词")
 	}
-	if _, err := os.Stat(target); err != nil {
-		return "", errors.New("规范歌词已不存在：" + filepath.Base(target))
+	if err := adoptableLrcError(target, core.Str(track["id"]), "规范歌词已不存在："); err != nil {
+		return "", err
 	}
 	if err := requireMusicPath(target); err != nil {
 		return "", err
@@ -240,7 +240,7 @@ func lrcMetaValue(track Obj, rawKey, fallbackKey string) string {
 	}
 	return strings.TrimSpace(core.Str(track[fallbackKey]))
 }
-func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActFixLrcMeta(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, error) {
 	p := core.Str(track["lrc_path"])
 	// lrc_path 可能被历史数据写坏；改写前必须确认目标仍在音乐目录内，
 	// 否则这里会去改写音乐目录外的任意文本文件（同类动作与终处理已有此校验）。
@@ -308,7 +308,7 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool) (string, error) {
 	if dryRun {
 		return fmt.Sprintf("预检：将同步 LRC 抬头：ti=%s ar=%s al=%s（未写入）", final["ti"], final["ar"], final["al"]), nil
 	}
-	if err := WriteTextLocked(p, out); err != nil {
+	if err := WriteTextLocked(p, out, logf...); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("已同步 LRC 抬头：ti=%s ar=%s al=%s", final["ti"], final["ar"], final["al"]), nil

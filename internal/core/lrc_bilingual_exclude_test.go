@@ -66,3 +66,39 @@ func TestTrilingualGroupSkipsMerge(t *testing.T) {
 		t.Fatalf("跳过时原内容不能丢：%q", out)
 	}
 }
+
+// 制作行识别不能再用子串匹配：正常歌词里出现 chorus/lead/bass/和声 等词
+// 或破折号时仍必须是正文，而真正的行首「角色词 + 冒号/分隔符」或「角色词 + by/at」
+// 仍要识别为制作行。
+func TestCreditLineRecognitionDoesNotSwallowLyrics(t *testing.T) {
+	lyrics := []string{
+		"I hear the chorus - right now",
+		"Sing the chorus",
+		"Follow the lead",
+		"You mixed it up",
+		"Turn up the bass - yeah",
+		"我们的和声——在风里",
+	}
+	for _, line := range lyrics {
+		if IsCreditLine(line) {
+			t.Fatalf("正常歌词不应判为制作行：%q", line)
+		}
+	}
+	credits := []string{
+		"作词：张三", "作曲 : 李四", "和声：王五",
+		"Composer: Alice", "Lyrics: Bob", "Producer - Carol",
+		"Lead Vocals: Dave", "Lead Vocals - Dave", "Recorded By: Eve",
+		"Produced by Frank", "Mixed by Grace", "Mastered at Studio X",
+		"Strings Arranged by Hank",
+	}
+	for _, line := range credits {
+		if !IsCreditLine(line) {
+			t.Fatalf("制作行应被识别：%q", line)
+		}
+	}
+	// 整首都是上述正常歌词时，保存校验必须认为有有效正文，而不是拒绝写入。
+	text := "[00:01.00]Sing the chorus\n[00:02.00]Follow the lead\n[00:03.00]Turn up the bass - yeah\n"
+	if !HasEffectiveLyricText(text) {
+		t.Fatal("由正常短句组成的歌词应算有效正文")
+	}
+}

@@ -7,6 +7,7 @@ package httpapi
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -128,5 +129,38 @@ func TestPickLyricCandidateUsesProvidedText(t *testing.T) {
 	})
 	if !ok || hit == nil || hit.Source != "netease" || hit.ID != "n1" || hit.Text != text {
 		t.Fatalf("应直接采用前端带回的候选正文：%#v, ok=%v", hit, ok)
+	}
+}
+
+// 占位歌词写不进去（目录被同名文件/目录占住）时，「使用这份歌词」不能按
+// 「已按纯音乐处理」收尾：任务状态要是 error、阶段码 inst_write_failed，
+// 曲库记录保持原样（lrc_trans 不清、不标记纯音乐）。
+func TestApplyNoTimelineLyricWriteFailureFailsJob(t *testing.T) {
+	rec, _, cfg := lyricSaveFixture(t, "lyrinstfail", true)
+	tid := core.Str(rec["id"])
+	audio := core.Str(rec["path"])
+	// 目标占位歌词路径被同名目录占住，写盘必然失败。
+	if err := os.Mkdir(strings.TrimSuffix(audio, filepath.Ext(audio))+".lrc", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	j := jobs.Default.NewJob("写入歌词", "save")
+	j.SetTotal(1)
+	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, lyricRuntimeConfig(cfg))
+
+	if j.GetStatus() != "error" {
+		t.Fatalf("占位歌词写入失败时任务应以 error 结束，实际 %q", j.GetStatus())
+	}
+	if j.MessageCode != "inst_write_failed" {
+		t.Fatalf("阶段码应为 inst_write_failed，实际 %q（%s）", j.MessageCode, j.Message)
+	}
+	got := httpTestTrackObj(tid)
+	if v, ok := got["lrc_trans"].(bool); !ok || !v {
+		t.Fatalf("失败时不该清除 lrc_trans：%v", got["lrc_trans"])
+	}
+	if manual := fix.ManualOf(got); manual["instrumental"] == true {
+		t.Fatalf("失败时不该落库纯音乐标记：%v", manual)
+	}
+	if p := core.Str(got["lrc_path"]); p != "" {
+		t.Fatalf("失败时不该写入 lrc_path：%q", p)
 	}
 }

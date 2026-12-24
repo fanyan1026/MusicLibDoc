@@ -93,7 +93,7 @@ func TestAutoIngestSkipsRevertedFile(t *testing.T) {
 	if err := os.Chtimes(src, old, old); err != nil {
 		t.Fatal(err)
 	}
-	reverted := map[string]int64{filepath.Clean(src): time.Now().Unix()}
+	reverted := map[string]int64{intake.SourceKey(src): time.Now().Unix()}
 	if !autoIngestWasReverted(src, reverted) {
 		t.Fatal("撤销后未变化的文件必须跳过，否则用户撤销会被自动重新入库")
 	}
@@ -145,7 +145,7 @@ func TestAutoIngestAcceptBranches(t *testing.T) {
 	}
 	item := organize.Item{Src: src, Dst: filepath.Join(dir, "lib", "accept.flac")}
 
-	reverted := &autoIngestRun{reverted: map[string]int64{filepath.Clean(src): time.Now().Unix()}}
+	reverted := &autoIngestRun{reverted: map[string]int64{intake.SourceKey(src): time.Now().Unix()}}
 	if reverted.accept(item) || reverted.skipped != 1 {
 		t.Fatalf("撤销过的条目应计入跳过：skipped=%d", reverted.skipped)
 	}
@@ -503,17 +503,17 @@ func TestAutoIngestRevertedAndSupersededAreSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	reverted := autoIngestReverted(led)
-	if len(reverted) != 1 || reverted[filepath.Clean(userReverted)] != 150 {
+	if len(reverted) != 1 || reverted[intake.SourceKey(userReverted)] != 150 {
 		t.Fatalf("撤销集合只能包含用户撤销记录：%v", reverted)
 	}
 	superseded := autoIngestSuperseded(led)
-	if len(superseded) != 1 || superseded[filepath.Clean(supersededSrc)] != 250 {
+	if len(superseded) != 1 || superseded[intake.SourceKey(supersededSrc)] != 250 {
 		t.Fatalf("作废集合只能包含被覆盖作废记录：%v", superseded)
 	}
 	handled := autoIngestHandled(led)
 	if len(handled) != 2 ||
-		handled[filepath.Clean(placedSrc)] != 300 ||
-		handled[filepath.Clean(scannedSrc)] != 350 {
+		handled[intake.SourceKey(placedSrc)] != 300 ||
+		handled[intake.SourceKey(scannedSrc)] != 350 {
 		t.Fatalf("已入库集合只应包含 placed/scanned 源：%v", handled)
 	}
 }
@@ -576,7 +576,7 @@ func TestAutoIngestOverwriteSupersededSourceNotReplayed(t *testing.T) {
 		Src: srcOld, DstDir: dstDir, Dst: dst, DstName: "same.wav",
 		Conflict: "exists", Verdict: "replace",
 	}
-	if _, ok := next.superseded[filepath.Clean(srcOld)]; !ok {
+	if _, ok := next.superseded[intake.SourceKey(srcOld)]; !ok {
 		t.Fatalf("作废旧源应进入抑制集合：%v", next.superseded)
 	}
 	if next.accept(oldItem) || next.skipped != 1 {
@@ -620,7 +620,7 @@ func TestAutoIngestUnchangedPlacedSourceNotReplayed(t *testing.T) {
 	replayed.Conflict = "exists"
 	replayed.Verdict = "replace"
 	handled := autoIngestHandled(led)
-	if at, ok := handled[filepath.Clean(src)]; !ok || at == 0 {
+	if at, ok := handled[intake.SourceKey(src)]; !ok || at == 0 {
 		t.Fatalf("首轮 placed 源应进入已入库集合：%v", handled)
 	}
 	next := &autoIngestRun{
@@ -663,7 +663,7 @@ func TestAutoIngestFiltersHandledSourcesBeforeLimit(t *testing.T) {
 		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		handled[filepath.Clean(p)] = future
+		handled[intake.SourceKey(p)] = future
 	}
 	fresh := filepath.Join(inbox, "z-fresh.mp3")
 	if err := os.WriteFile(fresh, []byte("x"), 0o644); err != nil {

@@ -394,3 +394,29 @@ func TestUpdateM4ATagsConvertsGIFAndWebPToJPEG(t *testing.T) {
 		})
 	}
 }
+
+// 源文件含多个 ©lyr item 时，写入新歌词只能保留一个，不能逐个替换成重复歌词。
+func TestUpdateM4ADeduplicatesLyricItems(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "dup-lyric.m4a")
+	ilst := m4aBox("ilst",
+		m4aTextItem("\xa9nam", "歌名"),
+		m4aTextItem("\xa9lyr", "旧歌词一"),
+		m4aTextItem("\xa9lyr", "旧歌词二"),
+	)
+	meta := m4aBox("meta", []byte{0, 0, 0, 0}, m4aBox("hdlr"), ilst)
+	moov := m4aBox("moov", m4aBox("udta", meta))
+	if err := os.WriteFile(p, moov, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lyrics := "新歌词"
+	if err := media.UpdateM4ATags(p, map[string]string{}, &lyrics, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	info, err := media.ReadM4A(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Lyrics) != 1 || info.Lyrics[0].Text != lyrics {
+		t.Fatalf("应只保留一条新歌词，实际 %+v", info.Lyrics)
+	}
+}

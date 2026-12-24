@@ -193,7 +193,9 @@ func TitleSim(a, b string) float64 {
 	return coreS*0.6 + restS*0.4
 }
 
-var artistSplitRe = regexp.MustCompile(`(?i)[&/,、;]|feat\.?`)
+// feat/ft 必须处于词边界（前面是空白或行首、后面是点/空白/行尾），
+// 不能裸子串匹配：否则 Feather / Feature / Defeat 会被切成 her / ure / De。
+var artistSplitRe = regexp.MustCompile(`(?i)[&/,、;]|(?:^|\s+)(?:feat|ft)(?:\.\s*|\s+|$)`)
 
 // splitArtists 等价 providers._split_artists。
 func splitArtists(s string) []string {

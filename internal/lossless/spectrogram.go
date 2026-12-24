@@ -148,7 +148,7 @@ func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcm16, err
 		"-ar", strconv.Itoa(rate),
 		"-c:a", "pcm_s16le", "-f", "s16le", "pipe:1",
 	)
-	if err != nil && len(out) == 0 {
+	if err != nil {
 		return pcm16{}, fmt.Errorf("解码失败：%w", err)
 	}
 	if len(out) < 4 {

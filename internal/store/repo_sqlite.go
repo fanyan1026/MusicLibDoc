@@ -196,14 +196,14 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 	if err := r.saveAll(db); err != nil {
 		_ = r.Close()
 		r.ready.Store(false)
-		_ = os.Remove(r.path)
+		r.removeFailedMigrationFiles()
 		return nil, fmt.Errorf("%w: 迁移写入失败: %v", ErrRepoReadFail, err)
 	}
 	// 条数对不上说明迁移中途丢了数据，宁可退回 JSON 也不接受半份库。
 	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
 		_ = r.Close()
 		r.ready.Store(false)
-		_ = os.Remove(r.path)
+		r.removeFailedMigrationFiles()
 		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
 	}
 	bak := fmt.Sprintf("%s.migrated-%d", r.jsonPath, time.Now().Unix())
@@ -408,6 +408,14 @@ func sqliteIsCorrupt(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "file is not a database") ||
 		strings.Contains(msg, "database disk image is malformed")
+}
+
+// removeFailedMigrationFiles 清掉迁移失败时写了一半的库文件与 WAL 附属文件，
+// 避免残留 -wal 在下次启动时被重放到新库。
+func (r *sqliteRepo) removeFailedMigrationFiles() {
+	_ = os.Remove(r.path)
+	_ = os.Remove(r.path + "-wal")
+	_ = os.Remove(r.path + "-shm")
 }
 
 func (r *sqliteRepo) BackupCorrupt() (string, error) {

@@ -201,3 +201,37 @@ func TestPostJSONErrorPaths(t *testing.T) {
 		t.Fatalf("取消必须返回 context.Canceled，实际 %v", err)
 	}
 }
+
+// smartbox 的曲目/专辑列表要先过滤空 id 与重复项，再按 limit 截断；
+// 否则前几条无效时最终返回条数不足，后面的有效候选被截掉。
+func TestQqSmartboxLimitCountsFilteredItems(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{
+			"song":{"itemlist":[
+				{"mid":"","name":"空id","singer":"甲"},
+				{"mid":"dup","id":"1","name":"重复","singer":"乙"},
+				{"mid":"dup","id":"1","name":"重复","singer":"乙"},
+				{"mid":"ok1","id":"2","name":"有效一","singer":"丙"},
+				{"mid":"ok2","id":"3","name":"有效二","singer":"丁"}
+			]},
+			"album":{"itemlist":[
+				{"mid":"","id":"","name":"空专辑","singer":"甲"},
+				{"mid":"adup","id":"10","name":"重复专辑","singer":"乙"},
+				{"mid":"adup","id":"10","name":"重复专辑","singer":"乙"},
+				{"mid":"aok1","id":"11","name":"有效专辑一","singer":"丙"},
+				{"mid":"aok2","id":"12","name":"有效专辑二","singer":"丁"}
+			]}
+		}}`))
+	}))
+	defer srv.Close()
+	withQQEndpoints(t, srv.URL)
+
+	items := QqSmartboxItems(Obj{}, "某歌", 2)
+	if len(items) != 2 || items[0].ID != "dup" || items[1].ID != "ok1" {
+		t.Fatalf("曲目列表应先过滤再截断，实际 %+v", items)
+	}
+	albums := qqSmartboxAlbums(Obj{}, "某专辑", 2, map[string]bool{})
+	if len(albums) != 2 || albums[0].ID != "adup" || albums[1].ID != "aok1" {
+		t.Fatalf("专辑列表应先过滤再截断，实际 %+v", albums)
+	}
+}

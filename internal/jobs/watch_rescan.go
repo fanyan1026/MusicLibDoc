@@ -119,7 +119,10 @@ func trackRef(tracks map[string]model.Track, id string) *model.Track {
 	return &t
 }
 
-func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]string) {
+func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]string, logf func(level, msg string)) {
+	if logf == nil {
+		logf = Logf
+	}
 	led, err := intake.Default()
 	if err != nil {
 		return
@@ -146,12 +149,15 @@ func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]strin
 		})
 	}
 	if _, err := led.AddMany(pending); err != nil {
-		Logf("WARN", "Failed to record scanned tracks in the intake ledger: "+err.Error())
+		logf("WARN", "Failed to record scanned tracks in the intake ledger: "+err.Error())
 	}
-	advancePlacedIntake(led, next)
+	advancePlacedIntake(led, next, logf)
 }
 
-func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
+func advancePlacedIntake(led *intake.Ledger, tmap []model.Track, logf func(level, msg string)) {
+	if logf == nil {
+		logf = Logf
+	}
 	if len(tmap) == 0 {
 		return
 	}
@@ -172,7 +178,7 @@ func advancePlacedIntake(led *intake.Ledger, tmap []model.Track) {
 	}
 	if _, serr := led.UpdateCheckedManyParts(ids, intake.StatusPlaced, intake.StatusScanned, "已入库",
 		[]intake.NotePart{{Text: "已入库", Code: "intake_note_checked"}}); serr != nil {
-		Logf("WARN", "Failed to advance the intake ledger after scan: "+serr.Error())
+		logf("WARN", "Failed to advance the intake ledger after scan: "+serr.Error())
 	}
 }
 

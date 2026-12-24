@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
@@ -51,7 +52,9 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 409, "lossless_busy", "已有无损检测、扫描或写入任务在运行，等它结束再试", nil)
 		return
 	}
-	auditDetail(r, "启动真假无损检测", "lossless_start", j.ID, j.Title)
+	// 动作码与统一审计登记表共用同一项，避免同一次操作出现两个码。
+	a := auditmeta.ForPath("/api/lossless")
+	auditDetail(r, a.Label, a.Code, j.ID, j.Title)
 	WriteJSON(w, 200, j.Snapshot())
 }
 

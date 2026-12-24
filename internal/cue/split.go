@@ -247,6 +247,11 @@ func (r *splitRun) splitGroup(baseDir string, g Group) error {
 	if audio == "" {
 		return fmt.Errorf("找不到 cue 里写的音频文件：%s", g.File)
 	}
+	// 输出目标就是输入整轨本身时必须整组拒绝：续切/覆盖会先把同名目标备份再删除，
+	// 撞上整轨时原文件被某一轨替换，后续轨道还会从错误音源继续切。
+	if err := r.checkOutputsNotSource(g, audio); err != nil {
+		return err
+	}
 	// opt.Total 只对单 FILE 有意义；多 FILE 的每段时长必须各探各的。
 	total := 0.0
 	if len(r.groups) == 1 {
@@ -268,6 +273,31 @@ func (r *splitRun) splitGroup(baseDir string, g Group) error {
 		}
 	}
 	return nil
+}
+
+// checkOutputsNotSource 在动 ffmpeg 之前拒绝「某轨输出目标就是该组输入整轨」。
+func (r *splitRun) checkOutputsNotSource(g Group, audio string) error {
+	for i := g.Start; i < g.Start+g.Count && i < len(r.sh.Tracks); i++ {
+		if r.sh.Tracks[i].Start < 0 {
+			continue
+		}
+		name := OutputName(r.sh.Tracks[i])
+		if sameFilePath(filepath.Join(r.outDir, name), audio) {
+			return core.NewAppError("cue_target_is_source",
+				fmt.Sprintf("第 %d 轨的输出目标与输入整轨是同一个文件（%s），已整批拒绝；请更换输出目录或调整文件名",
+					r.sh.Tracks[i].No, name),
+				model.NoteParams{"track": r.sh.Tracks[i].No, "file": name})
+		}
+	}
+	return nil
+}
+
+// sameFilePath 判断两个路径是否指向同一个已存在的文件（按文件身份，兼容软链与
+// Windows 大小写别名）。任一方不存在都视为不同，不会把尚未创建的目标误判成源。
+func sameFilePath(a, b string) bool {
+	fa, ea := os.Stat(a)
+	fb, eb := os.Stat(b)
+	return ea == nil && eb == nil && os.SameFile(fa, fb)
 }
 
 func (r *splitRun) splitTrack(g Group, i int, audio string, total float64, cover string) error {
@@ -359,6 +389,14 @@ func (r *splitRun) render(tmp string, t Track, dur float64, audio, cover string)
 // commit 把半成品改名成正式文件；覆盖/续切冲突时先把旧文件改名备份，失败可回退。
 // 提交成功后写入完成标记，供下次续切判断同名输出是否可信。
 func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
+	// 兜底防线：目标就是当前输入整轨时，覆盖/续切会把整轨备份后删掉，再拿它当
+	// 后续轨道的源。正常在 splitGroup 已整组拒绝，这里防止绕过预检的调用方。
+	if sameFilePath(dst, audio) {
+		_ = os.Remove(tmp)
+		return core.NewAppError("cue_target_is_source",
+			fmt.Sprintf("第 %d 轨的输出目标与输入整轨是同一个文件（%s），已拒绝覆盖", t.No, filepath.Base(dst)),
+			model.NoteParams{"track": t.No, "file": filepath.Base(dst)})
+	}
 	// 同名目标是目录（用户手工建了 01 - 歌名.flac/ 这类目录）：绝不能把目录
 	// rename 成备份再删掉，直接拒绝该轨，避免非空目录残留在隐藏备份名下。
 	if df, derr := os.Stat(dst); derr == nil && df.IsDir() {

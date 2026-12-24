@@ -12,6 +12,8 @@ type LibraryState = {
   artists: Library["artists"];
   stats: Stats;
   config: Config | null;
+  configLoading: boolean;
+  configError: string | null;
   loaded: boolean;
   loading: boolean;
   error: string | null;
@@ -32,6 +34,8 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
   artists: [],
   stats: {},
   config: null,
+  configLoading: false,
+  configError: null,
   loaded: false,
   loading: false,
   error: null,
@@ -53,8 +57,17 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
   },
 
   loadConfig: async () => {
-    const cfg = await get<Config>("/api/config");
-    set({ config: cfg });
+    // 失败不能只吞掉：设置页靠 config 初始化草稿，失败一次就会永远停在
+    // 「正在读取配置…」。记录失败原因，由设置页展示并允许手动重试。
+    set({ configLoading: true, configError: null });
+    try {
+      const cfg = await get<Config>("/api/config");
+      set({ config: cfg });
+    } catch (e) {
+      set({ configError: (e as Error).message });
+    } finally {
+      set({ configLoading: false });
+    }
   },
 
   refresh: async () => {

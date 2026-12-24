@@ -21,8 +21,8 @@ func FlushEmbeddedCovers() (failed int, failedPaths map[string]bool) {
 
 // ScanLibrary 保持「返回前已 flush 内嵌封面」的同步约定，供集成测试断言扫描
 // 完就能读到封面文件。生产扫描走 ScanLibraryDeferred，flush 延后到写锁外。
-func ScanLibrary(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false, false)
+func ScanLibrary(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
+	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, false, false, pickScanLogf(logf))
 }
 
 // IsVariousArtist 识别「群星 / Various Artists」这类合辑占位歌手。

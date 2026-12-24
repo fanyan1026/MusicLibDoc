@@ -148,7 +148,7 @@ func mathMin(a, b float64) float64 {
 }
 
 // finalizeLocalLyric 对已有 .lrc 做同一套终处理，只在内容确实变化时写盘。
-func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bool) (bool, error) {
+func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bool, logf ...fix.LogFunc) (bool, error) {
 	p := track.LrcPath
 	if p == "" {
 		return false, nil
@@ -170,7 +170,7 @@ func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bo
 	if dryRun {
 		return true, nil
 	}
-	if err := fix.WriteTextLocked(p, out); err != nil {
+	if err := fix.WriteTextLocked(p, out, logf...); err != nil {
 		return false, err
 	}
 	return true, nil

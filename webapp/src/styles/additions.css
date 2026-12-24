@@ -698,3 +698,7 @@
   .stat-bar-pct { display: none; }
   .stat-panel-wide { grid-column: auto; }
 }
+
+/* hidden 属性必须压过组件样式：窄屏 `.pane-actions .btn { display: flex }` 的特异性高于
+   UA 的 [hidden]，曾把只读访客本应隐藏的保存/操作按钮重新显示出来并可点。 */
+[hidden] { display: none !important; }

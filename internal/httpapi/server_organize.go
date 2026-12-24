@@ -78,15 +78,13 @@ type organizeTagsBatchResponse struct {
 
 // handleOrganizePreview 只算路径，不碰磁盘。
 func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
-	var body RequestBody
+	// 预览是纯只读查询，只接受 GET/HEAD；以前允许任意方法读 body 规划，
+	// 写方法会被统一审计记成写操作，也放大了不需要的磁盘遍历入口。
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		b, ok := ReadBodyOrReject(w, r)
-		if !ok {
-			return
-		}
-		body = b
+		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
+		return
 	}
-	cfg := organizeCfg(body)
+	cfg := organizeCfg(nil)
 	orgCfg := organize.ConfigFrom(cfg)
 	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
 	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。

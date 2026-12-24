@@ -71,8 +71,8 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}
-	moved, kept, shared := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)
-	note, parts := intakeRevertNotes(e.Src, moved, kept, shared)
+	moved, kept, shared, leftover := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)
+	note, parts := intakeRevertNotes(e.Src, moved, kept, shared, leftover)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_ledger_failed",
@@ -280,11 +280,12 @@ func intakeMoveRoots() (string, []string, *IntakeError) {
 
 // intakeMoveDstStatError 区分目标已存在、父路径被普通文件占住和无法确认三种情况：
 // ENOTDIR 要给出可操作提示，不能笼统报 500，也不能当目标不存在继续搬。
-func intakeMoveDstStatError(serr error) *IntakeError {
+// Windows 上祖先被普通文件占住时 stat 返回 ErrNotExist，同样要向上查祖先确认。
+func intakeMoveDstStatError(serr error, dst string) *IntakeError {
 	if serr == nil {
 		return &IntakeError{Status: 409, Code: "intake_target_exists", Msg: "新位置已经有同名文件，这里绝不覆盖；换个目录名再试"}
 	}
-	if errors.Is(serr, syscall.ENOTDIR) {
+	if errors.Is(serr, syscall.ENOTDIR) || (errors.Is(serr, os.ErrNotExist) && organize.PathBlockedByFile(dst)) {
 		return &IntakeError{Status: 409, Code: "intake_target_parent_not_dir", Msg: "目标目录位置已有同名文件占住，无法在新位置建目录"}
 	}
 	if errors.Is(serr, os.ErrNotExist) {
@@ -309,7 +310,7 @@ func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 		return "", &IntakeError{Status: 400, Code: "intake_ext_mismatch", Msg: "扩展名必须和原文件一致"}
 	}
 	_, serr := os.Stat(dst)
-	if fail := intakeMoveDstStatError(serr); fail != nil {
+	if fail := intakeMoveDstStatError(serr, dst); fail != nil {
 		return "", fail
 	}
 	if fi, serr := os.Stat(e.Dst); serr != nil || fi.IsDir() {
@@ -318,7 +319,7 @@ func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 	return dst, nil
 }
 
-func intakeRevertNotes(src string, moved, kept, shared []string) (string, []intake.NotePart) {
+func intakeRevertNotes(src string, moved, kept, shared, leftover []string) (string, []intake.NotePart) {
 	note := "已撤销，文件退回 " + filepath.Base(src)
 	parts := []intake.NotePart{{Text: note, Code: "intake_undo_returned", Params: model.NoteParams{"name": filepath.Base(src)}}}
 	if len(moved) > 0 {
@@ -327,9 +328,14 @@ func intakeRevertNotes(src string, moved, kept, shared []string) (string, []inta
 		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: model.NoteParams{"n": len(moved)}})
 	}
 	if len(kept) > 0 {
-		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件）"
+		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件或移动失败）"
 		note += "；" + t
 		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: model.NoteParams{"n": len(kept)}})
+	}
+	if len(leftover) > 0 {
+		t := "已复制回原目录但库里源文件未能删除 " + strconv.Itoa(len(leftover)) + " 个（请手动清理）"
+		note += "；" + t
+		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_leftover", Params: model.NoteParams{"n": len(leftover)}})
 	}
 	if len(shared) > 0 {
 		t := "专辑共用封面保留在库里 " + strconv.Itoa(len(shared)) + " 个"

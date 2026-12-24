@@ -319,7 +319,9 @@ func auditDetail(r *http.Request, action, code, target, detail string) {
 
 // 这些接口在业务成功后自己写带目标的明细，避免同时留下一条笼统的重复记录。
 var auditDetailPaths = map[string]bool{
-	"/api/job/retry": true,
+	"/api/job/retry":  true,
+	"/api/job/resume": true,
+	"/api/lossless":   true,
 }
 
 // auditWriteMethod 判断是否应按写操作记审计。除了幂等读方法，PUT/DELETE/PATCH

@@ -70,15 +70,23 @@ func newJobC(title, kind, code string, params model.NoteParams) *Job {
 }
 
 func (m *Manager) newJobC(title, kind, code string, params model.NoteParams) *Job {
-	j := m.NewJob(title, kind)
-	j.TitleCode = code
-	j.TitleParams = core.CloneObj(params)
-	return j
+	return m.newJobEx(title, kind, true, func(j *Job) {
+		j.TitleCode = code
+		j.TitleParams = core.CloneObj(params)
+	})
 }
 
 // NewJob 是包级兼容入口；任务归属由调用方的 Manager 决定。
 
 func (m *Manager) NewJob(title, kind string) *Job {
+	return m.newJobEx(title, kind, true, nil)
+}
+
+// newJobEx 构造任务，并在挂入 Jobs/Order（对 /api/jobs 快照与取消接口可见）
+// 之前完成槽位标记和标题/请求参数初始化。任务一暴露就可能被并发读取或取消：
+// 暴露后再写字段会与 snapshot 的加锁读取形成数据竞争，也会让不持有槽位的
+// 占位任务在暴露窗口内被取消时误清别的任务槽位。
+func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job)) *Job {
 	// 任务 ID 不作为安全凭证，但避免用可预测的 math/rand：
 	// 纳秒时间戳 + crypto/rand 随机后缀，足够防碰撞。
 	ctx, stop := context.WithCancel(context.Background())
@@ -98,28 +106,33 @@ func (m *Manager) NewJob(title, kind string) *Job {
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
-	switch kind {
-	case "scan", "organize":
-		j.HoldsScanSlot.Store(true)
-	case "auto":
-		j.HoldsAutoSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
-	case "download":
-		j.HoldsDownloadSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
-	case "fix":
-		j.HoldsFixSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
-	case "cue", "cue_tag":
-		j.HoldsCueSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
-	case "region":
-		j.HoldsRegionSlot.Store(true)
-	case "lossless":
-		// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
-		// 两边同时写会把刚写进去的判定字段冲掉。
-		j.HoldsLosslessSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+	if holdsSlots {
+		switch kind {
+		case "scan", "organize", "watchscan":
+			j.HoldsScanSlot.Store(true)
+		case "auto":
+			j.HoldsAutoSlot.Store(true)
+			j.HoldsScanSlot.Store(true)
+		case "download":
+			j.HoldsDownloadSlot.Store(true)
+			j.HoldsScanSlot.Store(true)
+		case "fix":
+			j.HoldsFixSlot.Store(true)
+			j.HoldsScanSlot.Store(true)
+		case "cue", "cue_tag":
+			j.HoldsCueSlot.Store(true)
+			j.HoldsScanSlot.Store(true)
+		case "region":
+			j.HoldsRegionSlot.Store(true)
+		case "lossless":
+			// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
+			// 两边同时写会把刚写进去的判定字段冲掉。
+			j.HoldsLosslessSlot.Store(true)
+			j.HoldsScanSlot.Store(true)
+		}
+	}
+	if init != nil {
+		init(j)
 	}
 	m.mu.Lock()
 	m.Jobs[id] = j

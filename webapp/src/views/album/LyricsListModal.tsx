@@ -1,5 +1,5 @@
 /** 目录视图「下载歌词」：按所选曲目所属专辑逐张检索，列出本地/平台行数并可展开歌词，勾选后写盘。 */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { post, waitJob } from "../../api/client";
 import { Badge, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
@@ -23,11 +23,9 @@ export function LyricsListModal({
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState("");
   const [openText, setOpenText] = useState<Record<string, boolean>>({});
-  const startedRef = useRef(false);
 
   useEffect(() => {
-    if (startedRef.current) return;
-    startedRef.current = true;
+    const ac = new AbortController();
     let live = true;
     (async () => {
       const ids = new Set(tracks.map((t) => t.id));
@@ -37,47 +35,69 @@ export function LyricsListModal({
         setLoading(false);
         return;
       }
-      try {
-        const jobs = await Promise.all(
-          albumIds.map(async (aid) => {
+      type Outcome = { job: Job | null; err: string };
+      const outcomes: Outcome[] = albumIds.map(() => ({ job: null, err: "" }));
+      // 后端预览任务共用队列（上限 8）：一次全并发会把排在后面的专辑顶成 429，
+      // 并让 Promise.all 整体失败丢掉已完成的结果。限制 4 路并发，单张失败只记该专辑。
+      let cursor = 0;
+      const worker = async () => {
+        for (;;) {
+          if (ac.signal.aborted) return;
+          const i = cursor++;
+          if (i >= albumIds.length) return;
+          const aid = albumIds[i];
+          try {
             const j = await post<Job>("/api/album/download/preview", { album_id: aid });
-            return waitJob(j.id, 120000);
-          }),
-        );
-        if (!live) return;
-        const merged: PVItem[] = [];
-        const errs: string[] = [];
-        jobs.forEach((j, i) => {
-          if (!j) {
-            errs.push(`专辑 ${albumIds[i]} 检索超时`);
-            return;
+            outcomes[i] = { job: await waitJob(j.id, 120000, ac.signal), err: "" };
+          } catch (e) {
+            outcomes[i] = { job: null, err: (e as Error).message };
           }
-          const sum = (j.summary || {}) as Row;
-          if (j.status === "failed" || j.status === "error") {
-            errs.push(s(sum.message) || j.message || `专辑 ${albumIds[i]} 检索失败`);
-            return;
-          }
-          const rows = pickList(sum, ["items", "rows"]) as unknown as PVItem[];
-          if (sum.matched !== true) {
-            errs.push(s(sum.message) || "所选曲目的专辑还没有匹配平台专辑，先回专辑页点「匹配专辑」");
-          }
-          rows.forEach((it) => {
-            if (ids.has(it.id)) merged.push(it);
-          });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, albumIds.length) }, () => worker()));
+      if (!live) return;
+      const merged: PVItem[] = [];
+      const errs: string[] = [];
+      outcomes.forEach((o, i) => {
+        const j = o.job;
+        if (o.err) {
+          errs.push(`专辑 ${albumIds[i]}：${o.err}`);
+          return;
+        }
+        if (!j) {
+          errs.push(`专辑 ${albumIds[i]} 检索超时`);
+          return;
+        }
+        const sum = (j.summary || {}) as Row;
+        if (j.status === "failed" || j.status === "error") {
+          errs.push(s(sum.message) || j.message || `专辑 ${albumIds[i]} 检索失败`);
+          return;
+        }
+        const rows = pickList(sum, ["items", "rows"]) as unknown as PVItem[];
+        if (sum.matched !== true) {
+          errs.push(s(sum.message) || "所选曲目的专辑还没有匹配平台专辑，先回专辑页点「匹配专辑」");
+        }
+        rows.forEach((it) => {
+          if (ids.has(it.id)) merged.push(it);
         });
-        setItems(merged);
-        setError(errs.join("；"));
-        setSel(new Set(merged.filter((it) => it.action === "download").map((it) => it.id)));
-      } catch (e) {
+      });
+      setItems(merged);
+      setError(errs.join("；"));
+      setSel(new Set(merged.filter((it) => it.action === "download").map((it) => it.id)));
+    })()
+      .catch((e) => {
         if (live) setError((e as Error).message);
-      } finally {
+      })
+      .finally(() => {
         if (live) setLoading(false);
-      }
-    })();
+      });
     return () => {
       live = false;
+      ac.abort();
     };
     // 只在打开弹窗时检索一次，tracks 变化（重新勾选）由调用方关掉重开。
+    // 不用 startedRef 挡重复执行：React 18 StrictMode 开发模式下「执行→清理→再执行」
+    // 会把第一轮置成非 live，第二轮又被 ref 挡住，结果永远不回填、弹窗停在加载中。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

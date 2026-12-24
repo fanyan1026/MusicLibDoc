@@ -161,6 +161,8 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 			if r.Err != "" {
 				failed++
 				j.LogP("warn", "第 "+itoa(r.No)+" 轨："+r.Err, "cue_tag_track_failed", model.NoteParams{"track": r.No, "detail": r.Err})
+			} else if r.Note != "" {
+				j.LogP("warn", "第 "+itoa(r.No)+" 轨："+r.Note, "cue_tag_track_partial", model.NoteParams{"track": r.No, "detail": r.Note})
 			}
 			if r.New != r.Old && r.Err == "" {
 				renamed++

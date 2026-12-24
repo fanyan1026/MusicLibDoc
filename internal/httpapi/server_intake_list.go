@@ -296,6 +296,22 @@ func maskViewerParamValue(r *http.Request, key string, v interface{}, hints ...s
 			out[i] = maskViewerParamValue(r, key, x, hints...)
 		}
 		return out
+	case []string:
+		out := make([]string, len(t))
+		for i, x := range t {
+			if s, ok := maskViewerParamValue(r, key, x, hints...).(string); ok {
+				out[i] = s
+			} else {
+				out[i] = x
+			}
+		}
+		return out
+	case []model.NoteParams:
+		out := make([]model.NoteParams, len(t))
+		for i, x := range t {
+			out[i] = maskViewerNoteParams(r, x, hints...)
+		}
+		return out
 	default:
 		return v
 	}

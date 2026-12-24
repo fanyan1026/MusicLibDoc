@@ -484,7 +484,7 @@ func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]int
 		if e.Status != status || strings.TrimSpace(e.Src) == "" {
 			continue
 		}
-		k := filepath.Clean(e.Src)
+		k := intake.SourceKey(e.Src)
 		if e.At > out[k] {
 			out[k] = e.At
 		}
@@ -498,7 +498,7 @@ func autoIngestWasReverted(src string, reverted map[string]int64) bool {
 	if len(reverted) == 0 || src == "" {
 		return false
 	}
-	at, ok := reverted[filepath.Clean(src)]
+	at, ok := reverted[intake.SourceKey(src)]
 	if !ok {
 		return false
 	}

@@ -18,7 +18,10 @@ func prevTrackIndex(prev *model.Library) map[string]model.Track {
 	return prev.Tracks
 }
 
-func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool) ScanResult {
+func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool, logf func(level, msg string)) ScanResult {
+	if logf == nil {
+		logf = Logf
+	}
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
 	dis := newWalker(cfg, shouldStop).Discover(roots)
@@ -31,10 +34,11 @@ func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, prog
 		})
 	}
 	prevTracks := prevTrackIndex(prev)
-	ctx := &scanCtx{}
+	ctx := &scanCtx{logf: logf}
 	ctx.analyzer = newTrackAnalyzer(cfg, full, prevTracks,
 		legacyAliasTracks(cfg, dis.roots, prevTracks), nil,
 		newEmbeddedCoverSession(), newMemBudget(scanMemoryBudgetBytes), ctx.markAssignDirty)
+	ctx.analyzer.logf = logf
 	ctx.usePairing(pairer{}.Pair(dis.audio, dis.lrc))
 	if withCheckpoint {
 		ctx.setupCheckpoint(cfg, full, dis.roots, dis.audio, total, progress)
@@ -43,9 +47,9 @@ func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, prog
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
 	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
 	if len(dis.skipped) > 0 {
-		Logf("WARN", fmt.Sprintf("Scan skipped %d inaccessible subdirectories/files: ", len(dis.skipped)))
+		logf("WARN", fmt.Sprintf("Scan skipped %d inaccessible subdirectories/files: ", len(dis.skipped)))
 		for _, sk := range dis.skipped {
-			Logf("WARN", "  inaccessible; skipped: "+sk.path+"："+sk.err)
+			logf("WARN", "  inaccessible; skipped: "+sk.path+"："+sk.err)
 		}
 	}
 
@@ -82,6 +86,8 @@ type scanCtx struct {
 	usedLrc  map[string]bool
 	resume   map[string]resumedScanTrack
 	cp       *scanCheckpoint
+	// logf 是本次扫描注入的日志钩子（带任务 ID）；为 nil 时回退包级 Logf。
+	logf func(level, msg string)
 	// assignDirty 记录「专辑归组字段被重新推断过」的曲目。复用曲目（签名未变）
 	// 也会因为别名表、地区规则或同专辑新增曲目而改变 artist_id / album_id /
 	// album_artist，这些变化不在 status/issues 里，必须单独标脏才会落盘。
@@ -125,6 +131,7 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 	defer stopPace()
 	paceStarted := time.Now()
 	pool := newScanPool(c.analyzer, c.analyzer.budget, shouldStop, scanWorkerCount(c.analyzer.cfg), pace, paceCtx)
+	pool.logf = c.logf
 	count := len(tracks)
 	pool.Run(pending, func(j scanJob) {
 		if count >= total {
@@ -153,11 +160,11 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 	stopped := shouldStop != nil && shouldStop()
 	if pool.Incomplete() {
 		// 有 worker 或喂料崩过：结果缺曲目，按「未完成」返回，任务层不会提交。
-		Logf("ERROR", "扫描池有 goroutine 异常退出，本次扫描结果不完整，放弃提交")
+		scanLogf(c.logf, "ERROR", "扫描池有 goroutine 异常退出，本次扫描结果不完整，放弃提交")
 		stopped = true
 	}
 	if line := pace.summary(len(tracks), time.Since(paceStarted)); line != "" {
-		Logf("INFO", line)
+		scanLogf(c.logf, "INFO", line)
 	}
 	return tracks, aliasCarried, stopped
 }

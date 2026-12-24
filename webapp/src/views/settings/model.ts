@@ -175,7 +175,7 @@ const SECTION_FIELDS = {
   "sec-lib": ["music_dirs", "exclude_dirs", "skip_hidden"],
   "sec-scan": [
     "scan_workers", "scan_pace", "min_match_score", "tag_write", "rename_audio_with_lrc",
-    "write_instrumental_lrc", "verify_skip_instrumental", "providers",
+    "write_instrumental_lrc", "verify_skip_instrumental",
   ],
   "sec-org": [
     "inbox", "root", "template", "style", "overwrite", "auto_ingest", "auto_ingest_delay",
@@ -305,7 +305,6 @@ export function buildPatch(draft: Draft, section?: string): Record<string, unkno
     patch.rename_audio_with_lrc = draft.rename_audio_with_lrc;
     patch.write_instrumental_lrc = draft.write_instrumental_lrc;
     patch.verify_skip_instrumental = draft.verify_skip_instrumental;
-    patch.providers = draft.providers;
   }
   if (!section || section === "sec-lyric") {
     patch.providers = draft.providers;

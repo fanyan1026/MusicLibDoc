@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -27,6 +28,8 @@ type TagResult struct {
 	New   string // 改名后的路径（没改名就是原路径）
 	Title string
 	Err   string
+	// Note 是成功时的提示：如目标格式不支持部分字段时的跳过说明。
+	Note string
 }
 
 // TagOptions 控制补标签的行为。
@@ -96,10 +99,13 @@ func TagAndRename(sh *Sheet, baseDir string, opt TagOptions) ([]TagResult, error
 			}
 			r.Old = audio
 			r.New = audio
-			updates := trackTagUpdates(sh, t)
+			updates, skipped := filterTagUpdates(filepath.Ext(audio), trackTagUpdates(sh, t))
 			if err := media.WriteAudioTags(audio, updates, nil, false); err != nil {
 				r.Err = "写标签失败：" + err.Error()
 			} else {
+				if len(skipped) > 0 {
+					r.Note = "目标格式不支持写入部分字段，已跳过：" + strings.Join(skipped, ", ")
+				}
 				r.New = renameTo(audio, t)
 				if r.New != audio {
 					if err := renameAudioNoReplace(audio, r.New); err != nil {
@@ -178,6 +184,34 @@ func trackTagUpdates(sh *Sheet, t Track) map[string]string {
 		u["tracktotal"] = strconv.Itoa(n)
 	}
 	return u
+}
+
+// filterTagUpdates 按目标格式的能力表裁剪标签更新表：格式不支持写入的字段
+// （如 DFF 只支持标题/歌手、不支持自定义标签）直接跳过，避免整首写标签失败。
+// 返回裁剪后的更新表与按字典序排列的跳过字段名；格式本身不可写时不裁剪，
+// 交由 media.WriteAudioTags 返回「不支持写入该格式」。
+func filterTagUpdates(ext string, updates map[string]string) (map[string]string, []string) {
+	caps := tagio.CapsFor(ext)
+	if !caps.Write {
+		return updates, nil
+	}
+	out := make(map[string]string, len(updates))
+	var skipped []string
+	for k, v := range updates {
+		field := tagio.Field(k)
+		if tagio.IsKnownField(field) {
+			if !caps.CanWrite(field) {
+				skipped = append(skipped, k)
+				continue
+			}
+		} else if !caps.CustomTags {
+			skipped = append(skipped, k)
+			continue
+		}
+		out[k] = v
+	}
+	sort.Strings(skipped)
+	return out, skipped
 }
 
 // isAudioNameExt 判断补标签/改名时是否当作音频。主名单从能力表的可写

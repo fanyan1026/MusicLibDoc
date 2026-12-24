@@ -24,6 +24,10 @@ func TestAvioHelperProcess(t *testing.T) {
 	case "print":
 		fmt.Fprintln(os.Stdout, "hello-avio")
 		os.Exit(0)
+	case "spam":
+		// 写一大段 stdout 触发 RunLimit 上限截断（上限由父测试按需调小）。
+		_, _ = os.Stdout.Write([]byte(strings.Repeat("x", 160*1024)))
+		os.Exit(0)
 	case "fail":
 		fmt.Fprintln(os.Stdout, "out-avio")
 		fmt.Fprintln(os.Stderr, "boom-avio")

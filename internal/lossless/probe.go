@@ -314,7 +314,9 @@ func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seco
 	args = append(args, "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
 	maxPCMOut := int64(seconds*float64(rate))*4 + 64*1024
 	out, err := avio.RunLimit(ffmpegPath, decodeTimeout, maxPCMOut, args...)
-	if err != nil && len(out) == 0 {
+	// 非零退出说明解码中途失败/被截断；即使已经输出部分 PCM 也不能当成完整段
+	// 下结论，否则损坏音频会被判成真无损或画出假频谱。
+	if err != nil {
 		return nil, fmt.Errorf("解码失败：%w", err)
 	}
 	n := len(out) / 4
@@ -361,7 +363,7 @@ func probeBitDepth(ffmpegPath, file string, bits int, start float64) (int, bool,
 		"-map", "0:a:0", "-vn",
 		"-c:a", codec, "-f", format, "pipe:1",
 	)
-	if err != nil && len(out) == 0 {
+	if err != nil {
 		return 0, false, fmt.Errorf("位深解码失败：%w", err)
 	}
 	samples := int32Samples(out, bits)

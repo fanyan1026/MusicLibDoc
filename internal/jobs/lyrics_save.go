@@ -15,7 +15,7 @@ import (
 // ApplyLyricSave 是一次「写入歌词」任务的完整步骤体。
 func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidate, dryRun bool, cfg LyricConfig, lyricOpt core.LyricWriteOptions) {
 	raw := rec.Obj()
-	path, lines, err := fix.SaveLyricWithOptions(raw, hit.Text, dryRun, lyricOpt)
+	path, lines, err := fix.SaveLyricWithOptions(raw, hit.Text, dryRun, lyricOpt, j.Logf)
 	if err != nil {
 		// 候选只有说明文字、没有时间轴时，不报任务失败，
 		// 按纯音乐处理（标记 + 写占位歌词），避免用户点「使用这份歌词」只看到失败。
@@ -51,7 +51,18 @@ func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidat
 // 阶段/日志/结果都带稳定 code，中文 msg 只作旧客户端兜底。
 func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool, cfg LyricConfig) {
 	raw := rec.Obj()
-	ok, code, msg, params := fix.SetFlag(raw, "instrumental", true, dryRun)
+	ok, code, msg, params := fix.SetFlag(raw, "instrumental", true, dryRun, j.Logf)
+	if !ok {
+		// 占位歌词写不进去（目录无写权限/文件被占用）必须按失败收尾：
+		// 不清 lrc_trans、不落库，否则曲库记录会显示「已标记纯音乐并清理歌词问题」，
+		// 磁盘上却既没有占位歌词、原来的错配歌词也还在，记录和文件完全脱节。
+		j.LogP("error", fmt.Sprintf("%s：%s", rec.Name, msg), "inst_write_failed",
+			model.NoteParams{"name": rec.Name})
+		j.SetSummary(model.NoteParams{"error": msg})
+		j.SetStageC("失败", msg, "inst_write_failed", model.NoteParams{"name": rec.Name})
+		j.SetStatus("error")
+		return
+	}
 	if !dryRun {
 		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
 		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
@@ -62,11 +73,7 @@ func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool,
 			return
 		}
 	}
-	logCode := "lrc_no_timeline_instrumental"
-	if !ok || code == "flag_instrumental_placeholder_failed" {
-		logCode = "inst_write_failed"
-	}
-	j.LogP("warn", fmt.Sprintf("%s：%s", rec.Name, msg), logCode,
+	j.LogP("warn", fmt.Sprintf("%s：%s", rec.Name, msg), "lrc_no_timeline_instrumental",
 		model.NoteParams{"name": rec.Name})
 	j.SetSummary(model.NoteParams{"applied": []interface{}{model.NoteParams{
 		"id": id, "name": rec.Name,

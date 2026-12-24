@@ -27,6 +27,9 @@ export function useJob(jobId: string | null) {
         if (cancelled) return;
         failures += 1;
         setError((e as Error).message);
+        const status = Number((e as { status?: number }).status) || 0;
+        // 403/404 等永久错误重试也不会好，直接停住；408/429 仍按瞬时故障退避。
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) return;
         // 网络抖动不应让轮询永久停摆：按 1.2s × 1.5^n 退避重试，上限 5s。
       }
       const delay = Math.min(5000, Math.round(1200 * Math.pow(1.5, failures)));

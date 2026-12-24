@@ -8,6 +8,20 @@ func TestCleanAlbumNameKeepsVersionParentheses(t *testing.T) {
 		{"专辑 [FLAC]", "专辑"},
 		{"1989 (Taylor's Version)", "1989 (Taylor's Version)"},
 		{"未分类专辑（夜曲）", "未分类专辑（夜曲）"},
+		// 括号里的版本名含 ep/ost/disc 子串时不能被误当噪声删掉。
+		{"Album (Reprise)", "Album (Reprise)"},
+		{"Album (Step)", "Album (Step)"},
+		{"Album (Lost)", "Album (Lost)"},
+		{"Album (Ghost)", "Album (Ghost)"},
+		{"Album (Disco)", "Album (Disco)"},
+		// 真正的整词噪声与组合词仍要清理。
+		{"Album (EP)", "Album"},
+		{"Album [OST]", "Album"},
+		{"Album (CD 1)", "Album"},
+		{"Album (Deluxe Edition)", "Album"},
+		{"Album (DeluxeEdition)", "Album"},
+		{"Album [FLAC]", "Album"},
+		{"Album (无损)", "Album"},
 	}
 	for _, c := range cases {
 		if got := CleanAlbumName(c.in); got != c.want {

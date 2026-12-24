@@ -99,3 +99,36 @@ func TestKugouLyricStripsPrivateTags(t *testing.T) {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
 }
+
+// 坏 JSON 与风控/非 200 业务状态必须返回错误（上层可重试），
+// 只有成功状态下的空内容才表示「平台确实没有歌词」。
+func TestKugouLyricBadJSONAndStatusAreErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/krcs":
+			h := r.URL.Query().Get("hash")
+			_, _ = w.Write([]byte(`{"status":200,"candidates":[{"id":"` + h + `","accesskey":"K"}]}`))
+		case "/download":
+			switch r.URL.Query().Get("id") {
+			case "badjson":
+				_, _ = w.Write([]byte(`not-json`))
+			case "risk":
+				_, _ = w.Write([]byte(`{"status":403,"content":""}`))
+			default:
+				_, _ = w.Write([]byte(`{"status":200,"content":""}`))
+			}
+		}
+	}))
+	defer srv.Close()
+	withKugouEndpoints(t, srv.URL)
+
+	if got, err := kugouLyricEx(Obj{}, "badjson"); got != "" || err == nil {
+		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
+	}
+	if got, err := kugouLyricEx(Obj{}, "risk"); got != "" || err == nil {
+		t.Fatalf("非 200 业务状态应返回错误：%q %v", got, err)
+	}
+	if got, err := kugouLyricEx(Obj{}, "ok"); got != "" || err != nil {
+		t.Fatalf("成功但空内容应返回空文本 + nil：%q %v", got, err)
+	}
+}

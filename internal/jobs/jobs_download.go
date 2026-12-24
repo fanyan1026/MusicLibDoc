@@ -48,9 +48,10 @@ func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 		DownloadJobBusy.Store(false)
 		return nil
 	}
-	j := m.NewJob(core.OrDefault(title, "匹配歌词"), "download")
+	j := m.newJobEx(core.OrDefault(title, "匹配歌词"), "download", true, func(j *Job) {
+		j.Request = req.rawRequest()
+	})
 	j.claimScanSlotLease()
-	j.Request = req.rawRequest()
 	// mode: missing（只补缺，默认）/ selected（缺的补，已有只覆盖 overwrite_ids）/
 	// all（整张重下，仍默认保护 perfect/manual）。legacy overwrite=true 等价 all。
 	d := &downloadRun{
@@ -224,7 +225,7 @@ func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Tra
 			"lyrics_no_candidate", model.NoteParams{"name": name})
 		return
 	}
-	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt)
+	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt, d.j.Logf)
 	if err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		d.j.LogP("error", name+"："+err.Error(),

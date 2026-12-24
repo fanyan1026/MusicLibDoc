@@ -79,11 +79,13 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 		ScanJobBusy.Store(false)
 		return nil
 	}
-	j := m.newJobC("真假无损检测", "lossless", "job_lossless", nil)
+	j := m.newJobEx("真假无损检测", "lossless", true, func(j *Job) {
+		j.TitleCode = "job_lossless"
+		if limit > 0 {
+			j.TitleParams = model.NoteParams{"limit": limit}
+		}
+	})
 	j.claimScanSlotLease()
-	if limit > 0 {
-		j.TitleParams = model.NoteParams{"limit": limit}
-	}
 	out := m.Submit(j, func(j *Job) {
 		runLossless(j, force, limit)
 	})

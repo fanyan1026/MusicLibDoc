@@ -3,10 +3,12 @@ package fix_test
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -218,4 +220,73 @@ func writeTestLRC(t *testing.T, dir, name string) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+// 改用同名歌词前必须确认目标是音乐目录内的普通文件：目录或软链不能登记成
+// lrc_path；规划与执行两侧都要拦。
+func TestAdoptRejectsNonRegularTarget(t *testing.T) {
+	dir := t.TempDir()
+	allowMusicDir(t, dir)
+	cur := writeTestLRC(t, dir, "旧名.lrc")
+	dest := filepath.Join(dir, "Song.lrc")
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	track := map[string]any{"id": "t1", "path": filepath.Join(dir, "Song.flac"), "lrc_path": cur}
+	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
+		t.Fatalf("rename_lrc 规划应拒绝目录目标，实际 %v", err)
+	}
+	if _, err := fix.PlanRenameAction(track, "adopt_named_lrc",
+		map[string]any{"extra": map[string]any{"target_lrc": dest}}); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
+		t.Fatalf("adopt_named_lrc 规划应拒绝目录目标，实际 %v", err)
+	}
+	if _, err := fix.ActAdoptNamedLrc(track,
+		map[string]any{"extra": map[string]any{"target_lrc": dest}}, false); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
+		t.Fatalf("执行侧应拒绝目录目标，实际 %v", err)
+	}
+	// 软链（指向另一个普通文件）同样不是普通文件。
+	if err := os.Remove(dest); err != nil {
+		t.Fatal(err)
+	}
+	real := writeTestLRC(t, dir, "real.lrc")
+	if err := os.Symlink(real, dest); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil {
+		t.Fatal("rename_lrc 规划应拒绝软链目标")
+	}
+	if _, err := fix.ActAdoptNamedLrc(track,
+		map[string]any{"extra": map[string]any{"target_lrc": dest}}, false); err == nil {
+		t.Fatal("执行侧应拒绝软链目标")
+	}
+}
+
+// 目标 .lrc 已被曲库里另一首曲目登记时不能「改用」：否则两首歌共用一份歌词，
+// 给任一首修歌词都会把另一首的歌词整份覆盖。
+func TestAdoptRejectsLrcOwnedByAnotherTrack(t *testing.T) {
+	dir := t.TempDir()
+	allowMusicDir(t, dir)
+	cur := writeTestLRC(t, dir, "旧名.lrc")
+	dest := writeTestLRC(t, dir, "Song.lrc")
+	if err := store.DbChange(func(lib *model.Library, ch *store.Change) {
+		ch.SetTrack("other", model.Track{ID: "other", LrcPath: dest})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	track := map[string]any{"id": "t1", "path": filepath.Join(dir, "Song.flac"), "lrc_path": cur}
+	issue := map[string]any{"extra": map[string]any{"target_lrc": dest}}
+	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+		t.Fatalf("rename_lrc 规划应拒绝已被占用的目标，实际 %v", err)
+	}
+	if _, err := fix.PlanRenameAction(track, "adopt_named_lrc", issue); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+		t.Fatalf("adopt_named_lrc 规划应拒绝已被占用的目标，实际 %v", err)
+	}
+	if _, err := fix.ActAdoptNamedLrc(track, issue, false); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+		t.Fatalf("执行侧应拒绝已被占用的目标，实际 %v", err)
+	}
+	// 目标就是本曲目自己的歌词时不算被占用。
+	track["id"] = "other"
+	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err != nil {
+		t.Fatalf("目标就是本曲目自己的歌词时不应拒绝：%v", err)
+	}
 }

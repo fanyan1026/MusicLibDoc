@@ -17,6 +17,14 @@ import (
 // 用变量模拟 rename 返回 EXDEV。
 var renameNoReplace = atomicfs.RenameNoReplace
 
+// removeSource 是测试注入点：模拟「已发布目标但删除源文件失败」。
+var removeSource = os.Remove
+
+// ErrSourceKept 表示跨设备移动已把目标复制、校验并发布成功，但删除源文件失败。
+// 调用方据此区分「目标已存在（什么都没做）」和「已落位但源残留」，
+// 避免把后者误报成前者。
+var ErrSourceKept = errors.New("目标已发布但删除源文件失败")
+
 // MoveNoReplace 把文件移到目标路径，目标已存在时返回 fs.ErrExist，绝不覆盖。
 //
 // 同盘走 atomicfs.RenameNoReplace；rename 返回跨设备错误时退化为
@@ -64,8 +72,8 @@ func copyMoveNoReplace(src, dst string) error {
 		return err
 	}
 	syncDirQuiet(filepath.Dir(dst))
-	if err := os.Remove(src); err != nil {
-		return fmt.Errorf("文件已复制到 %s，但删除原文件失败：%v", filepath.Base(dst), err)
+	if err := removeSource(src); err != nil {
+		return fmt.Errorf("%w（已复制到 %s，删除原文件失败：%v）", ErrSourceKept, filepath.Base(dst), err)
 	}
 	return nil
 }

@@ -12,14 +12,55 @@ import (
 	"unicode/utf8"
 )
 
+// maxSafeFilenameBytes 是 SafeFilename 的字节上限：留出扩展名（如 .lrc）的余量，
+// 让拼接后的单段文件名仍不超过常见文件系统的 255 字节限制。
+const maxSafeFilenameBytes = 240
+
+// windowsReservedNames 是 Windows 设备名（不区分大小写，带扩展名同样被占用）。
+var windowsReservedNames = map[string]bool{
+	"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
+	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
+	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+}
+
+// SafeFilename 把任意文本清洗成可跨平台用作单段文件名的字符串：
+// 替换非法字符、去掉控制字符、折叠空白，转义 Windows 保留设备名，
+// 并按 UTF-8 边界截断到字节上限。
 func SafeFilename(name string) string {
-	for _, ch := range []string{"/", "\\", ":", "*", "?", "\"", "<", ">", "|"} {
-		name = strings.ReplaceAll(name, ch, "_")
-	}
+	name = strings.Map(func(r rune) rune {
+		switch r {
+		case '/', '\\', ':', '*', '?', '"', '<', '>', '|':
+			return '_'
+		}
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
 	name = strings.Join(strings.Fields(name), " ")
 	name = strings.Trim(name, " .")
 	if name == "" {
 		return "untitled"
+	}
+	// Windows 判定设备名时只看第一个点之前、并忽略尾部空格/点的部分。
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	if windowsReservedNames[strings.ToUpper(strings.TrimRight(stem, " ."))] {
+		name = "_" + name
+	}
+	if len(name) > maxSafeFilenameBytes {
+		cut := maxSafeFilenameBytes
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = strings.TrimRight(name[:cut], " .")
+		if name == "" {
+			return "untitled"
+		}
 	}
 	return name
 }

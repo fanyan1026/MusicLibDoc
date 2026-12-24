@@ -38,7 +38,10 @@ func TestRevertSidecarsKeepsAlbumCover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	moved, kept, shared := RevertSidecars([]string{cover, lrc}, src)
+	moved, kept, shared, leftover := RevertSidecars([]string{cover, lrc}, src)
+	if len(leftover) != 0 {
+		t.Fatalf("不应有源残留，实际 %v", leftover)
+	}
 	if len(shared) != 1 || !IsAlbumCoverName(filepath.Base(shared[0])) {
 		t.Fatalf("封面应被留在原地（shared），实际 shared=%v kept=%v moved=%v", shared, kept, moved)
 	}

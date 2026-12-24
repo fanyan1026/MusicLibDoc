@@ -136,14 +136,21 @@ func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 		return nil
 	}
 	var out []Candidate
-	for i, it := range res.Data.Song.Itemlist {
-		if i >= limit {
+	seen := map[string]bool{}
+	for _, it := range res.Data.Song.Itemlist {
+		// 按已保留的条数截断，而不是原始下标：前面有空 id 或重复项时
+		// 后面的有效候选仍要补进来，最终条数才能达到 limit。
+		if len(out) >= limit {
 			break
 		}
 		id := it.Mid
 		if id == "" {
 			id = it.ID.String()
 		}
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
 		out = append(out, Candidate{Source: LabelQQ, ID: id, Title: it.Name,
 			Artist: it.Singer, HasSync: true})
 	}
@@ -851,8 +858,9 @@ func qqSmartboxAlbums(cfg Obj, key string, limit int, seen map[string]bool) []co
 		return nil
 	}
 	var out []core.AlbumItem
-	for i, it := range res.Data.Album.Itemlist {
-		if i >= limit {
+	for _, it := range res.Data.Album.Itemlist {
+		// 同上：limit 只统计通过空 id/去重过滤后的条目。
+		if len(out) >= limit {
 			break
 		}
 		mid := it.Mid

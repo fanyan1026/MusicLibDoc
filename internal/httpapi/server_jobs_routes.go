@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -136,7 +137,8 @@ func (s *Server) handleJobResume(w http.ResponseWriter, r *http.Request) {
 		WriteErrE(w, 400, err, "job_resume_failed")
 		return
 	}
-	auditDetail(r, "继续任务", "job_resume", j.ID, j.Title)
+	a := auditmeta.ForPath("/api/job/resume")
+	auditDetail(r, a.Label, a.Code, j.ID, j.Title)
 	WriteJSON(w, 200, j.Snapshot())
 }
 

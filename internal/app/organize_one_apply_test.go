@@ -31,6 +31,22 @@ func writeTestFile(t *testing.T, p, body string) {
 	}
 }
 
+// writeTestFLAC 写一个只有 STREAMINFO 头的最小合法 FLAC：落位时会用
+// media.ReadAudio 校验复制后的文件，纯文本占位会被判成「不是有效的 FLAC 文件」。
+func writeTestFLAC(t *testing.T, p string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	buf := []byte("fLaC")
+	buf = append(buf, 0x80, 0, 0, 34) // STREAMINFO，last=1
+	buf = append(buf, make([]byte, 34)...)
+	buf = append(buf, 0xFF, 0xF8, 0, 0, 0, 0, 0, 0)
+	if err := os.WriteFile(p, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestApplyOrganizeOneValidation(t *testing.T) {
 	root, inbox, cfg := organizeOneCfg(t)
 	src := filepath.Join(inbox, "a.mp3")
@@ -134,7 +150,7 @@ func TestApplyOrganizeOneAllowsSymlinkedAlbumSource(t *testing.T) {
 	store.InitPathsForTest()
 	root, _, cfg := organizeOneCfg(t)
 	realAlbum := t.TempDir()
-	writeTestFile(t, filepath.Join(realAlbum, "song.flac"), "audio")
+	writeTestFLAC(t, filepath.Join(realAlbum, "song.flac"))
 	logicalAlbum := filepath.Join(root, "歌手", "专辑")
 	if err := os.MkdirAll(filepath.Dir(logicalAlbum), 0o755); err != nil {
 		t.Fatal(err)

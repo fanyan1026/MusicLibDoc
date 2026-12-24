@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 func TestSetFlagUnknownNameDoesNotTouchRecord(t *testing.T) {
@@ -67,5 +69,38 @@ func TestSetFlagDryRunDoesNotMutateRecord(t *testing.T) {
 	SetFlag(rec, "perfect", true, false)
 	if rec["perfect"] != true {
 		t.Fatalf("非预检必须把标记写进 rec：%v", rec)
+	}
+}
+
+// 占位歌词写入失败必须整条拒绝，不能先把 flags_at/manual/instrumental 写进 rec：
+// 调用方（单曲/批量标记、任务落库）对失败记录不落盘，被改脏的内存记录会显示
+// 「已标记纯音乐并清理歌词问题」，磁盘上却没有占位歌词。
+func TestSetFlagInstrumentalWriteFailureLeavesRecordClean(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "song.flac")
+	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 目标 .lrc 被同名目录占住，写入必然失败（不依赖平台权限位）。
+	if err := os.Mkdir(filepath.Join(dir, "song.lrc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := Obj{"id": "t1", "path": audio, "title": "song", "flags_at": int64(100),
+		"issues": []interface{}{Obj{"code": "lyric_missing", "level": "high"}}}
+	ok, code, _, _ := SetFlag(rec, "instrumental", true, false)
+	if ok || code != "flag_instrumental_placeholder_failed" {
+		t.Fatalf("写入失败应拒绝标记：ok=%v code=%q", ok, code)
+	}
+	if got := rec["flags_at"]; got != int64(100) {
+		t.Fatalf("失败时不该改 flags_at：%v", got)
+	}
+	if _, has := rec["manual"]; has {
+		t.Fatalf("失败时不该写 manual：%v", rec["manual"])
+	}
+	if _, has := rec["instrumental"]; has {
+		t.Fatalf("失败时不该置 instrumental：%v", rec["instrumental"])
+	}
+	if len(scan.IssueList(rec)) != 1 {
+		t.Fatalf("失败时不该清歌词问题：%+v", scan.IssueList(rec))
 	}
 }

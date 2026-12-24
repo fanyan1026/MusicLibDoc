@@ -19,7 +19,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWriteOptions) (string, int, error) {
+func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, int, error) {
 	text = core.FinalizeLyricText(track, text, opt)
 	if !core.HasEffectiveLyricText(text) {
 		return "", 0, errors.New("候选歌词没有时间轴或有效歌词正文，已拒绝写入")
@@ -39,7 +39,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		defer unlock()
 		// 覆盖已有 .lrc 前先留一份 .bak：用户手写的翻译/校对/offset 一旦被
 		// 自动补轴或整批重下覆盖就找不回来了，而自动补轴是无人值守路径。
-		if err := WriteTextWithBackup(target, text); err != nil {
+		if err := WriteTextWithBackup(target, text, logf...); err != nil {
 			return "", 0, err
 		}
 		// 记录歌词写入时间，扫描合并据此判断当前库里的路径/签名比扫描快照新。
@@ -47,13 +47,13 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 	}
 	return target, len(core.ParseText(text).Entries), nil
 }
-func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions) (string, error) {
+func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	cfg := store.LoadConfig()
 	pr := match.ChooseForTrack(track, cfg, nil)
 	if pr == nil || pr.Text == "" {
 		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", core.CfgInt(cfg, "min_match_score"))
 	}
-	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt)
+	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt, logf...)
 	if err != nil {
 		return "", err
 	}
@@ -82,10 +82,12 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	newLrc := core.Str(pl["new_lrc"])
 	moveLrc, _ := pl["move_lrc"].(bool)
 	adoptLrc, _ := pl["adopt_lrc"].(bool)
-	if adoptLrc && lrcOwnedByOther(newLrc, core.Str(track["id"])) {
-		// 计划可能已经过期（期间别的曲目改用了这份歌词）：执行前再查一次，
-		// 避免两首歌共用一份 .lrc。
-		return "", errors.New("目标歌词已被其他曲目使用，已拒绝改用（会两首共用一份歌词）")
+	if adoptLrc {
+		// 计划可能已经过期（期间别的曲目改用了这份歌词，或目标被换成目录/软链）：
+		// 执行前再查一次，避免两首歌共用一份 .lrc 或把目录登记成 lrc_path。
+		if err := adoptableLrcError(newLrc, core.Str(track["id"]), "目标歌词已不存在："); err != nil {
+			return "", err
+		}
 	}
 	if dryRun {
 		return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
@@ -240,7 +242,7 @@ func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
 	track["edited_at"] = time.Now().Unix()
 	return fmt.Sprintf("内嵌歌词已统一为一份 LYRICS（%d 行，其它歌词字段已清掉）", strings.Count(text, "\n")), nil
 }
-func ActExportInline(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActExportInline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, error) {
 	p := core.Str(track["path"])
 	if err := requireMusicPath(p); err != nil {
 		return "", err
@@ -274,7 +276,7 @@ func ActExportInline(track Obj, issue Obj, dryRun bool) (string, error) {
 		return fmt.Sprintf("预检：将从内嵌（%s）导出 %d 行到 %s%s", inline.Key,
 			strings.Count(text, "\n"), filepath.Base(dest), suffix), nil
 	}
-	if err := WriteTextLocked(dest, text); err != nil {
+	if err := WriteTextLocked(dest, text, logf...); err != nil {
 		return "", err
 	}
 	track["lrc_path"] = dest

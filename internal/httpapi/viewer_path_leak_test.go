@@ -373,6 +373,30 @@ func TestMaskViewerNoteTextCrossPlatform(t *testing.T) {
 	}
 }
 
+// 具名切片参数也必须递归脱敏，不能落进 default 原样返回路径。
+func TestMaskViewerParamValueNamedSlices(t *testing.T) {
+	r := viewerGetRequest("/api/intake/recent")
+	got := maskViewerParamValue(r, "path", []string{"/vol1/My Music/secret.flac", "/vol1/My Music/other.lrc"})
+	list, ok := got.([]string)
+	if !ok || len(list) != 2 {
+		t.Fatalf("[]string 应保留类型与长度，实际 %#v", got)
+	}
+	for _, item := range list {
+		if strings.Contains(item, "My Music") || strings.Contains(item, "vol1") || !strings.HasSuffix(item, filepath.Ext(item)) {
+			t.Fatalf("[]string 路径脱敏不完整：%q", item)
+		}
+	}
+	notes := []model.NoteParams{{"path": "/vol1/My Music/secret.flac"}}
+	got = maskViewerParamValue(r, "items", notes)
+	masked, ok := got.([]model.NoteParams)
+	if !ok || len(masked) != 1 {
+		t.Fatalf("[]model.NoteParams 应保留类型与长度，实际 %#v", got)
+	}
+	if p := core.Str(masked[0]["path"]); strings.Contains(p, "My Music") || strings.Contains(p, "vol1") {
+		t.Fatalf("[]model.NoteParams 路径脱敏不完整：%q", p)
+	}
+}
+
 // pathBaseName 是跨平台取文件名的唯一口径：Windows 分隔符必须先归一。
 func TestPathBaseNameNormalizesSeparators(t *testing.T) {
 	cases := map[string]string{

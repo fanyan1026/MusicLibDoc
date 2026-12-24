@@ -363,6 +363,7 @@ func TestNewJobHoldsSlotsByKind(t *testing.T) {
 	}{
 		{"scan", false, false, false, false, false},
 		{"organize", false, false, false, false, false},
+		{"watchscan", false, false, false, false, false},
 		{"auto", false, false, true, false, false},
 		{"download", false, true, false, false, false},
 		{"fix", true, false, false, false, false},

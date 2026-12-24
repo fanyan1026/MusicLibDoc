@@ -185,16 +185,17 @@ func kuwoLyricEx(cfg Obj, songID string) (string, error) {
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		diagDetail(cfg, LabelKuwo, "响应不是合法 JSON："+err.Error())
-		return "", nil
+		return "", fmt.Errorf("酷我歌词响应不是合法 JSON：%w", err)
 	}
 	if res.Status != 200 && res.Status != 0 {
-		switch res.Status {
-		case 301:
-			diagDetail(cfg, LabelKuwo, "业务状态 301（平台无版权或 VIP 限制）")
-		default:
-			diagDetail(cfg, LabelKuwo, fmt.Sprintf("业务状态 %d（疑似风控或坏响应）", res.Status))
+		msg := fmt.Sprintf("业务状态 %d（疑似风控或坏响应）", res.Status)
+		if res.Status == 301 {
+			msg = "业务状态 301（平台无版权或 VIP 限制）"
 		}
-		return "", nil
+		// 风控/坏响应/无版权都不能当成「平台没有歌词」：前者要可重试，
+		// 后者也要让上层知道这次没取到而不是确认无歌词。
+		diagDetail(cfg, LabelKuwo, msg)
+		return "", fmt.Errorf("酷我歌词获取失败：%s", msg)
 	}
 	if res.Data == nil || len(res.Data.LrcList) == 0 {
 		// status 200 但无歌词行：平台确实没有可返回的歌词。

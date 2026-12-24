@@ -182,16 +182,16 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                                   onSelect: () => setTagTrack(t),
                                   hint: "只改这一首标题/演唱者/专辑/轨号",
                                 },
+                                {
+                                  label: "频谱",
+                                  onSelect: () => setSpectrum({ id: t.id, title: t.title || t.name || t.id }),
+                                  hint: "查看频谱，判断真假无损；只读",
+                                },
                               ]),
                           {
                             label: playing === t.id ? "停止试听" : "试听核对",
                             onSelect: () => setPlaying(playing === t.id ? null : t.id),
                             hint: "边听边核对歌词时间轴",
-                          },
-                          {
-                            label: "频谱",
-                            onSelect: () => setSpectrum({ id: t.id, title: t.title || t.name || t.id }),
-                            hint: "查看频谱，判断真假无损；只读",
                           },
                           ...trackMenuItems(t, {
                             after: () => void reload(),

@@ -18,6 +18,7 @@ type SourceItem = { name?: string; label?: string; cookie_key?: string; cookie_h
 
 /** 接口体检：并发打全部歌词源，可能要十几秒，只由用户点按钮触发。 */
 export function SourcesProbePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [data, setData] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +41,7 @@ export function SourcesProbePanel() {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={busy} onClick={() => void run()}>
+        <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void run()}>
           {__t(busy ? "体检中…" : "接口体检（每个源搜一首歌）")}
         </button>
         {data?.probe_note ? <span className="muted">{__t(s(data.probe_note))}</span> : null}
@@ -73,6 +74,7 @@ export function SourcesProbePanel() {
 
 /** 网络诊断：直连平台域名的 TCP 连通性与耗时。 */
 export function NetProbePanel() {
+  const viewer = useAuth((s) => s.viewer);
   const [data, setData] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -91,7 +93,7 @@ export function NetProbePanel() {
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <button className="btn ghost" disabled={busy} onClick={() => void run()}>
+        <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void run()}>
           {__t(busy ? "诊断中…" : "开始网络诊断")}
         </button>
         {data ? <span className="muted">{__t(s(data.verdict))}</span> : null}
@@ -214,7 +216,7 @@ export function CookiePanel() {
                   disabled={viewer}
                   onChange={(e) => setInputs((x) => ({ ...x, [key]: e.target.value }))}
                 />
-                <button className="btn ghost" disabled={!!busy} onClick={() => void check(key)}>
+                <button className="btn ghost" disabled={!!busy} hidden={viewer} onClick={() => void check(key)}>
                   {__t("检测")}</button>
                 <button className="btn ghost" disabled={!!busy} hidden={viewer} onClick={() => void save(key)}>
                   {__t("保存")}</button>

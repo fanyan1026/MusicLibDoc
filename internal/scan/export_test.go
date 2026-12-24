@@ -18,5 +18,5 @@ func embeddedCoverPath(data []byte) string {
 
 // ScanLibraryIn 只遍历 roots 指定的目录，并在返回前按旧约定处理封面。
 func ScanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool) ScanResult {
-	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false, false)
+	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, false, false, Logf)
 }

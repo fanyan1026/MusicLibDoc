@@ -21,6 +21,8 @@ type trackAnalyzer struct {
 	covers    *embeddedCoverSession
 	budget    *memBudget
 	markDirty func(string)
+	// logf 是本次扫描注入的日志钩子；为 nil 时回退包级 Logf。
+	logf func(level, msg string)
 }
 
 func newTrackAnalyzer(cfg Obj, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
@@ -182,7 +184,7 @@ func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 	old, aliasFrom := a.lookupOld(id)
 	defer func() {
 		if r := recover(); r != nil {
-			Logf("ERROR", fmt.Sprintf("Check failed %s: %v", j.path, r))
+			scanLogf(a.logf, "ERROR", fmt.Sprintf("Check failed %s: %v", j.path, r))
 			if old != nil {
 				// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，
 				// 避免全库扫描把一首畸形文件从曲库里静默抹掉。

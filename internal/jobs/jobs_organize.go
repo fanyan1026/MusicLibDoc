@@ -139,7 +139,7 @@ func (r *organizeRun) precheck() bool {
 	if r.inbox != "" {
 		// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
 		// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。
-		if h := storage.ProbeWithLog(r.inbox, r.deleteSource, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
+		if h := storage.ProbeWithLog(r.inbox, r.deleteSource, func(msg string) { r.j.Logf("WARN", msg) }); !h.OK() {
 			detail := h.Message(r.deleteSource)
 			r.abort("待整理目录不可读取或不可写入，本次未搬动任何文件："+detail,
 				"organize_inbox_inaccessible", model.NoteParams{"dir": r.inbox, "detail": detail})
@@ -155,7 +155,7 @@ func (r *organizeRun) precheck() bool {
 		r.abort("目标音乐库目录不存在，本次未搬动任何文件。请先在飞牛文件管理里创建该目录（或确认存储池已挂载）后再试："+r.root,
 			"organize_root_missing", model.NoteParams{"dir": r.root})
 		return false
-	} else if h := storage.ProbeWithLog(r.root, true, func(msg string) { store.Logf("WARN", msg) }); !h.OK() {
+	} else if h := storage.ProbeWithLog(r.root, true, func(msg string) { r.j.Logf("WARN", msg) }); !h.OK() {
 		detail := h.Message(true)
 		r.abort("目标音乐库目录不可写入，本次未搬动任何文件："+detail,
 			"organize_root_unwritable", model.NoteParams{"dir": r.root, "detail": detail})
@@ -367,6 +367,16 @@ func (r *organizeRun) finish() {
 		summary["cancelled"] = true
 		summary["unprocessed"] = left
 		r.j.SetSummary(summary)
+		if r.ledgerFailed > 0 {
+			// 取消只说明「剩余没跑完」，不代表已落位的都记好了账；有记账失败时
+			// 必须单独点明，否则用户只看「已取消」会以为撤销记录完整可用。
+			r.j.SetStageC("已取消（有记账失败）", fmt.Sprintf("已处理 %d 首，剩余 %d 首未动；落位 %d，跳过 %d，失败 %d，待确认 %d（其中 %d 首入库记账失败）",
+				r.processed, left, r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown, r.ledgerFailed), "organize_cancelled_ledger_failed",
+				model.NoteParams{"n": r.processed, "left": left, "placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed,
+					"unknown": r.sum.Unknown, "ledger_failed": r.ledgerFailed})
+			r.j.SetStatus("cancelled")
+			return
+		}
 		r.j.SetStageC("已取消", fmt.Sprintf("已处理 %d 首，剩余 %d 首未动；落位 %d，跳过 %d，失败 %d，待确认 %d",
 			r.processed, left, r.sum.Placed, r.sum.Skipped, r.sum.Failed, r.sum.Unknown), "organize_cancelled",
 			model.NoteParams{"n": r.processed, "left": left, "placed": r.sum.Placed, "skipped": r.sum.Skipped, "failed": r.sum.Failed, "unknown": r.sum.Unknown})

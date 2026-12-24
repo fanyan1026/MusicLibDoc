@@ -68,15 +68,19 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 	return nil
 }
 
+// moveSidecar 是测试注入点；生产走 storage.MoveNoReplace。
+var moveSidecar = storage.MoveNoReplace
+
 // RevertSidecars 把随行文件从库里退回原目录：保持原文件名，目标已存在就跳过。
-// 返回真退回去的路径、留在库里的路径、以及「专辑共用封面」的路径。
+// 返回真退回去的路径、留在库里的路径、「专辑共用封面」的路径，以及
+// 「已复制回原目录但库里源文件未能删除」的路径（跨设备移动的源残留）。
 //
 // 封面不属于单条记录：整理时只有第一首会把它复制进专辑目录，后面同专辑的曲目
 // 都靠这一份。撤销任何一条都把 cover.jpg 搬走，会让仍在库里的整张专辑失去封面，
 // 且库里没有副本，所以封面一律不退还，只在返回值里说明。
 // allowedDirs 非空时先校验随行文件路径仍在允许目录内，防止被污染的账本
 // 把库外任意路径的文件搬进待整理目录；不传时保持旧的宽松语义供调用方自行保证。
-func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (moved, kept, shared []string) {
+func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (moved, kept, shared, leftover []string) {
 	for _, sc := range sidecars {
 		if IsAlbumCoverName(filepath.Base(sc)) {
 			shared = append(shared, sc)
@@ -97,13 +101,18 @@ func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (mo
 		}
 		// 撤销时库和待整理目录可能在不同盘：裸 os.Rename 会 EXDEV，
 		// 随行文件就永远留在库里。MoveNoReplace 会在跨设备时复制并校验。
-		if err := storage.MoveNoReplace(sc, dst); err != nil {
+		switch err := moveSidecar(sc, dst); {
+		case err == nil:
+			moved = append(moved, dst)
+		case errors.Is(err, storage.ErrSourceKept):
+			// 目标已发布并校验：算退回成功，但库里还残留一份源文件，需单独提示。
+			moved = append(moved, dst)
+			leftover = append(leftover, sc)
+		default:
 			kept = append(kept, sc)
-			continue
 		}
-		moved = append(moved, dst)
 	}
-	return moved, kept, shared
+	return moved, kept, shared, leftover
 }
 
 // IsAlbumCoverName 判断随行文件是不是专辑级封面（整张专辑共用，撤销时不能搬走）。
@@ -145,10 +154,13 @@ func PruneEmptyDirs(dir, root string) {
 	root = filepath.Clean(root)
 	for {
 		dir = filepath.Clean(dir)
-		if dir == root || dir == "." || dir == string(os.PathSeparator) {
+		// 用 filepath.Rel 判边界：Windows 上按大小写不敏感比较（盘符/目录名
+		// 大小写写法不同也认作在根内），Unix 上行为与原来的前缀比较一致。
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 			return
 		}
-		if !strings.HasPrefix(dir, root+string(os.PathSeparator)) {
+		if dir == "." || dir == string(os.PathSeparator) {
 			return
 		}
 		ents, err := os.ReadDir(dir)

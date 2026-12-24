@@ -14,6 +14,7 @@ import { ActionStrip, Badge, Empty, Modal, MoreMenu, SpectrumModal, TrackAuditio
 import { get, post } from "../api/client";
 import { useUi } from "../stores/ui";
 import { useStatus } from "../stores/status";
+import { useCanWrite } from "../stores/auth";
 import { flagBatch, trackMenuItems } from "../trackActions";
 import { CandidatePicker } from "./album/CandidatePicker";
 import { LyricEditor } from "./album/LyricEditor";
@@ -39,6 +40,8 @@ const fmtDur = (d?: number) => {
 };
 
 export default function DirsView() {
+  // 只读访客/权限未知时按只读渲染：所有写入口隐藏（后端 RequireWrite 仍兜底）。
+  const canWrite = useCanWrite();
   const albums = useLibrary((s) => s.albums);
   const libRev = useLibrary((s) => s.revision);
   const [params, setParams] = useSearchParams();
@@ -212,35 +215,39 @@ export default function DirsView() {
           </p>
         </div>
         <div className="pane-actions">
-          <button className="btn ghost" disabled={!total || !!busy} onClick={() => void selectAll(true)}>
-            {__t(`全选（${total} 首）`)}
-          </button>
-          <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
-            {__t("取消全选")}</button>
-          <span className="sep" />
-          <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => setBatchTag(true)}>
-            {__t(selCount ? `快速修改标签（${selCount} 首）` : "快速修改标签")}
-          </button>
-          <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title={__t("先检索所选曲目的本地与平台歌词，弹窗里勾选后再写盘")}>
-            {__t("下载歌词")}</button>
-          <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("修复所选", "/api/fix/quick", {})}>
-            {__t("修复所选")}</button>
-          <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("刮削标签", "/api/auto", tagBody)}>
-            {__t("刮削标签")}</button>
-          <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("核对所选", "/api/verify", {})}>
-            {__t("核对所选")}</button>
-          {/* 批量人工标记：勾多首时一次提交 */}
-          <MoreMenu
-            label={__t("批量标记")}
-            items={[
-              { label: "标为已处理", onSelect: () => void flagBatch(Array.from(sel), "perfect", true), hint: "歌词已人工核对，不再自动处理" },
-              { label: "取消已处理标记", onSelect: () => void flagBatch(Array.from(sel), "perfect", false) },
-              { label: "标为纯音乐", onSelect: () => void flagBatch(Array.from(sel), "instrumental", true) },
-              { label: "取消纯音乐标记", onSelect: () => void flagBatch(Array.from(sel), "instrumental", false) },
-              { label: "标为非双语", onSelect: () => void flagBatch(Array.from(sel), "notbilingual", true), hint: "中英同行但不是译文" },
-              { label: "取消非双语标记", onSelect: () => void flagBatch(Array.from(sel), "notbilingual", false) },
-            ]}
-          />
+          {canWrite ? (
+            <>
+              <button className="btn ghost" disabled={!total || !!busy} onClick={() => void selectAll(true)}>
+                {__t(`全选（${total} 首）`)}
+              </button>
+              <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
+                {__t("取消全选")}</button>
+              <span className="sep" />
+              <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => setBatchTag(true)}>
+                {__t(selCount ? `快速修改标签（${selCount} 首）` : "快速修改标签")}
+              </button>
+              <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title={__t("先检索所选曲目的本地与平台歌词，弹窗里勾选后再写盘")}>
+                {__t("下载歌词")}</button>
+              <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("修复所选", "/api/fix/quick", {})}>
+                {__t("修复所选")}</button>
+              <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("刮削标签", "/api/auto", tagBody)}>
+                {__t("刮削标签")}</button>
+              <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("核对所选", "/api/verify", {})}>
+                {__t("核对所选")}</button>
+              {/* 批量人工标记：勾多首时一次提交 */}
+              <MoreMenu
+                label={__t("批量标记")}
+                items={[
+                  { label: "标为已处理", onSelect: () => void flagBatch(Array.from(sel), "perfect", true), hint: "歌词已人工核对，不再自动处理" },
+                  { label: "取消已处理标记", onSelect: () => void flagBatch(Array.from(sel), "perfect", false) },
+                  { label: "标为纯音乐", onSelect: () => void flagBatch(Array.from(sel), "instrumental", true) },
+                  { label: "取消纯音乐标记", onSelect: () => void flagBatch(Array.from(sel), "instrumental", false) },
+                  { label: "标为非双语", onSelect: () => void flagBatch(Array.from(sel), "notbilingual", true), hint: "中英同行但不是译文" },
+                  { label: "取消非双语标记", onSelect: () => void flagBatch(Array.from(sel), "notbilingual", false) },
+                ]}
+              />
+            </>
+          ) : null}
           <button className="btn ghost" onClick={() => setReload((n) => n + 1)}>
             {__t("刷新列表")}</button>
           {dir ? (
@@ -296,7 +303,9 @@ export default function DirsView() {
                 <tbody className="track-block" key={t.id}>
                   <tr className="track-info">
                     <td className="check">
-                      <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t("选择 {name}", { name: t.title || t.name || "" })} />
+                      {canWrite ? (
+                        <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t("选择 {name}", { name: t.title || t.name || "" })} />
+                      ) : null}
                     </td>
                     <td>
                       <span className="ellipsis" title={t.path || t.title}>
@@ -323,19 +332,33 @@ export default function DirsView() {
                     <td colSpan={6}>
                       <ActionStrip
                         items={[
-                          {
-                            label: "智能匹配",
-                            onSelect: () => setCandTrack(t),
-                            hint: "多源检索并评估歌词，命中后写入",
-                          },
-                          {
-                            label: playing === t.id ? "停止试听" : "试听核对",
-                            onSelect: () => setPlaying(playing === t.id ? null : t.id),
-                            hint: "边听边核对歌词时间轴",
-                          },
-                          { label: "编辑歌词", onSelect: () => setEditTrack(t), hint: "编辑这首歌的 .lrc 并保存" },
-                          { label: "编辑标签", onSelect: () => setTagTrack(t), hint: "只改这一首的标题/演唱者/专辑/轨号" },
-                          { label: "频谱", onSelect: () => setSpecTrack(t), hint: "查看频谱，判断真假无损；只读" },
+                          ...(canWrite
+                            ? [
+                                {
+                                  label: "智能匹配",
+                                  onSelect: () => setCandTrack(t),
+                                  hint: "多源检索并评估歌词，命中后写入",
+                                },
+                                {
+                                  label: playing === t.id ? "停止试听" : "试听核对",
+                                  onSelect: () => setPlaying(playing === t.id ? null : t.id),
+                                  hint: "边听边核对歌词时间轴",
+                                },
+                              ]
+                            : [
+                                {
+                                  label: playing === t.id ? "停止试听" : "试听核对",
+                                  onSelect: () => setPlaying(playing === t.id ? null : t.id),
+                                  hint: "边听边核对歌词时间轴",
+                                },
+                              ]),
+                          ...(canWrite
+                            ? [
+                                { label: "编辑歌词", onSelect: () => setEditTrack(t), hint: "编辑这首歌的 .lrc 并保存" },
+                                { label: "编辑标签", onSelect: () => setTagTrack(t), hint: "只改这一首的标题/演唱者/专辑/轨号" },
+                                { label: "频谱", onSelect: () => setSpecTrack(t), hint: "查看频谱，判断真假无损；只读" },
+                              ]
+                            : []),
                           ...trackMenuItems(t, {
                             after: () => setReload((n) => n + 1),
                             onPreviewLyric: () => setPreviewTrack(t),
@@ -370,9 +393,9 @@ export default function DirsView() {
         </nav>
       ) : null}
 
-      {editTrack ? <LyricEditor track={editTrack} onClose={() => setEditTrack(null)} onSaved={() => setReload((n) => n + 1)} /> : null}
-      {candTrack ? <CandidatePicker track={candTrack} onClose={() => setCandTrack(null)} onSaved={() => setReload((n) => n + 1)} /> : null}
-      {tagTrack ? (
+      {canWrite && editTrack ? <LyricEditor track={editTrack} onClose={() => setEditTrack(null)} onSaved={() => setReload((n) => n + 1)} /> : null}
+      {canWrite && candTrack ? <CandidatePicker track={candTrack} onClose={() => setCandTrack(null)} onSaved={() => setReload((n) => n + 1)} /> : null}
+      {canWrite && tagTrack ? (
         <TagEditor
           track={tagTrack}
           dir={tagTrack.album_dir || dir}
@@ -380,18 +403,18 @@ export default function DirsView() {
           onSaved={() => setReload((n) => n + 1)}
         />
       ) : null}
-      {specTrack ? (
+      {canWrite && specTrack ? (
         <SpectrumModal trackId={specTrack.id} title={specTrack.title || specTrack.name || ""} onClose={() => setSpecTrack(null)} />
       ) : null}
       {previewTrack ? <LyricPreviewModal track={previewTrack} onClose={() => setPreviewTrack(null)} /> : null}
-      {lyricsOpen ? (
+      {canWrite && lyricsOpen ? (
         <LyricsListModal
           tracks={Array.from(sel).map((id) => known[id]).filter(Boolean) as Track[]}
           onClose={() => setLyricsOpen(false)}
           onDone={() => setReload((n) => n + 1)}
         />
       ) : null}
-      {batchTag ? (
+      {canWrite && batchTag ? (
         <BatchTagEditor
           ids={Array.from(sel)}
           trackMap={known}

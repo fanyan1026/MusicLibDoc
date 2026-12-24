@@ -233,3 +233,31 @@ func TestWrapDirWriteErrorWrapsOffline(t *testing.T) {
 		t.Fatalf("离线写错误应补网络存储提示：%v", err)
 	}
 }
+
+// 跨设备移动已完成目标发布，但删除源文件失败时必须返回 ErrSourceKept，
+// 让调用方区分「目标本来已存在（什么都没做）」与「已落位但源残留」。
+func TestMoveNoReplaceReportsPublishedButSourceKept(t *testing.T) {
+	withCrossDeviceOnce(t)
+	old := removeSource
+	removeSource = func(string) error { return fs.ErrPermission }
+	t.Cleanup(func() { removeSource = old })
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.txt")
+	dst := filepath.Join(dir, "b.txt")
+	if err := os.WriteFile(src, []byte("payload"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	err := MoveNoReplace(src, dst)
+	if !errors.Is(err, ErrSourceKept) {
+		t.Fatalf("应返回 ErrSourceKept，实际 %v", err)
+	}
+	if errors.Is(err, fs.ErrExist) {
+		t.Fatal("不能同时归类为 fs.ErrExist，否则调用方仍会误报「已存在」")
+	}
+	if _, serr := os.Stat(src); serr != nil {
+		t.Fatalf("删源失败时源文件应保留：%v", serr)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != "payload" {
+		t.Fatalf("目标应已发布并内容一致：%q", got)
+	}
+}
