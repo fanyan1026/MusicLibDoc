@@ -107,8 +107,8 @@ git push origin main
 
 更新分发走飞牛应用中心：
 
-1. 本地执行 `python3 tools/build_fpk.py --arch all --build --legacy` 生成 amd64 / arm64 两个 FPK。
-2. 按飞牛开发者中心要求签名后提交审核上架；用户从 fnOS 应用中心更新。
+1. 本地执行 `python3 tools/build_fpk.py --arch all --build` 生成并自动签名 amd64 / arm64 两个 FPK（不要加 `--legacy`：它会跳过 fnpack 且不签名）。
+2. 提交飞牛开发者中心审核上架；用户从 fnOS 应用中心更新。
 3. 软件内「设置 → 更新与恢复」只显示当前版本、项目地址与「请前往飞牛应用中心检查更新」的提示，不再联网查询 GitHub Release。
 
 ## 代码约定
