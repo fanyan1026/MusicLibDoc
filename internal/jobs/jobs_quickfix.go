@@ -204,7 +204,14 @@ func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool
 				if err := os.Rename(fl, bl); err != nil {
 					logf("ERROR", "Lyrics rename rollback failed: "+fl+" → "+bl+"："+err.Error())
 					ok = false
+				} else if fix.SidecarMoved != nil {
+					fix.SidecarMoved(fl, bl)
 				}
+			} else {
+				// 原位和新位置同时存在同名歌词：无法判断哪份是旧歌词，回滚失败，
+				// 不能误报成功让调用方以为磁盘已恢复原状。
+				logf("ERROR", "Lyrics rename rollback abandoned: both new and original lyrics exist ("+fl+" / "+bl+")")
+				ok = false
 			}
 		} else if _, err := os.Stat(bl); err != nil {
 			logf("ERROR", "Lyrics rename rollback failed: neither new nor old lyrics exists ("+fl+" / "+bl+")")

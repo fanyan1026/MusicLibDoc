@@ -63,3 +63,55 @@ func TestConfigCorruptStateAndRestore(t *testing.T) {
 		t.Fatalf("恢复后账号未回来：%v", cfg["username"])
 	}
 }
+
+func TestConfigNullAndEmptyObjectTreatedAsCorrupt(t *testing.T) {
+	for name, raw := range map[string]string{"null": "null", "empty object": "{}"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TRIM_PKGVAR", dir)
+			InitPathsForTest()
+
+			valid := []byte(`{"username":"alice","access_token_hash":"hash","music_dirs":[]}`)
+			if err := os.WriteFile(ConfigFile(), valid, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			LoadConfig()
+			lastGood := ConfigFile() + ".lastgood"
+			if _, err := os.Stat(lastGood); err != nil {
+				t.Fatalf("有效读取应写 lastgood：%v", err)
+			}
+			if err := os.WriteFile(ConfigFile(), []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			LoadConfig()
+			if !ConfigCorrupt() {
+				t.Fatalf("%s 应按损坏配置保护", raw)
+			}
+			if ConfigCorruptBackup() == "" {
+				t.Fatalf("%s 应留下损坏备份", raw)
+			}
+			last, err := os.ReadFile(lastGood)
+			if err != nil || string(last) != string(valid) {
+				t.Fatalf("lastgood 不应被 %s 覆盖：%s err=%v", raw, last, err)
+			}
+			if _, err := RestoreConfigBackup(""); err != nil {
+				t.Fatalf("从 lastgood 恢复失败：%v", err)
+			}
+			if got := LoadConfig()["username"]; got != "alice" {
+				t.Fatalf("恢复后账号丢失：%v", got)
+			}
+		})
+	}
+}
+
+func TestInvalidOrganizeTemplateKeepsPreviousValue(t *testing.T) {
+	o := Obj{"template": "{artist}/{title}"}
+	patchOrganizeBasics(Obj{"template": "../outside"}, o)
+	if o["template"] != "{artist}/{title}" {
+		t.Fatalf("非法模板应保留旧值：%v", o["template"])
+	}
+	patchOrganizeBasics(Obj{"template": "  {album}/{title}  "}, o)
+	if o["template"] != "{album}/{title}" {
+		t.Fatalf("合法模板应更新并去空白：%v", o["template"])
+	}
+}

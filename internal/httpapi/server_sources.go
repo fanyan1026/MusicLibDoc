@@ -134,6 +134,10 @@ func probeOneSource(cfg map[string]any, s *provider.Source, track provider.Obj, 
 		results <- sourceProbeResult{name: s.Name, state: "timeout"}
 		return
 	}
+	if s.On != nil && !s.On(cfg) {
+		results <- sourceProbeResult{name: s.Name, state: "disabled"}
+		return
+	}
 	c := s.Search(cfg, track, 8)
 	r := sourceProbeResult{name: s.Name, hits: len(c), state: "ok"}
 	if len(c) == 0 {

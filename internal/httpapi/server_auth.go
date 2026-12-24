@@ -123,6 +123,9 @@ func configForViewer(cfg map[string]any) map[string]any {
 		cp["music_dirs_redacted"] = len(dirs)
 	}
 	cp["music_dirs"] = []interface{}{}
+	// 排除目录、允许软链目录同样是 NAS 绝对路径/目录名配置，访客只需空数组占位。
+	cp["exclude_dirs"] = []interface{}{}
+	cp["allowed_symlink_dirs"] = []interface{}{}
 	// LRCLIB 联系邮箱属于用户个人信息，只读访客不需要；保留 app_id 供设置页展示。
 	if lr, ok := cp["lrclib"].(map[string]any); ok {
 		lr2 := core.CopyObj(lr)
@@ -136,9 +139,11 @@ func configForViewer(cfg map[string]any) map[string]any {
 		o2["root_set"] = core.Str(o2["root"]) != ""
 		o2["inbox_set"] = core.Str(o2["inbox"]) != ""
 		o2["ffmpeg_path_set"] = strings.TrimSpace(core.Str(o2["ffmpeg_path"])) != ""
+		o2["ffprobe_path_set"] = strings.TrimSpace(core.Str(o2["ffprobe_path"])) != ""
 		o2["root"] = ""
 		o2["inbox"] = ""
 		o2["ffmpeg_path"] = ""
+		o2["ffprobe_path"] = ""
 		cp["organize"] = o2
 	}
 	// 自动刮削摘要里保存了底层任务错误原文（可能带数据目录绝对路径），

@@ -79,13 +79,13 @@ describe("toDraft：默认值", () => {
     const d = draft({
       music_dirs: ["/vol1/music", "/vol2/music"],
       allowed_symlink_dirs: ["/vol3/pool"],
-      exclude_dirs: ["/vol1/music/@eaDir"],
+      exclude_dirs: ["@eaDir"],
       trusted_proxies: ["10.0.0.0/8"],
       gateway_admins: ["admin"],
     });
     expect(d.music_dirs).toBe("/vol1/music\n/vol2/music");
     expect(d.allowed_symlink_dirs).toBe("/vol3/pool");
-    expect(d.exclude_dirs).toBe("/vol1/music/@eaDir");
+    expect(d.exclude_dirs).toBe("@eaDir");
     expect(d.trusted_proxies).toBe("10.0.0.0/8");
     expect(d.gateway_admins).toBe("admin");
   });
@@ -257,7 +257,7 @@ describe("整页往返", () => {
   it("toDraft → buildPatch → 读回，除只写与展示字段外完全一致", () => {
     const src: Config = {
       music_dirs: ["/vol1/music"],
-      exclude_dirs: ["/vol1/music/@eaDir"],
+      exclude_dirs: ["@eaDir"],
       skip_hidden: true,
       scan_workers: 6,
       scan_pace: "gentle",

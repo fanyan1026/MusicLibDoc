@@ -74,10 +74,14 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
     const seq = ++refreshReqSeq;
     const s = getState();
     await s.loadLibrary();
-    const st = await get<{ stats: Stats }>("/api/status");
-    if (seq !== refreshReqSeq) return;
-    // 用函数式 set 基于当前 revision 递增，避免并发刷新拿到旧快照把版本号写回去。
-    set((cur) => ({ stats: st.stats || {}, revision: cur.revision + 1 }));
+    try {
+      const st = await get<{ stats: Stats }>("/api/status");
+      if (seq !== refreshReqSeq) return;
+      // 用函数式 set 基于当前 revision 递增，避免并发刷新拿到旧快照把版本号写回去。
+      set((cur) => ({ stats: st.stats || {}, revision: cur.revision + 1 }));
+    } catch (e) {
+      if (seq === refreshReqSeq) set({ error: (e as Error).message });
+    }
   },
 }));
 

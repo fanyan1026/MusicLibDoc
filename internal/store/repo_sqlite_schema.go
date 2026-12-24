@@ -413,7 +413,7 @@ func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 	tbl := make(map[string]model.Track)
 	rows, err := r.db.Query(sqlSelectTrack)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -424,7 +424,7 @@ func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 		tbl[tkey] = model.TrackFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	return tbl, nil
 }
@@ -433,13 +433,13 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 	tbl := make(map[string]model.Album)
 	rows, err := r.db.Query(query)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var k, js string
 		if err := rows.Scan(&k, &js); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+			return nil, sqliteReadError(err)
 		}
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
@@ -448,7 +448,7 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 		tbl[k] = model.AlbumFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	return tbl, nil
 }

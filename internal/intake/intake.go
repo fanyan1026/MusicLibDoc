@@ -167,7 +167,13 @@ func (l *Ledger) load() error {
 		Entries []Entry          `json:"entries"`
 		Handled map[string]int64 `json:"handled,omitempty"`
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	var probe interface{}
+	perr := json.Unmarshal(raw, &probe)
+	uerr := json.Unmarshal(raw, &doc)
+	// null / {} / {"entries":null} 虽然是合法 JSON，却会把整本账当成空账本，
+	// 下一次写入就直接覆盖原记录；按损坏处理并留档。
+	emptyShape := probe == nil || (doc.Entries == nil && len(doc.Handled) == 0)
+	if perr != nil || uerr != nil || emptyShape {
 		// 账本损坏不该拖垮启动：留档后从空账本继续。备份失败必须报错，
 		// 否则后续保存会直接覆盖损坏原文件，原始数据无法再恢复。
 		bak := l.path() + ".corrupt-" + newID()
@@ -502,6 +508,9 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 	return false, nil
 }
 
+// MarkReverted 把记录标记为已撤销，并把记录时间推进到撤销时刻（或源文件
+// 当前 mtime，取较晚者），让自动入库按 At 判断“撤销后未变化”，不因保留
+// 原 mtime 而把退回待整理目录的同一文件再次自动搬走。
 // UpdateCheckedManyParts 批量做条件状态更新，只在最后落盘一次。
 // 只改「当前状态仍等于 from」的记录：调用方通常是先取快照、再读曲库、最后写回，
 // 这个窗口里用户可能已经撤销/忽略，不能凭旧快照把记录改回已入库。

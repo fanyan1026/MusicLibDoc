@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -606,5 +607,88 @@ func TestRelocateLegacySemicolonSuffixWithoutParts(t *testing.T) {
 	}
 	if e.Note != relocatedNotePrefix+"a；b.flac" {
 		t.Fatalf("旧备注里的路径段应按旧文件名精确替换：%q", e.Note)
+	}
+}
+
+func TestRelocateSidecarCheckedFollowsLyricRename(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join("music", "专辑", "song.flac")
+	oldLrc := filepath.Join("music", "专辑", "old.lrc")
+	newLrc := filepath.Join("music", "专辑", "song.lrc")
+	cover := filepath.Join("music", "专辑", "cover.jpg")
+	e, err := led.Add(Entry{Source: SourceInbox, Src: "inbox/song.flac", Dst: dst, Sidecars: []string{oldLrc, cover}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.RelocateSidecarChecked(oldLrc, newLrc); !hit || err != nil {
+		t.Fatalf("歌词改名应同步账本：hit=%v err=%v", hit, err)
+	}
+	got, ok := led.FindByDst(dst)
+	if !ok || len(got.Sidecars) != 2 || got.Sidecars[0] != newLrc || got.Sidecars[1] != cover {
+		t.Fatalf("随行文件未同步：%+v", got.Sidecars)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2, ok := reopened.FindByID(e.ID); !ok || len(got2.Sidecars) != 2 || got2.Sidecars[0] != newLrc {
+		t.Fatalf("改名未落盘：%+v", got2.Sidecars)
+	}
+	if hit, err := led.RelocateSidecarChecked(filepath.Join("music", "无关.lrc"), newLrc); hit || err != nil {
+		t.Fatalf("无关歌词不该命中：hit=%v err=%v", hit, err)
+	}
+}
+
+func TestMarkRevertedAdvancesAtAndPersists(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(Entry{Source: SourceInbox, Src: "inbox/a.flac", Dst: "music/a.flac", At: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := []NotePart{{Text: "已退回待整理目录", Code: "intake_undo_audio"}}
+	at := time.Now().Unix() + 60
+	if hit, err := led.MarkReverted(e.ID, at, "撤销", parts); !hit || err != nil {
+		t.Fatalf("标记撤销失败：hit=%v err=%v", hit, err)
+	}
+	got, ok := led.FindByID(e.ID)
+	if !ok || got.Status != StatusReverted || got.At != at || len(got.NoteParts) != 1 {
+		t.Fatalf("撤销记录字段不对：%+v", got)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2, ok := reopened.FindByID(e.ID); !ok || got2.Status != StatusReverted || got2.At != at {
+		t.Fatalf("撤销时间未落盘：%+v", got2)
+	}
+}
+
+func TestLedgerLoadRejectsEmptyShapesAndBacksUp(t *testing.T) {
+	for name, raw := range map[string]string{
+		"null":         "null",
+		"empty object": "{}",
+		"null entries": `{"entries":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "intake.json"), []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Open(dir); err != nil {
+				t.Fatalf("打开损坏账本不应报错：%v", err)
+			}
+			backups, _ := filepath.Glob(filepath.Join(dir, "intake.json.corrupt-*"))
+			if len(backups) == 0 {
+				t.Fatalf("%s 应留存损坏备份", raw)
+			}
+		})
 	}
 }

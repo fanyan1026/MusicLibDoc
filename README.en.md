@@ -41,7 +41,7 @@ python3 tools/check_hardcode.py
 python3 tools/check_docs.py
 python3 tools/check_coverage.py coverage.out   # per-package coverage ratchet
 go build -trimpath -o build/MusicLibDoc ./cmd/musiclibdoc
-python3 tools/build_fpk.py
+python3 tools/build_fpk.py --arch all --build
 ```
 
 The UI is a single React + Vite project in `webapp/src`; `npm run build` emits `cmd/musiclibdoc/web/dist` (single-entry SPA: one `index.html` shell plus hashed assets; `/login.html` serves the same `index.html` and the front end renders sign-in or the main UI by path). Dictionaries live under `webapp/src/i18n/` and are bundled by Vite; the output is embedded into the binary via `go:embed`.

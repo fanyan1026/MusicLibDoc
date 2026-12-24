@@ -10,9 +10,8 @@ import { Badge, Empty, useAsync } from "../components";
 import { useStatus, liveJob, isScanJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
-import type { AuditItem } from "../api/types";
-import { t, trAuditAction } from "../i18n";
-import { t as __t } from "../i18n";
+import { isJobActive, type AuditItem } from "../api/types";
+import { t, t as __t, trAuditAction } from "../i18n";
 
 // 后端 queued 是排队任务数组（不是数字）；旧类型当成 number 会渲染成 [object Object]。
 type JobsPayload = { running?: Array<{ title?: string; kind?: string }> | null; queued?: unknown[] | number | null; scan_busy?: boolean };
@@ -41,7 +40,7 @@ export default function JobsView() {
   loadingRef.current = jobs.loading;
 
   useEffect(() => {
-    if (!viewer && job?.status === "running" && expanded) {
+    if (!viewer && isJobActive(job?.status) && expanded) {
       const t = setInterval(() => {
         if (!loadingRef.current) reloadRef.current();
       }, 5000);
@@ -69,7 +68,7 @@ export default function JobsView() {
     }
   };
 
-  const running = job && job.status === "running";
+  const running = job?.status === "running" || job?.status === "cancelling";
   const queued = Array.isArray(jobs.data?.queued) ? jobs.data.queued.length : Number(jobs.data?.queued ?? 0) || 0;
 
   // 任务卡片右下角那个按钮必须跟「任务现在处于什么状态」对应，不能一律「重试」：

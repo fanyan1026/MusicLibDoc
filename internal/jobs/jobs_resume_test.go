@@ -45,6 +45,33 @@ func TestResumeJobReplaysScanRequest(t *testing.T) {
 	freeScanSlot(t)
 }
 
+func TestResumeJobReplaysScanForce(t *testing.T) {
+	root := t.TempDir()
+	runBodyEnv(t, root)
+	writeTestFile(t, filepath.Join(root, "album", "01 - 晴天.flac"), "not-audio")
+
+	first := Default.StartScanWithForce(false, true, "扫描曲库", "std")
+	if first == nil {
+		t.Fatal("空闲时应当能启动扫描")
+	}
+	if status := waitJobEnd(t, first); status != "done" {
+		t.Fatalf("首次扫描应正常结束，实际 %q", status)
+	}
+	freeScanSlot(t)
+
+	again, err := Default.ResumeJob(first.ID)
+	if err != nil {
+		t.Fatalf("扫描任务应能继续：%v", err)
+	}
+	if status := waitJobEnd(t, again); status != "done" {
+		t.Fatalf("续跑扫描应正常结束，实际 %q", status)
+	}
+	freeScanSlot(t)
+	if force, _ := again.Request["force"].(bool); !force {
+		t.Fatalf("继续扫描应沿用 force=true，实际 %#v", again.Request)
+	}
+}
+
 // 未结束的任务不能继续，否则会同时跑两份同样的扫描。
 func TestResumeJobRejectsRunningJob(t *testing.T) {
 	newTestManager(t)

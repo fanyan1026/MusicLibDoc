@@ -1,5 +1,5 @@
 /** 账号与通知：账号只读，改密/退出与通知测试都只在这一段里发生。 */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { apiUrl, post } from "../../api/client";
 import type { Config } from "../../api/types";
 import { Check, Field } from "../../components";
@@ -16,9 +16,15 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
   const [currentPass, setCurrentPass] = useState("");
   const [password, setPassword] = useState("");
   const [notifyBusy, setNotifyBusy] = useState(false);
+  const [passBusy, setPassBusy] = useState(false);
+  const passBusyRef = useRef(false);
 
   /** 改密码必须带当前密码：后端比对新旧并校验身份，只发新密码必然 403。 */
   const changePassword = async () => {
+    // 快速双击时 state 还没重渲染，必须用 ref 做同步防重入，避免并发两次 POST。
+    if (passBusyRef.current) return;
+    passBusyRef.current = true;
+    setPassBusy(true);
     try {
       await post("/api/password", { password, current_password: currentPass });
       useUi.getState().toastOk("密码已修改，请重新登录");
@@ -26,6 +32,9 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
       setCurrentPass("");
     } catch (e) {
       useUi.getState().toastErr(`改密码失败：${(e as Error).message}`);
+    } finally {
+      passBusyRef.current = false;
+      setPassBusy(false);
     }
   };
 
@@ -67,7 +76,7 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
         <div className="row-inline wrap">
           <input className="input" type="password" placeholder={__t("当前密码")} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} />
           <input className="input" type="password" placeholder={__t("新密码（至少 8 位）")} value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button className="btn" disabled={!password || !currentPass || saving} hidden={viewer} onClick={() => void changePassword()}>
+          <button className="btn" disabled={!password || !currentPass || saving || passBusy} hidden={viewer} onClick={() => void changePassword()}>
             {__t("修改")}</button>
           <button className="btn ghost" hidden={viewer} onClick={() => void logout()}>
             {__t("退出登录")}</button>

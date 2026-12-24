@@ -137,6 +137,11 @@ export type Job = {
   full?: boolean;
 };
 
+/** 任务是否仍处于活动状态（含正在停止的 cancelling），用于统一轮询与刷新行为。 */
+export function isJobActive(status?: string | null): boolean {
+  return status === "running" || status === "queued" || status === "cancelling";
+}
+
 export type AuditItem = {
   action: string;
   action_code?: string;

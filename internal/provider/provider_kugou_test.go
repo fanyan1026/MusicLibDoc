@@ -31,7 +31,8 @@ func TestSearchKugouParsesInfo(t *testing.T) {
 	defer srv.Close()
 	withKugouEndpoints(t, srv.URL)
 
-	got := searchKugou(Obj{}, Obj{"title": "童话", "artist": "光良"}, 3)
+	on := Obj{"providers": Obj{"kugou": true}}
+	got := searchKugou(on, Obj{"title": "童话", "artist": "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 hash 应被跳过：%+v", got)
 	}
@@ -78,7 +79,8 @@ func TestKugouLyricStripsPrivateTags(t *testing.T) {
 	defer srv.Close()
 	withKugouEndpoints(t, srv.URL)
 
-	text, err := kugouLyricEx(Obj{}, "aa11")
+	on := Obj{"providers": Obj{"kugou": true}}
+	text, err := kugouLyricEx(on, "aa11")
 	if err != nil {
 		t.Fatalf("取歌词不该报错：%v", err)
 	}
@@ -87,7 +89,7 @@ func TestKugouLyricStripsPrivateTags(t *testing.T) {
 		t.Fatalf("LRC 清理错误：\n%q\nwant\n%q", text, want)
 	}
 	// 没有候选 = 平台确实没有这份歌词：空文本 + nil，不当失败重试
-	if got, err := kugouLyricEx(Obj{}, "cc33"); got != "" || err != nil {
+	if got, err := kugouLyricEx(on, "cc33"); got != "" || err != nil {
 		t.Fatalf("无候选应返回空文本 + nil：%q %v", got, err)
 	}
 	// 关闭平台后连请求都不该发生
@@ -122,13 +124,14 @@ func TestKugouLyricBadJSONAndStatusAreErrors(t *testing.T) {
 	defer srv.Close()
 	withKugouEndpoints(t, srv.URL)
 
-	if got, err := kugouLyricEx(Obj{}, "badjson"); got != "" || err == nil {
+	on := Obj{"providers": Obj{"kugou": true}}
+	if got, err := kugouLyricEx(on, "badjson"); got != "" || err == nil {
 		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
 	}
-	if got, err := kugouLyricEx(Obj{}, "risk"); got != "" || err == nil {
+	if got, err := kugouLyricEx(on, "risk"); got != "" || err == nil {
 		t.Fatalf("非 200 业务状态应返回错误：%q %v", got, err)
 	}
-	if got, err := kugouLyricEx(Obj{}, "ok"); got != "" || err != nil {
+	if got, err := kugouLyricEx(on, "ok"); got != "" || err != nil {
 		t.Fatalf("成功但空内容应返回空文本 + nil：%q %v", got, err)
 	}
 }

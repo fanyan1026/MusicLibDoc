@@ -46,6 +46,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	appReq := toAppAlbumMeta(req)
 	res := app.ApplyAlbumMetaEdits(appReq)
+	defer res.ReleasePins()
 	// 预检（dry_run）只算出会改哪些曲目与失败原因，不写音频、不写曲库、不迁元数据。
 	if !req.dryRun {
 		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票

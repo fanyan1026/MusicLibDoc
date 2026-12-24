@@ -20,12 +20,15 @@ var (
 	// 兜底值与 provider 注册表当前一致（lrclib / netease / qq）。
 	providerKeys = []string{"lrclib", "netease", "qq"}
 	cookieKeys   = []string{"netease", "qq"}
+	// 与 provider.Source.OptIn 对应：老配置缺失这些键时必须补成 false，
+	// 不能按 defaultProviders 的 true 静默开启。
+	optInKeys = []string{"kuwo", "kugou"}
 )
 
 // SetProviderKeys 由 bootstrap 调用：all 是全部平台配置键（含不需要 Cookie 的），
-// withCookie 是其中需要 Cookie 的那些。空串会被丢弃，空切片视为「不注入」，
-// 保持兜底值，避免测试里漏调导致配置凭空少键。
-func SetProviderKeys(all, withCookie []string) {
+// withCookie 是其中需要 Cookie 的那些，optIn 是缺键即关的新平台键。空串会被
+// 丢弃，空切片视为「不注入」，保持兜底值，避免测试里漏调导致配置凭空少键。
+func SetProviderKeys(all, withCookie []string, optIn ...string) {
 	clean := func(in []string) []string {
 		var out []string
 		for _, k := range in {
@@ -37,12 +40,18 @@ func SetProviderKeys(all, withCookie []string) {
 	}
 	a := clean(all)
 	c := clean(withCookie)
+	o := clean(optIn)
 	if len(a) == 0 {
 		return
 	}
 	providerKeysMu.Lock()
 	providerKeys = a
 	cookieKeys = c
+	if len(o) > 0 {
+		optInKeys = o
+	} else {
+		optInKeys = []string{"kuwo", "kugou"}
+	}
 	providerKeysMu.Unlock()
 }
 
@@ -52,6 +61,23 @@ func ProviderKeys() []string {
 	defer providerKeysMu.RUnlock()
 	out := make([]string, len(providerKeys))
 	copy(out, providerKeys)
+	return out
+}
+
+// ProviderOptInKeys 返回注册表里「缺键即关」且确实存在的平台键。
+func ProviderOptInKeys() []string {
+	providerKeysMu.RLock()
+	defer providerKeysMu.RUnlock()
+	inAll := make(map[string]bool, len(providerKeys))
+	for _, k := range providerKeys {
+		inAll[k] = true
+	}
+	var out []string
+	for _, k := range optInKeys {
+		if inAll[k] {
+			out = append(out, k)
+		}
+	}
 	return out
 }
 
@@ -81,6 +107,31 @@ func defaultProviders() Obj {
 		p[k] = true
 	}
 	return p
+}
+
+// injectOptInDefaults 给老配置迁移缺键即关平台的默认值：磁盘上没有该键时
+// 补 false，不能让它被 MergeObj 合并成 defaultConfig 的 true；已经显式写过
+// true/false 的配置保持不变。完全没有 providers 对象的老配置同样补一份。
+func injectOptInDefaults(stored Obj) {
+	keys := ProviderOptInKeys()
+	if len(keys) == 0 {
+		return
+	}
+	if raw, exists := stored["providers"]; exists && raw != nil {
+		if p, ok := raw.(Obj); ok {
+			for _, k := range keys {
+				if _, exists := p[k]; !exists {
+					p[k] = false
+				}
+			}
+		}
+		return
+	}
+	p := Obj{}
+	for _, k := range keys {
+		p[k] = false
+	}
+	stored["providers"] = p
 }
 
 // defaultCookies 生成「全部需要 Cookie 的平台默认为空」的 cookies 配置。

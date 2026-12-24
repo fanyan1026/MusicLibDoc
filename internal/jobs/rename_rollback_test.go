@@ -87,6 +87,25 @@ func TestRollbackRenamedMarksLyricsFailureAsFailed(t *testing.T) {
 	}
 }
 
+func TestRollbackRenamedLyricsCollisionReportsFailure(t *testing.T) {
+	dir := t.TempDir()
+	oldLrc := filepath.Join(dir, "old.lrc")
+	newLrc := filepath.Join(dir, "new.lrc")
+	for _, p := range []string{oldLrc, newLrc} {
+		if err := os.WriteFile(p, []byte("[00:01]x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	if rollbackRenamed(model.Track{LrcPath: oldLrc}, model.Track{LrcPath: newLrc},
+		func(level, msg string) { got = append(got, level+":"+msg) }) {
+		t.Fatal("新旧歌词同时存在时无法确认旧歌词，回滚不能报成功")
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "ERROR:") || !strings.Contains(got[0], "both new and original lyrics exist") {
+		t.Fatalf("歌词碰撞应记 ERROR，实际 %v", got)
+	}
+}
+
 // 只改歌词路径的曲目回滚失败必须计入 notRolled，并让整批进入 rollback 原因码；
 // 没有路径变更的纯标签修复不应被算作「已把改名的文件搬回原位」。
 func TestFixRunReportSaveFailureCountsLyricsOnlyRollbackFailure(t *testing.T) {

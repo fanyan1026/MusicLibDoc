@@ -133,7 +133,7 @@ func (m *Manager) ResumeJob(id string) (*Job, error) {
 	}
 	switch old.Kind {
 	case "scan":
-		j := m.StartScan(boolReq(req, "full", false), old.Title, core.Str(req["bi"]))
+		j := m.StartScanWithForce(boolReq(req, "full", false), boolReq(req, "force", false), old.Title, core.Str(req["bi"]))
 		if j == nil {
 			return nil, core.NewAppError("job_scan_busy", "已有扫描或整理任务在运行，等它结束后再继续", nil)
 		}

@@ -4,15 +4,29 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // 标记后重新扫描：标记要保留，且被标记抑制的提示不能再冒出来。
 // 用一个真实的 .lrc 让 fileSig 稳定，模拟 scan.InspectTrack 重算 + applyManual 恢复标记。
 func TestFlagSurvivesRescan(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []string{dir}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 	lrc := filepath.Join(dir, "song.lrc")
 	lrcText := "[00:00.10]第一句\n[00:02.00]第二句\n"
 	if err := os.WriteFile(lrc, []byte(lrcText), 0o644); err != nil {

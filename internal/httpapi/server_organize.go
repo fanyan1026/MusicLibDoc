@@ -117,10 +117,7 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	summary := app.OrganizePreviewSummary(res)
 	items = maskOrganizePreviewItems(r, items)
 
-	warnings := res.Warnings
-	if warnings == nil {
-		warnings = []string{}
-	}
+	warnings := maskOrganizePreviewWarnings(r, res, res.Warnings)
 	WriteJSON(w, 200, organizePreviewResponse{
 		DryRun: true, Inbox: viewerPath(r, res.Inbox), Root: viewerPath(r, res.Root),
 		Template: res.Template, Overwrite: res.Overwrite, Items: items, Summary: summary, Warnings: warnings,
@@ -130,11 +127,33 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 // handleOrganizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
 // 反推用的是已经收进库的曲目，不含待整理目录，避免把「还没整理的」当成库的形状。
 func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
+	if !requireGetOnly(w, r) {
+		return
+	}
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
 	out := app.OrganizeStyle()
 	out.Root = viewerPath(r, out.Root)
 	WriteJSON(w, 200, out)
+}
+
+// maskOrganizePreviewWarnings 按访客口径脱敏预览警告，路径来源覆盖待整理/目标根与条目。
+func maskOrganizePreviewWarnings(r *http.Request, res *organize.CollectResult, warnings []string) []string {
+	if warnings == nil {
+		warnings = []string{}
+	}
+	if !GatewayViewer(r) {
+		return warnings
+	}
+	hints := []string{res.Inbox, res.Root}
+	for _, it := range res.Items {
+		hints = append(hints, it.Src, it.Dst, it.DstDir)
+	}
+	masked := make([]string, len(warnings))
+	for i, warning := range warnings {
+		masked[i] = maskViewerNoteText(r, warning, hints...)
+	}
+	return masked
 }
 
 // maskOrganizePreviewItems 返回只读访客脱敏后的副本：绝对路径换成文件名/目录名，

@@ -213,12 +213,16 @@ func UnderSkipped(path string, skipped []string) bool {
 	if path == "" || len(skipped) == 0 {
 		return false
 	}
-	p := strings.ToLower(filepath.Clean(path))
+	p := filepath.Clean(path)
 	for _, s := range skipped {
 		if s == "" {
 			continue
 		}
-		d := strings.ToLower(filepath.Clean(s))
+		d := filepath.Clean(s)
+		if runtime.GOOS == "windows" {
+			p = strings.ToLower(p)
+			d = strings.ToLower(d)
+		}
 		if p == d || strings.HasPrefix(p, d+string(os.PathSeparator)) {
 			return true
 		}

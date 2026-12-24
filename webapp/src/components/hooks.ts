@@ -1,7 +1,7 @@
 /** 复用取数钩子：轮询任务进度、通用一次性异步。 */
 import { useEffect, useState } from "react";
 import { get } from "../api/client";
-import type { Job } from "../api/types";
+import { isJobActive, type Job } from "../api/types";
 
 export function useJob(jobId: string | null) {
   const [job, setJob] = useState<Job | null>(null);
@@ -22,7 +22,7 @@ export function useJob(jobId: string | null) {
         setJob(data);
         setError("");
         const st = String(data.status || "");
-        if (st !== "running" && st !== "queued") return;
+        if (!isJobActive(st)) return;
       } catch (e) {
         if (cancelled) return;
         failures += 1;

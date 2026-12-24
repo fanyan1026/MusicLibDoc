@@ -180,9 +180,7 @@ func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 	dest := core.Str(pl["new_path"])
 	expected := filepath.Base(dest)
 	if core.Str(pl["status"]) == RenameSkip {
-		if filepath.Base(p) == expected {
-			return "", ErrNoChange
-		}
+		return "", ErrNoChange
 	}
 	if core.Str(pl["kind"]) == RenameKindAdopt {
 		// 目标文件已存在时不再直接报错：同目录里可能已经有按规范命名的
@@ -197,6 +195,9 @@ func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		}
 		if err := moveFileVerified(p, dest); err != nil {
 			return "", err
+		}
+		if SidecarMoved != nil {
+			SidecarMoved(p, dest)
 		}
 		track["lrc_path"] = dest
 		track["lrc_name"] = filepath.Base(dest)

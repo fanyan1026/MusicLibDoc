@@ -142,6 +142,13 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (strin
 	}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	target := filepath.Join(filepath.Dir(path), core.SafeFilename(base)+".lrc")
+	if !dryRun {
+		// 占位歌词是由音频路径推导出的写盘目标：正式写入前必须确认仍在音乐目录内，
+		// 避免被污染的曲目记录把文件写到库外。预检不写盘，保留旧语义。
+		if err := requireMusicPath(path, target); err != nil {
+			return "", false, false
+		}
+	}
 	unlock := store.LockPath(target)
 	defer unlock()
 

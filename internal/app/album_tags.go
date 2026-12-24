@@ -68,6 +68,17 @@ type TagEditResult struct {
 	Total         int
 	TagsChanged   bool
 	ArtistChanged bool
+	pins          TagPins
+}
+
+// ReleasePins 释放编辑期间持有的路径 pin；调用方只在 SaveTracks 完成（或
+// 提前失败返回）后调用，不能像旧实现那样在 ApplyTagEdits 返回前 defer 释放。
+func (res *TagEditResult) ReleasePins() {
+	if res == nil {
+		return
+	}
+	res.pins.Release()
+	res.pins = nil
 }
 
 type TagPins []func()
@@ -98,11 +109,9 @@ func NewTagEditResult(n int) TagEditResult {
 // 这样封面 pin 能覆盖到 SaveTracks 完成。
 func ApplyTagEdits(targets []model.Track, req TagEditRequest) TagEditResult {
 	res := NewTagEditResult(len(targets))
-	var pins TagPins
-	defer pins.Release()
 	for _, t := range targets {
 		rec, pin, fail, skipped := TagEditOne(t, req)
-		res.CollectOne(t, rec, pin, fail, skipped, &pins)
+		res.CollectOne(t, rec, pin, fail, skipped, &res.pins)
 	}
 	return res
 }

@@ -68,15 +68,15 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o d
 ## 打包 FPK
 
 ```bash
-python3 tools/build_fpk.py
+python3 tools/build_fpk.py --arch all --build
 ```
 
 脚本会：
 
 1. 读取 `fpk/manifest` 的 `version`。
-2. 检查 `build/MusicLibDoc` 是否存在。
+2. 重新构建前端 `cmd/musiclibdoc/web/dist`，再交叉编译 amd64 / arm64 二进制到 `build/`（默认不加 `--build` 时要求 `build/MusicLibDoc` 已存在）。
 3. 打包 `server/MusicLibDoc`，并从 `cmd/musiclibdoc/web`、`cmd/musiclibdoc/ui` 读取前端与图标。
-4. 生成 `dist/MusicLibDoc-<version>-amd64.fpk`（或 `-arm64.fpk`），并打印 MD5 / SHA256。
+4. 生成 `dist/MusicLibDoc-<version>-amd64.fpk` 与 `dist/MusicLibDoc-<version>-arm64.fpk`，并打印 MD5 / SHA256。
 
 FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASCII。FPK 仅用于提交飞牛应用中心上架与本机手动安装，不再上传 GitHub Release。
 

@@ -13,9 +13,9 @@
 | 字段 | 说明 |
 | --- | --- |
 | `music_dirs` | 音乐库绝对路径数组。支持多个目录；不能是根目录或不存在的路径。 |
-| `skip_hidden` | 是否跳过隐藏文件。 |
+| `skip_hidden` | 是否跳过隐藏文件；隐藏目录始终跳过。 |
 | `scan_workers` | 扫描并发数，`0` 表示默认 4；机械盘建议 2，SSD/缓存盘可 4–8，上限 8。 |
-| `exclude_dirs` | 扫描时跳过的目录名，默认包含 `@eaDir`、`.@__thumb`、`#recycle`、`@Recycle`、`lost+found`。 |
+| `exclude_dirs` | 扫描时跳过的目录名（任意目录层级按目录名精确匹配；只写目录名，不支持路径或前缀），默认包含 `@eaDir`、`.@__thumb`、`#recycle`、`@Recycle`、`lost+found`。 |
 | `rename_audio_with_lrc` | 是否允许按音频元数据的「音轨号 - 歌名 - 歌手」重命名音频文件。默认关闭。 |
 | `write_instrumental_lrc` | 纯音乐是否生成占位 `.lrc`。默认开启。 |
 
@@ -27,7 +27,7 @@
 | `providers.netease` | 是否启用网易云音乐。 |
 | `providers.qq` | 是否启用 QQ 音乐。 |
 | `providers.kuwo` | 是否启用酷我音乐。老配置缺键时默认关闭，可在设置页开启。 |
-| `providers.kugou` | 是否启用酷狗音乐。 |
+| `providers.kugou` | 是否启用酷狗音乐。老配置缺键时默认关闭，可在设置页开启。 |
 | `lrclib.contact` | LRCLIB 联系邮箱，写入 User-Agent，降低 429 概率。 |
 | `lrclib.app_id` | LRCLIB 应用标识，默认 `MusicLibDoc`，写入 `App-Id` 请求头。 |
 | `min_match_score` | 最低匹配分，默认 `65`；低于该分数不会自动写入。 |
@@ -55,6 +55,8 @@ Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显�
 | `net.proxy` | HTTP 代理地址，留空表示直连。 |
 | `trusted_proxies` | IP 或 CIDR 数组，例如 `["172.16.0.10", "172.16.0.0/24"]`。可在「设置 → 网络选项 → 可信反向代理」里逐行填写，也可手工加入 `config.json`。默认只信任本机回环地址；只有受信任的代理才可以代传 `X-Forwarded-For`（登录失败计数）与 `X-Forwarded-Proto`（决定是否给会话 Cookie 加 `Secure`），避免局域网直连伪造头绕过锁定或误判 HTTPS。**只填你自己控制的反代地址**，填错会让伪造头生效。 |
 | `gateway_admins` | 飞牛网关管理员白名单，字符串数组。每项可填飞牛用户名或 `X-Trim-Userid`，最多 100 项、每项 128 字符；匹配时忽略大小写。飞牛管理员头 `X-Trim-Isadmin` 已经放行的账号不需要再加。普通网关用户默认是只读访客；白名单内的账号获得完整管理权限。 |
+
+使用同机反向代理时，请确保代理会注入 `X-Forwarded-For`（或直接通过飞牛网关访问）；若代理不注入该头，本机回环收到的转发请求会被当作本机直连，首次设置码等本机豁免可能被远程访问触达。
 
 ## 部署环境变量（可选）
 

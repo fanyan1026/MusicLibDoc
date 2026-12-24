@@ -152,6 +152,40 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	return true, l.saveOrRestore(old)
 }
 
+// RelocateSidecarChecked 在歌词等随行文件跟着音频改名之后，同步更新活跃
+// 入库记录里的 Sidecars 路径，避免撤销时仍去搬旧路径而留下 / 找不到歌词。
+func (l *Ledger) RelocateSidecarChecked(oldPath, newPath string) (bool, error) {
+	oldPath = filepath.Clean(strings.TrimSpace(oldPath))
+	newPath = strings.TrimSpace(newPath)
+	if oldPath == "" || newPath == "" || sameDstPath(oldPath, newPath) {
+		return false, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
+	hit := false
+	for i := range l.entries {
+		e := &l.entries[i]
+		if e.Status != StatusPlaced && e.Status != StatusScanned {
+			continue
+		}
+		changed := false
+		for j, sc := range e.Sidecars {
+			if sameDstPath(sc, oldPath) {
+				e.Sidecars[j] = newPath
+				changed = true
+			}
+		}
+		if changed {
+			hit = true
+		}
+	}
+	if !hit {
+		return false, nil
+	}
+	return true, l.saveOrRestore(old)
+}
+
 // RepathedParts 记录用户在「最近入库」里手动改过路径之后的新目标与随行文件。
 // 只改 dst/随行文件/备注，源路径（撤销时要退回的位置）必须原样保留，
 // 否则撤销会把歌搬到一个用户没预期的目录。备注同时写入结构化片段。
@@ -363,4 +397,31 @@ func (l *Ledger) ArchiveConfirmed(cut int64) (int, error) {
 		return 0, nil
 	}
 	return changed, l.saveOrRestore(old)
+}
+
+// MarkReverted 记录撤销入库：状态改为已撤销，并把时间戳推进到撤销时刻
+// （至少覆盖退回文件的原 mtime），避免自动入库把刚退回的文件当成新文件再搬走。
+func (l *Ledger) MarkReverted(id string, at int64, note string, parts []NotePart) (bool, error) {
+	if at <= 0 {
+		at = time.Now().Unix()
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.entries {
+		if l.entries[i].ID != id {
+			continue
+		}
+		old := cloneEntries(l.entries)
+		e := &l.entries[i]
+		e.Status = StatusReverted
+		e.At = at
+		if note != "" {
+			e.Note = note
+		}
+		if parts != nil || note != "" {
+			e.NoteParts = parts
+		}
+		return true, l.saveOrRestore(old)
+	}
+	return false, nil
 }

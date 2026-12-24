@@ -37,7 +37,8 @@ const LEVEL_TEXT: Record<string, string> = { ok: "无损", suspect: "可疑", fa
 
 function levelText(d: Spectrum): string {
   const lv = d.level || d.stored_level || "";
-  return LEVEL_TEXT[lv] || lv;
+  const zh = LEVEL_TEXT[lv];
+  return zh ? __t(zh) : lv;
 }
 
 /** 两条固定参考线：16k 是 128k MP3 的常见截止，21.5k 是判据里的有损上限。 */
@@ -99,9 +100,10 @@ function drawCurve(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.lineTo(x, padT + plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-    const tw = ctx.measureText(ref.label).width;
+    const label = __t(ref.label);
+    const tw = ctx.measureText(label).width;
     ctx.fillStyle = ref.color;
-    ctx.fillText(ref.label, Math.min(x + 3, W - padR - tw - 2), padT + 10 + i * 13);
+    ctx.fillText(label, Math.min(x + 3, W - padR - tw - 2), padT + 10 + i * 13);
   });
 
   const freqs = d.freqs || [];
@@ -127,14 +129,14 @@ function drawCurve(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.moveTo(xOf(cut), padT);
     ctx.lineTo(xOf(cut), padT + plotH);
     ctx.stroke();
-    const label = `截止 ${(cut / 1000).toFixed(1)}k`;
+    const label = __t("截止 {freq}k", { freq: (cut / 1000).toFixed(1) });
     const lw = ctx.measureText(label).width;
     ctx.fillStyle = "#ff5f56";
     ctx.fillText(label, Math.min(xOf(cut) + 4, W - padR - lw - 2), padT + 36);
   }
 
   ctx.fillStyle = "#7b8794";
-  const nyqText = `奈奎斯特 ${(nyq / 1000).toFixed(1)}k`;
+  const nyqText = __t("奈奎斯特 {freq}k", { freq: (nyq / 1000).toFixed(1) });
   ctx.fillText(nyqText, W - padR - ctx.measureText(nyqText).width, H - 8);
 }
 
@@ -377,7 +379,11 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
               {__t("单帧")}</button>
           </div>
           <p className="muted">
-            {__t(tab === "frame" && frame ? `单帧结论：${levelText(frame) || "—"}` : levelText(data) ? `结论：${levelText(data)}` : "只读分析，不改动文件。")}
+            {tab === "frame" && frame
+              ? __t("单帧结论：{level}", { level: levelText(frame) || "—" })
+              : levelText(data)
+                ? __t("结论：{level}", { level: levelText(data) })
+                : "只读分析，不改动文件。"}
             {__t(data.rate ? ` · 采样率 ${(Number(data.rate) / 1000).toFixed(1)}k` : "")}
             {__t(data.cutoff_hz && Number(data.cutoff_hz) > 0 ? ` · 高频截止 ${Math.round(Number(data.cutoff_hz))} Hz` : "")}
             {__t(tab === "wf" && data.seconds ? ` · 全曲 ${Math.round(Number(data.seconds))} 秒` : "")}

@@ -72,6 +72,11 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 	if err := os.WriteFile(p, mp3ID3v23(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []string{filepath.Dir(p)}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
 	aid := "album-write"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "真实专辑", "artist": "平台歌手"}))

@@ -85,6 +85,11 @@ func EnsureLyricEx(cfg Obj, c *Candidate) (string, error) {
 	if src == nil {
 		return c.Text, nil
 	}
+	// 与 SearchAllOnly 同一启用契约：用户关闭某个平台后，不能再借由历史
+	// 候选或旧缓存向该平台发歌词正文请求。
+	if src.On != nil && !src.On(cfg) {
+		return "", nil
+	}
 	if src.LyricTrans != nil {
 		text, trans, err := src.LyricTrans(cfg, c.ID)
 		c.Text, c.Trans = text, trans

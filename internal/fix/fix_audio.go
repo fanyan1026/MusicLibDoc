@@ -100,28 +100,15 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 		return "", err
 	}
 	if moveLrc {
-		// 计划到执行之间，新名字的 .lrc 可能已经被别的任务/用户写出来：
-		// Linux 的 rename 会静默覆盖它，等于吃掉别人刚保存的歌词。执行前
-		// 再查一次，存在就回滚音频，不做破坏性覆盖。
-		if newLrc != curLrc {
-			if _, statErr := os.Stat(newLrc); statErr == nil {
-				if rbErr := atomicfs.RenameNoReplace(dest, p); rbErr != nil {
-					unlock()
-					return "", fmt.Errorf("目标歌词文件已存在，音频改名回滚失败（%v），请手动检查", rbErr)
-				}
-				unlock()
-				return "", errors.New("目标歌词文件已存在（可能刚被写入），已回滚音频，未覆盖对方歌词")
-			}
+		if err := moveLyricForRename(curLrc, newLrc); err != nil {
+			return "", rollbackAudioRename(p, dest, unlock, err, "歌词同步改名失败")
 		}
-		if err := atomicfs.RenameNoReplace(curLrc, newLrc); err != nil {
-			// 音频已经改名成功，歌词改名失败时必须回滚音频，否则 lrc_path 仍指向
-			// 已被移走的旧文件，曲目会一直显示缺歌词/原地打转。
-			if rbErr := atomicfs.RenameNoReplace(dest, p); rbErr != nil {
-				unlock()
-				return "", fmt.Errorf("歌词改名失败（%v），音频已改名且回滚失败（%v），请手动检查", err, rbErr)
-			}
-			unlock()
-			return "", fmt.Errorf("歌词改名失败，已回滚音频：%v", err)
+	}
+	if adoptLrc && curLrc != "" && !core.AbsEqual(curLrc, newLrc) {
+		// 改用同名歌词后旧歌词不再被曲目引用，必须登记为孤立歌词；失败时
+		// 回滚音频改名，避免账本/曲库与磁盘状态不一致。
+		if err := addOrphanLrc(curLrc); err != nil {
+			return "", rollbackAudioRename(p, dest, unlock, err, "登记旧歌词失败")
 		}
 	}
 	if moveLrc || adoptLrc {
@@ -146,6 +133,34 @@ func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
 	unlock()
 	return "音频重命名 → " + expected + renameSuffix(moveLrc, adoptLrc), nil
 }
+
+// moveLyricForRename 在音频改名成功后同步改歌词：目标已存在时绝不覆盖对方歌词，
+// 失败由调用方回滚音频，保持磁盘与曲库的 lrc_path 一致。
+func moveLyricForRename(curLrc, newLrc string) error {
+	if newLrc != curLrc {
+		if _, statErr := os.Stat(newLrc); statErr == nil {
+			return errors.New("目标歌词文件已存在（可能刚被写入），未覆盖对方歌词")
+		}
+	}
+	if err := atomicfs.RenameNoReplace(curLrc, newLrc); err != nil {
+		return fmt.Errorf("歌词改名失败：%v", err)
+	}
+	if SidecarMoved != nil {
+		SidecarMoved(curLrc, newLrc)
+	}
+	return nil
+}
+
+// rollbackAudioRename 把已改名的音频搬回旧路径并释放路径锁，返回带原因的失败错误。
+func rollbackAudioRename(p, dest string, unlock func(), cause error, action string) error {
+	if rbErr := atomicfs.RenameNoReplace(dest, p); rbErr != nil {
+		unlock()
+		return fmt.Errorf("%s（%v），音频改名回滚失败（%v），请手动检查", action, cause, rbErr)
+	}
+	unlock()
+	return fmt.Errorf("%s，已回滚音频：%v", action, cause)
+}
+
 func renameSuffix(moveLrc, adoptLrc bool) string {
 	if moveLrc {
 		return "（歌词同步改名）"
@@ -190,6 +205,9 @@ func ActFixTags(track Obj, issue Obj, dryRun bool) (string, error) {
 	}
 	if dryRun {
 		return fmt.Sprintf("预检：将按平台真实标签把 %s「%s」→「%s」", field, cur, expected), nil
+	}
+	if err := requireMusicPath(core.Str(track["path"])); err != nil {
+		return "", err
 	}
 	if cur == expected {
 		return "", ErrNoChange

@@ -222,6 +222,7 @@ func (j *Job) RequestCancel() bool {
 	wasQueued := j.Status == string(JobQueued)
 	if wasQueued {
 		j.transitionLocked(JobCancelled, "cancel_queued")
+		j.Run = nil // 排队任务不会走 Exec/finish，取消时立刻摘掉闭包，避免钉住大对象
 	}
 	j.mu.Unlock()
 	if wasQueued {
@@ -379,7 +380,8 @@ func (s JobState) terminal() bool {
 }
 
 // canTransition 只描述运行期状态。finalStatusLocked 是收尾的最终裁决，
-// 允许在“任务自己写了 done，但取消/异常已经发生”时把结果改成 error/cancelled。
+// 允许在 running/cancelling 时按取消/异常落终态，但不会覆盖已落地的终态
+// （例如保存失败写入的 error 不能被随后收尾的 cancel 标志改成 cancelled）。
 func canTransition(from, to JobState) bool {
 	switch from {
 	case "", JobQueued:
@@ -510,6 +512,11 @@ func (j *Job) getRun() func(j *Job) {
 // finalStatusLocked 按取消/异常落终态，调用方必须已持有 j.mu。
 func (j *Job) finalStatusLocked() {
 	before := JobState(j.Status)
+	if before == JobError {
+		// 任务在执行中可能已因保存失败等写入明确 error 终态，不能被随后收尾时
+		// 的 cancel 标志覆盖成 cancelled；done 后取消仍按既有契约落 cancelled。
+		return
+	}
 	switch {
 	case j.abortMsg != "":
 		j.Status = string(JobError)

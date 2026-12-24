@@ -160,6 +160,10 @@ func sameFileContent(a, b string) bool {
 // fix 包不直接依赖入库账本，避免把整理这一层的概念塞进修复逻辑。
 var PathMoved func(oldPath, newPath string)
 
+// SidecarMoved 在歌词等随行文件真的被改名之后调用，让上层同步账本里的
+// Sidecars 路径；与 PathMoved 分开是因为侧车改名可能独立发生或需要回滚。
+var SidecarMoved func(oldPath, newPath string)
+
 func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	if issue == nil {
 		issue = Obj{}

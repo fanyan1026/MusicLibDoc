@@ -309,3 +309,42 @@ func TestConfigForViewerStripsOrganizePaths(t *testing.T) {
 		t.Fatal("不得修改传入配置的 lrclib")
 	}
 }
+
+func TestConfigForViewerStripsExcludeAndSymlinkPaths(t *testing.T) {
+	cfg := map[string]any{
+		"exclude_dirs":         []interface{}{"@eaDir", "/vol1/private"},
+		"allowed_symlink_dirs": []interface{}{"/vol1/link"},
+		"organize":             map[string]any{"root": "/vol1/org", "ffprobe_path": "/usr/bin/ffprobe"},
+	}
+	out := configForViewer(cfg)
+	if arr, ok := out["exclude_dirs"].([]interface{}); !ok || len(arr) != 0 {
+		t.Fatalf("访客配置不应下发排除目录：%v", out["exclude_dirs"])
+	}
+	if arr, ok := out["allowed_symlink_dirs"].([]interface{}); !ok || len(arr) != 0 {
+		t.Fatalf("访客配置不应下发软链目录：%v", out["allowed_symlink_dirs"])
+	}
+	o, ok := out["organize"].(map[string]any)
+	if !ok || core.Str(o["ffprobe_path"]) != "" || o["ffprobe_path_set"] != true {
+		t.Fatalf("访客配置应清空 ffprobe 路径并保留已配置标记：%v", out["organize"])
+	}
+	if orig, ok := cfg["exclude_dirs"].([]interface{}); !ok || len(orig) != 2 {
+		t.Fatal("不得修改原配置对象")
+	}
+}
+
+func TestRequireGetOnlyRejectsWriteMethods(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if requireGetOnly(rec, httptest.NewRequest(http.MethodPost, "/api/logs", nil)) {
+		t.Fatal("POST 不应通过只读方法守卫")
+	}
+	if rec.Code != http.StatusMethodNotAllowed || !strings.Contains(rec.Body.String(), "method_get_only") {
+		t.Fatalf("应返回 405 method_get_only：%d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	if !requireGetOnly(rec, httptest.NewRequest(http.MethodGet, "/api/logs", nil)) {
+		t.Fatal("GET 应通过只读方法守卫")
+	}
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Fatalf("GET 守卫不应写响应：%d %s", rec.Code, rec.Body.String())
+	}
+}

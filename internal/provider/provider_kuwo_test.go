@@ -33,7 +33,8 @@ func TestSearchKuwoParsesAbsList(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	got := searchKuwo(Obj{}, Obj{"title": "童话", "artist": "光良"}, 3)
+	on := Obj{"providers": Obj{"kuwo": true}}
+	got := searchKuwo(on, Obj{"title": "童话", "artist": "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 MUSICRID 应被跳过：%+v", got)
 	}
@@ -64,7 +65,8 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	text, err := kuwoLyricEx(Obj{}, "MUSIC_126543")
+	on := Obj{"providers": Obj{"kuwo": true}}
+	text, err := kuwoLyricEx(on, "MUSIC_126543")
 	if err != nil {
 		t.Fatalf("取歌词不该报错：%v", err)
 	}
@@ -73,7 +75,7 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 		t.Fatalf("LRC 拼装错误：\n%q\nwant\n%q", text, want)
 	}
 	// 非成功业务状态不能冒充「平台没有歌词」，返回错误让上层可重试/记录失败
-	if got, err := kuwoLyricEx(Obj{}, "126544"); got != "" || err == nil {
+	if got, err := kuwoLyricEx(on, "126544"); got != "" || err == nil {
 		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
 	// 关闭平台后连请求都不该发生
@@ -117,13 +119,14 @@ func TestKuwoLyricBadJSONAndStatusAreErrors(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	if got, err := kuwoLyricEx(Obj{}, "MUSIC_badjson"); got != "" || err == nil {
+	on := Obj{"providers": Obj{"kuwo": true}}
+	if got, err := kuwoLyricEx(on, "MUSIC_badjson"); got != "" || err == nil {
 		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
 	}
-	if got, err := kuwoLyricEx(Obj{}, "MUSIC_risk"); got != "" || err == nil {
+	if got, err := kuwoLyricEx(on, "MUSIC_risk"); got != "" || err == nil {
 		t.Fatalf("非成功业务状态应返回错误：%q %v", got, err)
 	}
-	if got, err := kuwoLyricEx(Obj{}, "MUSIC_empty"); got != "" || err != nil {
+	if got, err := kuwoLyricEx(on, "MUSIC_empty"); got != "" || err != nil {
 		t.Fatalf("成功但无歌词行应返回空文本 + nil：%q %v", got, err)
 	}
 }

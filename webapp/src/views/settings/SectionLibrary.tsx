@@ -20,10 +20,10 @@ export function SectionLibrary({ draft, set, save, saving, viewer }: SectionProp
       >
         <textarea className="input mono" rows={2} value={draft.allowed_symlink_dirs} onChange={(e) => setd("allowed_symlink_dirs", e.target.value)} />
       </Field>
-      <Field label={__t("排除目录")} hint={__t("每行一个，命中前缀的目录不扫描。")}>
+      <Field label={__t("排除目录")} hint={__t("每行一个目录名，跳过任意层级的同名目录（如 @eaDir、#recycle）；不要填路径或前缀。")}>
         <textarea className="input mono" rows={2} value={draft.exclude_dirs} onChange={(e) => setd("exclude_dirs", e.target.value)} />
       </Field>
-      <Check checked={draft.skip_hidden} onChange={(v) => setd("skip_hidden", v)}>{__t("跳过隐藏文件与隐藏目录")}</Check>
+      <Check checked={draft.skip_hidden} onChange={(v) => setd("skip_hidden", v)}>{__t("跳过隐藏文件（隐藏目录始终跳过）")}</Check>
       {!viewer ? (
         <div className="pane-actions">
           <button className="btn primary" disabled={saving} onClick={() => void save("sec-lib")}>

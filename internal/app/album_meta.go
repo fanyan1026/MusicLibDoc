@@ -43,6 +43,16 @@ type AlbumMetaEditResult struct {
 	TagsChanged     bool
 	OvAlbumChanged  bool
 	OvArtistChanged bool
+	pins            TagPins
+}
+
+// ReleasePins 释放编辑期间的封面路径 pin；由 handler 在保存完成后 defer 调用。
+func (res *AlbumMetaEditResult) ReleasePins() {
+	if res == nil {
+		return
+	}
+	res.pins.Release()
+	res.pins = nil
 }
 
 type AlbumMetaOneOut struct {
@@ -85,11 +95,9 @@ func (res *AlbumMetaEditResult) CollectOne(t model.Track, out AlbumMetaOneOut, p
 }
 
 func ApplyAlbumMetaEdits(req AlbumMetaEditRequest) AlbumMetaEditResult {
-	var pins TagPins
-	defer pins.Release()
 	res := NewAlbumMetaEditResult(len(req.AlbumTracks))
 	for _, t := range req.AlbumTracks {
-		res.CollectOne(t, AlbumMetaOne(t, req), &pins)
+		res.CollectOne(t, AlbumMetaOne(t, req), &res.pins)
 	}
 	return res
 }

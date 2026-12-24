@@ -3,9 +3,14 @@ package organize
 // 落位中间态命名与源文件快照复核：防止超长临时名以及提交后删源时的 TOCTOU。
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // reservePartPath 占一个唯一的中间态**名字**：同目录、隐藏、保留扩展名。
@@ -63,4 +68,54 @@ func sourceStillOriginal(src string, want os.FileInfo) (bool, error) {
 		return false, err
 	}
 	return sameSourceSnapshot(want, now), nil
+}
+
+// snapshotLyric 在复制/落位前记录源歌词快照；只有普通文件才纳入删除保护，
+// 源歌词不存在或不是普通文件时删除阶段一律保守保留。
+func (r *execRun) snapshotLyric() {
+	if r.it.Lyric == "" {
+		return
+	}
+	if fi, err := os.Lstat(r.it.Lyric); err == nil && fi.Mode().IsRegular() {
+		r.lyricBefore = fi
+	}
+}
+
+// targetStillOriginal 复核覆盖目标在规划之后没有被替换或修改。
+func (r *execRun) targetStillOriginal() (bool, error) {
+	cur, err := os.Stat(r.it.Dst)
+	if err != nil {
+		return false, err
+	}
+	return sameSourceSnapshot(r.targetBefore, cur), nil
+}
+
+// deleteSourceLyric 在音频已删除后清理源歌词；歌词是整张专辑只属于当前曲目的随行
+// 文件，但删除前必须复核快照，避免误删外部新写入或替换过的歌词。
+func (r *execRun) deleteSourceLyric(audioRemoved bool) {
+	// 来源音频未删掉时不能单独删歌词源，否则源音频还在、歌词却没了，形成半清理。
+	if !audioRemoved {
+		name := filepath.Base(r.it.Lyric)
+		r.out.AddNote("organize_lyric_source_kept", "源音频未删除，源歌词已保留："+name, model.NoteParams{"name": name})
+		return
+	}
+	if r.lyricBefore == nil {
+		return
+	}
+	now, err := os.Lstat(r.it.Lyric)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Lyric), true)
+			r.out.AddNote("organize_lyric_source_check_failed", "已落位，但无法确认源歌词状态，已保留当前源歌词："+detail, model.NoteParams{"detail": detail})
+		}
+		return
+	}
+	if !sameSourceSnapshot(r.lyricBefore, now) {
+		r.out.AddNote("organize_lyric_source_changed_kept", "已落位，但源歌词在提交后已被修改或替换，已保留当前源歌词", nil)
+		return
+	}
+	if err := os.Remove(r.it.Lyric); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Lyric), true)
+		r.out.AddNote("organize_lyric_delete_failed", "已落位，但删除源歌词失败："+detail, model.NoteParams{"detail": detail})
+	}
 }

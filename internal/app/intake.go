@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
@@ -74,7 +75,11 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	moved, kept, shared, leftover := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)
 	note, parts := intakeRevertNotes(e.Src, moved, kept, shared, leftover)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
-	if _, serr := led.UpdateCheckedParts(e.ID, intake.StatusReverted, note, parts); serr != nil {
+	revertedAt := time.Now().Unix()
+	if st, statErr := os.Stat(e.Src); statErr == nil && st.ModTime().Unix() > revertedAt {
+		revertedAt = st.ModTime().Unix()
+	}
+	if _, serr := led.MarkReverted(e.ID, revertedAt, note, parts); serr != nil {
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_ledger_failed",
 			Msg: "文件已退回原目录，但入库账本保存失败：" + serr.Error() + "；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json"}
 	}

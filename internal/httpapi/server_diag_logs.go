@@ -24,10 +24,16 @@ type logsResponse struct {
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if !requireGetOnly(w, r) {
+		return
+	}
 	WriteJSON(w, 200, logsResponse{Text: tailText(store.LogFile(), logTailBytes, 400)})
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
+	if !requireGetOnly(w, r) {
+		return
+	}
 	// 报告是整库诊断导出，含每首曲目的 issue 详情与歌词文件名：只读访客不
 	// 能像管理员一样把整库问题清单拉走。
 	if GatewayViewer(r) {

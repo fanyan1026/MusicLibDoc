@@ -443,3 +443,53 @@ func TestUpdateM4ADeduplicatesLyricItems(t *testing.T) {
 		t.Fatalf("应只保留一条新歌词，实际 %+v", info.Lyrics)
 	}
 }
+
+func TestUpdateM4ADeduplicatesCoverItems(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "dup-cover.m4a")
+	img := testTinyPNG(t)
+	covr := media.BuildM4ACoverItem(img)
+	ilst := m4aBox("ilst",
+		m4aTextItem("\xa9nam", "歌名"),
+		covr,
+		covr,
+	)
+	meta := m4aBox("meta", []byte{0, 0, 0, 0}, m4aBox("hdlr"), ilst)
+	moov := m4aBox("moov", m4aBox("udta", meta))
+	if err := os.WriteFile(p, moov, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := media.UpdateM4ATags(p, map[string]string{}, nil, false, img); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	top := media.M4AParseBoxes(data, 0, len(data))
+	mv := media.M4AFindBox(top, "moov")
+	if mv == nil {
+		t.Fatal("缺少 moov")
+	}
+	udta := media.M4AFindBox(media.M4AParseBoxes(data, mv.Body, mv.End), "udta")
+	if udta == nil {
+		t.Fatal("缺少 udta")
+	}
+	metaBox := media.M4AFindBox(media.M4AParseBoxes(data, udta.Body, udta.End), "meta")
+	if metaBox == nil {
+		t.Fatal("缺少 meta")
+	}
+	inner := media.M4AMetaInnerStart(data, metaBox.Body, metaBox.End)
+	ilstBox := media.M4AFindBox(media.M4AParseBoxes(data, inner, metaBox.End), "ilst")
+	if ilstBox == nil {
+		t.Fatal("缺少 ilst")
+	}
+	count := 0
+	for _, b := range media.M4AParseBoxes(data, ilstBox.Body, ilstBox.End) {
+		if b.Typ == "covr" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("应只保留一个 covr，实际 %d", count)
+	}
+}

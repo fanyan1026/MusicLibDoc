@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestIntakePathHelpers(t *testing.T) {
@@ -170,5 +172,73 @@ func TestAncestorBlockedByFileReportedAsParentNotDir(t *testing.T) {
 	}
 	if !organize.PathBlockedByFile(dst) {
 		t.Fatal("PathBlockedByFile 应识别祖先被普通文件占住")
+	}
+}
+
+// 撤销入库后文件应保留原 mtime，账本时间推进到撤销时刻，
+// 自动入库才不会把退回的文件当成新文件下一轮又搬走。
+func TestRevertIntakeKeepsMtimeAndAdvancesLedgerAt(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	root := filepath.Join(dir, "music")
+	inbox := filepath.Join(dir, "inbox")
+	album := filepath.Join(root, "album")
+	src := filepath.Join(inbox, "song.flac")
+	dst := filepath.Join(album, "song.flac")
+	if err := os.MkdirAll(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFLAC(t, dst)
+	fi, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Unix(1_600_000_000, 0)
+	if err := os.Chtimes(dst, old, old); err != nil {
+		t.Fatal(err)
+	}
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	org, ok := cfg["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", cfg["organize"])
+	}
+	org["root"] = root
+	org["inbox"] = inbox
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Unix()
+	if _, fail := RevertIntake(e.ID); fail != nil {
+		t.Fatalf("撤销入库失败：%+v", fail)
+	}
+	got, ok := led.FindByID(e.ID)
+	if !ok || got.Status != intake.StatusReverted {
+		t.Fatalf("撤销后账本状态不对：%+v", got)
+	}
+	if got.At < before {
+		t.Fatalf("账本时间应推进到撤销时刻：at=%d before=%d", got.At, before)
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		t.Fatalf("撤销后源文件不存在：%v", err)
+	}
+	if st.ModTime().Unix() != old.Unix() {
+		t.Fatalf("撤销后退回文件应保留原 mtime：got=%d want=%d", st.ModTime().Unix(), old.Unix())
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("撤销后库内目标应已移除：%v", err)
 	}
 }

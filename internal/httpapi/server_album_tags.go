@@ -96,6 +96,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := app.ApplyTagEdits(targets, toAppTagEdit(req))
+	defer res.ReleasePins()
 	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
 	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致；逐首拿
 	// artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张单曲卡。

@@ -273,6 +273,10 @@ func loginVerifyCredentials(w http.ResponseWriter, cfg map[string]any, curUser, 
 	return false
 }
 
+// errPasswordChangedConcurrently 表示改密在锁外校验之后、落盘之前，账号或
+// 密码被另一个请求修改过；此时必须拒绝覆盖并让用户刷新后重试。
+var errPasswordChangedConcurrently = errors.New("password changed concurrently")
+
 // loginUpgradePasswordHash 把老编码（明文 / 早期 iter-sha256）升级成标准 PBKDF2。
 func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
 	if !store.PasswordHashNeedsUpgrade(cfg) {
@@ -281,6 +285,12 @@ func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
 	// 写盘失败只影响「下次登录再试一次升级」，不影响本次登录；
 	// 但必须留痕，否则弱哈希永远升不上去也没人知道。
 	if err := store.UpdateConfig(func(c map[string]any) error {
+		// 配置锁内重新核对：登录校验到升级落盘之间管理员可能已改密或改账号，
+		// 不能拿旧快照里的用户名/密码把新凭据覆盖回去。
+		nowUser, ok := store.AuthOf(c)
+		if !ok || nowUser != curUser || !store.PasswordHashNeedsUpgrade(c) || !store.PasswordOK(c, pass) {
+			return nil
+		}
 		c["username"] = curUser
 		store.SetPassword(c, pass)
 		delete(c, "access_token")
@@ -352,7 +362,11 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	if rejectPasswordInput(w, user, pass, curUser, curPass, mustChange) {
 		return
 	}
-	if err := passwordApply(w, r, user, pass, curUser, mustChange); err != nil {
+	if err := passwordApply(w, r, user, pass, curUser, curPass, mustChange, hasAuth); err != nil {
+		if errors.Is(err, errPasswordChangedConcurrently) {
+			WriteErrC(w, http.StatusConflict, "password_changed_concurrently", "账号或密码已被其他操作修改，请刷新后重试", nil)
+			return
+		}
 		WriteErrC(w, 500, "password_save_failed", "保存失败", nil)
 		return
 	}
@@ -393,8 +407,17 @@ func rejectPasswordInput(w http.ResponseWriter, user, pass, curUser, curPass str
 }
 
 // passwordApply 落盘改密结果，并处理会话失效与首改后补发会话。
-func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser string, mustChange bool) error {
+func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser, curPass string, mustChange, hasAuth bool) error {
 	if err := store.UpdateConfig(func(c map[string]any) error {
+		// 锁内复核：handler 校验旧密码与首改状态发生在锁外，期间另一个改密
+		// 请求可能已提交；基于旧前提写回会把别人的新账号/新密码覆盖掉。
+		nowUser, nowHasAuth := store.AuthOf(c)
+		if nowHasAuth != hasAuth {
+			return errPasswordChangedConcurrently
+		}
+		if hasAuth && (nowUser != curUser || !store.PasswordOK(c, curPass) || store.MustChangePassword(c) != mustChange) {
+			return errPasswordChangedConcurrently
+		}
 		c["username"] = user
 		if pass != "" {
 			store.SetPassword(c, pass)

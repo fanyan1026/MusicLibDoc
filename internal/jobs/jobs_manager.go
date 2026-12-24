@@ -267,6 +267,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 		j.cancel = true
 		j.abortMsg = msg
 		j.transitionLocked(JobCancelled, "watchdog_queued")
+		j.Run = nil // 排队任务不会走 finish，这里同步摘掉闭包与任务快照
 		stop := j.stop
 		j.mu.Unlock()
 		j.LogP("error", msg, "job_stalled", nil)

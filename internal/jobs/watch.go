@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -229,79 +228,6 @@ func watchRealRoot(dir string) string {
 	return filepath.Clean(real)
 }
 
-// watchRootMap 维护「真实路径 -> 配置里的逻辑路径」映射，只在软链根时两者不同。
-// 订阅、watched、removeWatchTree 必须用真实路径（inotify 上报的也是真实路径），
-// 而 SafeInside、schedule、日志都用用户配置的逻辑路径，所以事件一进循环先映射回来。
-type watchRootMap struct {
-	pairs []watchRootPair
-}
-
-type watchRootPair struct {
-	real    string
-	logical string
-}
-
-// add 登记一个配置目录并返回其真实路径。
-func (m *watchRootMap) add(dir string) string {
-	logical := filepath.Clean(dir)
-	real := watchRealRoot(logical)
-	if real == logical {
-		return real
-	}
-	for _, p := range m.pairs {
-		if watchPathEqual(p.real, real) && watchPathEqual(p.logical, logical) {
-			return real
-		}
-	}
-	m.pairs = append(m.pairs, watchRootPair{real: real, logical: logical})
-	// 长前缀优先：配置了 /lib 与 /lib/sub 这类嵌套根时按最具体的根映射。
-	sort.Slice(m.pairs, func(i, j int) bool { return len(m.pairs[i].real) > len(m.pairs[j].real) })
-	return real
-}
-
-// watchPathEqual 在 Windows 上按大小写不敏感比较，Linux 仍严格区分大小写。
-func watchPathEqual(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
-}
-
-// watchPathHasPrefix 与 watchPathEqual 保持同样的平台语义。
-func watchPathHasPrefix(p, prefix string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.HasPrefix(strings.ToLower(p), strings.ToLower(prefix))
-	}
-	return strings.HasPrefix(p, prefix)
-}
-
-// toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的
-// 两个软链逻辑根，事件要分别映射回去，否则第二个逻辑根下的曲目不会增量更新。
-func (m *watchRootMap) toLogicalAll(p string) []string {
-	clean := filepath.Clean(p)
-	out := make([]string, 0, len(m.pairs))
-	seen := map[string]bool{}
-	for _, pair := range m.pairs {
-		var logical string
-		switch {
-		case watchPathEqual(clean, pair.real):
-			logical = pair.logical
-		case watchPathHasPrefix(clean, pair.real+string(os.PathSeparator)):
-			logical = pair.logical + clean[len(pair.real):]
-		default:
-			continue
-		}
-		if !seen[logical] {
-			seen[logical] = true
-			out = append(out, logical)
-		}
-	}
-	if len(out) == 0 {
-		return []string{clean}
-	}
-	return out
-}
-
 // watchSession 是一次实时订阅会话的状态：订阅表、软链根映射、待扫目录与
 // 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
 type watchSession struct {
@@ -464,8 +390,22 @@ func (s *watchSession) onEvent(ev fsnotify.Event) {
 	}
 	// 目录被删除/移出库时，事件路径已不存在，按扩展名白名单会被过滤掉。
 	// 必须重扫父目录，否则整专辑删除后曲库里会留下幽灵曲目。
-	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 && s.watched[filepath.Clean(ev.Name)] {
-		s.onRemovedDir(ev.Name)
+	if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+		cleanName := filepath.Clean(ev.Name)
+		// Remove 事件按已消失处理；Rename 既可能是移出（旧路径消失），也可能
+		// 是移入（新路径刚出现，已由 onNewPath 订阅），路径仍存在时不拆订阅，
+		// 避免刚登记软链映射又被同一条 Rename 事件立刻拆掉。
+		if s.watched[cleanName] || s.roots.hasLogical(cleanName) {
+			remove := true
+			if ev.Op&fsnotify.Rename != 0 {
+				if _, statErr := os.Stat(cleanName); statErr == nil {
+					remove = false
+				}
+			}
+			if remove {
+				s.onRemovedDir(ev.Name)
+			}
+		}
 	}
 	for _, eventPath := range s.roots.toLogicalAll(ev.Name) {
 		if dir, ok := isWatchablePath(eventPath, s.cfg); ok {
@@ -489,6 +429,13 @@ func (s *watchSession) onNewPath(name string) {
 			continue
 		}
 		created = true
+		// 运行期新增的软链目录：登记真实目标 ↔ 逻辑路径映射，后续真实路径
+		// 事件才能映射回库内，删除软链时也能识别并取消目标订阅。
+		if watchIsDirLink(evLogical) {
+			if target, rerr := store.ResolveWalkRoot(evLogical); rerr == nil && target != "" {
+				s.roots.addRuntime(target, evLogical)
+			}
+		}
 		// 关键：补订阅前后，目录内可能已经在创建文件（例如一次性
 		// 复制整张专辑），这些文件的 Create 事件发生在订阅生效前会
 		// 永久丢失。所以每次发现新目录都无条件把该目录纳入防抖重扫，
@@ -509,11 +456,36 @@ func (s *watchSession) onNewPath(name string) {
 // onRemovedDir 目录被删/移出库：取消订阅并重扫父目录，清掉幽灵曲目。
 func (s *watchSession) onRemovedDir(name string) {
 	clean := filepath.Clean(name)
-	removeWatchTree(s.watcher, clean, s.watched)
-	for _, parent := range s.roots.toLogicalAll(filepath.Dir(clean)) {
-		if watchPathInsideDirs(parent, s.dirs) {
-			s.schedule(parent)
+	removedPairs := s.roots.removeLogicalTree(clean)
+	for _, pair := range removedPairs {
+		if !s.roots.hasReal(pair.real) {
+			removeWatchTree(s.watcher, pair.real, s.watched)
 		}
+	}
+	if s.watched[clean] {
+		removeWatchTree(s.watcher, clean, s.watched)
+	}
+	scheduled := map[string]bool{}
+	scheduleParent := func(p string) {
+		if p == "" || p == "." {
+			return
+		}
+		if scheduled[p] {
+			return
+		}
+		if watchPathInsideDirs(p, s.dirs) {
+			scheduled[p] = true
+			s.schedule(p)
+		}
+	}
+	for _, pair := range removedPairs {
+		scheduleParent(filepath.Dir(pair.logical))
+	}
+	for _, logical := range s.roots.toLogicalAll(clean) {
+		scheduleParent(filepath.Dir(logical))
+	}
+	for _, parent := range s.roots.toLogicalAll(filepath.Dir(clean)) {
+		scheduleParent(parent)
 	}
 }
 

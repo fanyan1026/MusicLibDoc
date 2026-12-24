@@ -81,7 +81,8 @@ func (r *sqliteRepo) openLocked() error {
 		if err := r.ensureSchema(); err != nil {
 			r.db = nil
 			_ = db.Close()
-			return fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+			// 保留底层错误链，Load 才能用 sqliteIsCorrupt 区分格式损坏与权限/IO。
+			return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
 		}
 		r.ready.Store(true)
 		return nil
@@ -159,13 +160,13 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 
 	mrows, err := r.db.Query(`SELECT k,v FROM meta`)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	defer mrows.Close()
 	for mrows.Next() {
 		var k, v string
 		if err := mrows.Scan(&k, &v); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+			return nil, sqliteReadError(err)
 		}
 		var val interface{}
 		if err := json.Unmarshal([]byte(v), &val); err != nil {
@@ -189,7 +190,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		}
 	}
 	if err := mrows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+		return nil, sqliteReadError(err)
 	}
 	return lib, nil
 }
@@ -431,6 +432,18 @@ func sqliteIsCorrupt(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "file is not a database") ||
 		strings.Contains(msg, "database disk image is malformed")
+}
+
+// sqliteReadError 给打开成功后的查询/扫描错误定性：格式损坏返回 ErrRepoCorrupt
+// （上层可备份留档），busy/权限/IO 等仍算 ErrRepoReadFail（原文件保留待重试）。
+func sqliteReadError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if sqliteIsCorrupt(err) {
+		return fmt.Errorf("%w: %v", ErrRepoCorrupt, err)
+	}
+	return fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 }
 
 // removeFailedMigrationFiles 清掉迁移失败时写了一半的库文件与 WAL 附属文件，

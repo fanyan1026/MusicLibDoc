@@ -19,6 +19,7 @@ func initInstrumentalTest(t *testing.T, audioPath string) map[string]any {
 	t.Setenv("TRIM_PKGVAR", dir)
 	store.InitPathsForTest()
 	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []string{filepath.Dir(audioPath)}
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

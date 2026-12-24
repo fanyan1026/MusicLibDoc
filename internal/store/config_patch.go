@@ -178,12 +178,11 @@ func patchOrganizeBasics(raw, o Obj) {
 	}
 	if v, ok := raw["template"].(string); ok {
 		t := strings.TrimSpace(v)
-		// 空模板会让文件直接落到根目录，所以空值一律恢复默认；
-		// 含 ".." 的模板可能把文件写出音乐库，直接拒收。
-		if t == "" || len([]rune(t)) > 200 || strings.Contains(t, "..") {
-			t = ""
+		// 空模板会让文件直接落到根目录；含 ".." 的模板可能写出音乐库。
+		// 非法输入整条丢弃（不写入补丁），保留旧值，避免静默清空用户模板。
+		if t != "" && len([]rune(t)) <= 200 && !strings.Contains(t, "..") {
+			o["template"] = t
 		}
-		o["template"] = t
 	}
 	if v, ok := raw["overwrite"].(string); ok {
 		switch strings.ToLower(strings.TrimSpace(v)) {

@@ -325,10 +325,33 @@ func ContextErr(cfg Obj) error {
 // 这样取消任务能直接打断剩余入口，而不是把 20 秒预算走完。
 func Ctx(cfg Obj) context.Context { return ctxOf(cfg) }
 
+var providerOptInNames = map[string]bool{}
+
+func init() {
+	// 注册表在包初始化时构建；这里用 init 汇总 OptIn 标记，避免 ProviderOn
+	// 的初始化依赖反向引用 sources 形成初始化环。
+	for _, s := range sources {
+		if s.OptIn {
+			providerOptInNames[s.Name] = true
+		}
+	}
+}
+
+func sourceOptIn(name string) bool {
+	return providerOptInNames[name]
+}
+
+// ProviderOn 决定平台是否启用。新平台（OptIn）缺键即关，其它平台缺键即开；
+// 显式 false 一律关闭，lrclib.enabled 的旧开关仍覆盖 providers.lrclib。
 func ProviderOn(cfg Obj, name string) bool {
+	optIn := sourceOptIn(name)
 	p, ok := cfg["providers"].(Obj)
 	if !ok {
-		return true
+		// 没有 providers 配置对象时按空对象处理：新平台缺键即关，老平台留 true。
+		if !optIn {
+			return true
+		}
+		return false
 	}
 	if name == "lrclib" {
 		if lr, ok := cfg["lrclib"].(Obj); ok {
@@ -339,7 +362,7 @@ func ProviderOn(cfg Obj, name string) bool {
 	}
 	v, ok := p[name].(bool)
 	if !ok {
-		return true
+		return !optIn
 	}
 	return v
 }

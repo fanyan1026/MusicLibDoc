@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/fsnotify/fsnotify"
@@ -56,11 +57,8 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 			return
 		}
 		// 软链/junction 指向已遍历目录时跳过，避免环路和重复订阅。
-		if li, lerr := os.Lstat(p); lerr == nil {
-			isDirLink := li.Mode()&os.ModeSymlink != 0 || (runtime.GOOS == "windows" && !li.IsDir())
-			if isDirLink && watchDirVisited(st, *visited) {
-				return
-			}
+		if watchIsDirLink(p) && watchDirVisited(st, *visited) {
+			return
 		}
 	}
 	*visited = append(*visited, st)
@@ -109,4 +107,140 @@ func watchDirVisited(st os.FileInfo, visited []os.FileInfo) bool {
 		}
 	}
 	return false
+}
+
+func watchIsDirLink(p string) bool {
+	li, err := os.Lstat(p)
+	if err != nil {
+		return false
+	}
+	return li.Mode()&os.ModeSymlink != 0 || (runtime.GOOS == "windows" && !li.IsDir())
+}
+
+// watchRootMap 维护「真实路径 -> 配置里的逻辑路径」映射，只在软链根时两者不同。
+// 订阅、watched、removeWatchTree 必须用真实路径（inotify 上报的也是真实路径），
+// 而 SafeInside、schedule、日志都用用户配置的逻辑路径，所以事件一进循环先映射回来。
+type watchRootMap struct {
+	pairs []watchRootPair
+}
+
+type watchRootPair struct {
+	real    string
+	logical string
+}
+
+// add 登记一个配置目录并返回其真实路径。
+func (m *watchRootMap) add(dir string) string {
+	logical := filepath.Clean(dir)
+	real := watchRealRoot(logical)
+	if real == logical {
+		return real
+	}
+	m.addPair(real, logical)
+	return real
+}
+
+// addRuntime 登记运行期新发现的目录软链/junction：真实目标路径订阅后，
+// 事件名称是真实路径，必须能映射回库内逻辑路径，否则漏扫。
+func (m *watchRootMap) addRuntime(real, logical string) {
+	real = filepath.Clean(real)
+	logical = filepath.Clean(logical)
+	if real == "" || logical == "" || watchPathEqual(real, logical) {
+		return
+	}
+	m.addPair(real, logical)
+}
+
+func (m *watchRootMap) addPair(real, logical string) {
+	for _, p := range m.pairs {
+		if watchPathEqual(p.real, real) && watchPathEqual(p.logical, logical) {
+			return
+		}
+	}
+	m.pairs = append(m.pairs, watchRootPair{real: real, logical: logical})
+	// 长前缀优先：配置了 /lib 与 /lib/sub 这类嵌套根时按最具体的根映射。
+	sort.Slice(m.pairs, func(i, j int) bool { return len(m.pairs[i].real) > len(m.pairs[j].real) })
+}
+
+// hasLogical 判断逻辑路径是否登记了运行期软链映射。
+func (m *watchRootMap) hasLogical(logical string) bool {
+	clean := filepath.Clean(logical)
+	for _, p := range m.pairs {
+		if watchPathEqual(p.logical, clean) {
+			return true
+		}
+	}
+	return false
+}
+
+// removeLogicalTree 删除被移除的逻辑路径（含其下嵌套软链）的映射，返回被删掉的 pair。
+func (m *watchRootMap) removeLogicalTree(logical string) []watchRootPair {
+	clean := filepath.Clean(logical)
+	var removed []watchRootPair
+	kept := m.pairs[:0]
+	for _, p := range m.pairs {
+		if watchPathEqual(p.logical, clean) || watchPathHasPrefix(p.logical, clean+string(os.PathSeparator)) {
+			removed = append(removed, p)
+			continue
+		}
+		kept = append(kept, p)
+	}
+	m.pairs = kept
+	return removed
+}
+
+// hasReal 判断真实目标路径是否还有其它逻辑别名引用（例如用户配置了两个
+// 软链目录指向同一真实专辑目录，删除其中一个不能取消另一个的监听）。
+func (m *watchRootMap) hasReal(real string) bool {
+	for _, p := range m.pairs {
+		if watchPathEqual(p.real, real) {
+			return true
+		}
+	}
+	return false
+}
+
+// watchPathEqual 在 Windows 上按大小写不敏感比较，Linux 仍严格区分大小写。
+func watchPathEqual(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// watchPathHasPrefix 与 watchPathEqual 保持同样的平台语义。
+func watchPathHasPrefix(p, prefix string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(strings.ToLower(p), strings.ToLower(prefix))
+	}
+	return strings.HasPrefix(p, prefix)
+}
+
+// toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的
+// 两个软链逻辑根，事件要分别映射回去，否则第二个逻辑根下的曲目不会增量更新。
+func (m *watchRootMap) toLogicalAll(p string) []string {
+	clean := filepath.Clean(p)
+	// 保留嵌套配置根的全部逻辑映射（测试与行为约定：父根与子根都要返回），
+	// 同一真实目录有多个逻辑别名时事件分别映射回每个逻辑根。
+	out := make([]string, 0, len(m.pairs))
+	seen := map[string]bool{}
+	for _, pair := range m.pairs {
+		var logical string
+		switch {
+		case watchPathEqual(clean, pair.real):
+			logical = pair.logical
+		case watchPathHasPrefix(clean, pair.real+string(os.PathSeparator)):
+			logical = pair.logical + clean[len(pair.real):]
+		default:
+			continue
+		}
+		if !seen[logical] {
+			seen[logical] = true
+			out = append(out, logical)
+		}
+	}
+	if len(out) == 0 {
+		return []string{clean}
+	}
+	return out
 }

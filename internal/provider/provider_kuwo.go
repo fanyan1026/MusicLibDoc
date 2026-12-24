@@ -216,16 +216,10 @@ var kuwoSource = &Source{
 	Label:    LabelKuwo,
 	Aliases:  []string{"酷我", "kuwo.cn", "kuwo music"},
 	Priority: 3, // 网易云 2 之上、LRCLIB 6 之下：曲库覆盖与 LRC 质量都还行
-	// 新平台默认不打扰老用户：配置里没有 kuwo 键时视为关闭（其它平台是「缺键即开」），
-	// 在设置页打开即可启用；全新配置由注册表生成，kuwo 一开始就是 true。
-	On: func(cfg Obj) bool {
-		p, ok := cfg["providers"].(Obj)
-		if !ok {
-			return false
-		}
-		v, ok := p["kuwo"].(bool)
-		return ok && v
-	},
+	// 新平台默认不打扰老用户：配置里没有 kuwo 键时视为关闭，在设置页打开即可
+	// 启用；全新配置由注册表生成，kuwo 一开始就是 true。
+	OptIn:  true,
+	On:     func(cfg Obj) bool { return ProviderOn(cfg, "kuwo") },
 	Search: searchKuwo,
 	Lyric:  kuwoLyricEx,
 }

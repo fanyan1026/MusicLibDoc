@@ -9,6 +9,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -195,11 +196,16 @@ func jsonNormalize(v interface{}) interface{} {
 	return v
 }
 
-// AbsEqual 比较两个路径是否指向同一位置（绝对化 + 大小写不敏感）。
+// AbsEqual 比较两个路径是否指向同一位置：绝对化后，Windows 按大小写不敏感
+// 比较（卷文件系统默认不区分大小写），Unix 保持大小写敏感，避免 Linux 下
+// 把 /music/Skip 与 /music/skip 误判为同一路径。
 func AbsEqual(a, b string) bool {
 	pa, _ := filepath.Abs(a)
 	pb, _ := filepath.Abs(b)
-	return strings.EqualFold(pa, pb)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(pa, pb)
+	}
+	return pa == pb
 }
 
 func NumOr(v interface{}, def float64) float64 {

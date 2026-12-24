@@ -49,6 +49,7 @@ type Source struct {
 	NeedsContact bool                                            // 需要用户填联系邮箱（LRCLIB 匿名限流严）
 	Priority     float64                                         // 歌词候选择优权重（越大越优先），由 provider 注册给 core
 	PrimaryAlbum bool                                            // 主专辑平台：专辑记录缺 source 时按它回落
+	OptIn        bool                                            // 缺键即关的新平台：老配置不主动开启，全新默认配置仍为 true
 	On           func(cfg Obj) bool                              // 是否启用（配置里的平台开关）
 	Search       func(cfg Obj, track Obj, limit int) []Candidate // 检索候选，不带正文
 	Lyric        func(cfg Obj, id string) (string, error)        // 按 id 取正文
@@ -179,6 +180,18 @@ func Names() []string {
 	out := make([]string, 0, len(sources))
 	for _, s := range sources {
 		out = append(out, s.Name)
+	}
+	return out
+}
+
+// OptInKeys 返回「缺键即关」平台的配置键。老配置缺失这些键时不能被
+// MergeObj 用默认 true 静默开启；全新默认配置仍由注册表生成全部 true。
+func OptInKeys() []string {
+	var out []string
+	for _, s := range sources {
+		if s.OptIn {
+			out = append(out, s.Name)
+		}
 	}
 	return out
 }

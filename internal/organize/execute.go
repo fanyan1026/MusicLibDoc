@@ -128,7 +128,11 @@ type execRun struct {
 	before       os.FileInfo
 	part         string
 	targetExists bool
-	backup       string
+	// targetBefore 是规划/检查时目标的快照，覆盖提交前复核目标未被替换。
+	targetBefore os.FileInfo
+	// lyricBefore 是开始落位前源歌词的快照，删源前复核歌词未被外部修改。
+	lyricBefore os.FileInfo
+	backup      string
 	// lyricSettled 表示歌词随行文件确实落位，删源歌词只在它为真时执行。
 	lyricSettled bool
 }
@@ -147,6 +151,7 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if !r.statSource() {
 		return r.out
 	}
+	r.snapshotLyric()
 	// 同一目标的落位串行化：判定与提交必须是一个临界区。
 	unlock := lockDstPath(it.Dst)
 	defer unlock()
@@ -243,6 +248,7 @@ func (r *execRun) checkTarget() bool {
 			return r.skip("organize_target_exists", "目标已存在，未覆盖", nil)
 		}
 		r.targetExists = true
+		r.targetBefore = dfi
 		return true
 	}
 	// 目标目录位置被一个同名普通文件占住时，stat 子路径会失败；Windows 上这种
@@ -349,6 +355,17 @@ func (r *execRun) commit() bool {
 	if _, serr := os.Stat(r.it.Dst); serr == nil && !r.targetExists {
 		_ = os.Remove(r.part)
 		return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)
+	}
+	if r.targetExists {
+		same, err := r.targetStillOriginal()
+		if err != nil || !same {
+			_ = os.Remove(r.part)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				detail := storage.DescribeFSAccessError(err, r.it.Dst, false)
+				return r.unknown("organize_target_changed", "无法确认覆盖目标是否仍为规划时的文件，已丢弃副本，未覆盖："+detail, model.NoteParams{"detail": detail})
+			}
+			return r.skip("organize_target_changed", "覆盖目标在提交前已被替换或移除，未覆盖", nil)
+		}
 	}
 	if r.targetExists && !r.backupOld() {
 		return false
@@ -515,19 +532,8 @@ func (r *execRun) deleteSource() {
 			audioRemoved = true
 		}
 	}
-	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
-	// 同一专辑还有别的歌要靠它。
-	// 判据必须是「歌词本身落到位」，不能用 placed 的长度：封面复制成功
-	// 也会让 placed 非空，那样歌词没过去却被删掉，源目录里就再也找不回来。
-	// 另外源音频没删掉时不能单独删歌词源：否则源音频还在、歌词却没了，
-	// 形成半清理。只在音频已删除（或本来就不存在）时才清理歌词源。
 	if r.it.Lyric != "" && r.lyricSettled {
-		if !audioRemoved {
-			name := filepath.Base(r.it.Lyric)
-			r.out.AddNote("organize_lyric_source_kept", "源音频未删除，源歌词已保留："+name, model.NoteParams{"name": name})
-			return
-		}
-		_ = os.Remove(r.it.Lyric)
+		r.deleteSourceLyric(audioRemoved)
 	}
 }
 

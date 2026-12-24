@@ -130,9 +130,13 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if store.ConfigReadFailed() {
+		params := model.NoteParams{}
+		if !GatewayViewer(r) {
+			params["detail"] = store.ConfigReadError()
+		}
 		WriteErrC(w, http.StatusServiceUnavailable, "config_read_failed",
 			"无法读取配置文件，请检查应用数据目录的读取权限或磁盘状态后重启应用",
-			model.NoteParams{"detail": store.ConfigReadError()})
+			params)
 		return
 	}
 	if r.Method == "GET" {
@@ -147,6 +151,11 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。
 	if r.Method != "POST" {
 		WriteErrC(w, 405, "method_get_post_only", "只支持 GET / POST", nil)
+		return
+	}
+	// 路由本身由 RequireAuth 放行只读访客，保存配置仍需再挡一次写权限：
+	// 防止以后路由装配调整时访客能通过 POST 改配置（包括清空配置绕过只读）。
+	if !RequireWrite(w, r) {
 		return
 	}
 	body, ok := ReadBodyOrReject(w, r)

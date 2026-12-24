@@ -261,20 +261,14 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 }
 
 // kugouSource 只有检索与歌词：无 Cookie、无专辑详情、无封面接口。
-// 和酷我一样「缺键即关」，老用户配置里没有 kugou 键时不会被意外启用。
+// 和酷我一样是 OptIn「缺键即关」，老用户配置里没有 kugou 键时不会被意外启用。
 var kugouSource = &Source{
 	Name:     "kugou",
 	Label:    LabelKugou,
 	Aliases:  []string{"酷狗", "kugou", "kugou music"},
 	Priority: 4, // 酷我 3 之后、LRCLIB 6 之前
-	On: func(cfg Obj) bool {
-		p, ok := cfg["providers"].(Obj)
-		if !ok {
-			return false
-		}
-		v, ok := p["kugou"].(bool)
-		return ok && v
-	},
-	Search: searchKugou,
-	Lyric:  kugouLyricEx,
+	OptIn:    true,
+	On:       func(cfg Obj) bool { return ProviderOn(cfg, "kugou") },
+	Search:   searchKugou,
+	Lyric:    kugouLyricEx,
 }

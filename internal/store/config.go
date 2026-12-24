@@ -376,7 +376,11 @@ func readConfigFromDisk() Obj {
 	if err == nil {
 		clearConfigReadFailed()
 		var stored Obj
-		if json.Unmarshal(b, &stored) == nil {
+		uerr := json.Unmarshal(b, &stored)
+		// null / {} 都是合法 JSON 但不是有效配置：按损坏处理，不能静默当默认
+		// 配置并覆盖 lastgood 快照，否则用户原有设置与管理员凭据会被悄悄清空。
+		if uerr == nil && stored != nil && len(stored) > 0 {
+			injectOptInDefaults(stored)
 			// 默认配置里有一整套内置国家码。stored 里已经有 map/dirs 时，
 			// 这两张表必须以磁盘上的为准，否则用户删掉的码会在每次启动/读配置时
 			// 被默认值补回来，保存时的整表替换也等于没生效。

@@ -352,5 +352,11 @@ func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect o
 		_ = dst.Close()
 		return err
 	}
-	return dst.Close()
+	if err := dst.Close(); err != nil {
+		return err
+	}
+	// 保留源文件修改时间：撤销/自动入库用 mtime 判断文件是否在撤销后又被改动，
+	// 复制时间戳会变成“新文件”而被误判。部分文件系统不支持改时间，失败静默。
+	_ = os.Chtimes(dstPath, st.ModTime(), st.ModTime())
+	return nil
 }

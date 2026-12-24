@@ -25,6 +25,15 @@ func init() {
 			Logf("WARN", "Failed to update the intake ledger after rename: "+serr.Error())
 		}
 	}
+	fix.SidecarMoved = func(oldPath, newPath string) {
+		led, err := intake.Default()
+		if err != nil {
+			return
+		}
+		if _, serr := led.RelocateSidecarChecked(oldPath, newPath); serr != nil {
+			Logf("WARN", "Failed to update the intake ledger sidecar after rename: "+serr.Error())
+		}
+	}
 }
 
 // organizeOwnedPaths 返回「路径由自动整理决定」的曲目集合。

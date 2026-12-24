@@ -10,8 +10,7 @@ import { Badge, Empty } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
-import { t } from "../i18n";
-import { t as __t } from "../i18n";
+import { t, t as __t } from "../i18n";
 
 export default function CueView() {
   const viewer = useAuth((s) => s.viewer);

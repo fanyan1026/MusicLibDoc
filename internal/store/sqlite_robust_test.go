@@ -2,8 +2,10 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -77,5 +79,55 @@ func TestRemoveFailedMigrationFilesCleansSidecars(t *testing.T) {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("迁移失败残留文件未清理：%s (err=%v)", p, err)
 		}
+	}
+}
+
+func TestSqliteReadErrorClassifiesCorrupt(t *testing.T) {
+	corrupt := sqliteReadError(errors.New("database disk image is malformed"))
+	if corrupt == nil || !errors.Is(corrupt, ErrRepoCorrupt) || errors.Is(corrupt, ErrRepoReadFail) {
+		t.Fatalf("页损坏应归类为 ErrRepoCorrupt：%v", corrupt)
+	}
+	locked := sqliteReadError(errors.New("database is locked"))
+	if locked == nil || !errors.Is(locked, ErrRepoReadFail) || errors.Is(locked, ErrRepoCorrupt) {
+		t.Fatalf("锁冲突应保持 ErrRepoReadFail：%v", locked)
+	}
+}
+
+func TestSqlitePostOpenPageCorruptionIsRepoCorrupt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tracks.sqlite")
+	r := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
+	tracks := map[string]any{}
+	for i := 0; i < 60; i++ {
+		id := fmt.Sprintf("t%03d", i)
+		tracks[id] = map[string]any{
+			"id": id, "path": fmt.Sprintf("/music/album/%s.flac", id),
+			"title": strings.Repeat("长标题", 300),
+		}
+	}
+	if err := r.Save(nil, model.LibraryFromObj(map[string]any{"tracks": tracks})); err != nil {
+		t.Fatalf("写入测试库失败：%v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) <= 4096 {
+		t.Fatalf("测试库太小，无法制造后续页损坏：%d", len(raw))
+	}
+	// 保留第 1 页（SQLite 头与结构），破坏后续数据页，模拟打开后读页损坏。
+	for i := 4096; i < len(raw); i++ {
+		raw[i] = 0xA5
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(path + "-wal")
+	_ = os.Remove(path + "-shm")
+	r2 := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
+	if _, err := r2.Load(); err == nil {
+		t.Fatal("损坏页应返回错误")
+	} else if !errors.Is(err, ErrRepoCorrupt) {
+		t.Fatalf("打开后页损坏应归类为 ErrRepoCorrupt，实际 %v", err)
 	}
 }

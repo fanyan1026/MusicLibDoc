@@ -5,6 +5,7 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -134,12 +135,16 @@ func TestCloneObjDeepNestedTyped(t *testing.T) {
 	}
 }
 
-func TestAbsEqualIgnoresCase(t *testing.T) {
+func TestAbsEqualCaseSensitivityPerPlatform(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "Music", "Album")
 	b := filepath.Join(dir, "music", "album")
-	if !AbsEqual(a, b) {
-		t.Fatalf("大小写不同应视为同一路径：%q vs %q", a, b)
+	wantEqual := runtime.GOOS == "windows"
+	if got := AbsEqual(a, b); got != wantEqual {
+		t.Fatalf("AbsEqual 大小写语义不符（%s 期望 %v，实际 %v）：%q vs %q", runtime.GOOS, wantEqual, got, a, b)
+	}
+	if !AbsEqual(a, a) {
+		t.Fatalf("同一路径应相等：%q", a)
 	}
 	if AbsEqual(a, filepath.Join(dir, "Music2", "Album")) {
 		t.Fatal("不同目录不应相等（/music2 不能匹配 /music）")

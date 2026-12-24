@@ -126,3 +126,30 @@ func TestWatchSymlinkMapKeepsAllLogicalRoots(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchRuntimeSymlinkMappingAddAndRemove(t *testing.T) {
+	real := filepath.Join("pool", "album")
+	link1 := filepath.Join("lib", "new-link-1")
+	link2 := filepath.Join("lib", "new-link-2")
+	m := &watchRootMap{}
+	m.addRuntime(real, link1)
+	m.addRuntime(real, link2)
+	if !m.hasLogical(link1) || !m.hasReal(real) {
+		t.Fatal("运行期新增软链应登记映射")
+	}
+	got := m.toLogicalAll(filepath.Join(real, "01.flac"))
+	if len(got) != 2 {
+		t.Fatalf("同一目标的两个逻辑别名都应映射：%v", got)
+	}
+	removed := m.removeLogicalTree(link1)
+	if len(removed) != 1 || removed[0].logical != link1 {
+		t.Fatalf("删除软链应只移除自己的映射：%+v", removed)
+	}
+	if m.hasLogical(link1) || !m.hasReal(real) {
+		t.Fatal("仍有其它逻辑别名时目标映射不能丢")
+	}
+	removed = m.removeLogicalTree(link2)
+	if len(removed) != 1 || m.hasReal(real) {
+		t.Fatal("最后一个逻辑别名删除后目标映射应清空")
+	}
+}

@@ -23,7 +23,13 @@ func notifyEnv(t *testing.T) {
 
 func withConfig(t *testing.T, cfg map[string]any) {
 	t.Helper()
-	if err := store.SaveConfig(cfg); err != nil {
+	// 直接保存最小配置前先加载默认配置合并，避免把 config.json 写成空对象
+	// （空对象现在按损坏配置保护），同时保留用例只覆盖指定字段的语义。
+	base := store.LoadConfig()
+	for k, v := range cfg {
+		base[k] = v
+	}
+	if err := store.SaveConfig(base); err != nil {
 		t.Fatal(err)
 	}
 }

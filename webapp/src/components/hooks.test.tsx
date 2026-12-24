@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isJobActive } from "../api/types";
 import { useJob } from "./hooks";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -60,5 +61,17 @@ describe("useJob 轮询重试策略", () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("isJobActive", () => {
+  it("运行中、排队与正在停止都算活动任务", () => {
+    expect(isJobActive("running")).toBe(true);
+    expect(isJobActive("queued")).toBe(true);
+    expect(isJobActive("cancelling")).toBe(true);
+    expect(isJobActive("done")).toBe(false);
+    expect(isJobActive("cancelled")).toBe(false);
+    expect(isJobActive(null)).toBe(false);
+    expect(isJobActive(undefined)).toBe(false);
   });
 });

@@ -370,6 +370,15 @@ type scanDiagsResponse struct {
 	Items []jobs.ScanDiagBrief `json:"items"`
 }
 
+// requireGetOnly 是只读接口的统一方法守卫：GET/HEAD 放行，其它方法 405。
+func requireGetOnly(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
+	return false
+}
+
 // handleScanDiagList 列出最近保留的扫描诊断快照，供设置页选择可下载的任务。
 // 只返回 id、标题、时间与各分组数量，不返回完整路径；下载仍走 /api/scan/skipped。
 func (s *Server) handleScanDiagList(w http.ResponseWriter, r *http.Request) {
