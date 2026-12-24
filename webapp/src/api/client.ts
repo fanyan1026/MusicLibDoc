@@ -281,7 +281,13 @@ export async function waitJob(jobId: string, timeoutMs = 180000, signal?: AbortS
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (signal?.aborted) return null;
-    const j = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`, signal);
+    let j: Job;
+    try {
+      j = await get<Job>(`/api/job?id=${encodeURIComponent(jobId)}`, signal);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "aborted") return null;
+      throw e;
+    }
     const st = j.status || "";
     if (st === "done" || st === "failed" || st === "error" || st === "cancelled") return j;
     await new Promise<void>((resolve) => {

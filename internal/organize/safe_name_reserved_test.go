@@ -10,8 +10,10 @@ func TestSafeNameEscapesWindowsReservedNames(t *testing.T) {
 			t.Fatalf("SafeName(%q)=%q，期望 %q", in, got, want)
 		}
 	}
-	// 只是名字里含 CON 的正常名字不能被改。
-	if got := SafeName("CONCERT"); got != "CONCERT" {
-		t.Fatalf("CONCERT 不应被改写，实际 %q", got)
+	// 只是名字里含 CON 的正常名字不能被改；CLOCK 也不是现代 Windows 保留设备名。
+	for _, name := range []string{"CONCERT", "Clock", "CLOCK$"} {
+		if got := SafeName(name); got != name {
+			t.Fatalf("%s 不应被改写，实际 %q", name, got)
+		}
 	}
 }

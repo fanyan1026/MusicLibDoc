@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -260,8 +259,7 @@ func conflictNote(conflict string) string {
 // 不再使用固定名字，也不删除同名文件：用户自己恰好有 .歌名.mldbak.ext 时，
 // 旧实现会把它当成本次备份删掉，崩溃后连唯一副本都没有了。
 func backupPath(dst string) (string, error) {
-	ext := filepath.Ext(dst)
-	stem := strings.TrimSuffix(filepath.Base(dst), ext)
+	stem, ext := tempNameParts(dst)
 	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".mldbak-*"+ext)
 	if err != nil {
 		return "", err

@@ -20,22 +20,29 @@ const (
 )
 
 // CheckBitDepth 统计低位恒零的程度，返回 (有效位深, 是否疑似注水)。
-// samples 是原生位深的整数样本（按 bits 右对齐，可能带正负号）。
+// samples 是原生位深的整数样本（按 bits 右对齐，可能带正负号），bits 上限 32。
 // 零样本不参与统计：一段间奏静音会被误读成「低 8 位全零」。
 func CheckBitDepth(samples []int32, bits int) (int, bool) {
-	if bits < 16 || len(samples) < bitDepthMinSamples {
-		return bits, false
+	eff, padded, _ := checkBitDepth(samples, bits)
+	return eff, padded
+}
+
+// checkBitDepth 额外返回 decided：这段是否有足够非零样本下结论。
+// 静音/过短片段会返回 decided=false，让调用方继续看后面的采样段。
+func checkBitDepth(samples []int32, bits int) (int, bool, bool) {
+	if bits < 16 || bits > 32 || len(samples) < bitDepthMinSamples {
+		return bits, false, false
 	}
 	hist, nz := zeroHistogram(samples, bits)
 	if float64(nz) < bitDepthZeroMax*float64(len(samples)) {
-		return bits, false
+		return bits, false, false
 	}
 	p2 := lowQuantile(hist, nz)
 	effective := bits - p2
 	if bits-effective >= 2 {
-		return effective, true
+		return effective, true, true
 	}
-	return bits, false
+	return bits, false, true
 }
 
 // zeroHistogram 统计非零样本的尾零个数分布。桶只有 bits+1 个，

@@ -330,7 +330,7 @@ func DecodeMaybeBase64(s string) string {
 	if s == "" || strings.HasPrefix(s, "[") {
 		return s
 	}
-	if out, err := base64.StdEncoding.DecodeString(s); err == nil {
+	if out, err := base64.StdEncoding.DecodeString(s); err == nil && isPlainLyricText(out) {
 		return string(out)
 	}
 	// 不是 base64 就按纯文本返回。以前解码失败返回空串，QQ 的无时间轴歌词 /

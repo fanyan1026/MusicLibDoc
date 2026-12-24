@@ -147,7 +147,8 @@ func stageCopy(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".mltx-"+randHex(6))
+	base := stageBaseName(filepath.Base(path))
+	tmp := filepath.Join(filepath.Dir(path), "."+base+".mltx-"+randHex(6))
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()) // #nosec G304 -- tmp 由同目录 + 固定后缀拼出
 	if err != nil {
 		return "", err
@@ -168,6 +169,43 @@ func stageCopy(path string) (string, error) {
 	}
 	PreserveOwner(tmp, path)
 	return tmp, nil
+}
+
+const txStageMaxBaseBytes = 230 // "."+base+".mltx-"+12 位 hex 后仍不超过 255 字节
+
+// stageBaseName 把原文件名裁到留底名预算内；正常短名保持原样。
+func stageBaseName(base string) string {
+	if len(base) <= txStageMaxBaseBytes {
+		return base
+	}
+	ext := filepath.Ext(base)
+	budget := txStageMaxBaseBytes - len(ext)
+	if len(ext) == 0 || budget < 1 {
+		return txTruncateUTF8(base, txStageMaxBaseBytes)
+	}
+	stem := strings.TrimSuffix(base, ext)
+	stem = txTruncateUTF8(stem, budget)
+	if stem == "" {
+		return txTruncateUTF8(base, txStageMaxBaseBytes)
+	}
+	return stem + ext
+}
+
+func txTruncateUTF8(s string, max int) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n+len(string(r)) > max {
+			break
+		}
+		b.WriteRune(r)
+		n += len(string(r))
+	}
+	out := strings.TrimRight(b.String(), " .")
+	if out == "" {
+		return "f"
+	}
+	return out
 }
 
 // restoreFile 用留底文件原子覆盖回原路径。

@@ -32,12 +32,22 @@ type sqliteRepo struct {
 	path     string // data/tracks.sqlite
 	db       *sql.DB
 	ready    atomic.Bool // WAL 与建表只在首次打开时做
-	qmu      sync.Mutex
+	// opMu 串行化同一个 sqliteRepo 的全部数据库操作。
+	// 上层 dbMu 通常已经串行，但 repo 也会被测试/预检直接调用；把连接生命周期
+	// 锁在操作内部，避免并发 open/Close 读写 r.db、r.ready 造成竞态或误关连接。
+	opMu sync.Mutex
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }
 
 func (r *sqliteRepo) open() error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	return r.openLocked()
+}
+
+// openLocked 要求调用方已持有 opMu。SQLite 连接用完即关，不应长期持有。
+func (r *sqliteRepo) openLocked() error {
 	if r.db != nil {
 		return nil
 	}
@@ -81,6 +91,13 @@ func (r *sqliteRepo) open() error {
 }
 
 func (r *sqliteRepo) Close() error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	return r.closeLocked()
+}
+
+// closeLocked 要求调用方已持有 opMu。
+func (r *sqliteRepo) closeLocked() error {
 	if r.db == nil {
 		return nil
 	}
@@ -90,6 +107,8 @@ func (r *sqliteRepo) Close() error {
 }
 
 func (r *sqliteRepo) Load() (*model.Library, error) {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {
 		// SQLite 库还不存在：有旧 JSON 就先迁移，否则算首次启动。
 		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
@@ -97,7 +116,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		}
 		return nil, ErrRepoNotExist
 	}
-	if err := r.open(); err != nil {
+	if err := r.openLocked(); err != nil {
 		_, serr := os.Stat(r.path)
 		switch {
 		case serr == nil:
@@ -119,7 +138,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 	}
 	// 用完即关：曲库操作频率很低（启动读一次、保存时写一次），
 	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。
-	defer r.Close()
+	defer r.closeLocked()
 
 	lib := &model.Library{Extra: map[string]any{}}
 	tracks, err := r.loadTrackRows()
@@ -175,7 +194,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 	return lib, nil
 }
 
-// migrateFromJSON 把旧单文件曲库一次性导入 SQLite。
+// migrateFromJSON 把旧单文件曲库一次性导入 SQLite（调用方已持有 opMu）。
 // 成功后才把 tracks.json 改名留档（内容原样保留，不删除），失败则回滚。
 func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 	b, err := os.ReadFile(r.jsonPath) // #nosec G304 -- 固定私有数据目录下的曲库路径
@@ -189,19 +208,19 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 	if perr != nil {
 		return nil, perr // ErrRepoCorrupt：交给上层改名留档，不迁移坏数据
 	}
-	if err := r.open(); err != nil {
+	if err := r.openLocked(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
-	defer r.Close()
+	defer r.closeLocked()
 	if err := r.saveAll(db); err != nil {
-		_ = r.Close()
+		_ = r.closeLocked()
 		r.ready.Store(false)
 		r.removeFailedMigrationFiles()
 		return nil, fmt.Errorf("%w: 迁移写入失败: %v", ErrRepoReadFail, err)
 	}
 	// 条数对不上说明迁移中途丢了数据，宁可退回 JSON 也不接受半份库。
 	if got, cerr := r.countDocs(); cerr != nil || got != countDBRows(db) {
-		_ = r.Close()
+		_ = r.closeLocked()
 		r.ready.Store(false)
 		r.removeFailedMigrationFiles()
 		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
@@ -234,10 +253,12 @@ func countDBRows(lib *model.Library) int {
 }
 
 func (r *sqliteRepo) Save(prev, next *model.Library) error {
-	if err := r.open(); err != nil {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	if err := r.openLocked(); err != nil {
 		return err
 	}
-	defer r.Close()
+	defer r.closeLocked()
 	if prev == nil {
 		return r.saveAll(next)
 	}
@@ -303,10 +324,12 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 }
 
 func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
-	if err := r.open(); err != nil {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	if err := r.openLocked(); err != nil {
 		return err
 	}
-	defer r.Close()
+	defer r.closeLocked()
 	if ch == nil || ch.Empty() {
 		return nil
 	}

@@ -89,10 +89,10 @@ export function TrackAudition({ trackId }: { trackId: string }) {
     };
   }, [trackId]);
 
-  // 换歌、歌词重新加载后回到顶部，避免沿用上一首的滚动位置。
+  // 换歌后回到顶部，避免沿用上一首的滚动位置；打点/保存会更新 lines，不能借机重置滚动。
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-  }, [trackId, lines]);
+  }, [trackId]);
 
   const follow = (i: number) => {
     setCur(i);
@@ -236,7 +236,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
             <div className="lyric-scroll" ref={list}>
               {lines.map((l, i) => (
                 <div
-                  key={`${l.row}-${l.t}-${i}`}
+                  key={l.row}
                   role="button"
                   tabIndex={0}
                   data-line={i}

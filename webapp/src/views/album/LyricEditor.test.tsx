@@ -53,7 +53,7 @@ afterEach(() => {
 describe("LyricEditor 偏移与重载", () => {
   it("偏移成功但重新载入失败时给出警告而不是成功提示", async () => {
     const onSaved = vi.fn();
-    setupFetch([
+    const fetchMock = setupFetch([
       () => jsonResponse(200, { text: "[00:01.00]line", stats: { lines: 1, bad_lines: 0 } }),
       () => jsonResponse(500, { code: "lrc_read_failed", message: "磁盘读取失败" }),
     ]);
@@ -69,6 +69,12 @@ describe("LyricEditor 偏移与重载", () => {
     expect(toasts.some((x) => x.kind === "warn" && x.text.includes("已整体偏移 +500 ms") && x.text.includes("重新载入失败"))).toBe(true);
     expect(toasts.some((x) => x.kind === "ok" && x.text.includes("已整体偏移"))).toBe(false);
     expect(await screen.findByText(/读取完整歌词失败：.*HTTP 500/)).toBeTruthy();
+    // 旧时间轴不能继续被保存回去覆盖刚应用的偏移
+    expect(textarea.value).toBe("");
+    expect((screen.getByRole("button", { name: t("预检") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("保存到 .lrc") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("从磁盘重新载入") }) as HTMLButtonElement).disabled).toBe(false);
+    expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/save")).toBe(false);
   });
 
   it("重新载入成功时更新编辑框并提示成功", async () => {

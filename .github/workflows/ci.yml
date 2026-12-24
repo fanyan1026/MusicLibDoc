@@ -46,8 +46,8 @@ jobs:
         run: test -z "$(gofmt -l .)"
 
       - name: Install ffmpeg
-        # internal/cue 的拆分/裁剪用例靠 ffmpeg，缺了会 skip，覆盖率掉到 87.5%，
-        # 与「各环境最小值」基线打架；装上让两个 runner 和本机口径一致。
+        # internal/cue / internal/lossless 的 ffmpeg 用例缺了会 skip，覆盖率掉一截
+        # （floor 按无 ffmpeg 最小值维护，带 ffmpeg 的实测值记在 targets）；装上让 CI 跑满。
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then

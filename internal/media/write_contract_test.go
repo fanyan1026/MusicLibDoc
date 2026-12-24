@@ -98,6 +98,28 @@ func TestWriteContractInvalidYearIsTypedAndAtomic(t *testing.T) {
 	}
 }
 
+func TestWriteContractYearRejectsTrailingGarbage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "song.mp3")
+	if err := os.WriteFile(path, mp3Fixture, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = WriteAudioTags(path, map[string]string{"year": "2024abc"}, nil, false)
+	if e := tagio.AsError(err); e == nil || e.Kind != tagio.KindInvalidValue || e.Field != "year" {
+		t.Fatalf("带尾随字符的年份应报非法值：%+v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("非法年份失败后原文件被修改")
+	}
+}
+
 func TestWriteAndReadUnsupportedFormatAreTyped(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "song.txt")
 	if err := os.WriteFile(path, []byte("not audio"), 0o600); err != nil {

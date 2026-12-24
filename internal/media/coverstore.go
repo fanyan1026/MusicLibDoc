@@ -330,25 +330,36 @@ func CoverStoreThumbPath(hash string) string {
 func WriteCoverFileAtomic(path string, data []byte) error {
 	coverStoreMu.RLock()
 	defer coverStoreMu.RUnlock()
+	unlock := store.LockPath(path)
+	defer unlock()
 	return writeCoverFileAtomicNoLock(path, data)
 }
 
-// writeCoverFileAtomicNoLock 供已持有 coverStoreMu 读锁的调用方使用。
+// writeCoverFileAtomicNoLock 供已持有 coverStoreMu 读锁与 store.LockPath(path) 的调用方使用。
 // 目标路径与临时路径都可能正在被 GC 锁外清理，写入前必须等对应删除结束。
 func writeCoverFileAtomicNoLock(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	tmp := path + "." + strconv.FormatInt(time.Now().UnixNano(), 10) + ".tmp"
 	waitCoverFileDelete(path)
-	waitCoverFileDelete(tmp)
+	// 随机临时名避免并发撞名；同路径互斥（由调用方 LockPath）避免 Windows 上
+	// 两个 rename 替换同一目标时出现 Access denied / 互相覆盖。
+	tmpFile, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
 	removed := false
 	defer func() {
 		if !removed {
 			_ = os.Remove(tmp)
 		}
 	}()
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {

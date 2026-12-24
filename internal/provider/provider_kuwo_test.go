@@ -1,6 +1,6 @@
 package provider
 
-// 酷我：检索解析、LRC 拼装、VIP 限制（status 301）按「没有歌词」处理。
+// 酷我：检索解析、LRC 拼装、VIP 限制（status 301）返回错误并记入诊断。
 // 用例把两个入口指到本地测试服务器，不联网。
 
 import (

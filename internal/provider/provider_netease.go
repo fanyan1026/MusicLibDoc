@@ -195,7 +195,11 @@ func MergeTranslationCount(lyric, trans string) (string, int) {
 			continue
 		}
 		for _, m := range tsAnyRe.FindAllStringSubmatch(head, -1) {
-			idx[tsNormalKey(m[1], m[2])] = i
+			key := tsNormalKey(m[1], m[2])
+			if _, ok := idx[key]; !ok {
+				// 同时间戳多行（原文+译文共用时间轴等）时，译文应插在第一行之后。
+				idx[key] = i
+			}
 		}
 	}
 	inserts := map[int][]string{}

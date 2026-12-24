@@ -490,8 +490,12 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 			l.entries[i].Status = status
 		}
 		if note != "" || len(parts) > 0 {
-			l.entries[i].Note = note
-			l.entries[i].NoteParts = parts
+			if note != "" {
+				l.entries[i].Note = note
+			}
+			if parts != nil || note != "" {
+				l.entries[i].NoteParts = parts
+			}
 		}
 		return true, l.saveOrRestore(old)
 	}
@@ -527,8 +531,12 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 			e.Status = to
 		}
 		if note != "" || len(parts) > 0 {
-			e.Note = note
-			e.NoteParts = parts
+			if note != "" {
+				e.Note = note
+			}
+			if parts != nil || note != "" {
+				e.NoteParts = parts
+			}
 		}
 		changed++
 	}

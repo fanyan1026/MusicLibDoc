@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLang } from "../i18n/legacy";
-import { get, post } from "./client";
+import { get, post, waitJob } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -54,6 +54,25 @@ describe("GET retry policy", () => {
 });
 
 describe("API error localization", () => {
+  it("waitJob 在途请求被取消时立即返回 null", async () => {
+    const controller = new AbortController();
+    let started = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init?: RequestInit) => {
+        started = true;
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), {
+            once: true,
+          });
+        });
+      }),
+    );
+    const pending = waitJob("job-1", 5000, controller.signal);
+    await vi.waitFor(() => expect(started).toBe(true));
+    controller.abort();
+    await expect(pending).resolves.toBeNull();
+  });
   it("业务错误按 code + detail_code 映射到英文明细，不透出后端中文", async () => {
     setLang("en");
     const fetchMock = vi.fn(async () => jsonResponse(400, {

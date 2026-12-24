@@ -216,12 +216,12 @@ func trackScanFrom(q TrackPageQuery, flt pageFilter) string {
 }
 
 func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
-	r.qmu.Lock()
-	defer r.qmu.Unlock()
-	if err := r.open(); err != nil {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	if err := r.openLocked(); err != nil {
 		return TrackPageResult{}, err
 	}
-	defer r.Close()
+	defer r.closeLocked()
 	page, size := normalizePage(q.Page, q.PageSize)
 	res := TrackPageResult{Page: page, PageSize: size}
 	if q.IDsOnly {

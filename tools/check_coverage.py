@@ -20,7 +20,8 @@
 两种情况都该人工确认后 --write）。
 
 跨环境：同一份代码在 Windows 本机和 Linux CI 上跑出的数字会不同，因为部分用例依赖
-可选外部工具（`internal/cue` 需要 ffmpeg，缺了就 skip，CI 上少 11 个百分点）。
+可选外部工具（`internal/cue`、`internal/lossless` 需要 ffmpeg，缺了就 skip，覆盖率会
+低一截；有 ffmpeg 的实测值见 baseline 的 targets）。
 所以基线按「各环境最小值」维护：CI 偏高照常通过，本机偏低也能提前发现。
 
 floor 与 target 分工：`packages` 是跨环境最小值，负责报告倒退；
@@ -29,7 +30,8 @@ floor 与 target 分工：`packages` 是跨环境最小值，负责报告倒退�
 不要拿 --raise-floors 把本机数字一次性推给所有包。
 
 环境本身变了（比如给 CI 装了 ffmpeg）要重建基线：删掉 tools/coverage_baseline.json，
-再分别用本机与 CI 的 profile 各跑一次 --write（顺序无关，每次都取更小值）。
+再分别用有/无 ffmpeg 的 profile 各跑一次 --write（顺序无关，每次都取更小值），
+有 ffmpeg 的数字另外记进 targets。
 """
 
 import argparse
@@ -148,9 +150,10 @@ def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floor
                    targets: dict) -> None:
     """默认只降不升：基线取「观察到的各环境最小值」。
 
-    Windows 本机有 ffmpeg 时 internal/cue 能跑到 57%，Linux CI 上相关用例会被
-    skip（46%）；如果拿本机数字覆盖基线，CI 就会一直红。反过来只取低值也安全：
-    CI 高于基线时照常通过。确实需要上调（例如给 CI 装了 ffmpeg）时加 --raise-floors。
+    ffmpeg 相关用例（internal/cue、internal/lossless）在缺 ffmpeg 的机器上会 skip，
+    覆盖率明显更低；如果拿带 ffmpeg 的数字覆盖 floor，无 ffmpeg 的机器就会一直红。
+    反过来只取低值也安全：有 ffmpeg 的环境高于 floor 时照常通过，带 ffmpeg 的目标
+    记在 targets 里只告警。确实需要上调 floor 时加 --raise-floors。
     """
     merged = {}
     changes = []

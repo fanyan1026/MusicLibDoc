@@ -47,6 +47,11 @@ func TestMergeTranslationMultiTimestampAndCount(t *testing.T) {
 	if got, n := MergeTranslationCount("[00:01]a", "no timestamp"); n != 0 || got != "[00:01]a" {
 		t.Fatalf("无法对位的译文不应计入 Trans：n=%d %q", n, got)
 	}
+	// 同一时间戳原文占两行时，译文应插在第一行之后，而不是最后一行之后。
+	dupOut, dupN := MergeTranslationCount("[00:05]第一行\n[00:05]第二行", "[00:05]译文")
+	if dupN != 1 || !strings.Contains(dupOut, "[00:05]第一行\n译文\n[00:05]第二行") {
+		t.Fatalf("同时间戳应插到第一行后：n=%d\n%s", dupN, dupOut)
+	}
 }
 
 func TestParseNeteaseSongsRejectsBusinessCode(t *testing.T) {
@@ -133,6 +138,12 @@ func TestDecodeMaybeBase64(t *testing.T) {
 	}
 	if got := DecodeMaybeBase64(""); got != "" {
 		t.Fatalf("空串=%q", got)
+	}
+	if got := DecodeMaybeBase64("Love"); got != "Love" {
+		t.Fatalf("形似 base64 的纯文本应原样返回：%q", got)
+	}
+	if got := DecodeMaybeBase64(base64.StdEncoding.EncodeToString([]byte("[00:01]中文歌词"))); got != "[00:01]中文歌词" {
+		t.Fatalf("有效 base64 歌词应正常解码：%q", got)
 	}
 }
 

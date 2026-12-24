@@ -42,6 +42,10 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         return true;
       })
       .catch((e) => {
+        // 偏移成功后重载失败时，旧正文已经落后于磁盘；清空并让 loaded=false，
+        // 保存/预检会随按钮禁用，避免把旧时间轴写回覆盖刚应用的偏移。
+        setText(null);
+        setDiskText(null);
         setLoadErr((e as Error).message);
         return false;
       });

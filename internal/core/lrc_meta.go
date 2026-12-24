@@ -25,6 +25,16 @@ var windowsReservedNames = map[string]bool{
 	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
 }
 
+// IsWindowsReservedName 判断名字是否命中 Windows 保留设备名。
+// 只看第一个点之前的部分，并忽略尾部空格/点；目录模板和文件名清洗共用这一份清单。
+func IsWindowsReservedName(name string) bool {
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	return windowsReservedNames[strings.ToUpper(strings.TrimRight(stem, " ."))]
+}
+
 // SafeFilename 把任意文本清洗成可跨平台用作单段文件名的字符串：
 // 替换非法字符、去掉控制字符、折叠空白，转义 Windows 保留设备名，
 // 并按 UTF-8 边界截断到字节上限。
@@ -45,11 +55,7 @@ func SafeFilename(name string) string {
 		return "untitled"
 	}
 	// Windows 判定设备名时只看第一个点之前、并忽略尾部空格/点的部分。
-	stem := name
-	if i := strings.IndexByte(stem, '.'); i >= 0 {
-		stem = stem[:i]
-	}
-	if windowsReservedNames[strings.ToUpper(strings.TrimRight(stem, " ."))] {
+	if IsWindowsReservedName(name) {
 		name = "_" + name
 	}
 	if len(name) > maxSafeFilenameBytes {

@@ -271,6 +271,34 @@ func TestThrottleHostCtx(t *testing.T) {
 	if !hostLast["music.163.com"].Equal(head) {
 		t.Fatal("无效退避参数不应改动主机时间表")
 	}
+	// 带端口/大小写不同的 URL 必须归并到同一个纯主机名键，且在途取消要回滚预占槽位。
+	hostMu.Lock()
+	hostLast = map[string]time.Time{}
+	hostMu.Unlock()
+	if err := throttleHostCtx(context.Background(), "https://music.163.com:443/api/x"); err != nil {
+		t.Fatalf("首次请求不该等待：%v", err)
+	}
+	hostMu.Lock()
+	head = hostLast["music.163.com"]
+	hostMu.Unlock()
+	if head.IsZero() {
+		t.Fatal("带端口 URL 应按纯主机名记账")
+	}
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancelWait()
+	if err := throttleHostCtx(waitCtx, "https://MUSIC.163.COM:8443/api/y"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("等待超时应返回 DeadlineExceeded，实际 %v", err)
+	}
+	hostMu.Lock()
+	gotHead := hostLast["music.163.com"]
+	_, hasPortKey := hostLast["music.163.com:8443"]
+	hostMu.Unlock()
+	if hasPortKey {
+		t.Fatal("节流键不应包含端口")
+	}
+	if !gotHead.Equal(head) {
+		t.Fatalf("取消后应回滚预占槽位，got=%v want=%v", gotHead, head)
+	}
 }
 
 // HttpGetCtx 的状态码分类：2xx 返回正文；4xx 直接失败；3xx 已由回归用例覆盖；

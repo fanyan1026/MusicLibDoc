@@ -146,14 +146,23 @@ func BuildM4AILST(data []byte, ilst *M4ABoxRef, updates map[string]string, cover
 	return BuildM4ABox("ilst", payload)
 }
 
+// m4aHandlerBox 生成标准 meta hdlr：version/flags + pre_defined + "mdir" +
+// reserved("appl" + 8 零) + 空 C 字符串 name，共 25 字节 payload（总 box 33 字节）。
+func m4aHandlerBox() []byte {
+	payload := make([]byte, 25)
+	copy(payload[8:12], "mdir")
+	copy(payload[12:16], "appl")
+	return BuildM4ABox("hdlr", payload)
+}
+
 func RebuildM4AMeta(data []byte, meta *M4ABoxRef, newIlst []byte) []byte {
 	if meta == nil {
 		// 没有 meta：造一个最小的 FullBox（version/flags + hdlr + ilst）。
-		return BuildM4ABox("meta", make([]byte, 4), BuildM4ABox("hdlr", make([]byte, 8)), newIlst)
+		return BuildM4ABox("meta", make([]byte, 4), m4aHandlerBox(), newIlst)
 	}
 	inner := M4AMetaInnerStart(data, meta.Body, meta.End)
 	if inner >= meta.End {
-		return BuildM4ABox("meta", make([]byte, 4), newIlst)
+		return BuildM4ABox("meta", make([]byte, 4), m4aHandlerBox(), newIlst)
 	}
 	// 保留原 meta 风格：标准 FullBox 带着 version/flags 一起抄，裸 meta 则不带。
 	var payload []byte

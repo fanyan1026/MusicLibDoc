@@ -7,7 +7,8 @@ package provider
 //     singername/album_name/duration/hash），无需 Cookie，也无签名；
 //   - 歌词：先用 hash 问 krcs.kugou.com/search 拿候选（id + accesskey），
 //     再向 lyrics.kugou.com/download 要 fmt=lrc 的 base64 正文。
-//     没有候选或 status 非 200 时按「平台确实没有这份歌词」处理（空文本 + nil）。
+//     没有候选或成功响应但正文为空时按「平台确实没有这份歌词」处理（空文本 + nil）；
+//     下载接口 status 非 200 视为风控或坏响应，返回 error 并记入诊断。
 //
 // 加这个平台只动了这一个文件 + 注册表一行。
 

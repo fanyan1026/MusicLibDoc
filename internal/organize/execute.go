@@ -84,9 +84,28 @@ func lockDstPath(dst string) func() {
 // 返回时该路径并不存在（CreateTemp 建好随即删除），交给 copyFileWithMode 独占创建，
 // 并发写入同一目标时不会互相删掉对方的半成品。
 // 注意和 cue.uniquePartTempFile 的区别：那边返回的是已经建好的临时文件。
-func reservePartPath(dst string) (string, error) {
+const maxPartBaseBytes = 230 // 留足 ".<stem>.<rand>.mldtmp<ext>" 的固定前后缀
+
+// tempNameParts 把目标文件名裁到中间态临时名预算内，返回 (stem, ext)。
+// 正常规划路径经 SafeName 已截到 180 字节，这里主要兜住用户手动传入的超长目标路径。
+func tempNameParts(dst string) (string, string) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
+	if len(ext) > 20 {
+		// 正常音频/歌词/封面扩展名都远短于 20；异常长扩展名不能挤掉临时名预算。
+		stem, ext = filepath.Base(dst), ""
+	}
+	if budget := maxPartBaseBytes - len(ext); len(stem) > budget {
+		stem = strings.TrimRight(truncateBytes(stem, budget), " .")
+	}
+	if stem == "" {
+		stem = "f"
+	}
+	return stem, ext
+}
+
+func reservePartPath(dst string) (string, error) {
+	stem, ext := tempNameParts(dst)
 	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".*.mldtmp"+ext)
 	if err != nil {
 		return "", err

@@ -213,29 +213,34 @@ var (
 // ResetRepo 关闭并丢弃当前实现。路径变更（InitPaths / 测试改写 dbFile）后必须调用。
 func ResetRepo() {
 	repoMu.Lock()
-	defer repoMu.Unlock()
-	if currentRepo != nil {
-		_ = currentRepo.Close()
-	}
+	old := currentRepo
 	currentRepo = nil
 	repoForPath = ""
+	repoMu.Unlock()
+	// 不在持有 repoMu 时等 Close 的 opMu：Load 的 JSON 降级路径会先持 opMu 再取 repoMu。
+	if old != nil {
+		_ = old.Close()
+	}
 }
 
 // activeRepo 按当前 dbFile 取实现。路径变了就重建，保证测试改写全局路径后立即生效。
 func activeRepo() Repo {
 	repoMu.Lock()
-	defer repoMu.Unlock()
 	path := dbPath()
 	if currentRepo != nil && repoForPath == path {
-		return currentRepo
+		r := currentRepo
+		repoMu.Unlock()
+		return r
 	}
-	if currentRepo != nil {
-		_ = currentRepo.Close()
-		currentRepo = nil
-	}
+	old := currentRepo
 	repoForPath = path
 	currentRepo = newRepo(path)
-	return currentRepo
+	r := currentRepo
+	repoMu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+	return r
 }
 
 // StoreModeFromEnv 读环境变量：MUSICLIB_STORE=json 时退回单文件 JSON 实现，

@@ -30,12 +30,12 @@ func withCheckpointDB(fn func(sr *sqliteRepo) error) error {
 	if !ok {
 		return nil
 	}
-	sr.qmu.Lock()
-	defer sr.qmu.Unlock()
-	if err := sr.open(); err != nil {
+	sr.opMu.Lock()
+	defer sr.opMu.Unlock()
+	if err := sr.openLocked(); err != nil {
 		return err
 	}
-	defer sr.Close()
+	defer sr.closeLocked()
 	return fn(sr)
 }
 

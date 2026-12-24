@@ -6,8 +6,9 @@ package provider
 //   - 检索：search.kuwo.cn/r.s 的 mobi 协议，返回 abslist（SONGNAME/ARTIST/ALBUM/
 //     DURATION/MUSICRID），无需 Cookie，也无签名；
 //   - 歌词：m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=<rid>，返回 lrclist
-//     （time 秒 + lineLyric），拼成标准 LRC。版权/VIP 曲目会返回 status 301，
-//     按「平台确实没有这份歌词」处理（空文本 + nil），不当作可重试失败。
+//     （time 秒 + lineLyric），拼成标准 LRC。版权/VIP 曲目会返回 status 301：
+//     和风控/坏响应一样返回 error 并记入诊断，不当作「平台确实没有歌词」
+//     （只有 status 200 但无歌词行时才返回空文本 + nil）。
 //
 // 加这个平台只动了这一个文件 + 注册表一行：albummeta、前端、配置默认值都会
 // 按注册表自动跟着走。

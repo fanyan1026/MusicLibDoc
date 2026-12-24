@@ -184,9 +184,10 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	v.ContainerChannels = p.Channels
 	v.ContainerBits = p.Bits
 
-	// 位深注水：只对 20bit 以上、且不是 DSD 的文件查。
-	if p.Bits >= 20 && !strings.HasPrefix(p.Codec, "dsd") {
-		if eff, padded, err := probeBitDepth(ffmpegPath, file, p.Bits, starts[0]); err == nil && padded {
+	// 位深注水：只对 20–32bit、且不是 DSD 的文件查。>32bit（如 64bit 浮点）
+	// 解码容器是 s32le，按 64bit 统计尾零没有意义，直接跳过。
+	if p.Bits >= 20 && p.Bits <= 32 && !strings.HasPrefix(p.Codec, "dsd") {
+		if eff, padded := probeBitDepthAcrossSegments(ffmpegPath, file, p.Bits, starts); padded {
 			v.Reasons = append(v.Reasons, ReasonBitDepthPadded)
 			if v.Level == LevelOK || v.Level == LevelSuspect {
 				v.Level = LevelUpsampled
@@ -344,15 +345,37 @@ func (c pcmChannels) maxRMS() float64 {
 	return best
 }
 
+// probeBitDepthAcrossSegments 逐段尝试位深检测：首段可能是静音/前奏，不能因
+// 非零样本不足就放过整轨；跳过没有足够非零样本的段，遇到第一段能下结论的为止。
+func probeBitDepthAcrossSegments(ffmpegPath, file string, bits int, starts []float64) (int, bool) {
+	for _, start := range starts {
+		eff, padded, decided, err := probeBitDepthInfo(ffmpegPath, file, bits, start)
+		if err != nil || !decided {
+			continue
+		}
+		if padded {
+			return eff, true
+		}
+		return bits, false
+	}
+	return bits, false
+}
+
 // probeBitDepth 用原生位深解一段出来，查低位是否恒零。
 func probeBitDepth(ffmpegPath, file string, bits int, start float64) (int, bool, error) {
+	eff, padded, _, err := probeBitDepthInfo(ffmpegPath, file, bits, start)
+	return eff, padded, err
+}
+
+// probeBitDepthInfo 在 probeBitDepth 基础上返回 decided（这段样本量/非零占比是否足以判定）。
+// ffmpeg 对 >16bit 的整数音频统一左对齐到 s32le 容器输出（20bit 时低 12 位是 0），
+// 所以必须右移 32-bits 还原成右对齐的原生位深，再交给 CheckBitDepth 统计尾零。
+func probeBitDepthInfo(ffmpegPath, file string, bits int, start float64) (int, bool, bool, error) {
+	if bits > 32 {
+		return bits, false, false, nil
+	}
 	codec, format := "pcm_s16le", "s16le"
-	switch {
-	case bits <= 16:
-		codec, format = "pcm_s16le", "s16le"
-	case bits <= 24:
-		codec, format = "pcm_s24le", "s24le"
-	default:
+	if bits > 16 {
 		codec, format = "pcm_s32le", "s32le"
 	}
 	out, err := avio.Run(ffmpegPath, decodeTimeout,
@@ -364,14 +387,25 @@ func probeBitDepth(ffmpegPath, file string, bits int, start float64) (int, bool,
 		"-c:a", codec, "-f", format, "pipe:1",
 	)
 	if err != nil {
-		return 0, false, fmt.Errorf("位深解码失败：%w", err)
+		return 0, false, false, fmt.Errorf("位深解码失败：%w", err)
 	}
-	samples := int32Samples(out, bits)
+	width := 16
+	if bits > 16 {
+		width = 32
+	}
+	samples := int32Samples(out, width)
 	if len(samples) == 0 {
-		return 0, false, fmt.Errorf("位深解码没有输出")
+		return 0, false, false, fmt.Errorf("位深解码没有输出")
 	}
-	eff, padded := CheckBitDepth(samples, bits)
-	return eff, padded, nil
+	if bits > 16 {
+		if shift := uint(32 - bits); shift > 0 {
+			for i := range samples {
+				samples[i] >>= shift
+			}
+		}
+	}
+	eff, padded, decided := checkBitDepth(samples, bits)
+	return eff, padded, decided, nil
 }
 
 // int32Samples 把原生位深的交错 PCM 读成 int32（右对齐）。

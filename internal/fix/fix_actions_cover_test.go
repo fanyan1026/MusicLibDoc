@@ -98,9 +98,14 @@ func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
 	}
 
 	badNUL := []byte{0xff, 0xfe, 0x00, 0x00, 0x41, 0x00}
-	pNUL := writeLrcFile(t, dir, "nul.lrc", badNUL)
+	// 不能叫 nul.lrc：Windows 会把 NUL 当设备名，读回恒为空文件，测不到 NUL 拒绝分支。
+	pNUL := writeLrcFile(t, dir, "badnul.lrc", badNUL)
 	if _, err := ActConvertEncoding(Obj{"lrc_path": pNUL}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
 		t.Fatalf("含 NUL 的解码结果应拒绝写回：%v", err)
+	}
+	after, _ = os.ReadFile(pNUL)
+	if string(after) != string(badNUL) {
+		t.Fatal("拒绝写回时不应改动含 NUL 的原文件")
 	}
 }
 

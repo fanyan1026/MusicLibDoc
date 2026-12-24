@@ -75,11 +75,7 @@
       "lines": 63,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/jobs/jobs_manager.go:NewJob": {
-      "lines": 71,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/media/cover.go:ServeCover": {
+        "internal/media/cover.go:ServeCover": {
       "lines": 62,
       "why": "历史巨型函数，待按步骤拆分"
     },

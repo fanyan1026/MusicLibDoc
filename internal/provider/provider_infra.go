@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -70,41 +71,82 @@ func hostMinInterval(host string) time.Duration {
 // 下载槽位也就迟迟不释放。
 func throttleHostCtx(ctx context.Context, href string) error {
 	u, err := url.Parse(href)
-	if err != nil || u.Host == "" {
+	if err != nil {
 		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	hostMu.Lock()
 	now := time.Now()
-	wait := hostMinInterval(u.Host) - now.Sub(hostLast[u.Host])
+	prev := hostLast[host]
+	interval := hostMinInterval(host)
+	wait := interval - now.Sub(prev)
+	reserved := now
 	if wait > 0 {
-		hostLast[u.Host] = now.Add(wait)
-	} else {
-		hostLast[u.Host] = now
+		reserved = now.Add(wait)
 	}
+	hostLast[host] = reserved
 	hostMu.Unlock()
-	if wait > 0 {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
+	if wait <= 0 {
+		return nil
 	}
-	return nil
+	select {
+	case <-ctx.Done():
+		// 只回滚自己预定的槽位；若期间已有后续请求占了更晚的槽位，不能覆盖它。
+		hostMu.Lock()
+		if hostLast[host].Equal(reserved) {
+			if prev.IsZero() {
+				delete(hostLast, host)
+			} else {
+				hostLast[host] = prev
+			}
+		}
+		hostMu.Unlock()
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
+	}
 }
 
 // deferHost 把某主机的下一次可用时间往后推，用于 429 的 Retry-After：
 // 只让当前请求退避是不够的，同一批任务里的下一个请求要一起等。
 func deferHost(href string, d time.Duration) {
 	u, err := url.Parse(href)
-	if err != nil || u.Host == "" || d <= 0 {
+	if err != nil || d <= 0 {
+		return
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
 		return
 	}
 	until := time.Now().Add(d)
 	hostMu.Lock()
-	if until.After(hostLast[u.Host]) {
-		hostLast[u.Host] = until
+	if until.After(hostLast[host]) {
+		hostLast[host] = until
 	}
 	hostMu.Unlock()
+}
+
+// isPlainLyricText 过滤“恰好是 4 的倍数长度、全由 base64 字母组成”的纯文本
+// （如 "Love"），它的解码结果通常不是有效 UTF-8 或夹着控制字符。
+func isPlainLyricText(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, r := range string(b) {
+		if r == '\n' || r == '\r' || r == '\t' {
+			continue
+		}
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // retryAfterDelay 读 429 的 Retry-After（秒数或 HTTP 日期），读不到给默认值。

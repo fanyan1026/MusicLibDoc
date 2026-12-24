@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -348,8 +349,8 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 		case "albumartist":
 			opts.AlbumArtist = value
 		case "year":
-			var year int
-			if _, err := fmt.Sscanf(value, "%d", &year); err != nil || year <= 0 {
+			year, err := strconv.Atoi(strings.TrimSpace(value))
+			if err != nil || year <= 0 {
 				return &tagio.Error{
 					Kind:    tagio.KindInvalidValue,
 					Op:      "write",

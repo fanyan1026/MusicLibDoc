@@ -193,6 +193,29 @@ func TestUpdateM4ATagsCreatesMetaWhenMissing(t *testing.T) {
 	}
 }
 
+func TestRebuildM4AMetaWritesStandardHandler(t *testing.T) {
+	ilst := m4aBox("ilst", m4aTextItem("\xa9nam", "标题"))
+	metaBox := media.RebuildM4AMeta(nil, nil, ilst)
+	top := media.M4AParseBoxes(metaBox, 0, len(metaBox))
+	meta := media.M4AFindBox(top, "meta")
+	if meta == nil {
+		t.Fatal("应生成顶层 meta")
+	}
+	inner := media.M4AMetaInnerStart(metaBox, meta.Body, meta.End)
+	kids := media.M4AParseBoxes(metaBox, inner, meta.End)
+	hdlr := media.M4AFindBox(kids, "hdlr")
+	if hdlr == nil {
+		t.Fatal("meta 内应包含 hdlr")
+	}
+	payload := metaBox[hdlr.Body:hdlr.End]
+	if len(payload) != 25 {
+		t.Fatalf("hdlr payload 应为 25 字节，实际 %d", len(payload))
+	}
+	if string(payload[8:12]) != "mdir" || string(payload[12:16]) != "appl" || payload[24] != 0 {
+		t.Fatalf("hdlr 字段不符：%q %q name=%v", payload[8:12], payload[12:16], payload[24])
+	}
+}
+
 // QuickTime 风格裸 meta：头后直接就是 hdlr，没有 4 字节 version/flags。
 // 写死 +4 会把 hdlr size 当成 box 长度，整段 ilst 找不到；读写两端都要认。
 func TestM4ABareMetaReadWrite(t *testing.T) {

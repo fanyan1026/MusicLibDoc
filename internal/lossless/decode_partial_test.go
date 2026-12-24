@@ -1,16 +1,35 @@
 package lossless
 
 import (
+	"encoding/binary"
 	"os"
 	"strings"
 	"testing"
 )
 
-// 让测试二进制充当「输出了部分 PCM 后非零退出」的假 ffmpeg。
+// 让测试二进制充当「输出了部分 PCM 后非零退出」或「首段静音、后段带尾零」的假 ffmpeg。
 func TestMain(m *testing.M) {
 	if os.Getenv("MLD_LOSSLESS_FAKE_FFMPEG") == "1" {
 		_, _ = os.Stdout.Write(make([]byte, 4096))
 		os.Exit(2)
+	}
+	if os.Getenv("MLD_LOSSLESS_FAKE_BITDEPTH") == "1" {
+		start := ""
+		for i := 0; i+1 < len(os.Args); i++ {
+			if os.Args[i] == "-ss" {
+				start = os.Args[i+1]
+			}
+		}
+		const n = 4096
+		buf := make([]byte, n*4)
+		if start != "0.000" {
+			for i := 0; i < n; i++ {
+				v := int32(uint32(i*257+1) << 16)
+				binary.LittleEndian.PutUint32(buf[i*4:], uint32(v))
+			}
+		}
+		_, _ = os.Stdout.Write(buf)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }

@@ -110,6 +110,6 @@ func noteCoverFileReadErr(path string, err error) {
 }
 
 // sweepCoverTmpFiles 清掉进程被 kill/崩溃时留下的 .tmp 残骸。
-// WriteCoverFileAtomic 的临时文件名是「<目标>.<纳秒>.tmp」，正常失败会自己删；
+// WriteCoverFileAtomic 的临时文件名是「<目标>.<随机>.tmp」，正常失败会自己删；
 // 但崩溃后残留既不计入 CoverStoreStats（只统计 .jpg），也不会被 GC 枚举命中，
 // 会一直占磁盘且不进入容量上限。只删超过 1 小时的，避免误删正在写的那份。
