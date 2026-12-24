@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,5 +62,71 @@ func TestRollbackRenamedLogsThroughInjectedHook(t *testing.T) {
 	}
 	if len(got) != 1 || !strings.Contains(got[0], "rollback abandoned") {
 		t.Fatalf("回滚失败告警应通过注入回调发出，实际 %v", got)
+	}
+}
+
+// 歌词回滚失败不能只记 WARN 后继续返回 true，否则上层会误报已搬回原位。
+func TestRollbackRenamedMarksLyricsFailureAsFailed(t *testing.T) {
+	dir := t.TempDir()
+	newLrc := filepath.Join(dir, "new.lrc")
+	if err := os.WriteFile(newLrc, []byte("[00:01]x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldLrc := filepath.Join(dir, "missing-parent", "old.lrc")
+
+	var got []string
+	if rollbackRenamed(model.Track{LrcPath: oldLrc}, model.Track{LrcPath: newLrc},
+		func(level, msg string) { got = append(got, level+":"+msg) }) {
+		t.Fatal("歌词回滚失败时应返回 false")
+	}
+	if len(got) != 1 || !strings.HasPrefix(got[0], "ERROR:") || !strings.Contains(got[0], "Lyrics rename rollback failed") {
+		t.Fatalf("歌词回滚失败应按 ERROR 走注入日志，实际 %v", got)
+	}
+	if _, err := os.Stat(newLrc); err != nil {
+		t.Fatalf("回滚失败时不应误删新路径歌词：%v", err)
+	}
+}
+
+// 只改歌词路径的曲目回滚失败必须计入 notRolled，并让整批进入 rollback 原因码；
+// 没有路径变更的纯标签修复不应被算作「已把改名的文件搬回原位」。
+func TestFixRunReportSaveFailureCountsLyricsOnlyRollbackFailure(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "same.flac")
+	newLrc := filepath.Join(dir, "new.lrc")
+	if err := os.WriteFile(newLrc, []byte("[00:01]x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldLrc := filepath.Join(dir, "missing-parent", "old.lrc")
+
+	j := &Job{ID: "fix-lrc", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	r := &fixRun{j: j}
+	r.pendingBase = []model.Track{
+		{ID: "a", Path: audio, LrcPath: oldLrc},
+		{ID: "b", Path: audio, LrcPath: oldLrc},
+	}
+	r.pendingFresh = []model.Track{
+		{ID: "a", Path: audio, LrcPath: newLrc},
+		{ID: "b", Path: audio, LrcPath: oldLrc},
+	}
+	r.pendingApplied = []jobDoneItem{
+		{ID: "a", Action: "rename_lrc"},
+		{ID: "b", Action: "to_simplified"},
+	}
+	r.reportSaveFailure(errors.New("磁盘已满"))
+
+	codes := map[string]bool{}
+	for _, l := range j.Logs {
+		codes[l.LogCode] = true
+	}
+	if codes["fix_rollback_ok"] || !codes["fix_rollback_fail"] {
+		t.Fatalf("应只记录回滚失败日志，实际 %v", j.Logs)
+	}
+	for _, row := range r.failed {
+		if row.ReasonCode != "library_save_failed_rollback" {
+			t.Fatalf("有歌词回滚失败时整批应使用 rollback 原因码：%+v", row)
+		}
+	}
+	if _, err := os.Stat(newLrc); err != nil {
+		t.Fatalf("回滚失败时新歌词应保留：%v", err)
 	}
 }

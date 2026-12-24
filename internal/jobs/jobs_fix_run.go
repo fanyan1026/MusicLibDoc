@@ -172,15 +172,20 @@ func (r *fixRun) reportSaveFailure(err error) {
 	}
 }
 
-// rollbackRenamed 把本批改名的文件搬回旧路径，返回成功/失败条数。
+// rollbackRenamed 把本批发生路径变更的文件搬回旧路径，返回成功/失败条数。
+// 没有改名的记录不计入；歌词路径变更失败同样计入失败，避免只改歌词时漏报。
 func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 	for i := range r.pendingBase {
 		if i >= len(r.pendingFresh) {
 			break
 		}
-		if ok := rollbackRenamed(r.pendingBase[i], r.pendingFresh[i], r.j.Logf); ok {
+		base, fresh := r.pendingBase[i], r.pendingFresh[i]
+		if !renamePathChanged(base.Path, fresh.Path) && !renamePathChanged(base.LrcPath, fresh.LrcPath) {
+			continue
+		}
+		if rollbackRenamed(base, fresh, r.j.Logf) {
 			rolled++
-		} else if r.pendingBase[i].Path != r.pendingFresh[i].Path {
+		} else {
 			notRolled++
 		}
 	}

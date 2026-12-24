@@ -160,6 +160,11 @@ func (m *Manager) StartQuickFix(req QuickFixRequest) *Job {
 	return m.StartFix(fixReq, "批量修复")
 }
 
+// renamePathChanged 判断两个路径是否构成一次实际改名；空路径不参与判断。
+func renamePathChanged(oldPath, newPath string) bool {
+	return oldPath != "" && newPath != "" && filepath.Clean(oldPath) != filepath.Clean(newPath)
+}
+
 // rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。
 // base 是动作前的记录，fresh 是动作后的记录；只有路径确实变了才动文件。
 // 返回 true 表示要么没改名、要么已成功回滚。logf 由任务执行器传入以带上任务 ID。
@@ -169,7 +174,7 @@ func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool
 	}
 	bp, fp := base.Path, fresh.Path
 	ok := true
-	if bp != "" && fp != "" && filepath.Clean(bp) != filepath.Clean(fp) {
+	if renamePathChanged(bp, fp) {
 		if _, err := os.Stat(fp); err == nil {
 			if _, err := os.Stat(bp); err != nil {
 				if err := os.Rename(fp, bp); err != nil {
@@ -193,13 +198,17 @@ func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool
 		}
 	}
 	bl, fl := base.LrcPath, fresh.LrcPath
-	if ok && bl != "" && fl != "" && filepath.Clean(bl) != filepath.Clean(fl) {
+	if ok && renamePathChanged(bl, fl) {
 		if _, err := os.Stat(fl); err == nil {
 			if _, err := os.Stat(bl); err != nil {
 				if err := os.Rename(fl, bl); err != nil {
-					logf("WARN", "Lyrics rename rollback failed: "+fl+" → "+bl+": "+err.Error())
+					logf("ERROR", "Lyrics rename rollback failed: "+fl+" → "+bl+"："+err.Error())
+					ok = false
 				}
 			}
+		} else if _, err := os.Stat(bl); err != nil {
+			logf("ERROR", "Lyrics rename rollback failed: neither new nor old lyrics exists ("+fl+" / "+bl+")")
+			ok = false
 		}
 	}
 	return ok
