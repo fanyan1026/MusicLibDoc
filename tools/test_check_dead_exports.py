@@ -76,6 +76,40 @@ class StripNoiseTest(unittest.TestCase):
         for name in ("const f", "T", "x", "someFn", "later", "usedOther"):
             self.assertIn(name, out)
 
+    def test_tsx_generic_function_type_default_param(self) -> None:
+        src = "type F = <T = string>(x: T) => T;\nconst y = later;"
+        out = c.strip_noise(src)
+        for name in ("type F", "T", "string", "x", "const y", "later"):
+            self.assertIn(name, out)
+
+    def test_tsx_generic_function_type_const_modifier(self) -> None:
+        src = "type F = <const T>(x: T) => T;\nconst y = later;"
+        out = c.strip_noise(src)
+        for name in ("type F", "const T", "x", "const y", "later"):
+            self.assertIn(name, out)
+
+    def test_tsx_generic_jsx_tag_keeps_expression(self) -> None:
+        src = "return <Select<string>>it's {usedSymbol} user's</Select>;"
+        out = c.strip_noise(src)
+        for name in ("Select", "usedSymbol"):
+            self.assertIn(name, out)
+        for gone in ("it's", "user's", "<Select<string>>", "</Select>"):
+            self.assertNotIn(gone, out)
+
+    def test_comment_separated_adjacent_jsx_keeps_expression(self) -> None:
+        cases = [
+            "<div>{a}</div> /* c */ <span>it's {usedSymbol} user's</span>\n"
+            "const later = usedOther;",
+            "<div>{a}</div> // c\n<span>it's {usedSymbol} user's</span>\n"
+            "const later = usedOther;",
+        ]
+        for src in cases:
+            out = c.strip_noise(src)
+            for name in ("a", "usedSymbol", "later", "usedOther"):
+                self.assertIn(name, out)
+            for gone in ("it's", "user's", "<span"):
+                self.assertNotIn(gone, out)
+
     def test_adjacent_jsx_elements_with_apostrophes_keep_expression(self) -> None:
         src = (
             "<div>{a}</div><span>it's {usedSymbol} user's</span>\n"

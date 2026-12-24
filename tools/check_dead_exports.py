@@ -89,38 +89,129 @@ class _NoiseStripper:
         m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
         return bool(m and m.group(1) in self.REGEX_KEYWORDS)
 
-    def looks_like_generic_function_type(self, j: int) -> bool:
-        """识别 TSX 类型位置的 `<T>(...) => ...`，避免把泛型当 JSX 标签。"""
-        if j >= self.n or self.text[j] != ">":
-            return False
-        k = j + 1
-        while k < self.n and self.text[k] in " \t\r\n":
-            k += 1
-        if k >= self.n or self.text[k] != "(":
-            return False
+    def skip_trivia(self, pos: int) -> int:
+        while pos < self.n:
+            if self.text[pos] in " \t\r\n":
+                pos += 1
+                continue
+            if self.text.startswith("//", pos):
+                pos += 2
+                while pos < self.n and self.text[pos] not in "\r\n":
+                    pos += 1
+                continue
+            if self.text.startswith("/*", pos):
+                end = self.text.find("*/", pos + 2)
+                return self.n if end < 0 else self.skip_trivia(end + 2)
+            break
+        return pos
+
+    def skip_quoted(self, pos: int) -> int:
+        """跳过字符串/模板字面量，返回结束引号后的位置；未闭合返回 -1。"""
+        quote = self.text[pos]
+        i = pos + 1
+        while i < self.n:
+            c = self.text[i]
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                return i + 1
+            if quote != "`" and c in "\r\n":
+                return -1
+            i += 1
+        return -1
+
+    def match_angle_list(self, start: int) -> int:
+        """从 `<` 起配平到对应 `>` 之后；忽略字符串/注释与 `=>` 的箭头。"""
+        if start >= self.n or self.text[start] != "<":
+            return -1
         depth = 0
-        quote = ""
-        while k < self.n:
-            c = self.text[k]
-            if quote:
-                if c == "\\":
-                    k += 2
+        i = start
+        while i < self.n:
+            c = self.text[i]
+            if c in "'\"`":
+                nxt = self.skip_quoted(i)
+                if nxt < 0:
+                    return -1
+                i = nxt
+                continue
+            if self.text.startswith("//", i):
+                while i < self.n and self.text[i] not in "\r\n":
+                    i += 1
+                continue
+            if self.text.startswith("/*", i):
+                end = self.text.find("*/", i + 2)
+                if end < 0:
+                    return -1
+                i = end + 2
+                continue
+            if c == "<":
+                depth += 1
+            elif c == ">":
+                if i > start and self.text[i - 1] == "=":
+                    i += 1
                     continue
-                if c == quote:
-                    quote = ""
-            elif c in "'\"`":
-                quote = c
-            elif c == "(":
+                depth -= 1
+                if depth == 0:
+                    return i + 1
+            i += 1
+        return -1
+
+    def match_parens(self, start: int) -> int:
+        if start >= self.n or self.text[start] != "(":
+            return -1
+        depth = 0
+        i = start
+        while i < self.n:
+            c = self.text[i]
+            if c in "'\"`":
+                nxt = self.skip_quoted(i)
+                if nxt < 0:
+                    return -1
+                i = nxt
+                continue
+            if self.text.startswith("//", i):
+                while i < self.n and self.text[i] not in "\r\n":
+                    i += 1
+                continue
+            if self.text.startswith("/*", i):
+                end = self.text.find("*/", i + 2)
+                if end < 0:
+                    return -1
+                i = end + 2
+                continue
+            if c == "(":
                 depth += 1
             elif c == ")":
                 depth -= 1
                 if depth == 0:
-                    q = k + 1
-                    while q < self.n and self.text[q] in " \t\r\n":
-                        q += 1
-                    return self.text.startswith("=>", q)
-            k += 1
-        return False
+                    return i + 1
+            i += 1
+        return -1
+
+    def looks_like_generic_function_type(self) -> bool:
+        """识别 `<T = Default>(...) => ...`、`<const T>(...) => ...` 等泛型函数类型。"""
+        after_params = self.match_angle_list(self.i)
+        if after_params < 0:
+            return False
+        k = self.skip_trivia(after_params)
+        if k >= self.n or self.text[k] != "(":
+            return False
+        after_args = self.match_parens(k)
+        if after_args < 0:
+            return False
+        k = self.skip_trivia(after_args)
+        return self.text.startswith("=>", k)
+
+    def emit_generic_type_refs(self, start: int, end: int) -> None:
+        """保留泛型参数里的类型标识符引用，清掉尖括号与字面量噪声。"""
+        inner = self.text[start + 1 : end - 1]
+        stripped = _NoiseStripper(inner, tsx=False).run()
+        words = re.findall(r"[A-Za-z_$][\w$]*", stripped)
+        if words:
+            self.out.append(" " + " ".join(words) + " ")
+        else:
+            self.out.append(" ")
 
     def looks_like_jsx_start(self) -> bool:
         if not self.tsx or self.i >= self.n or self.text[self.i] != "<":
@@ -136,16 +227,24 @@ class _NoiseStripper:
                     return False
         if self.text.startswith("<>", self.i):
             return True
+        if self.looks_like_generic_function_type():
+            return False
         m = self.TAG_NAME.match(self.text, self.i + 1)
         if not m:
             return False
         j = m.end()
+        if j < self.n and self.text[j] == "<":
+            end = self.match_angle_list(j)
+            if end < 0:
+                return False
+            j = end
         if j < self.n and self.text[j] not in " \t\r\n>/":
             # `<T,>` 泛型箭头、`<Foo<T>>` 等 TS 语法不是 JSX。
             return False
         if re.match(r"\s+extends\b", self.text[j:]):
             return False
-        if self.looks_like_generic_function_type(j):
+        after_name = self.skip_trivia(j)
+        if after_name < self.n and self.text[after_name] == "=":
             return False
         return True
 
@@ -214,6 +313,11 @@ class _NoiseStripper:
         else:
             self.out.append(" ")
         self.i = m.end()
+        if self.i < self.n and self.text[self.i] == "<":
+            type_end = self.match_angle_list(self.i)
+            if type_end > 0:
+                self.emit_generic_type_refs(self.i, type_end)
+                self.i = type_end
         if self.scan_jsx_attrs():
             self.after_jsx = True
             return
@@ -263,13 +367,11 @@ class _NoiseStripper:
                 self.scan_jsx_element()
                 continue
             if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "/":
-                self.after_jsx = False
                 self.i += 2
                 while self.i < self.n and self.text[self.i] not in "\r\n":
                     self.i += 1
                 continue
             if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "*":
-                self.after_jsx = False
                 start = self.i
                 self.i += 2
                 while self.i + 1 < self.n and not (
