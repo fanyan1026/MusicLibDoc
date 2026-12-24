@@ -420,16 +420,28 @@ func (r *splitRun) backupTargetForOverwrite(dst string, t Track, tmp string) (st
 }
 
 // rollbackCueCommit 在提交失败后把旧文件备份改回正式名；只有回滚成功才删清单，
-// 回滚失败时清单保持 rollback 状态，方便下次恢复或人工处理。
-func rollbackCueCommit(dst, bak string, track int, cause error) error {
-	if uerr := updateCueRecoveryState(dst, cueRecoveryRollback); uerr != nil {
-		store.Logf("WARN", "CUE 回滚前更新恢复清单失败: "+dst+" : "+uerr.Error())
+// 回滚失败时清单保持 rollback 状态，方便下次恢复或人工处理。回滚状态写失败时
+// 保留 tmp：否则清单停留在 publishing 且 tmp 消失，会被下次恢复误判成已发布。
+func rollbackCueCommit(dst, bak, tmp string, track int, cause error) error {
+	stateErr := updateCueRecoveryState(dst, cueRecoveryRollback)
+	if stateErr == nil && tmp != "" {
+		if rerr := os.Remove(tmp); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			store.Logf("WARN", "CUE 回滚清理中间文件失败: "+tmp+" : "+rerr.Error())
+		}
 	}
 	if rbErr := atomicfs.RenameNoReplace(bak, dst); rbErr != nil {
+		if stateErr != nil {
+			return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，中间文件已保留在 %s，请手动恢复（清单状态更新失败：%v；回滚失败：%v）", track, cause, bak, tmp, stateErr, rbErr)
+		}
 		return fmt.Errorf("第 %d 轨提交失败：%v；旧文件备份在 %s，恢复清单已保留，请手动恢复（回滚失败：%v）", track, cause, bak, rbErr)
 	}
 	if rerr := removeCueRecoveryRecord(dst); rerr != nil {
 		store.Logf("WARN", "CUE 回滚后恢复清单清理失败: "+dst+" : "+rerr.Error())
+	}
+	if stateErr != nil && tmp != "" {
+		if rerr := os.Remove(tmp); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			store.Logf("WARN", "CUE 回滚后清理中间文件失败: "+tmp+" : "+rerr.Error())
+		}
 	}
 	return nil
 }
@@ -474,23 +486,23 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 	}
 	if bak != "" {
 		// 先把清单标成 publishing 再发布：若在 RenameNoReplace 成功后、
-		// 标 published 之前崩溃，恢复逻辑可凭临时文件是否已消失安全收敛。
+		// 标 published 之前崩溃，恢复逻辑可凭临时文件与目标指纹安全收敛。
 		if perr := updateCueRecoveryState(dst, cueRecoveryPublishing); perr != nil {
-			_ = os.Remove(tmp)
-			if rbErr := rollbackCueCommit(dst, bak, t.No, perr); rbErr != nil {
+			if rbErr := rollbackCueCommit(dst, bak, tmp, t.No, perr); rbErr != nil {
 				return rbErr
 			}
 			return fmt.Errorf("第 %d 轨更新恢复清单状态失败，已回滚旧文件：%v", t.No, perr)
 		}
 	}
 	if err := atomicfs.RenameNoReplace(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
 		if bak != "" {
 			// 回滚也不能覆盖提交窗口里新出现的同名目标；失败时保留隐藏备份和
-			// rollback 清单，不能先删清单再搬文件。
-			if rbErr := rollbackCueCommit(dst, bak, t.No, err); rbErr != nil {
+			// rollback 清单，不能先删清单或先删 tmp 再搬文件。
+			if rbErr := rollbackCueCommit(dst, bak, tmp, t.No, err); rbErr != nil {
 				return rbErr
 			}
+		} else {
+			_ = os.Remove(tmp)
 		}
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("第 %d 轨提交时目标已出现，未覆盖：%s", t.No, dst)

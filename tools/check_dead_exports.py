@@ -52,6 +52,7 @@ class _NoiseStripper:
         self.i = 0
         self.out: list[str] = []
         self.tsx = tsx
+        self.after_jsx = False
 
     def blank(self, start: int, end: int) -> None:
         for c in self.text[start:end]:
@@ -88,13 +89,46 @@ class _NoiseStripper:
         m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
         return bool(m and m.group(1) in self.REGEX_KEYWORDS)
 
+    def looks_like_generic_function_type(self, j: int) -> bool:
+        """识别 TSX 类型位置的 `<T>(...) => ...`，避免把泛型当 JSX 标签。"""
+        if j >= self.n or self.text[j] != ">":
+            return False
+        k = j + 1
+        while k < self.n and self.text[k] in " \t\r\n":
+            k += 1
+        if k >= self.n or self.text[k] != "(":
+            return False
+        depth = 0
+        quote = ""
+        while k < self.n:
+            c = self.text[k]
+            if quote:
+                if c == "\\":
+                    k += 2
+                    continue
+                if c == quote:
+                    quote = ""
+            elif c in "'\"`":
+                quote = c
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    q = k + 1
+                    while q < self.n and self.text[q] in " \t\r\n":
+                        q += 1
+                    return self.text.startswith("=>", q)
+            k += 1
+        return False
+
     def looks_like_jsx_start(self) -> bool:
         if not self.tsx or self.i >= self.n or self.text[self.i] != "<":
             return False
         if self.text.startswith("</", self.i):
             return False
         tail = self.code_tail()
-        if tail and not tail.endswith("=>"):
+        if not self.after_jsx and tail and not tail.endswith("=>"):
             last = tail[-1]
             if last not in "=(:,[!&|?{};+-*%~^":
                 m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
@@ -110,6 +144,8 @@ class _NoiseStripper:
             # `<T,>` 泛型箭头、`<Foo<T>>` 等 TS 语法不是 JSX。
             return False
         if re.match(r"\s+extends\b", self.text[j:]):
+            return False
+        if self.looks_like_generic_function_type(j):
             return False
         return True
 
@@ -163,17 +199,26 @@ class _NoiseStripper:
             self.i += 2
             self.out.append(" ")
             self.scan_jsx_children()
+            self.after_jsx = True
             return
         self.i += 1
         m = self.TAG_NAME.match(self.text, self.i)
         if not m:
             self.out.append(" ")
             return
-        self.out.append(" " + m.group(0) + " ")
+        name = m.group(0)
+        # 小写标签是宿主 DOM 元素（div/span/p），不是模块导出引用；保留组件名、
+        # 成员组件（motion.div）与 _/$ 开头的组件名。
+        if name[0].isupper() or name[0] in "_$" or "." in name:
+            self.out.append(" " + name + " ")
+        else:
+            self.out.append(" ")
         self.i = m.end()
         if self.scan_jsx_attrs():
+            self.after_jsx = True
             return
         self.scan_jsx_children()
+        self.after_jsx = True
 
     def scan_jsx_children(self) -> None:
         while self.i < self.n:
@@ -218,11 +263,13 @@ class _NoiseStripper:
                 self.scan_jsx_element()
                 continue
             if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "/":
+                self.after_jsx = False
                 self.i += 2
                 while self.i < self.n and self.text[self.i] not in "\r\n":
                     self.i += 1
                 continue
             if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "*":
+                self.after_jsx = False
                 start = self.i
                 self.i += 2
                 while self.i + 1 < self.n and not (
@@ -236,13 +283,16 @@ class _NoiseStripper:
                 end = self.quote_end(self.i + 1, ch)
                 if end < 0:
                     # 非 JSX 区域里的孤立引号（如文本残留）不跨行吞代码。
+                    self.after_jsx = False
                     self.out.append(ch)
                     self.i += 1
                     continue
+                self.after_jsx = False
                 self.blank(self.i, end + 1)
                 self.i = end + 1
                 continue
             if ch == "`":
+                self.after_jsx = False
                 self.i += 1
                 while self.i < self.n:
                     if self.text[self.i] == "\\":
@@ -282,9 +332,12 @@ class _NoiseStripper:
                         break
                     j += 1
                 if closed:
+                    self.after_jsx = False
                     self.out.append(" ")
                     self.i = j
                     continue
+            if not ch.isspace():
+                self.after_jsx = False
             self.out.append(ch)
             self.i += 1
 

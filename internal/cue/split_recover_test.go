@@ -305,7 +305,7 @@ func TestRollbackCueCommitRestoresBackupAndRemovesRecord(t *testing.T) {
 	if err := writeCueRecoveryRecord(dst, bak); err != nil {
 		t.Fatal(err)
 	}
-	if err := rollbackCueCommit(dst, bak, 9, os.ErrExist); err != nil {
+	if err := rollbackCueCommit(dst, bak, "", 9, os.ErrExist); err != nil {
 		t.Fatalf("回滚应成功：%v", err)
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨9" {
@@ -403,7 +403,7 @@ func TestRollbackCueCommitToleratesCorruptManifest(t *testing.T) {
 	if err := os.WriteFile(cueRecoveryFile(dst), []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := rollbackCueCommit(dst, bak, 13, os.ErrExist); err != nil {
+	if err := rollbackCueCommit(dst, bak, "", 13, os.ErrExist); err != nil {
 		t.Fatalf("清单损坏不应阻止回滚旧文件：%v", err)
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨13" {
@@ -459,8 +459,13 @@ func TestRecoverPendingPublishingWithTmpGoneConvergesAsPublished(t *testing.T) {
 	if err := os.WriteFile(bak, []byte("旧分轨16"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := json.Marshal(cueRecoveryRecord{
 		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPublishing,
+		TmpSize: dstInfo.Size(), TmpMod: dstInfo.ModTime().UnixNano(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -635,6 +640,191 @@ func TestRecoverPendingBeforeBackupRenameCleansTmp(t *testing.T) {
 	}
 }
 
+func TestRecoverPendingPublishingTmpGoneConflictKeepsBackup(t *testing.T) {
+	cases := []struct {
+		name string
+		size int64
+		mod  int64
+	}{
+		{name: "missing-fingerprint"},
+		{name: "mismatched-fingerprint", size: 999, mod: time.Now().Add(-time.Hour).UnixNano()},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateCueRecoveryDir(t)
+			out := t.TempDir()
+			dst := filepath.Join(out, "21 - 第二十一首"+tc.name+".flac")
+			bak := filepath.Join(out, ".21 - 第二十一首"+tc.name+".mldbak-c.flac")
+			tmp := filepath.Join(out, ".21 - 第二十一首"+tc.name+".mldpart-gone.flac")
+			if err := os.WriteFile(dst, []byte("foreign conflict"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bak, []byte("旧分轨21"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(cueRecoveryRecord{
+				Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPublishing,
+				TmpSize: tc.size, TmpMod: tc.mod,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			record := cueRecoveryFile(dst)
+			if err := os.WriteFile(record, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RecoverPending(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(bak); err != nil {
+				t.Fatalf("case %d 冲突场景不能把旧备份当已发布删除：%v", i, err)
+			}
+			if _, err := os.Stat(record); err != nil {
+				t.Fatalf("case %d 冲突场景必须保留清单待人工确认：%v", i, err)
+			}
+			if got, err := os.ReadFile(dst); err != nil || string(got) != "foreign conflict" {
+				t.Fatalf("case %d 不能覆盖冲突目标：%q err=%v", i, got, err)
+			}
+		})
+	}
+}
+
+func TestRecoverPendingPendingWithMissingTargetRestoresAndCleansTmp(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "22 - 第二十二首.flac")
+	bak := filepath.Join(out, ".22 - 第二十二首.mldbak-p.flac")
+	tmp := filepath.Join(out, ".22 - 第二十二首.mldpart-p.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨22"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{
+		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPending,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cueRecoveryFile(dst), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨22" {
+		t.Fatalf("pending 状态目标缺失应恢复旧分轨：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("恢复旧分轨后 pending 状态的隐藏半成品也应清理：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); !os.IsNotExist(err) {
+		t.Fatalf("恢复成功后应清理清单：%v", err)
+	}
+}
+
+func TestRollbackCueCommitKeepsTmpWhenStateUpdateFails(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "23 - 第二十三首.flac")
+	bak := filepath.Join(out, ".23 - 第二十三首.mldbak-r.flac")
+	tmp := filepath.Join(out, ".23 - 第二十三首.mldpart-r.flac")
+	if err := os.WriteFile(dst, []byte("foreign conflict"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨23"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestDir := cueRecoveryFile(dst)
+	if err := os.MkdirAll(manifestDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manifestDir, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackCueCommit(dst, bak, tmp, 23, os.ErrExist); err == nil {
+		t.Fatal("清单更新失败且回滚目标被占用时应返回错误")
+	}
+	if _, err := os.Stat(tmp); err != nil {
+		t.Fatalf("清单回滚状态写入失败时必须保留 tmp：%v", err)
+	}
+	if _, err := os.Stat(bak); err != nil {
+		t.Fatalf("旧备份必须保留：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "foreign conflict" {
+		t.Fatalf("冲突目标不能被覆盖：%q err=%v", got, err)
+	}
+}
+
+func TestRollbackCueCommitRestoresBackupAndCleansTmpAfterStateFailure(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "25 - 第二十五首.flac")
+	bak := filepath.Join(out, ".25 - 第二十五首.mldbak-r.flac")
+	tmp := filepath.Join(out, ".25 - 第二十五首.mldpart-r.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨25"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestDir := cueRecoveryFile(dst)
+	if err := os.MkdirAll(manifestDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(manifestDir, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackCueCommit(dst, bak, tmp, 25, os.ErrExist); err != nil {
+		t.Fatalf("旧备份成功恢复时不应返回错误：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨25" {
+		t.Fatalf("应恢复旧分轨：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("旧备份已恢复后应清理 tmp：%v", err)
+	}
+}
+
+func TestWriteCueRecoveryCommitRecordStoresTmpFingerprint(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "24 - 第二十四首.flac")
+	bak := filepath.Join(out, ".24 - 第二十四首.mldbak-p.flac")
+	tmp := filepath.Join(out, ".24 - 第二十四首.mldpart-p.flac")
+	if err := os.WriteFile(tmp, []byte("half-ready"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCueRecoveryCommitRecord(dst, bak, tmp); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(cueRecoveryFile(dst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec cueRecoveryRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.TmpSize != info.Size() || rec.TmpMod != info.ModTime().UnixNano() {
+		t.Fatalf("清单应记录待发布文件大小与修改时间：%+v", rec)
+	}
+}
+
 func TestRecoverPendingRejectsDirectoryBackup(t *testing.T) {
 	isolateCueRecoveryDir(t)
 	out := t.TempDir()
@@ -671,7 +861,7 @@ func TestRollbackCueCommitKeepsRecordOnFailure(t *testing.T) {
 	if err := writeCueRecoveryRecord(dst, bak); err != nil {
 		t.Fatal(err)
 	}
-	if err := rollbackCueCommit(dst, bak, 1, os.ErrExist); err == nil {
+	if err := rollbackCueCommit(dst, bak, "", 1, os.ErrExist); err == nil {
 		t.Fatal("目标被占用时回滚应失败")
 	}
 	raw, err := os.ReadFile(cueRecoveryFile(dst))

@@ -70,6 +70,23 @@ class StripNoiseTest(unittest.TestCase):
         for name in ("v", "Foo", "bar", "w", "baz"):
             self.assertIn(name, out)
 
+    def test_tsx_generic_function_type_not_treated_as_jsx(self) -> None:
+        src = "const f: <T>(x: T) => T = someFn;\nconst later = usedOther;"
+        out = c.strip_noise(src)
+        for name in ("const f", "T", "x", "someFn", "later", "usedOther"):
+            self.assertIn(name, out)
+
+    def test_adjacent_jsx_elements_with_apostrophes_keep_expression(self) -> None:
+        src = (
+            "<div>{a}</div><span>it's {usedSymbol} user's</span>\n"
+            "const later = usedOther;"
+        )
+        out = c.strip_noise(src)
+        for name in ("a", "usedSymbol", "later", "usedOther"):
+            self.assertIn(name, out)
+        for gone in ("it's", "user's", "<span", "< div", "span>"):
+            self.assertNotIn(gone, out)
+
 
 if __name__ == "__main__":
     unittest.main()

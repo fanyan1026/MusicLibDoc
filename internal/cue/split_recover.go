@@ -35,10 +35,12 @@ const (
 var cueRecoveryMu sync.Mutex
 
 type cueRecoveryRecord struct {
-	Dst   string `json:"dst"`
-	Bak   string `json:"bak"`
-	Tmp   string `json:"tmp,omitempty"`
-	State string `json:"state,omitempty"`
+	Dst     string `json:"dst"`
+	Bak     string `json:"bak"`
+	Tmp     string `json:"tmp,omitempty"`
+	TmpSize int64  `json:"tmp_size,omitempty"`
+	TmpMod  int64  `json:"tmp_mod_unix_nano,omitempty"`
+	State   string `json:"state,omitempty"`
 }
 
 func validCueRecoveryState(state string) bool {
@@ -128,6 +130,10 @@ func writeCueRecoveryCommitRecord(dst, bak, tmp string) error {
 		Bak:   filepath.Clean(bak),
 		Tmp:   filepath.Clean(tmp),
 		State: cueRecoveryPending,
+	}
+	if info, err := os.Stat(tmp); err == nil && !info.IsDir() {
+		rec.TmpSize = info.Size()
+		rec.TmpMod = info.ModTime().UnixNano()
 	}
 	return writeCueRecordFile(cueRecoveryFile(dst), rec)
 }
@@ -225,7 +231,9 @@ func recoverOneCueRecord(rec cueRecoveryRecord) error {
 		if err := restoreCueBackup(rec.Dst, rec.Bak, bakInfo, bakErr); err != nil {
 			return err
 		}
-		if rec.State == cueRecoveryPublishing && validCueRecoveryTmp(rec.Dst, rec.Tmp) {
+		// 旧文件已改名为备份、尚未标 publishing 就被杀时状态是 pending；
+		// 恢复旧文件后统一清掉己方隐藏半成品，避免 .mldpart-* 永久残留。
+		if validCueRecoveryTmp(rec.Dst, rec.Tmp) {
 			_ = os.Remove(rec.Tmp)
 		}
 		return nil
@@ -243,13 +251,9 @@ func recoverOneCueRecord(rec cueRecoveryRecord) error {
 	if bakInfo.IsDir() {
 		return fmt.Errorf("CUE 恢复备份是目录，拒绝删除：%s", rec.Bak)
 	}
-	if rec.State == cueRecoveryPublishing && rec.Tmp != "" && validCueRecoveryTmp(rec.Dst, rec.Tmp) {
-		if _, tmpErr := os.Stat(rec.Tmp); errors.Is(tmpErr, os.ErrNotExist) {
-			// 临时文件已 rename 成正式文件：崩溃发生在标 published 之前，
-			// 按已发布收敛，删掉旧备份并清清单。
-			return removeCueBackupAfterPublish(rec.Bak)
-		} else if tmpErr != nil {
-			return fmt.Errorf("检查 CUE 发布临时文件失败：%w", tmpErr)
+	if rec.State == cueRecoveryPublishing {
+		if handled, err := resolveCuePublishingBackup(rec, dstInfo); handled {
+			return err
 		}
 	}
 	// 回滚中/冲突：目标位置已有文件，不能删旧备份；保留清单等用户处理或目标消失后恢复。
@@ -263,6 +267,31 @@ func recoverOneCueRecord(rec cueRecoveryRecord) error {
 	}
 	// published 或旧版本无 state 的已发布记录：新目标已生效，清理隐藏备份。
 	return removeCueBackupAfterPublish(rec.Bak)
+}
+
+// resolveCuePublishingBackup 处理 publishing 且目标、备份同时在的恢复分支：
+// 临时文件仍在说明发布未完成，返回 false 保留冲突；临时文件消失时必须核对
+// 目标大小/修改时间与提交前记录一致，才按已发布删旧备份，否则保留备份人工确认。
+func resolveCuePublishingBackup(rec cueRecoveryRecord, dstInfo os.FileInfo) (bool, error) {
+	if rec.Tmp == "" || !validCueRecoveryTmp(rec.Dst, rec.Tmp) {
+		return false, nil
+	}
+	if _, tmpErr := os.Stat(rec.Tmp); errors.Is(tmpErr, os.ErrNotExist) {
+		if !cuePublishedMatches(rec, dstInfo) {
+			return true, fmt.Errorf("CUE 发布临时文件已消失，但正式文件与待发布文件不一致，旧备份保留在 %s", rec.Bak)
+		}
+		return true, removeCueBackupAfterPublish(rec.Bak)
+	} else if tmpErr != nil {
+		return true, fmt.Errorf("检查 CUE 发布临时文件失败：%w", tmpErr)
+	}
+	return false, nil
+}
+
+func cuePublishedMatches(rec cueRecoveryRecord, dstInfo os.FileInfo) bool {
+	if rec.TmpSize <= 0 || rec.TmpMod == 0 {
+		return false // 旧清单/异常清单缺少待发布文件指纹：宁可保留备份人工确认
+	}
+	return dstInfo.Size() == rec.TmpSize && dstInfo.ModTime().UnixNano() == rec.TmpMod
 }
 
 func removeCueBackupAfterPublish(bak string) error {
