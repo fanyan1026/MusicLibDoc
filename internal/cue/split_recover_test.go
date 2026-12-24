@@ -1,6 +1,7 @@
 package cue
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -407,6 +408,230 @@ func TestRollbackCueCommitToleratesCorruptManifest(t *testing.T) {
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨13" {
 		t.Fatalf("旧分轨应恢复到正式名：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingQuarantinesUnknownStateWithoutDeletingBackup(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "15 - 第十五首.flac")
+	bak := filepath.Join(out, ".15 - 第十五首.mldbak-u.flac")
+	if err := os.WriteFile(dst, []byte("占位新目标"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨15"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{Dst: dst, Bak: bak, State: "future-state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := cueRecoveryFile(dst)
+	if err := os.WriteFile(bad, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(bak); err != nil {
+		t.Fatalf("未知状态绝不能被当成 published 删除旧备份：%v", err)
+	}
+	if _, err := os.Stat(bad); !os.IsNotExist(err) {
+		t.Fatalf("未知状态清单应被隔离：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "占位新目标" {
+		t.Fatalf("正式文件不能被动：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingPublishingWithTmpGoneConvergesAsPublished(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "16 - 第十六首.flac")
+	bak := filepath.Join(out, ".16 - 第十六首.mldbak-pub.flac")
+	tmp := filepath.Join(out, ".16 - 第十六首.mldpart-gone.flac")
+	if err := os.WriteFile(dst, []byte("新分轨16"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨16"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{
+		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPublishing,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := cueRecoveryFile(dst)
+	if err := os.WriteFile(record, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(bak); !os.IsNotExist(err) {
+		t.Fatalf("已发布但没标 published 的旧备份应收敛清理：%v", err)
+	}
+	if _, err := os.Stat(record); !os.IsNotExist(err) {
+		t.Fatalf("收敛后应清理清单：%v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "新分轨16" {
+		t.Fatalf("应保留已发布的新分轨：%q err=%v", got, err)
+	}
+}
+
+func TestRecoverPendingPublishingBeforeRenameRestoresOldAndCleansTmp(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "17 - 第十七首.flac")
+	bak := filepath.Join(out, ".17 - 第十七首.mldbak-old.flac")
+	tmp := filepath.Join(out, ".17 - 第十七首.mldpart-live.flac")
+	if err := os.WriteFile(bak, []byte("旧分轨17"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{
+		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPublishing,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cueRecoveryFile(dst), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨17" {
+		t.Fatalf("未发布时应恢复旧分轨：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("恢复旧分轨后应清理隐藏半成品：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); !os.IsNotExist(err) {
+		t.Fatalf("恢复成功后应清理清单：%v", err)
+	}
+}
+
+func TestCueRecoveryRejectsUnknownStateWrites(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "18 - 第十八首.flac")
+	bak := filepath.Join(out, ".18 - 第十八首.mldbak-x.flac")
+	if err := writeCueRecoveryRecordState(dst, bak, "future-state"); err == nil {
+		t.Fatal("未知状态不应允许写入清单")
+	}
+	if err := updateCueRecoveryState(dst, "future-state"); err == nil {
+		t.Fatal("未知状态不应允许更新清单")
+	}
+}
+
+func TestValidCueRecoveryTmpRejectsForgedPaths(t *testing.T) {
+	out := t.TempDir()
+	dst := filepath.Join(out, "a.flac")
+	other := t.TempDir()
+	valid := filepath.Join(out, ".a.mldpart-1.flac")
+	if !validCueRecoveryTmp(dst, valid) {
+		t.Fatal("同目录隐藏半成品应被允许")
+	}
+	cases := []string{
+		"",
+		filepath.Join("relative", ".a.mldpart-1.flac"),
+		filepath.Join(other, ".a.mldpart-1.flac"),
+		filepath.Join(out, ".b.mldpart-1.flac"),
+		filepath.Join(out, ".a.mldbak-1.flac"),
+		filepath.Join(out, ".a.mldpart-1.wav"),
+	}
+	for _, tmp := range cases {
+		if validCueRecoveryTmp(dst, tmp) {
+			t.Fatalf("非法临时文件路径不应允许：%s", tmp)
+		}
+	}
+}
+
+func TestRecoverPendingPublishingConflictWithTmpStillPresent(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "19 - 第十九首.flac")
+	bak := filepath.Join(out, ".19 - 第十九首.mldbak-live.flac")
+	tmp := filepath.Join(out, ".19 - 第十九首.mldpart-live.flac")
+	if err := os.WriteFile(dst, []byte("占位新目标"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨19"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{
+		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPublishing,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cueRecoveryFile(dst), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{bak, tmp, cueRecoveryFile(dst)} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("冲突未明时不能清理任何文件 %s：%v", p, err)
+		}
+	}
+}
+
+func TestRecoverPendingBeforeBackupRenameCleansTmp(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	dst := filepath.Join(out, "20 - 第二十首.flac")
+	bak := filepath.Join(out, ".20 - 第二十首.mldbak-unused.flac")
+	tmp := filepath.Join(out, ".20 - 第二十首.mldpart-pre.flac")
+	if err := os.WriteFile(dst, []byte("旧分轨20"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmp, []byte("半成品"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(cueRecoveryRecord{
+		Dst: dst, Bak: bak, Tmp: tmp, State: cueRecoveryPending,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cueRecoveryDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cueRecoveryFile(dst), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "旧分轨20" {
+		t.Fatalf("正式文件不能被动：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("未备份前的半成品应清理：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); !os.IsNotExist(err) {
+		t.Fatalf("过期清单应清理：%v", err)
 	}
 }
 

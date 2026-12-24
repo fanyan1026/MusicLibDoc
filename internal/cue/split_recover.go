@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
@@ -21,17 +22,31 @@ import (
 )
 
 const (
-	cueRecoveryPending   = "pending"
-	cueRecoveryPublished = "published"
-	cueRecoveryRollback  = "rollback"
+	cueRecoveryPending    = "pending"
+	cueRecoveryPublishing = "publishing"
+	cueRecoveryPublished  = "published"
+	cueRecoveryRollback   = "rollback"
 	// 超龄的写入临时文件直接清掉；刚创建的可能属于正在进行的写入。
 	cueRecoveryTempMaxAge = time.Hour
 )
 
+// cueRecoveryMu 串行化 CUE 切分与恢复扫描：避免一个切分刚写入 pending 清单、
+// 还没把正式文件改名为备份时，另一个切分的 RecoverPending 把清单当过期删掉。
+var cueRecoveryMu sync.Mutex
+
 type cueRecoveryRecord struct {
 	Dst   string `json:"dst"`
 	Bak   string `json:"bak"`
+	Tmp   string `json:"tmp,omitempty"`
 	State string `json:"state,omitempty"`
+}
+
+func validCueRecoveryState(state string) bool {
+	switch state {
+	case "", cueRecoveryPending, cueRecoveryPublishing, cueRecoveryPublished, cueRecoveryRollback:
+		return true
+	}
+	return false
 }
 
 // cueRecoveryDir 返回恢复清单目录。生产环境在数据目录下（启动时只列这个小
@@ -98,12 +113,30 @@ func writeCueRecoveryRecord(dst, bak string) error {
 }
 
 func writeCueRecoveryRecordState(dst, bak, state string) error {
+	if !validCueRecoveryState(state) {
+		return fmt.Errorf("非法的 CUE 恢复清单状态：%q", state)
+	}
 	rec := cueRecoveryRecord{Dst: filepath.Clean(dst), Bak: filepath.Clean(bak), State: state}
+	return writeCueRecordFile(cueRecoveryFile(dst), rec)
+}
+
+// writeCueRecoveryCommitRecord 在覆盖/续切提交前记录中间态文件路径，发布成功后
+// 临时文件被 rename 掉；恢复时据此区分「已发布但没来得及标 published」与冲突。
+func writeCueRecoveryCommitRecord(dst, bak, tmp string) error {
+	rec := cueRecoveryRecord{
+		Dst:   filepath.Clean(dst),
+		Bak:   filepath.Clean(bak),
+		Tmp:   filepath.Clean(tmp),
+		State: cueRecoveryPending,
+	}
 	return writeCueRecordFile(cueRecoveryFile(dst), rec)
 }
 
 // updateCueRecoveryState 原地更新清单状态，保留 Dst/Bak；清单已不存在时视为成功。
 func updateCueRecoveryState(dst, state string) error {
+	if !validCueRecoveryState(state) {
+		return fmt.Errorf("非法的 CUE 恢复清单状态：%q", state)
+	}
 	final := cueRecoveryFile(dst)
 	raw, err := os.ReadFile(final) // #nosec G304 -- 固定应用数据目录下的清单文件
 	if errors.Is(err, os.ErrNotExist) {
@@ -153,12 +186,35 @@ func validCueRecoveryPair(dst, bak string) bool {
 	return mid != "" && !strings.ContainsAny(mid, `/\`)
 }
 
-func recoverOneCueRecord(dst, bak, state string) error {
-	if !validCueRecoveryPair(dst, bak) {
-		return fmt.Errorf("忽略非法的 CUE 恢复清单：%s / %s", dst, bak)
+func validCueRecoveryTmp(dst, tmp string) bool {
+	if dst == "" || tmp == "" || !filepath.IsAbs(dst) || !filepath.IsAbs(tmp) {
+		return false
 	}
-	dstInfo, dstErr := os.Stat(dst)
-	bakInfo, bakErr := os.Stat(bak)
+	cleanDst, cleanTmp := filepath.Clean(dst), filepath.Clean(tmp)
+	if filepath.Dir(cleanDst) != filepath.Dir(cleanTmp) {
+		return false
+	}
+	base := filepath.Base(cleanDst)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	prefix := "." + stem + partSuffix + "-"
+	tmpBase := filepath.Base(cleanTmp)
+	if !strings.HasPrefix(tmpBase, prefix) || !strings.HasSuffix(tmpBase, ext) {
+		return false
+	}
+	mid := strings.TrimSuffix(strings.TrimPrefix(tmpBase, prefix), ext)
+	return mid != "" && !strings.ContainsAny(mid, `/\`)
+}
+
+func recoverOneCueRecord(rec cueRecoveryRecord) error {
+	if !validCueRecoveryPair(rec.Dst, rec.Bak) {
+		return fmt.Errorf("忽略非法的 CUE 恢复清单：%s / %s", rec.Dst, rec.Bak)
+	}
+	if !validCueRecoveryState(rec.State) {
+		return fmt.Errorf("忽略未知状态的 CUE 恢复清单：%q", rec.State)
+	}
+	dstInfo, dstErr := os.Stat(rec.Dst)
+	bakInfo, bakErr := os.Stat(rec.Bak)
 	if dstErr != nil && !errors.Is(dstErr, os.ErrNotExist) {
 		return fmt.Errorf("检查 CUE 正式目标失败：%w", dstErr)
 	}
@@ -166,27 +222,50 @@ func recoverOneCueRecord(dst, bak, state string) error {
 		return fmt.Errorf("检查 CUE 备份失败：%w", bakErr)
 	}
 	if errors.Is(dstErr, os.ErrNotExist) {
-		return restoreCueBackup(dst, bak, bakInfo, bakErr)
+		if err := restoreCueBackup(rec.Dst, rec.Bak, bakInfo, bakErr); err != nil {
+			return err
+		}
+		if rec.State == cueRecoveryPublishing && validCueRecoveryTmp(rec.Dst, rec.Tmp) {
+			_ = os.Remove(rec.Tmp)
+		}
+		return nil
 	}
 	if dstInfo.IsDir() {
-		return fmt.Errorf("CUE 恢复目标被目录占用：%s", dst)
+		return fmt.Errorf("CUE 恢复目标被目录占用：%s", rec.Dst)
 	}
 	if errors.Is(bakErr, os.ErrNotExist) {
+		// 还没把旧文件改名成备份就中断：正式文件未动，顺手清掉己方半成品。
+		if validCueRecoveryTmp(rec.Dst, rec.Tmp) {
+			_ = os.Remove(rec.Tmp)
+		}
 		return nil
 	}
 	if bakInfo.IsDir() {
-		return fmt.Errorf("CUE 恢复备份是目录，拒绝删除：%s", bak)
+		return fmt.Errorf("CUE 恢复备份是目录，拒绝删除：%s", rec.Bak)
+	}
+	if rec.State == cueRecoveryPublishing && rec.Tmp != "" && validCueRecoveryTmp(rec.Dst, rec.Tmp) {
+		if _, tmpErr := os.Stat(rec.Tmp); errors.Is(tmpErr, os.ErrNotExist) {
+			// 临时文件已 rename 成正式文件：崩溃发生在标 published 之前，
+			// 按已发布收敛，删掉旧备份并清清单。
+			return removeCueBackupAfterPublish(rec.Bak)
+		} else if tmpErr != nil {
+			return fmt.Errorf("检查 CUE 发布临时文件失败：%w", tmpErr)
+		}
 	}
 	// 回滚中/冲突：目标位置已有文件，不能删旧备份；保留清单等用户处理或目标消失后恢复。
-	if state == cueRecoveryRollback {
-		return fmt.Errorf("CUE 回滚未完成且目标位置已有文件，旧备份保留在 %s", bak)
+	if rec.State == cueRecoveryRollback {
+		return fmt.Errorf("CUE 回滚未完成且目标位置已有文件，旧备份保留在 %s", rec.Bak)
 	}
-	// pending 状态且目标和备份同时在：无法确定新目标是本次已发布还是冲突占位，
+	// pending/publishing 状态且目标和备份同时在：无法确定新目标来源，
 	// 保留备份和清单，宁可让用户确认也不静默删除旧分轨。
-	if state == cueRecoveryPending {
-		return fmt.Errorf("CUE 恢复清单状态不确定（目标与备份均存在），旧备份保留在 %s", bak)
+	if rec.State == cueRecoveryPending || rec.State == cueRecoveryPublishing {
+		return fmt.Errorf("CUE 恢复清单状态不确定（目标与备份均存在），旧备份保留在 %s", rec.Bak)
 	}
 	// published 或旧版本无 state 的已发布记录：新目标已生效，清理隐藏备份。
+	return removeCueBackupAfterPublish(rec.Bak)
+}
+
+func removeCueBackupAfterPublish(bak string) error {
 	if err := os.Remove(bak); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("清理 CUE 完成后的隐藏备份失败：%w", err)
 	}
@@ -249,9 +328,16 @@ func processCueRecordFile(dir, path string) {
 		quarantineCueRecord(dir, path, "非法的路径配对")
 		return
 	}
-	if err := recoverOneCueRecord(rec.Dst, rec.Bak, rec.State); err != nil {
+	if !validCueRecoveryState(rec.State) {
+		quarantineCueRecord(dir, path, "未知的状态 "+rec.State)
+		return
+	}
+	if err := recoverOneCueRecord(rec); err != nil {
 		// 外接盘离线/权限不足等暂不可达：保留清单稍后重试，但不能阻塞其它目录切分。
-		store.Logf("WARN", "CUE 恢复清单暂未处理（保留稍后重试）: "+path+" : "+err.Error())
+		store.Logf("WARN", fmt.Sprintf(
+			"CUE 恢复清单暂未处理（保留，不阻塞切分）：清单=%s；正式文件=%s；旧备份=%s；中间文件=%s；原因=%v；"+
+				"若确认保留正式文件，可删除旧备份和清单；若需恢复旧备份，先移走正式文件后重启应用",
+			path, rec.Dst, rec.Bak, rec.Tmp, err))
 		return
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -262,9 +348,15 @@ func processCueRecordFile(dir, path string) {
 }
 
 // RecoverPending 扫描恢复清单目录，尽量处理上次未收尾的覆盖提交。启动时与
-// 每次切分前调用；损坏/非法清单隔离并告警，目标暂不可达的清单保留重试，
-// 均不阻塞其它目录的 CUE 切分。只有清单目录本身读不了才返回错误。
+// 每次切分前调用；损坏/非法清单隔离并告警，目标暂不可达或待人工确认的清单
+// 保留重试，均不阻塞其它目录的 CUE 切分。只有清单目录本身读不了才返回错误。
 func RecoverPending() error {
+	cueRecoveryMu.Lock()
+	defer cueRecoveryMu.Unlock()
+	return recoverPendingLocked()
+}
+
+func recoverPendingLocked() error {
 	dir := cueRecoveryDir()
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {

@@ -171,6 +171,10 @@ git push origin main
 | `fpk/` | fnOS 安装包覆盖层 |
 | `tools/build_fpk.py` | FPK 打包 |
 
+## CUE 恢复清单
+
+CUE 覆盖/续切在数据目录 `cue-recovery/` 写恢复清单（状态 `pending` / `publishing` / `published` / `rollback`）。启动和切分前会按状态自动恢复：`publishing` 且 `.mldpart-*` 临时文件已消失时按已发布收敛并清理旧备份；正式目标缺失时把 `.mldbak-*` 备份改名回正式名；损坏 JSON、非法路径配对或未知状态隔离为 `*.bad-*` 并告警。回滚冲突等需要人工确认的情况会保留清单、正式文件和旧备份，启动日志打印三者的绝对路径：确认保留正式文件时手动删除 `.mldbak-*` 旧备份和对应 `cue-recovery/*.json`；确认恢复旧备份时先移走正式文件再重启应用。
+
 ## 回归验证清单
 
 - `go test ./cmd/... ./internal/...`

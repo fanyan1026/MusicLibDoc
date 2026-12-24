@@ -170,6 +170,10 @@ func groupAudioPath(baseDir, file string, multi bool, fallback string) (string, 
 // 任何一轨失败就停下并返回已切出的文件与错误——已切出来的东西保留，
 // 不做回滚：用户能看到切到第几轨、哪一轨出的问题。
 func SplitAll(sh *Sheet, baseDir string, opt SplitOptions) ([]string, error) {
+	// 恢复扫描与备份提交共用一把锁：并发调用 SplitAll 时不会互相把对方刚写入
+	// 但尚未改名的 pending 清单误判为过期清理掉。
+	cueRecoveryMu.Lock()
+	defer cueRecoveryMu.Unlock()
 	r, err := newSplitRun(sh, opt)
 	if err != nil {
 		return nil, err
@@ -209,7 +213,7 @@ func newSplitRun(sh *Sheet, opt SplitOptions) (*splitRun, error) {
 	// 先把上次崩溃遗留的隐藏备份恢复成正式文件名，再做目标冲突预检。
 	// 损坏/非法清单会被隔离，离线/暂不可达的目标保留清单稍后重试，均不阻塞
 	// 其它目录切分；只有恢复目录本身读不了才拒绝继续切。
-	if err := RecoverPending(); err != nil {
+	if err := recoverPendingLocked(); err != nil {
 		return nil, fmt.Errorf("恢复上次未完成的 CUE 切分备份失败：%w", err)
 	}
 	r := &splitRun{sh: sh, opt: opt, exe: exe, outDir: outDir, out: make([]string, 0, len(sh.Tracks))}
@@ -403,7 +407,7 @@ func (r *splitRun) backupTargetForOverwrite(dst string, t Track, tmp string) (st
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("第 %d 轨创建备份名失败：%v", t.No, berr)
 	}
-	if werr := writeCueRecoveryRecord(dst, bak); werr != nil {
+	if werr := writeCueRecoveryCommitRecord(dst, bak, tmp); werr != nil {
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("第 %d 轨写入恢复清单失败，未改动旧文件：%v", t.No, werr)
 	}
@@ -467,6 +471,17 @@ func (r *splitRun) commit(tmp, dst, audio string, t Track, dur float64) error {
 	bak, berr := r.backupTargetForOverwrite(dst, t, tmp)
 	if berr != nil {
 		return berr
+	}
+	if bak != "" {
+		// 先把清单标成 publishing 再发布：若在 RenameNoReplace 成功后、
+		// 标 published 之前崩溃，恢复逻辑可凭临时文件是否已消失安全收敛。
+		if perr := updateCueRecoveryState(dst, cueRecoveryPublishing); perr != nil {
+			_ = os.Remove(tmp)
+			if rbErr := rollbackCueCommit(dst, bak, t.No, perr); rbErr != nil {
+				return rbErr
+			}
+			return fmt.Errorf("第 %d 轨更新恢复清单状态失败，已回滚旧文件：%v", t.No, perr)
+		}
 	}
 	if err := atomicfs.RenameNoReplace(tmp, dst); err != nil {
 		_ = os.Remove(tmp)

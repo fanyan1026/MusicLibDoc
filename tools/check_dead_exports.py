@@ -31,19 +31,38 @@ TYPE_RE = re.compile(r"^export\s+(?:type|interface)\s+(\w+)", re.M)
 WORD = re.compile(r"\b(\w+)\b")
 
 
-def strip_noise(text: str) -> str:
-    """去掉注释、字符串与正则字面量，避免其中的名字被误判为“有人引用”。
+class _NoiseStripper:
+    """TS/TSX 轻量词法清理：清空注释、字符串、正则和 JSX 文本，保留代码标识符。
 
-    模板字符串里的 ${...} 表达式属于代码，必须保留；TSX 文本里的撇号（Don't）
-    只有在同一行能找到配对引号时才当字符串，否则按普通字符处理，避免吞掉同行代码。
+    TSX 不是普通 JS 字符串语法：`</div>` 不是正则、JSX 文本里的撇号不是字符串，
+    `{...}` 里的表达式又必须保留。这里按 JSX 标签/子节点递归扫描，标签名与
+    表达式原样保留，文本与属性值清空，避免把相邻 JSX 代码吞掉或制造假引用。
     """
-    out: list[str] = []
-    i, n = 0, len(text)
 
-    def quote_end(start: int, quote: str) -> int:
+    TAG_NAME = re.compile(r"[A-Za-z_$][\w$.:-]*")
+    REGEX_KEYWORDS = {
+        "return", "case", "throw", "typeof", "instanceof", "in", "of",
+        "delete", "void", "yield", "await", "else", "do",
+    }
+    JSX_KEYWORDS = REGEX_KEYWORDS | {"default"}
+
+    def __init__(self, text: str, tsx: bool) -> None:
+        self.text = text
+        self.n = len(text)
+        self.i = 0
+        self.out: list[str] = []
+        self.tsx = tsx
+
+    def blank(self, start: int, end: int) -> None:
+        for c in self.text[start:end]:
+            if c in "\r\n":
+                self.out.append("\n")
+        self.out.append(" ")
+
+    def quote_end(self, start: int, quote: str) -> int:
         j = start
-        while j < n:
-            c = text[j]
+        while j < self.n:
+            c = self.text[j]
             if c == "\\":
                 j += 2
                 continue
@@ -54,87 +73,200 @@ def strip_noise(text: str) -> str:
             j += 1
         return -1
 
-    regex_keywords = {
-        "return", "case", "throw", "typeof", "instanceof", "in", "of",
-        "delete", "void", "yield", "await", "else", "do",
-    }
+    def code_tail(self) -> str:
+        return "".join(self.out).rstrip()
 
-    def regex_can_start() -> bool:
-        tail = "".join(out).rstrip()
+    def regex_can_start(self) -> bool:
+        tail = self.code_tail()
         if not tail:
             return True
+        if tail.endswith("=>"):
+            return True
         last = tail[-1]
-        if last in "=(:,[!&|?{};+-*%<>~^":
+        if last in "=(:,[!&|?{};+-*%~^":
             return True
         m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
-        return bool(m and m.group(1) in regex_keywords)
+        return bool(m and m.group(1) in self.REGEX_KEYWORDS)
 
-    def scan_code(stop_on_brace: bool = False) -> None:
-        nonlocal i
+    def looks_like_jsx_start(self) -> bool:
+        if not self.tsx or self.i >= self.n or self.text[self.i] != "<":
+            return False
+        if self.text.startswith("</", self.i):
+            return False
+        tail = self.code_tail()
+        if tail and not tail.endswith("=>"):
+            last = tail[-1]
+            if last not in "=(:,[!&|?{};+-*%~^":
+                m = re.search(r"([A-Za-z_$][\w$]*)$", tail)
+                if not (m and m.group(1) in self.JSX_KEYWORDS):
+                    return False
+        if self.text.startswith("<>", self.i):
+            return True
+        m = self.TAG_NAME.match(self.text, self.i + 1)
+        if not m:
+            return False
+        j = m.end()
+        if j < self.n and self.text[j] not in " \t\r\n>/":
+            # `<T,>` 泛型箭头、`<Foo<T>>` 等 TS 语法不是 JSX。
+            return False
+        if re.match(r"\s+extends\b", self.text[j:]):
+            return False
+        return True
+
+    def scan_jsx_attrs(self) -> bool:
+        """扫描开标签属性直到 `>`；返回是否自闭合。"""
+        while self.i < self.n:
+            ch = self.text[self.i]
+            if ch in " \t\r\n":
+                self.i += 1
+                continue
+            if ch == ">":
+                self.i += 1
+                return False
+            if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == ">":
+                self.i += 2
+                return True
+            if ch == "{":
+                self.i += 1
+                self.out.append(" ")
+                self.scan_code(stop_on_brace=True)
+                continue
+            if ch in ("'", '"'):
+                end = self.quote_end(self.i + 1, ch)
+                if end >= 0:
+                    self.blank(self.i, end + 1)
+                    self.i = end + 1
+                else:
+                    self.i += 1
+                continue
+            j = self.i
+            while j < self.n and self.text[j] not in " \t\r\n=>/{<'\"{}":
+                j += 1
+            if j == self.i:
+                self.i += 1
+                continue
+            # 属性名不是标识符引用（例如 title/className），清空避免假引用。
+            self.blank(self.i, j)
+            self.i = j
+        return True
+
+    def consume_closing_tag(self) -> None:
+        self.i += 2
+        while self.i < self.n and self.text[self.i] != ">":
+            self.i += 1
+        if self.i < self.n:
+            self.i += 1
+        self.out.append(" ")
+
+    def scan_jsx_element(self) -> None:
+        if self.text.startswith("<>", self.i):
+            self.i += 2
+            self.out.append(" ")
+            self.scan_jsx_children()
+            return
+        self.i += 1
+        m = self.TAG_NAME.match(self.text, self.i)
+        if not m:
+            self.out.append(" ")
+            return
+        self.out.append(" " + m.group(0) + " ")
+        self.i = m.end()
+        if self.scan_jsx_attrs():
+            return
+        self.scan_jsx_children()
+
+    def scan_jsx_children(self) -> None:
+        while self.i < self.n:
+            ch = self.text[self.i]
+            if ch == "{":
+                self.i += 1
+                self.out.append(" ")
+                self.scan_code(stop_on_brace=True)
+                continue
+            if ch == "<":
+                if self.text.startswith("</", self.i):
+                    self.consume_closing_tag()
+                    return
+                if self.text.startswith("<>", self.i):
+                    self.scan_jsx_element()
+                    continue
+                m = self.TAG_NAME.match(self.text, self.i + 1)
+                if m:
+                    self.scan_jsx_element()
+                    continue
+                self.i += 1
+                self.out.append(" ")
+                continue
+            start = self.i
+            while self.i < self.n and self.text[self.i] not in "<{":
+                self.i += 1
+            self.blank(start, self.i)
+
+    def scan_code(self, stop_on_brace: bool = False) -> None:
         depth = 0
-        while i < n:
-            ch = text[i]
+        while self.i < self.n:
+            ch = self.text[self.i]
             if stop_on_brace:
                 if ch == "{":
                     depth += 1
                 elif ch == "}":
                     if depth == 0:
-                        i += 1
+                        self.i += 1
                         return
                     depth -= 1
-            if ch == "/" and i + 1 < n and text[i + 1] == "/":
-                i += 2
-                while i < n and text[i] not in "\r\n":
-                    i += 1
+            if ch == "<" and self.looks_like_jsx_start():
+                self.scan_jsx_element()
                 continue
-            if ch == "/" and i + 1 < n and text[i + 1] == "*":
-                i += 2
-                while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
-                    if text[i] in "\r\n":
-                        out.append("\n")
-                    i += 1
-                i = min(n, i + 2)
-                out.append(" ")
+            if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "/":
+                self.i += 2
+                while self.i < self.n and self.text[self.i] not in "\r\n":
+                    self.i += 1
+                continue
+            if ch == "/" and self.i + 1 < self.n and self.text[self.i + 1] == "*":
+                start = self.i
+                self.i += 2
+                while self.i + 1 < self.n and not (
+                    self.text[self.i] == "*" and self.text[self.i + 1] == "/"
+                ):
+                    self.i += 1
+                self.i = min(self.n, self.i + 2)
+                self.blank(start, self.i)
                 continue
             if ch in ("'", '"'):
-                end = quote_end(i + 1, ch)
+                end = self.quote_end(self.i + 1, ch)
                 if end < 0:
-                    # JSX 文本中的英文撇号等：不要跨行/跨 JSX 吞代码，按普通字符继续扫。
-                    out.append(ch)
-                    i += 1
+                    # 非 JSX 区域里的孤立引号（如文本残留）不跨行吞代码。
+                    self.out.append(ch)
+                    self.i += 1
                     continue
-                # 保留字符串里的换行以维持行号/块结构（正常 JS 字符串不会跨行）。
-                for c in text[i:end + 1]:
-                    if c in "\r\n":
-                        out.append(c)
-                i = end + 1
-                out.append(" ")
+                self.blank(self.i, end + 1)
+                self.i = end + 1
                 continue
             if ch == "`":
-                i += 1
-                while i < n:
-                    if text[i] == "\\":
-                        i += 2
+                self.i += 1
+                while self.i < self.n:
+                    if self.text[self.i] == "\\":
+                        self.i += 2
                         continue
-                    if text[i] == "`":
-                        i += 1
+                    if self.text[self.i] == "`":
+                        self.i += 1
                         break
-                    if text[i] == "$" and i + 1 < n and text[i + 1] == "{":
-                        i += 2
-                        out.append(" ")
-                        scan_code(stop_on_brace=True)
+                    if self.text[self.i] == "$" and self.i + 1 < self.n and self.text[self.i + 1] == "{":
+                        self.i += 2
+                        self.out.append(" ")
+                        self.scan_code(stop_on_brace=True)
                         continue
-                    if text[i] in "\r\n":
-                        out.append("\n")
-                    i += 1
-                out.append(" ")
+                    if self.text[self.i] in "\r\n":
+                        self.out.append("\n")
+                    self.i += 1
+                self.out.append(" ")
                 continue
-            if ch == "/" and regex_can_start():
-                j = i + 1
+            if ch == "/" and self.regex_can_start():
+                j = self.i + 1
                 in_class = False
                 closed = False
-                while j < n:
-                    c = text[j]
+                while j < self.n:
+                    c = self.text[j]
                     if c == "\\":
                         j += 2
                         continue
@@ -150,14 +282,23 @@ def strip_noise(text: str) -> str:
                         break
                     j += 1
                 if closed:
-                    out.append(" ")
-                    i = j
+                    self.out.append(" ")
+                    self.i = j
                     continue
-            out.append(ch)
-            i += 1
+            self.out.append(ch)
+            self.i += 1
 
-    scan_code()
-    return "".join(out)
+    def run(self) -> str:
+        self.scan_code()
+        return "".join(self.out)
+
+
+def strip_noise(text: str, tsx: bool = True) -> str:
+    """去掉注释、字符串、正则字面量与 TSX 文本，避免其中的名字被误判为引用。
+
+    模板字符串里的 ${...} 与 JSX 属性/子节点里的 {...} 表达式属于代码，必须保留。
+    """
+    return _NoiseStripper(text, tsx).run()
 
 
 def read(path: Path) -> str:
@@ -187,7 +328,7 @@ def type_body(text: str, start: int) -> str:
 def main() -> int:
     files = [p for p in SRC.rglob("*") if p.suffix in (".ts", ".tsx")]
     # 注释/字符串里出现导出名不算引用；模板 `${...}` 里的代码保留。
-    texts = {p: strip_noise(read(p)) for p in files}
+    texts = {p: strip_noise(read(p), tsx=p.suffix == ".tsx") for p in files}
 
     allow = {"symbols": []}
     if ALLOWLIST.exists():
