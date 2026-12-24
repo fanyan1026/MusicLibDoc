@@ -357,9 +357,12 @@ function RailList() {
   return <div className="rail-list" />;
 }
 
-/** 是否应把当前路由从 /dirs 重定向走：只读访客且权限已探明才重定向。 */
-export function shouldRedirectDirs(loaded: boolean, role: string, pathname: string): boolean {
-  return loaded && role === "viewer" && pathname === "/dirs";
+/** 只读访客不需要的入口：目录页依赖本地路径，设置页全是管理员配置。 */
+const VIEWER_HIDDEN_NAV = new Set(["/dirs", "/settings"]);
+
+/** 是否应把当前路由重定向走：只读访客且权限已探明，访问隐藏入口时回到专辑页。 */
+export function shouldRedirectViewer(loaded: boolean, role: string, pathname: string): boolean {
+  return loaded && role === "viewer" && VIEWER_HIDDEN_NAV.has(pathname);
 }
 
 /** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。 */
@@ -379,14 +382,14 @@ function Shell() {
   const online = useStatus((s) => s.online);
   const scanJob = useStatus((s) => (s.running || []).find((j) => isScanJob(j)) || null);
   const navigate = useNavigate();
-  // 只读访客不展示依赖本地目录路径的「乐库目录」入口；直接访问 /dirs 时
-  // 回落到专辑页。注意要等 /api/health 探测完成（loaded=true）且明确是 viewer
-  // 才重定向：首屏 role=unknown 时管理员直接刷新 /dirs 不能被提前踢走。
+  // 只读访客不展示「乐库目录」「设置面板」入口；直接访问时回落到专辑页。
+  // 注意要等 /api/health 探测完成（loaded=true）且明确是 viewer 才重定向：
+  // 首屏 role=unknown 时管理员直接刷新这些页面不能被提前踢走。
   const canWrite = useCanWrite();
   const role = useAuth((s) => s.role);
   const authLoaded = useAuth((s) => s.loaded);
   useEffect(() => {
-    if (shouldRedirectDirs(authLoaded, role, pathname)) navigate("/albums", { replace: true });
+    if (shouldRedirectViewer(authLoaded, role, pathname)) navigate("/albums", { replace: true });
   }, [authLoaded, role, pathname, navigate]);
   // 扫描按钮旁边的小菜单：增量扫描 / 强制重新扫描（全量）。
   // 顶栏带 backdrop-filter，会把子元素的浮层裁在顶栏自己的盒子里；正文里
@@ -406,7 +409,7 @@ function Shell() {
   const hasList = !!sheetLabel;
   // 手机底部只放最常用的五项，其余四项进“更多”，避免九个图标挤成横向长条。
   const PRIMARY = ["/albums", "/dirs", "/pending", "/jobs", "/settings"];
-  const visibleNav = NAV.filter((n) => canWrite || n.to !== "/dirs");
+  const visibleNav = NAV.filter((n) => canWrite || !VIEWER_HIDDEN_NAV.has(n.to));
   const primaryNav = visibleNav.filter((n) => PRIMARY.includes(n.to));
   const moreNav = visibleNav.filter((n) => !PRIMARY.includes(n.to));
   const moreActive = moreNav.some((n) => pathname.startsWith(n.to));

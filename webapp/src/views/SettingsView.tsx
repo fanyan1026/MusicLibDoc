@@ -26,10 +26,17 @@ import { SectionOrganize } from "./settings/SectionOrganize";
 import { SectionScan } from "./settings/SectionScan";
 import { SectionSkin } from "./settings/SectionSkin";
 
+// 设置页全是管理员配置，只读访客不需要看到任何输入框或只读提示；
+// 入口和路由已隐藏，这里再兜底避免直接渲染组件时闪现配置表单。
 export default function SettingsView() {
-  // 只读访客：不展示任何保存/改密/退出/触发维护任务的入口，后端仍兜底拦截。
-  // 首次 /api/health 返回前 viewer 默认 false，必须先等 authLoaded，避免管理员
-  // 按钮在只读访客首屏短暂闪现并被误点（点击只会换来 403）。
+  const viewer = useAuth((s) => s.viewer);
+  const authLoaded = useAuth((s) => s.loaded);
+  if (authLoaded && viewer) return null;
+  return <SettingsViewAdmin />;
+}
+
+function SettingsViewAdmin() {
+  // 首次 /api/health 返回前 role 未探明，先渲染载入态，避免管理按钮在访客首屏闪现。
   const viewer = useAuth((s) => s.viewer);
   const authLoaded = useAuth((s) => s.loaded);
   const cfg = useLibrary((s) => s.config);

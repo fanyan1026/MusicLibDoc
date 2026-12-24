@@ -77,14 +77,13 @@ describe("SettingsView 交互", () => {
     });
   });
 
-  it("只读访客不渲染保存全部/放弃改动入口", async () => {
+  it("只读访客不渲染设置页任何表单", async () => {
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, { version: "2.3.21" })));
 
     render(<SettingsView />);
-    await screen.findByText(t("设置面板"));
+    expect(screen.queryByText(t("设置面板"))).toBeNull();
     expect(screen.queryByRole("button", { name: t("保存全部") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("放弃改动") })).toBeNull();
-    expect(screen.queryByText(t("保存音乐库"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("保存音乐库") })).toBeNull();
   });
 });

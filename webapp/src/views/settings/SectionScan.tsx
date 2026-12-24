@@ -17,9 +17,9 @@ export function SectionScan({ draft, set, save, saving, viewer }: SectionProps) 
         </Field>
         <Field label={__t("扫描节流")} hint={__t("只影响扫描期间的 CPU 占用与耗时，不改变扫描结果。")}>
           <select className="input" value={draft.scan_pace} onChange={(e) => setd("scan_pace", e.target.value)}>
-            <option value="full">{__t("全速（不限速，约半分钟）")}</option>
-            <option value="balanced">{__t("均衡（约 80 首/秒，1 分钟级）")}</option>
-            <option value="gentle">{__t("温和（约 20 首/秒，大库约 5 分钟）")}</option>
+            <option value="full">{__t("全速")}</option>
+            <option value="balanced">{__t("均衡")}</option>
+            <option value="gentle">{__t("温和")}</option>
           </select>
         </Field>
         <Field label={__t("最低匹配分")} hint={__t("自动匹配专辑的及格线，越高越保守。")}>
