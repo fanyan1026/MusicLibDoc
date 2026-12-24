@@ -176,11 +176,13 @@ func TakePendingDirWarnings() []string {
 
 // cachedConfigOrLoad 取当前配置（优先缓存，未命中落盘读一次）；仅用于
 // 保存配置前后的新增目录对比，保存是低频操作，多一次读取可忽略。
-func cachedConfigOrLoad() Obj {
+// cachedConfigOrLoadLocked 供已持有 cfgMu 的保存路径使用，避免 cache miss
+// 时 loadConfig 在损坏隔离分支重复加同一把非重入锁。
+func cachedConfigOrLoadLocked() Obj {
 	if cfg, ok := cachedConfig(); ok {
 		return cfg
 	}
-	return LoadConfig()
+	return loadConfig(true)
 }
 
 // checkNewMusicDirs 只检查本次新增的音乐目录能否写入，不遍历子目录。

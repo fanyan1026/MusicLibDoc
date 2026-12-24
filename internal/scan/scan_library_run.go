@@ -35,9 +35,12 @@ func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, prog
 	}
 	prevTracks := prevTrackIndex(prev)
 	ctx := &scanCtx{logf: logf}
+	// 每次扫描独占一份 stat 缓存：监控扫描与全量扫描并发时不能共享旧 FileInfo，
+	// 否则后启动的一轮可能复用上一轮留下的旧签名而漏掉已变更文件。
+	memo := newStatMemo(4096)
 	ctx.analyzer = newTrackAnalyzer(cfg, full, prevTracks,
 		legacyAliasTracks(cfg, dis.roots, prevTracks), nil,
-		newEmbeddedCoverSession(), newMemBudget(scanMemoryBudgetBytes), ctx.markAssignDirty)
+		newEmbeddedCoverSession(), newMemBudget(scanMemoryBudgetBytes), ctx.markAssignDirty, memo)
 	ctx.analyzer.logf = logf
 	ctx.usePairing(pairer{}.Pair(dis.audio, dis.lrc))
 	if withCheckpoint {
@@ -120,9 +123,8 @@ func (c *scanCtx) markAssignDirty(id string) {
 // runPool 起 worker 池解析全部音频，返回曲目与别名迁移表；stopped 供调用方合并。
 func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shouldStop func() bool) ([]Obj, map[string]string, bool) {
 	// 逐曲目处理期间复用 stat：一首会在内存预算、签名、mtime、歌词签名里反复
-	// 查同一个文件。发现阶段在调用方，刻意不开，保证每首签名取自处理时刻。
-	beginStatMemo()
-	defer endStatMemo()
+	// 查同一个文件。缓存挂在本次扫描的 analyzer 上，发现阶段刻意不开，保证每首
+	// 签名取自处理时刻；并发扫描各有各的缓存。
 	tracks, pending, aliasCarried := c.initResumePool(audio, total)
 	// 节流器整次扫描共用一个：所有 worker 抢同一个令牌桶，合计每秒放行的
 	// 曲目数才是档位里那个值。全速档 limiter 为 nil，worker 里零开销。

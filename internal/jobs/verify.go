@@ -117,16 +117,23 @@ func BodyMentionsPy(text, word string) bool {
 	return strings.Contains(verifyNormBody(verifyBodyText(text)), w)
 }
 
-func ReadVerifyBody(rec model.Track, repo library.TrackRepository) string {
+func readVerifyBody(rec model.Track, repo library.TrackRepository) (string, error) {
 	p := rec.LrcPath
 	if p == "" || !repo.LrcPathOK(rec) {
-		return ""
+		return "", nil
 	}
 	raw, err := core.ReadRaw(p)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return verifyBodyText(core.DetectEncoding(raw).Text)
+	return verifyBodyText(core.DetectEncoding(raw).Text), nil
+}
+
+// ReadVerifyBody 保留给只需要正文的调用方；核对流程必须用 readVerifyBody
+// 区分「本地没有歌词」与「歌词读取失败」，后者不能当空歌词处理。
+func ReadVerifyBody(rec model.Track, repo library.TrackRepository) string {
+	body, _ := readVerifyBody(rec, repo)
+	return body
 }
 
 func pyRound(x float64) int {
@@ -145,15 +152,15 @@ type VerifyResult struct {
 }
 
 func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
-	local := ReadVerifyBody(rec, repo)
-	if out, ok := verifyLocalPrecheck(rec, cfg, local); ok {
+	local, readErr := readVerifyBody(rec, repo)
+	if out, ok := verifyLocalPrecheck(rec, cfg, local, readErr); ok {
 		return out
 	}
 	return verifyRemote(rec, cfg, local, limitPer, topN, low, mid)
 }
 
-// verifyLocalPrecheck 处理纯音乐与本地歌词不足两类无需联网的情况。
-func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string) (VerifyResult, bool) {
+// verifyLocalPrecheck 处理纯音乐、本地歌词读取失败与本地歌词不足三类无需联网的情况。
+func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string, readErr error) (VerifyResult, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
 		skipInstr = v
@@ -163,6 +170,10 @@ func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string) (Ver
 			"纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")
 		out.Instrumental = true
 		return out, true
+	}
+	if readErr != nil {
+		return verifyBase(rec.ID, rec.Name, "unknown",
+			"读取本地歌词失败，未执行核对："+readErr.Error(), 0, ""), true
 	}
 	n := 0
 	for _, l := range strings.Split(local, "\n") {

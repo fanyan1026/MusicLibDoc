@@ -135,12 +135,20 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
 	if dbCorrupt.Load() && allowCorruptRecovery {
+		// 损坏库在内存里按空库启动，空结果无法区分「目录真的空了」与「目录离线/
+		// 未授权/全被排除」。此时解除保护并写空库会覆盖/丢弃原数据，必须先让用户
+		// 检查目录后再重试；原损坏备份保持不动。
+		if len(next.Tracks) == 0 {
+			return fmt.Errorf("本次完整扫描没有发现任何曲目，未解除曲库损坏保护；请检查音乐目录是否离线、未授权或被排除后重试")
+		}
 		// 读取失败（权限/EIO）时原文件仍在盘上，覆盖前先留档；解析损坏的情况
 		// loadDB 已经把原文件改名，BackupCorrupt 返回 ErrNotExist 即视为已留档。
 		if _, berr := activeRepo().BackupCorrupt(); berr != nil && !errors.Is(berr, os.ErrNotExist) {
 			return fmt.Errorf("曲库恢复前无法备份原文件，拒绝覆盖：%w", berr)
 		}
-		if err := saveDBUnlocked(cur, next); err != nil {
+		// prev 必须传 nil：SQLite 的 Save 在 prev!=nil 时走增量 diff，损坏恢复的
+		// 内存空库与空结果可能算出空变更而完全不写盘；传 nil 强制 saveAll 整库重写。
+		if err := saveDBUnlocked(nil, next); err != nil {
 			return err
 		}
 		currentDB = next.Clone()

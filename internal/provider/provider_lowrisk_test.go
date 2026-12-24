@@ -74,3 +74,32 @@ func TestKuwoLRCRoundsSixtySeconds(t *testing.T) {
 		t.Fatalf("59.996 应进位成 1 分整，实际 %q", out)
 	}
 }
+
+func TestKuwoLRCSkipsInvalidTimeRows(t *testing.T) {
+	list := []struct {
+		Line string `json:"lineLyric"`
+		Time string `json:"time"`
+	}{
+		{Line: "好行", Time: "1.5"},
+		{Line: "坏行1", Time: ""},
+		{Line: "坏行2", Time: "NaN"},
+		{Line: "坏行3", Time: "99999999"},
+		{Line: "好行2", Time: "2.0"},
+	}
+	out, skipped := kuwoLRCBuild(list)
+	if skipped != 3 {
+		t.Fatalf("应跳过 3 行坏时间，实际 %d", skipped)
+	}
+	if strings.Contains(out, "坏行") || strings.Contains(out, "[00:00.00]") {
+		t.Fatalf("坏行不应折成 0 秒写入：%q", out)
+	}
+	if out != "[00:01.50]好行\n[00:02.00]好行2" {
+		t.Fatalf("有效行输出不对：%q", out)
+	}
+	if onlyBad, _ := kuwoLRCBuild([]struct {
+		Line string `json:"lineLyric"`
+		Time string `json:"time"`
+	}{{Line: "坏", Time: "oops"}}); onlyBad != "" {
+		t.Fatalf("全是坏行时应返回空：%q", onlyBad)
+	}
+}

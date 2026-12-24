@@ -52,6 +52,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
 		return
 	}
+	// 网关已认证的只读访客不能拿登录接口尝试管理员口令（虽有失败限流，
+	// 但访客本就不应进入管理员口令校验路径）。
+	if GatewayTrusted(r) && !GatewayAdmin(r) {
+		WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
+		return
+	}
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -319,6 +325,8 @@ func issueLoginSession(w http.ResponseWriter, r *http.Request, user string) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	// 在删除会话前取操作者，保证审计日志能记录是谁退出的。
+	user := auditUserName(r)
 	if c, err := r.Cookie("ld_sess"); err == nil {
 		sessMu.Lock()
 		delete(sessions, c.Value)
@@ -328,6 +336,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
 	if !isGateway {
 		setCookie(w, r, "ld_sess", "", -1)
+	}
+	if err := store.AppendAudit("退出登录", "logout", "", user, http.StatusOK, ""); err != nil {
+		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 	WriteJSON(w, 200, okResponse{OK: true})
 }

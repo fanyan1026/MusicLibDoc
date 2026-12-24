@@ -2,6 +2,7 @@ package notify
 
 import (
 	"errors"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strings"
@@ -84,6 +85,17 @@ func TestHeaderSafeAndMailAddress(t *testing.T) {
 	}
 	if got := MailAddress("  plain@example.com  "); got != "plain@example.com" {
 		t.Fatalf("MailAddress 裸地址=%q", got)
+	}
+	// 中文显示名在邮件头里必须 RFC 2047 编码，裸地址保持原样。
+	encoded := MailHeaderAddress("乐库医生 <mail@example.com>")
+	if !strings.Contains(encoded, "=?") || strings.Contains(encoded, "乐库医生") {
+		t.Fatalf("中文显示名应编码：%q", encoded)
+	}
+	if a, err := mail.ParseAddress(encoded); err != nil || a.Name != "乐库医生" || a.Address != "mail@example.com" {
+		t.Fatalf("编码后的地址应可还原：%q err=%v a=%+v", encoded, err, a)
+	}
+	if got := MailHeaderAddress("plain@example.com"); got != "plain@example.com" {
+		t.Fatalf("裸地址不应改写：%q", got)
 	}
 }
 

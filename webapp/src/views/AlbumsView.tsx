@@ -100,7 +100,12 @@ export default function AlbumsView() {
   useEffect(() => setPage(0), [artist, dir, filter, query]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const shown = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
+  // 结果收缩后当前页可能越界：先夹到有效范围，再同步 state，避免出现空白页。
+  const safePage = Math.min(page, pages - 1);
+  const shown = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
+  useEffect(() => {
+    if (page !== safePage) setPage(safePage);
+  }, [page, safePage]);
 
   // 筛选变了就把选择收回当前结果里，避免「选中了却看不见」。
   useEffect(() => {
@@ -195,7 +200,7 @@ export default function AlbumsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t(title)}</h2>
+          <h2>{artist || dir ? title : __t(title)}</h2>
           <p className="muted">
             {__t(`${filtered.length} 张专辑 / 共 ${albums.length} 张`)}
             {__t(selCount ? ` · 已选 ${selCount} 张` : "")}
@@ -362,10 +367,10 @@ export default function AlbumsView() {
 
       {pages > 1 ? (
         <nav className="pager">
-          <button className="btn tiny" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          <button className="btn tiny" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
             {__t("上一页")}</button>
-          <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
-          <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
+          <span className="muted">{__t(`第 ${safePage + 1} / ${pages} 页`)}</span>
+          <button className="btn tiny" disabled={safePage >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
             {__t("下一页")}</button>
         </nav>
       ) : null}

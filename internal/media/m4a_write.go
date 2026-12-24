@@ -3,6 +3,7 @@ package media
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 )
@@ -223,16 +224,17 @@ func IsM4AContainer(typ string) bool {
 
 // patchM4AChunkOffsetsAtOrAfter 只调整原文件中位于 cutoff 之后的媒体偏移。
 // 多 mdat 文件中，moov 变长不会移动位于它前面的 mdat，不能统一调整所有 chunk。
-func patchM4AChunkOffsetsAtOrAfter(data []byte, start, end int, delta, cutoff int64) {
-	PatchM4AChunkOffsetsInRange(data, start, end, delta, cutoff, 0)
+func patchM4AChunkOffsetsAtOrAfter(data []byte, start, end int, delta, cutoff int64) error {
+	return PatchM4AChunkOffsetsInRange(data, start, end, delta, cutoff, 0)
 }
 
 // PatchM4AChunkOffsetsInRange 只调整原偏移位于 [cutoff, upper) 的媒体块；upper=0 表示不设上限。
-func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upper int64) {
+// 32 位 stco 调整后溢出时返回错误，调用方必须中止写入，不能留下静默错位的偏移表。
+func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upper int64) error {
 	for pos := start; pos+8 <= end; {
 		typ, body, next, ok := MP4BoxAt(data, pos, end)
 		if !ok {
-			return
+			return nil
 		}
 		switch typ {
 		case "stco", "co64":
@@ -246,39 +248,41 @@ func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upp
 					p := body + 8 + i*step
 					if step == 4 {
 						v := int64(binary.BigEndian.Uint32(data[p : p+4]))
-						sum, ok := addInt64(v, delta)
-						if !ok || sum < 0 || sum > int64(^uint32(0)) {
+						if v < cutoff || (upper != 0 && v >= upper) {
 							continue
 						}
-						if v >= cutoff && (upper == 0 || v < upper) {
-							binary.BigEndian.PutUint32(data[p:p+4], uint32(sum))
+						sum, ok := addInt64(v, delta)
+						if !ok || sum < 0 || sum > int64(^uint32(0)) {
+							return fmt.Errorf("M4A stco 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
 						}
+						binary.BigEndian.PutUint32(data[p:p+4], uint32(sum))
 					} else {
 						raw := binary.BigEndian.Uint64(data[p : p+8])
 						if raw > uint64(maxInt64) {
-							continue
+							return fmt.Errorf("M4A co64 偏移超出可调整范围：%d", raw)
 						}
 						v := int64(raw)
-						sum, ok := addInt64(v, delta)
-						if !ok {
+						if v < cutoff || (upper != 0 && v >= upper) {
 							continue
 						}
-						if v >= cutoff && (upper == 0 || v < upper) {
-							if sum < 0 {
-								continue
-							}
-							binary.BigEndian.PutUint64(data[p:p+8], uint64FromInt64(sum))
+						sum, ok := addInt64(v, delta)
+						if !ok || sum < 0 {
+							return fmt.Errorf("M4A co64 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
 						}
+						binary.BigEndian.PutUint64(data[p:p+8], uint64FromInt64(sum))
 					}
 				}
 			}
 		default:
 			if IsM4AContainer(typ) {
-				PatchM4AChunkOffsetsInRange(data, body, next, delta, cutoff, upper)
+				if err := PatchM4AChunkOffsetsInRange(data, body, next, delta, cutoff, upper); err != nil {
+					return err
+				}
 			}
 		}
 		pos = next
 	}
+	return nil
 }
 
 // m4aWriter 是一次 M4A 写标签的状态：已打开的文件与定位到的 moov。
@@ -317,7 +321,9 @@ func UpdateM4ATags(path string, updates map[string]string, lyrics *string, clear
 	// moov 变长会把它之后的所有数据后移；无论 moov 前面是否已有 mdat，
 	// 原绝对偏移 >= moovEnd 的 chunk 都必须同步加上 delta。
 	if delta := int64(len(newMoov)) - int64(w.moovEnd-w.moovStart); delta != 0 {
-		patchM4AChunkOffsetsAtOrAfter(newMoov, 0, len(newMoov), delta, w.moovEnd)
+		if err := patchM4AChunkOffsetsAtOrAfter(newMoov, 0, len(newMoov), delta, w.moovEnd); err != nil {
+			return err
+		}
 	}
 	return w.commit(newMoov)
 }

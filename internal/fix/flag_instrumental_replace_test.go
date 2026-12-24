@@ -73,6 +73,38 @@ func TestInstrumentalReplacesWrongLyric(t *testing.T) {
 
 }
 
+// 曲目 lrc_path 指向改用的规范歌词时，标记纯音乐应原地替换这份歌词，
+// 不能另写音频同名 .lrc 留下旧错配歌词。
+func TestInstrumentalReplacesRegisteredLrcPath(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "song.flac")
+	if err := os.WriteFile(audio, []byte("fake flac"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registered := filepath.Join(dir, "规范歌词.lrc")
+	wrongLyric := "[ti:错误的歌]\n[00:10.00]这是一份错配的带歌词文件\n"
+	if err := os.WriteFile(registered, []byte(wrongLyric), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := initInstrumentalTest(t, audio)
+	rec["lrc_path"] = registered
+	rec["lrc_name"] = "规范歌词.lrc"
+
+	ok, _, msg, _ := fix.SetFlag(rec, "instrumental", true, false)
+	if !ok {
+		t.Fatalf("标记纯音乐应成功：%s", msg)
+	}
+	if !fix.IsPlaceholderLrc(registered) {
+		t.Fatal("登记的 lrc_path 应被原地替换为占位歌词")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "song.lrc")); !os.IsNotExist(err) {
+		t.Fatalf("不应另建音频同名 .lrc：err=%v", err)
+	}
+	if got := core.Str(rec["lrc_path"]); !core.AbsEqual(got, registered) {
+		t.Fatalf("lrc_path 应保持原登记路径，得到 %q", got)
+	}
+}
+
 // 已是占位歌词时重复标记：幂等跳过，不应再次替换/改写。
 func TestInstrumentalPlaceholderIsIdempotent(t *testing.T) {
 	dir := t.TempDir()

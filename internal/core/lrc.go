@@ -347,6 +347,10 @@ func ParseText(text string) Parsed {
 	metaOrder := []string{}
 	entries := []Entry{}
 	eol := detectEOL(text)
+	// 先归一 CRLF/CR-only，再按 LF 切行；否则 CR-only 文件整份会被当成一行，
+	// 同行的多个时间标签还会把全文重复挂到每条 Entry 上。
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
 	for _, ln := range strings.Split(text, "\n") {
 		ln = strings.TrimSpace(ln)
 		if m := MetaTagRe.FindStringSubmatch(ln); m != nil {
@@ -357,28 +361,7 @@ func ParseText(text string) Parsed {
 			meta[key] = strings.TrimSpace(m[2])
 			continue
 		}
-		locs := timeTagRe.FindAllStringSubmatchIndex(ln, -1)
-		if len(locs) == 0 {
-			continue
-		}
-		// 正文是「去掉所有时间标签」后剩下的部分：以前只取最后一个标签
-		// 之后，`歌词 [00:01.00]` 这种标签在句尾的写法会整句丢掉。
-		body := strings.TrimSpace(timeTagRe.ReplaceAllString(ln, ""))
-		starts := make([]float64, 0, len(locs))
-		precisions := make([]int, 0, len(locs))
-		for _, loc := range locs {
-			// 单个标签非法只丢弃该标签，不影响同一行其余合法标签与其他行。
-			if at, precision, ok := parseTimeTagPrecision(ln, loc); ok {
-				starts = append(starts, at)
-				precisions = append(precisions, precision)
-			}
-		}
-		for i, at := range starts {
-			entries = append(entries, Entry{
-				Start: at, Text: body, Precision: precisions[i],
-				RawStart: at, HasRaw: true,
-			})
-		}
+		entries = parseTimedLine(entries, ln)
 	}
 	off := 0
 	if s := strings.TrimSpace(meta["offset"]); s != "" {
@@ -400,6 +383,33 @@ func ParseText(text string) Parsed {
 		p.LastStart = entries[len(entries)-1].Start
 	}
 	return p
+}
+
+// parseTimedLine 解析一行带时间标签的歌词并追加到 entries。
+func parseTimedLine(entries []Entry, ln string) []Entry {
+	locs := timeTagRe.FindAllStringSubmatchIndex(ln, -1)
+	if len(locs) == 0 {
+		return entries
+	}
+	// 正文是「去掉所有时间标签」后剩下的部分：以前只取最后一个标签
+	// 之后，`歌词 [00:01.00]` 这种标签在句尾的写法会整句丢掉。
+	body := strings.TrimSpace(timeTagRe.ReplaceAllString(ln, ""))
+	starts := make([]float64, 0, len(locs))
+	precisions := make([]int, 0, len(locs))
+	for _, loc := range locs {
+		// 单个标签非法只丢弃该标签，不影响同一行其余合法标签与其他行。
+		if at, precision, ok := parseTimeTagPrecision(ln, loc); ok {
+			starts = append(starts, at)
+			precisions = append(precisions, precision)
+		}
+	}
+	for i, at := range starts {
+		entries = append(entries, Entry{
+			Start: at, Text: body, Precision: precisions[i],
+			RawStart: at, HasRaw: true,
+		})
+	}
+	return entries
 }
 
 func hasEffectiveLyricEntries(p Parsed) bool {

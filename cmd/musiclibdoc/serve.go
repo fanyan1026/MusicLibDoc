@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/cue"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -114,6 +115,11 @@ func openListeners(bind string, port int, socketPath string) (net.Listener, net.
 func startServers(port int, bind, socketPath string) {
 	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
 	store.AdoptAuthorizedPaths()
+	// 上次进程在 CUE 覆盖提交的两次 rename 之间被杀时，正式分轨名会短暂缺失、
+	// 旧文件留在隐藏备份里；启动时先按恢复清单搬回，再开放服务。
+	if err := cue.RecoverPending(); err != nil {
+		store.Logf("WARN", "恢复上次未完成的 CUE 切分备份失败: "+err.Error())
+	}
 	httpapi.LoadLoginState()
 	jobsManager := jobs.NewManager()
 	h := httpapi.HandlerWithManager(webFS, jobsManager)

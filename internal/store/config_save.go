@@ -144,7 +144,7 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	}
 	// 目录写权限不再在保存配置时遍历全库探测（大库会把磁盘挨个叫醒）。
 	// 只对本次新增（含改动后变成的新路径）的目录做一次单点写检查。
-	prevCfg := cachedConfigOrLoad()
+	prevCfg := cachedConfigOrLoadLocked()
 	if err := AtomicWriteMode(path, string(b), 0o600); err != nil {
 		return nil, core.NewDetailError("config_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}

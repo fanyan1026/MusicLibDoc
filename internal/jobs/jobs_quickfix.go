@@ -4,6 +4,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
@@ -165,6 +166,32 @@ func renamePathChanged(oldPath, newPath string) bool {
 	return oldPath != "" && newPath != "" && filepath.Clean(oldPath) != filepath.Clean(newPath)
 }
 
+// rollbackMoveBack 把 from 搬回 to。两者同时存在且指向同一个文件（Windows
+// 仅改大小写、或同 inode 硬链接）不是冲突；仅大小写改名时按原大小写改回名字。
+// 返回 handled=false 表示调用方需按各自的缺失/冲突分支记录日志。
+func rollbackMoveBack(from, to string) (ok, conflict bool) {
+	ff, ferr := os.Stat(from)
+	tf, terr := os.Stat(to)
+	if ferr != nil {
+		return false, false
+	}
+	if terr != nil {
+		if err := os.Rename(from, to); err != nil {
+			return false, false
+		}
+		return true, false
+	}
+	if os.SameFile(ff, tf) {
+		if filepath.Clean(from) != filepath.Clean(to) && strings.EqualFold(filepath.Clean(from), filepath.Clean(to)) {
+			if err := os.Rename(from, to); err != nil {
+				return false, false
+			}
+		}
+		return true, false
+	}
+	return false, true
+}
+
 // rollbackRenamed 在改名动作之后、曲库保存失败时把磁盘搬回原位。
 // base 是动作前的记录，fresh 是动作后的记录；只有路径确实变了才动文件。
 // 返回 true 表示要么没改名、要么已成功回滚。logf 由任务执行器传入以带上任务 ID。
@@ -176,14 +203,18 @@ func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool
 	ok := true
 	if renamePathChanged(bp, fp) {
 		if _, err := os.Stat(fp); err == nil {
-			if _, err := os.Stat(bp); err != nil {
-				if err := os.Rename(fp, bp); err != nil {
-					logf("ERROR", "Rename rollback failed: "+fp+" → "+bp+"："+err.Error())
-					ok = false
-				}
-			} else {
-				// 原位又出现了同名文件（别处刚放进来），不能覆盖，只能报错。
+			if moved, conflict := rollbackMoveBack(fp, bp); moved {
+				// 已搬回原位（含 Windows 仅大小写改名的名字还原）。
+			} else if conflict {
+				// 原位又出现了另一个同名文件（别处刚放进来），不能覆盖，只能报错。
 				logf("ERROR", "Rename rollback abandoned: a same-name file already exists at the original path "+bp)
+				ok = false
+			} else if _, berr := os.Stat(bp); berr == nil {
+				// 两个名字指向同一文件但大小写回写失败：不能误报成功。
+				logf("ERROR", "Rename rollback failed: cannot restore original name "+bp)
+				ok = false
+			} else {
+				logf("ERROR", "Rename rollback failed: "+fp+" → "+bp)
 				ok = false
 			}
 		} else {
@@ -200,17 +231,20 @@ func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool
 	bl, fl := base.LrcPath, fresh.LrcPath
 	if ok && renamePathChanged(bl, fl) {
 		if _, err := os.Stat(fl); err == nil {
-			if _, err := os.Stat(bl); err != nil {
-				if err := os.Rename(fl, bl); err != nil {
-					logf("ERROR", "Lyrics rename rollback failed: "+fl+" → "+bl+"："+err.Error())
-					ok = false
-				} else if fix.SidecarMoved != nil {
+			if moved, conflict := rollbackMoveBack(fl, bl); moved {
+				if fix.SidecarMoved != nil {
 					fix.SidecarMoved(fl, bl)
 				}
-			} else {
-				// 原位和新位置同时存在同名歌词：无法判断哪份是旧歌词，回滚失败，
+			} else if conflict {
+				// 原位和新位置同时存在不同的同名歌词：无法判断哪份是旧歌词，回滚失败，
 				// 不能误报成功让调用方以为磁盘已恢复原状。
 				logf("ERROR", "Lyrics rename rollback abandoned: both new and original lyrics exist ("+fl+" / "+bl+")")
+				ok = false
+			} else if _, berr := os.Stat(bl); berr == nil {
+				logf("ERROR", "Lyrics rename rollback failed: cannot restore original name "+bl)
+				ok = false
+			} else {
+				logf("ERROR", "Lyrics rename rollback failed: "+fl+" → "+bl)
 				ok = false
 			}
 		} else if _, err := os.Stat(bl); err != nil {

@@ -247,7 +247,8 @@ func (c *Cache) FlacFix(path string) string {
 	defer unlock()
 	c.markFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > minValidBytes { // #nosec G703 -- out 在 playcache 下
-		touchCache(out)
+		// 命中不改 mtime：markFresh 已保证 GC 不会立刻删除它；刷新 mtime 会让
+		// 依赖文件状态做键的探测缓存失效，导致每次 Range 都重新起 ffprobe。
 		return out
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o750) // #nosec G703 -- out 在 playcache 下

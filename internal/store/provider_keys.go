@@ -46,7 +46,11 @@ func SetProviderKeys(all, withCookie []string, optIn ...string) {
 	}
 	providerKeysMu.Lock()
 	providerKeys = a
-	cookieKeys = c
+	// 空 withCookie 视为“未注入”，保留现有 Cookie 平台列表（与注释一致），
+	// 不能把 Cookie 白名单/设置页直接清空。
+	if len(c) > 0 {
+		cookieKeys = c
+	}
 	if len(o) > 0 {
 		optInKeys = o
 	} else {

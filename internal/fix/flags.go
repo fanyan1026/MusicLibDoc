@@ -135,16 +135,41 @@ func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
 // （dryRun 下不写盘但按成功处理，供前端预检提示）。
 // 与候选保存/自动任务共享同一路径锁，并用临时文件原子替换，避免 0 字节
 // 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
+// placeholderTarget 计算占位歌词路径：曲目已登记了另一份歌词（如改用同名规范
+// 歌词）时，覆盖模式原地改写该路径；非覆盖模式只在旧路径已有普通文件时沿用。
+func placeholderTarget(rec Obj, path string, overwrite bool) string {
+	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	target := filepath.Join(filepath.Dir(path), core.SafeFilename(base)+".lrc")
+	lp := strings.TrimSpace(core.Str(rec["lrc_path"]))
+	if lp == "" || requireMusicPath(path, lp) != nil {
+		return target
+	}
+	use := overwrite
+	if !use {
+		if st, err := os.Lstat(lp); err == nil && st.Mode().IsRegular() {
+			use = true
+		}
+	}
+	if use {
+		if st, err := os.Lstat(lp); err == nil && !st.Mode().IsRegular() {
+			use = false
+		}
+	}
+	if use {
+		return lp
+	}
+	return target
+}
+
 func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
 	path := core.Str(rec["path"])
 	if path == "" {
 		return "", false, false
 	}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	target := filepath.Join(filepath.Dir(path), core.SafeFilename(base)+".lrc")
+	target := placeholderTarget(rec, path, overwrite)
+	// 正式写入必须确认目标仍在音乐目录内，预检不写盘保留旧语义。
 	if !dryRun {
-		// 占位歌词是由音频路径推导出的写盘目标：正式写入前必须确认仍在音乐目录内，
-		// 避免被污染的曲目记录把文件写到库外。预检不写盘，保留旧语义。
 		if err := requireMusicPath(path, target); err != nil {
 			return "", false, false
 		}

@@ -83,15 +83,7 @@ func FinalizeLyricText(track map[string]any, text string, opt LyricWriteOptions)
 	return text
 }
 
-func ensureMetaFull(text, title, artist, album string) string {
-	text = NormalizeText(text)
-	text = ensureMeta(text, title, artist)
-	album = CleanMeta(album)
-	if album == "" {
-		return text
-	}
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	var head, body []string
+func splitLrcHead(lines []string) (head, body []string) {
 	inHead := true
 	for _, ln := range lines {
 		t := strings.TrimSpace(ln)
@@ -108,6 +100,31 @@ func ensureMetaFull(text, title, artist, album string) string {
 		}
 		body = append(body, ln)
 	}
+	return head, body
+}
+
+func ensureMetaFull(text, title, artist, album string) string {
+	// 统一在 LF 上编辑，最后按源文件换行风格还原：之前 NormalizeText 得到 CRLF
+	// 后仍按 "\n" 切割/拼接，导致原有行带 \r、新插入的 [al:] 只有 LF。
+	eol := detectEOL(text)
+	text = NormalizeText(text)
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	restore := func(s string, ensureTrailing bool) string {
+		if ensureTrailing {
+			s = strings.TrimSpace(s) + "\n"
+		}
+		if eol != "\n" {
+			return strings.ReplaceAll(s, "\n", eol)
+		}
+		return s
+	}
+	text = ensureMeta(text, title, artist)
+	album = CleanMeta(album)
+	if album == "" {
+		return restore(text, false)
+	}
+	head, body := splitLrcHead(strings.Split(strings.TrimSpace(text), "\n"))
 	var ti, ar, others []string
 	for _, ln := range head {
 		t := strings.TrimSpace(ln)
@@ -122,7 +139,7 @@ func ensureMetaFull(text, title, artist, album string) string {
 			ar = append(ar, ln)
 		case "al":
 			// 已有专辑名：保留原值，不覆盖用户手改的抬头。
-			return strings.TrimSpace(strings.Join(append(head, body...), "\n")) + "\n"
+			return restore(strings.Join(append(head, body...), "\n"), true)
 		default:
 			others = append(others, ln)
 		}
@@ -131,7 +148,7 @@ func ensureMetaFull(text, title, artist, album string) string {
 	newHead = append(newHead, ar...)
 	newHead = append(newHead, "[al:"+album+"]")
 	newHead = append(newHead, others...)
-	return strings.TrimSpace(strings.Join(append(newHead, body...), "\n")) + "\n"
+	return restore(strings.Join(append(newHead, body...), "\n"), true)
 }
 
 func BilingualModeLabel(v string) string {

@@ -6,6 +6,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +88,15 @@ func TestLegacyConfigMissingOptInProviderKeysDefaultsFalse(t *testing.T) {
 				t.Fatalf("显式开启的老平台不应受影响：%v", p)
 			}
 		})
+	}
+}
+
+func TestSetProviderKeysEmptyCookieListKeepsExisting(t *testing.T) {
+	defer SetProviderKeys([]string{"lrclib", "netease", "qq"}, []string{"netease", "qq"}, "kuwo", "kugou")
+	SetProviderKeys([]string{"lrclib", "netease", "qq"}, []string{"netease", "qq"})
+	SetProviderKeys([]string{"lrclib", "netease", "qq", "kuwo"}, nil)
+	got := strings.Join(CookieKeys(), ",")
+	if got != "netease,qq" {
+		t.Fatalf("空 withCookie 不应清空 Cookie 平台列表，得到 %q", got)
 	}
 }

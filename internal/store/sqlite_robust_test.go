@@ -64,6 +64,56 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	}
 }
 
+// 回归：外部删除/截断库文件后，ready 缓存不能让后续写入跳过建表。
+func TestSqliteExternalDeleteRebuildsSchema(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tracks.sqlite")
+	r := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
+	first := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
+	if err := r.Save(nil, first); err != nil {
+		t.Fatalf("首次保存失败：%v", err)
+	}
+	if _, err := r.Load(); err != nil {
+		t.Fatalf("首次读取失败：%v", err)
+	}
+	// Load 用完即关连接，但 ready 仍为 true。此时外部删除库文件再保存。
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(path + suffix)
+	}
+	second := model.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
+	if err := r.Save(nil, second); err != nil {
+		t.Fatalf("外部删除后保存失败（schema 未重建）：%v", err)
+	}
+	got, err := r.Load()
+	if err != nil {
+		t.Fatalf("重建后读取失败：%v", err)
+	}
+	if _, ok := got.Tracks["t2"]; !ok {
+		t.Fatal("重建后的新库应包含刚写入的记录")
+	}
+
+	// 替换成 0 字节文件同样应自愈，不能落进 no such table。
+	if err := r.Save(nil, first); err != nil {
+		t.Fatalf("再次保存失败：%v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(path + "-wal")
+	_ = os.Remove(path + "-shm")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SaveChange(second, &Change{
+		Tracks: map[string]*model.Track{"t3": {ID: "t3", Path: "/m/c.flac"}},
+	}); err != nil {
+		t.Fatalf("0 字节库替换后保存失败：%v", err)
+	}
+	if _, err := r.Load(); err != nil {
+		t.Fatalf("0 字节库重建后读取失败：%v", err)
+	}
+}
+
 // 迁移失败清理必须连 -wal/-shm 一起移除，残留 WAL 会在下次打开时被重放。
 func TestRemoveFailedMigrationFilesCleansSidecars(t *testing.T) {
 	dir := t.TempDir()

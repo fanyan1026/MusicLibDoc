@@ -2,6 +2,8 @@ package model
 
 import (
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -118,7 +120,20 @@ func AlbumFromObj(o map[string]any) Album {
 		case "artist":
 			a.Artist = core.Str(v)
 		case "year":
-			a.Year = int(core.NumOr(v, 0))
+			// 历史库里有把年份存成字符串的记录（"2005"）；能解析成数字的
+			// 归一成 int，不能解析的原样留在 Extra 里，ObjExact 不能把它当 0 删掉。
+			switch y := v.(type) {
+			case float64, float32, int, int64, int32, uint, uint64, uint32:
+				a.Year = int(core.NumOr(y, 0))
+			case string:
+				if n, err := strconv.Atoi(strings.TrimSpace(y)); err == nil {
+					a.Year = n
+				} else if s := strings.TrimSpace(y); s != "" {
+					a.Extra["year"] = v
+				}
+			default:
+				a.Year = int(core.NumOr(v, 0))
+			}
 		case "source":
 			a.Source = core.Str(v)
 		case "id":
@@ -188,7 +203,10 @@ func (a Album) ObjExact() map[string]any {
 	put("id", a.PlatformID)
 	put("tag_lock_reason", a.TagLockReason)
 	if a.Year == 0 {
-		delete(o, "year")
+		// 无法解析的历史字符串年份保存在 Extra 里，不能被清空动作误删。
+		if _, keep := a.Extra["year"]; !keep {
+			delete(o, "year")
+		}
 	}
 	if !a.Manual {
 		delete(o, "manual")

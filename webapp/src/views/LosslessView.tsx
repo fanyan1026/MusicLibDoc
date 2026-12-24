@@ -55,9 +55,12 @@ export default function LosslessView() {
   const [busy, setBusy] = useState(false);
   // 加载失败与「确实没有曲目」是两种状态：不能都显示成空列表。
   const [loadErr, setLoadErr] = useState("");
+  // 首次请求返回前不能显示「所有曲目都检测过了」，否则慢盘/大库会闪一下误导结论。
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
     const params = new URLSearchParams({
       page: String(page + 1),
       page_size: String(PAGE_SIZE),
@@ -67,6 +70,7 @@ export default function LosslessView() {
     get<PageResp>(`/api/tracks/page?${params.toString()}`)
       .then((res) => {
         if (!alive) return;
+        setLoading(false);
         setLoadErr("");
         setRows(res.tracks || []);
         setTotal(Number(res.total) || 0);
@@ -81,6 +85,7 @@ export default function LosslessView() {
       })
       .catch((e) => {
         if (!alive) return;
+        setLoading(false);
         setLoadErr((e as Error)?.message || "load failed");
         setRows([]);
         setTotal(0);
@@ -142,7 +147,7 @@ export default function LosslessView() {
         ))}
       </div>
 
-      {!rows.length && !loadErr ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
+      {!loading && !rows.length && !loadErr ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
       {loadErr ? (
         <p className="muted" title={loadErr}>
           {__t("读取失败，重新进入本页重试。")}{" "}

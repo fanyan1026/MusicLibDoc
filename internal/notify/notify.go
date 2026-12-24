@@ -239,6 +239,23 @@ func MailAddress(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// MailHeaderAddress 把配置里的发件人/收件人格式化成合法邮件头：
+// 显示名含中文等非 ASCII 字符时按 RFC 2047 编码，裸地址保持原样。
+func MailHeaderAddress(s string) string {
+	clean := strings.TrimSpace(HeaderSafe(s))
+	if clean == "" {
+		return ""
+	}
+	a, err := mail.ParseAddress(clean)
+	if err != nil {
+		return clean
+	}
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
 // plainAuthInsecure 是用户显式选择「明文」时的 AUTH PLAIN 实现。
 // 标准库 smtp.PlainAuth 在非 TLS 连接上会直接报错（防止明文口令被窃听），
 // 但部分内网 SMTP 中继确实只支持明文；这里只跳过「必须 TLS」的本地检查，
@@ -391,9 +408,13 @@ func (t *smtpTarget) send(c *smtp.Client, subject, body string) error {
 	if err != nil {
 		return err
 	}
+	toHeader := make([]string, 0, len(t.to))
+	for _, addr := range t.to {
+		toHeader = append(toHeader, MailHeaderAddress(addr))
+	}
 	hdr := []string{
-		"From: " + t.from,
-		"To: " + strings.Join(t.to, ", "),
+		"From: " + MailHeaderAddress(t.from),
+		"To: " + strings.Join(toHeader, ", "),
 		"Subject: " + mime.QEncoding.Encode("UTF-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",

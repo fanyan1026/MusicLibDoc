@@ -24,9 +24,87 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "webapp" / "src"
 ALLOWLIST = ROOT / "tools" / "dead_exports_allowlist.json"
 
-VALUE_RE = re.compile(r"^export (?:async )?(?:function|const|class) (\w+)", re.M)
-TYPE_RE = re.compile(r"^export (?:type|interface) (\w+)", re.M)
+VALUE_RE = re.compile(
+    r"^export\s+(?:async\s+)?(?:function|const|let|var|class|enum|abstract\s+class)\s+(\w+)", re.M
+)
+TYPE_RE = re.compile(r"^export\s+(?:type|interface)\s+(\w+)", re.M)
 WORD = re.compile(r"\b(\w+)\b")
+
+
+def strip_noise(text: str) -> str:
+    """去掉注释与字符串字面量，避免注释/字符串里提到某名字被误判为“有人引用”。
+
+    模板字符串里的 ${...} 表达式属于代码，必须保留；普通引号/模板静态文本清空。
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+
+    def scan_code(stop_on_brace: bool = False) -> None:
+        nonlocal i
+        depth = 0
+        while i < n:
+            ch = text[i]
+            if stop_on_brace:
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    if depth == 0:
+                        i += 1
+                        return
+                    depth -= 1
+            if ch == "/" and i + 1 < n and text[i + 1] == "/":
+                i += 2
+                while i < n and text[i] not in "\r\n":
+                    i += 1
+                continue
+            if ch == "/" and i + 1 < n and text[i + 1] == "*":
+                i += 2
+                while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                    if text[i] in "\r\n":
+                        out.append("\n")
+                    i += 1
+                i = min(n, i + 2)
+                out.append(" ")
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                        continue
+                    if text[i] == quote:
+                        i += 1
+                        break
+                    if text[i] in "\r\n":
+                        out.append("\n")
+                    i += 1
+                out.append(" ")
+                continue
+            if ch == "`":
+                i += 1
+                while i < n:
+                    if text[i] == "\\":
+                        i += 2
+                        continue
+                    if text[i] == "`":
+                        i += 1
+                        break
+                    if text[i] == "$" and i + 1 < n and text[i + 1] == "{":
+                        i += 2
+                        out.append(" ")
+                        scan_code(stop_on_brace=True)
+                        continue
+                    if text[i] in "\r\n":
+                        out.append("\n")
+                    i += 1
+                out.append(" ")
+                continue
+            out.append(ch)
+            i += 1
+
+    scan_code()
+    return "".join(out)
 
 
 def read(path: Path) -> str:
@@ -55,7 +133,8 @@ def type_body(text: str, start: int) -> str:
 
 def main() -> int:
     files = [p for p in SRC.rglob("*") if p.suffix in (".ts", ".tsx")]
-    texts = {p: read(p) for p in files}
+    # 注释/字符串里出现导出名不算引用；模板 `${...}` 里的代码保留。
+    texts = {p: strip_noise(read(p)) for p in files}
 
     allow = {"symbols": []}
     if ALLOWLIST.exists():

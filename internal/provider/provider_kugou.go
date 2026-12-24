@@ -105,7 +105,7 @@ type kugouCandidate struct {
 	Singer    string `json:"singer"`
 }
 
-func kugouLyricCandidates(cfg Obj, hash string) []kugouCandidate {
+func kugouLyricCandidates(cfg Obj, hash string) ([]kugouCandidate, error) {
 	v := url.Values{}
 	v.Set("ver", "1")
 	v.Set("man", "yes")
@@ -114,7 +114,7 @@ func kugouLyricCandidates(cfg Obj, hash string) []kugouCandidate {
 	body, err := HttpGet(cfg, KugouLyricSearchURL+"?"+v.Encode(), kugouHeaders(), "")
 	if err != nil {
 		diagErr(cfg, LabelKugou, err)
-		return nil
+		return nil, err
 	}
 	var res struct {
 		Status     int              `json:"status"`
@@ -122,11 +122,12 @@ func kugouLyricCandidates(cfg Obj, hash string) []kugouCandidate {
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		diagDetail(cfg, LabelKugou, "歌词候选响应不是合法 JSON："+err.Error())
-		return nil
+		return nil, fmt.Errorf("酷狗歌词候选响应不是合法 JSON：%w", err)
 	}
 	if res.Status != 200 {
-		diagDetail(cfg, LabelKugou, fmt.Sprintf("歌词候选业务状态 %d（疑似风控或坏响应）", res.Status))
-		return nil
+		msg := fmt.Sprintf("歌词候选业务状态 %d（疑似风控或坏响应）", res.Status)
+		diagDetail(cfg, LabelKugou, msg)
+		return nil, fmt.Errorf("酷狗歌词候选获取失败：%s", msg)
 	}
 	out := make([]kugouCandidate, 0, len(res.Candidates))
 	for _, c := range res.Candidates {
@@ -134,7 +135,7 @@ func kugouLyricCandidates(cfg Obj, hash string) []kugouCandidate {
 			out = append(out, c)
 		}
 	}
-	return out
+	return out, nil
 }
 
 /*
@@ -220,7 +221,10 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 	if hash == "" {
 		return "", nil
 	}
-	cands := kugouLyricCandidates(cfg, hash)
+	cands, err := kugouLyricCandidates(cfg, hash)
+	if err != nil {
+		return "", err
+	}
 	if len(cands) == 0 {
 		return "", nil
 	}

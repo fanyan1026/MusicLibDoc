@@ -389,6 +389,9 @@ func GuardedHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		// 禁止被第三方站点嵌入 iframe 做点击劫持；同源网关路径仍可正常嵌入。
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		if postOnlyAPIs[r.URL.Path] && r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
 			WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)

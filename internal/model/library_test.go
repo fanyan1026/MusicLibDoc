@@ -161,3 +161,17 @@ func TestLibraryTrackKeysSorted(t *testing.T) {
 		t.Fatal("nil Library 应安全返回 nil")
 	}
 }
+
+func TestAlbumYearStringNormalizedOrPreserved(t *testing.T) {
+	a := AlbumFromObj(map[string]any{"name": "老专辑", "year": "2005"})
+	if a.Year != 2005 || a.ObjExact()["year"] != 2005 {
+		t.Fatalf("数字字符串年份应归一成 int：year=%d obj=%v", a.Year, a.ObjExact())
+	}
+	b := AlbumFromObj(map[string]any{"name": "未知年份", "year": "未知"})
+	if b.Year != 0 {
+		t.Fatalf("非数字年份不应转成数字：%d", b.Year)
+	}
+	if got := b.ObjExact()["year"]; got != "未知" {
+		t.Fatalf("非数字历史年份应原样保留，得到 %#v", got)
+	}
+}

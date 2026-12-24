@@ -330,7 +330,11 @@ func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir 
 }
 
 func AudioSig(path string) []interface{} {
-	if st, err := statScan(path); err == nil {
+	return audioSigWith(path, nil)
+}
+
+func audioSigWith(path string, memo *statMemo) []interface{} {
+	if st, err := statWithMemo(path, memo); err == nil {
 		// 纳秒级 mtime：只到秒会漏掉「同一秒内、大小相同」的重写，
 		// 增量扫描与监听扫描会继续复用旧记录。
 		return []interface{}{st.Size(), st.ModTime().UnixNano()}
@@ -353,6 +357,10 @@ func dropInvalidCoverRef(rec Obj) {
 }
 
 func LrcSigArr(path string) []interface{} {
+	return lrcSigArrWith(path, nil)
+}
+
+func lrcSigArrWith(path string, memo *statMemo) []interface{} {
 	if path == "" {
 		return []interface{}{0, 0, ""}
 	}
@@ -363,7 +371,7 @@ func LrcSigArr(path string) []interface{} {
 	// ReadFile 与 Stat 之间文件可能已被删除/改名，此时 st 会是 nil，
 	// 直接 st.ModTime() 会 panic。mtime 用 0 兜底即可，内容 md5 仍有效。
 	mt := int64(0)
-	if st, e := statScan(path); e == nil && st != nil {
+	if st, e := statWithMemo(path, memo); e == nil && st != nil {
 		mt = st.ModTime().UnixNano()
 	}
 	return []interface{}{len(raw), mt, core.Md5Hex(raw)}
@@ -372,20 +380,24 @@ func LrcSigArr(path string) []interface{} {
 // LrcSigArrCached 在歌词路径、大小和 mtime 都未变时复用旧 MD5，避免增量扫描读取全部歌词。
 // mtime 使用纳秒精度，避免同一秒同大小重写被误判为没变。
 func LrcSigArrCached(path string, old Obj) []interface{} {
+	return lrcSigArrCachedWith(path, old, nil)
+}
+
+func lrcSigArrCachedWith(path string, old Obj, memo *statMemo) []interface{} {
 	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
-		return LrcSigArr(path)
+		return lrcSigArrWith(path, memo)
 	}
-	st, err := statScan(path)
+	st, err := statWithMemo(path, memo)
 	if err != nil {
-		return LrcSigArr(path)
+		return lrcSigArrWith(path, memo)
 	}
 	sig, _ := old["sig"].([]interface{})
 	if len(sig) < 2 {
-		return LrcSigArr(path)
+		return lrcSigArrWith(path, memo)
 	}
 	previous, _ := sig[1].([]interface{})
 	if len(previous) < 3 || core.Str(previous[2]) == "" {
-		return LrcSigArr(path)
+		return lrcSigArrWith(path, memo)
 	}
 	oldSize, ok := sigMtimeInt(previous[0])
 	if ok && oldSize == st.Size() && sigMtimeMatches(previous[1], st.ModTime().UnixNano()) {
@@ -397,7 +409,7 @@ func LrcSigArrCached(path string, old Obj) []interface{} {
 		out[1] = st.ModTime().UnixNano()
 		return out
 	}
-	return LrcSigArr(path)
+	return lrcSigArrWith(path, memo)
 }
 
 func SameSig(a, b interface{}) bool {
@@ -424,7 +436,11 @@ func normalizeSigNumbers(v interface{}) interface{} {
 // 否则 SameSig 因元素个数不同永远返回 false：复检过的曲目下次扫描会失去
 // reused 快路径，auto_try_sig 也会被误判为文件已变更而重置重试次数。
 func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
-	return []interface{}{AudioSig(path), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
+	return trackSigWith(path, lrcSig, cfg, nil)
+}
+
+func trackSigWith(path string, lrcSig []interface{}, cfg Obj, memo *statMemo) []interface{} {
+	return []interface{}{audioSigWith(path, memo), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
 }
 
 type ScanResult struct {

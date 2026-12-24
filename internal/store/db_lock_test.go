@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -61,5 +62,34 @@ func TestReplaceDBWithMergeRequiresExplicitFullScanRecovery(t *testing.T) {
 	}
 	if dbCorrupt.Load() || len(currentDB.Tracks) != 1 {
 		t.Fatal("显式完整扫描成功后应解除保护并安装新曲库")
+	}
+	// 恢复必须真正整库落盘，不能因 SQLite 增量 diff 为空而只改内存。
+	ResetRepo()
+	got, err := activeRepo().Load()
+	if err != nil {
+		t.Fatalf("恢复后重新读库失败：%v", err)
+	}
+	if _, ok := got.Tracks["t1"]; !ok {
+		t.Fatal("恢复后的曲目未写入磁盘")
+	}
+}
+
+func TestCorruptRecoveryRejectsEmptyScan(t *testing.T) {
+	withStoreTestState(t)
+	currentDB = emptyLibrary()
+	dbCorrupt.Store(true)
+	err := ReplaceDBWithTrackModelsForFullScan(&model.Library{}, nil, nil, nil)
+	if err == nil {
+		t.Fatal("损坏保护下空扫描必须拒绝恢复")
+	}
+	if !dbCorrupt.Load() {
+		t.Fatal("空扫描被拒绝后必须保持损坏保护")
+	}
+	if len(currentDB.Tracks) != 0 {
+		t.Fatal("空扫描被拒绝后不应替换内存曲库")
+	}
+	ResetRepo()
+	if _, statErr := os.Stat(sqlitePathOf(dbFile)); !os.IsNotExist(statErr) {
+		t.Fatalf("空扫描被拒绝后不应创建/覆写曲库文件：%v", statErr)
 	}
 }

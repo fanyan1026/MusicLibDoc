@@ -170,10 +170,9 @@ func TestSaveBatchEmptyAndNilBase(t *testing.T) {
 
 func TestRelocatorResetClearsCache(t *testing.T) {
 	r := NewRelocator()
-	r.byName = map[string][]string{"x": {"/x"}}
-	r.dirKey = "old"
+	r.indexes = map[string]relocIndex{"old": {byName: map[string][]string{"x": {"/x"}}}}
 	r.Reset()
-	if r.byName != nil || r.dirKey != "" || !r.at.IsZero() {
+	if r.indexes != nil {
 		t.Fatalf("Reset 未清空索引：%#v", r)
 	}
 }

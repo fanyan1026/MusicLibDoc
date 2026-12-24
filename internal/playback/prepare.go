@@ -10,7 +10,7 @@ import (
 type PrepareDeps struct {
 	BadPicture     func(string) bool
 	FlacFix        func(string) string
-	Probe          func(string) ProbeInfo
+	Probe          func(identity, path string) ProbeInfo
 	NeedsTranscode func(ProbeInfo) bool
 	Mp3From        func(identity, path string) string
 	M4A            func(string) string
@@ -59,9 +59,11 @@ func Prepare(path string, d PrepareDeps) Prepared {
 	}
 	probe := d.Probe
 	if probe == nil {
-		probe = func(string) ProbeInfo { return ProbeInfo{} }
+		probe = func(string, string) ProbeInfo { return ProbeInfo{} }
 	}
-	if need(probe(playPath)) {
+	// 探测缓存键锚定源文件身份：去封面/重排缓存可能被刷新 mtime，
+	// 不能拿派生缓存自身的状态当键，否则每次试听都会重新探测。
+	if need(probe(path, playPath)) {
 		// 键锚定源文件：去封面产物命中时会被 touch，用它会永远 miss。
 		cached := d.mp3From(path, playPath)
 		if cached == "" {

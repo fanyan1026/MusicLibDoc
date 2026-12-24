@@ -72,25 +72,61 @@ FORBIDDEN = {
 }
 
 
-def package_imports() -> dict[str, set[str]]:
-    # 测试文件同样会把包重新绑回上层：只查生产 import 的话，app 的测试
-    # 再 import jobs 也能绕过门禁。这里把 TestImports 一并合入。
+# 已存在的跨层外部测试（package xxx_test）依赖清单：这些是集成式测试，外部
+# 测试包不会形成生产 import 环。新增跨层测试依赖必须迁移到高层包或在此逐项
+# 登记理由，不能静默放宽门禁。值为 {包: {允许的外部测试依赖: 说明}}。
+XTEST_ALLOW = {
+    "internal/core": {
+        "internal/model": "core 外部测试校验模型转换",
+        "internal/provider": "core 外部测试校验平台歌词解析/匹配规则",
+        "internal/scan": "core 外部测试校验扫描判定端到端结果",
+        "internal/match": "core 外部测试校验在线匹配归并",
+        "internal/albummeta": "core 外部测试校验专辑元数据回归",
+        "internal/fix": "core 外部测试校验歌词修复写回",
+        "internal/jobs": "core 外部测试校验任务链路回归",
+    },
+    "internal/fix": {
+        "internal/jobs": "fix 外部测试校验修复任务落盘与回滚",
+    },
+    "internal/media": {
+        "internal/playback": "media 外部测试校验试听缓存",
+        "internal/scan": "media 外部测试校验标签与扫描协作",
+    },
+}
+
+
+def package_imports() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    # 三种 import 都要纳入：生产 import、同包测试（TestImports）、外部测试包
+    # （XTestImports）。之前漏了 XTestImports，外部测试包可以无门禁地反向依赖
+    # 上层包。这里分别返回生产依赖与测试依赖，供豁免规则按来源精确放行。
     out = subprocess.run(
-        ["go", "list", "-f", "{{.ImportPath}}|{{join .Imports \" \"}}|{{join .TestImports \" \"}}", "./internal/..."],
+        [
+            "go",
+            "list",
+            "-f",
+            '{{.ImportPath}}|{{join .Imports " "}}|{{join .TestImports " "}}|{{join .XTestImports " "}}',
+            "./internal/...",
+        ],
         check=True,
         capture_output=True,
         text=True,
     ).stdout
-    graph: dict[str, set[str]] = {}
+    prod: dict[str, set[str]] = {}
+    tests: dict[str, set[str]] = {}
     for line in out.splitlines():
-        path, imports, test_imports = line.split("|", 2)
+        parts = line.split("|", 3)
+        if len(parts) != 4:
+            continue
+        path, imports, test_imports, xtest_imports = parts
         short = path[len(MODULE):] if path.startswith(MODULE) else path
-        graph[short] = {
+        to_short = lambda raw: {
             p[len(MODULE):]
-            for p in (imports + " " + test_imports).split()
+            for p in raw.split()
             if p.startswith(MODULE) and "/internal/" in p
         }
-    return graph
+        prod[short] = to_short(imports)
+        tests[short] = to_short(test_imports) | to_short(xtest_imports)
+    return prod, tests
 
 
 def layer_of(pkg: str) -> int | None:
@@ -104,10 +140,14 @@ def layer_of(pkg: str) -> int | None:
 
 
 def main() -> int:
-    graph = package_imports()
+    prod, tests = package_imports()
+    graph = {pkg: prod.get(pkg, set()) | tests.get(pkg, set()) for pkg in prod.keys() | tests.keys()}
     failures: list[str] = []
     for pkg, forbidden in FORBIDDEN.items():
         for dep in sorted(graph.get(pkg, set()) & forbidden):
+            # 外部/同包测试的既有跨层集成测试按清单豁免；生产依赖一律不放行。
+            if dep not in prod.get(pkg, set()) and dep in XTEST_ALLOW.get(pkg, {}):
+                continue
             failures.append(f"{pkg} 不允许依赖 {dep}")
 
     for pkg, deps in sorted(graph.items()):
@@ -120,9 +160,10 @@ def main() -> int:
             if dep_layer is None:
                 failures.append(f"{pkg} 依赖了未声明层的 {dep}")
             elif dep_layer > pkg_layer:
-                failures.append(
-                    f"{pkg}（层 {pkg_layer}）不允许依赖更高层 {dep}（层 {dep_layer}）"
-                )
+                if dep not in XTEST_ALLOW.get(pkg, {}):
+                    failures.append(
+                        f"{pkg}（层 {pkg_layer}）不允许依赖更高层 {dep}（层 {dep_layer}）"
+                    )
 
     if failures:
         print("模块依赖门禁失败：")

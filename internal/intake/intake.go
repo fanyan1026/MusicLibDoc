@@ -495,11 +495,13 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 		if status != "" {
 			l.entries[i].Status = status
 		}
-		if note != "" || len(parts) > 0 {
+		if note != "" || parts != nil {
 			if note != "" {
 				l.entries[i].Note = note
 			}
-			if parts != nil || note != "" {
+			// 只传 note 的旧调用（UpdateChecked）没有传 parts，保留已有结构化
+			// NoteParts，不能把 code/params 清成 nil。
+			if parts != nil {
 				l.entries[i].NoteParts = parts
 			}
 		}
@@ -508,9 +510,6 @@ func (l *Ledger) UpdateCheckedParts(id, status, note string, parts []NotePart) (
 	return false, nil
 }
 
-// MarkReverted 把记录标记为已撤销，并把记录时间推进到撤销时刻（或源文件
-// 当前 mtime，取较晚者），让自动入库按 At 判断“撤销后未变化”，不因保留
-// 原 mtime 而把退回待整理目录的同一文件再次自动搬走。
 // UpdateCheckedManyParts 批量做条件状态更新，只在最后落盘一次。
 // 只改「当前状态仍等于 from」的记录：调用方通常是先取快照、再读曲库、最后写回，
 // 这个窗口里用户可能已经撤销/忽略，不能凭旧快照把记录改回已入库。
@@ -539,11 +538,11 @@ func (l *Ledger) UpdateCheckedManyParts(ids []string, from, to, note string, par
 		if to != "" {
 			e.Status = to
 		}
-		if note != "" || len(parts) > 0 {
+		if note != "" || parts != nil {
 			if note != "" {
 				e.Note = note
 			}
-			if parts != nil || note != "" {
+			if parts != nil {
 				e.NoteParts = parts
 			}
 		}

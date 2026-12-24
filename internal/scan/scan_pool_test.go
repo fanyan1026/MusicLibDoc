@@ -87,3 +87,15 @@ func TestPoolCancelClosesResultsWithoutLeaks(t *testing.T) {
 		t.Fatal("主动取消不应被当成 worker 残缺")
 	}
 }
+
+func TestPoolOnResultPanicCountsIncomplete(t *testing.T) {
+	p := newScanPool(&recordAnalyzer{}, nil, nil, 2, nil, nil)
+	got := 0
+	p.Run([]string{"/music/a.flac", "/music/b.flac"}, func(scanJob) {
+		got++
+		panic("callback boom")
+	})
+	if got != 2 || !p.Incomplete() {
+		t.Fatalf("回调 panic 不应中断结果消费且要标残缺：got=%d incomplete=%v", got, p.Incomplete())
+	}
+}

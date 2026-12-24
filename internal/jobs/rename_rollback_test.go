@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -42,6 +43,64 @@ func TestRollbackRenamedMovesFileBack(t *testing.T) {
 	}
 	if _, err := os.Stat(oldLrc); err != nil {
 		t.Fatalf("歌词应回到旧路径：%v", err)
+	}
+}
+
+// Windows 仅大小写改名：回滚时新旧路径 os.Stat 都成功但指向同一文件，
+// 不能误判成“原位已有同名文件”而放弃整个回滚。
+func TestRollbackRenamedRestoresWindowsCaseOnlyRename(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("仅 Windows 文件系统大小写不敏感")
+	}
+	dir := t.TempDir()
+	oldAudio := filepath.Join(dir, "song.flac")
+	newAudio := filepath.Join(dir, "Song.flac")
+	oldLrc := filepath.Join(dir, "song.lrc")
+	newLrc := filepath.Join(dir, "Song.lrc")
+	if err := os.WriteFile(oldAudio, []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldLrc, []byte("[00:01]x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldAudio, newAudio); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldLrc, newLrc); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if ok := rollbackRenamed(model.Track{Path: oldAudio, LrcPath: oldLrc},
+		model.Track{Path: newAudio, LrcPath: newLrc},
+		func(level, msg string) { got = append(got, level+":"+msg) }); !ok {
+		t.Fatalf("仅大小写改名回滚应成功，日志=%v", got)
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, e := range ents {
+		names[e.Name()] = true
+	}
+	if !names["song.flac"] || !names["song.lrc"] || names["Song.flac"] || names["Song.lrc"] {
+		t.Fatalf("磁盘文件名应恢复原始大小写：%v", names)
+	}
+}
+
+// 同一 inode 的两个名字（硬链接/大小写）不算回滚冲突，不能报“原位已有文件”。
+func TestRollbackRenamedTreatsSameFileAsNotConflict(t *testing.T) {
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "old.flac")
+	newPath := filepath.Join(dir, "new.flac")
+	if err := os.WriteFile(newPath, []byte("audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(newPath, oldPath); err != nil {
+		t.Skipf("当前文件系统不支持硬链接：%v", err)
+	}
+	if ok := rollbackRenamed(model.Track{Path: oldPath}, model.Track{Path: newPath}, Logf); !ok {
+		t.Fatal("同一文件的两个名字不应按冲突处理")
 	}
 }
 

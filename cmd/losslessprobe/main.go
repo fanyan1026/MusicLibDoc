@@ -123,10 +123,11 @@ func probeAll(opt options, files []string) []row {
 	sem := make(chan struct{}, opt.conc)
 	var wg sync.WaitGroup
 	for i, f := range files {
+		// 先占并发槽再起 goroutine：大目录下不会一次创建海量 goroutine 再排队等槽。
+		sem <- struct{}{}
 		wg.Add(1)
 		go func(i int, f string) {
 			defer wg.Done()
-			sem <- struct{}{}
 			defer func() { <-sem }()
 			rows[i] = probeOne(opt, f)
 		}(i, f)

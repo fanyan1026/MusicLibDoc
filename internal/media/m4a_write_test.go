@@ -493,3 +493,17 @@ func TestUpdateM4ADeduplicatesCoverItems(t *testing.T) {
 		t.Fatalf("应只保留一个 covr，实际 %d", count)
 	}
 }
+
+func TestPatchM4AChunkOffsetsRejectsUint32Overflow(t *testing.T) {
+	data := m4aSTCO(0xfffffffe)
+	if err := media.PatchM4AChunkOffsetsInRange(data, 0, len(data), 10, 0, 0); err == nil {
+		t.Fatal("stco 32 位偏移调整溢出必须报错")
+	}
+	ok := m4aSTCO(100)
+	if err := media.PatchM4AChunkOffsetsInRange(ok, 0, len(ok), 10, 0, 0); err != nil {
+		t.Fatalf("正常偏移调整不应失败：%v", err)
+	}
+	if got := binary.BigEndian.Uint32(ok[16:20]); got != 110 {
+		t.Fatalf("偏移应调整为 110，实际 %d", got)
+	}
+}

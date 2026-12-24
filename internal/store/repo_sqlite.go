@@ -72,23 +72,46 @@ func (r *sqliteRepo) openLocked() error {
 			return err
 		}
 	}
-	if !r.ready.Load() {
-		if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-			_ = db.Close()
-			return err
-		}
+	// ready 只是一份进程内缓存，磁盘上的库文件可能被外部删除、截断或替换。
+	// 每次重新打开都先用一条只读查询核对 schema 版本与核心表是否存在；一旦
+	// 不匹配就重新执行 WAL/建表/迁移，避免后续写入永久报 no such table。
+	if r.ready.Load() && r.schemaUsable(db) {
 		r.db = db
-		if err := r.ensureSchema(); err != nil {
-			r.db = nil
-			_ = db.Close()
-			// 保留底层错误链，Load 才能用 sqliteIsCorrupt 区分格式损坏与权限/IO。
-			return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
-		}
-		r.ready.Store(true)
 		return nil
 	}
+	r.ready.Store(false)
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		_ = db.Close()
+		return err
+	}
 	r.db = db
+	if err := r.ensureSchema(); err != nil {
+		r.db = nil
+		_ = db.Close()
+		// 保留底层错误链，Load 才能用 sqliteIsCorrupt 区分格式损坏与权限/IO。
+		return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
+	}
+	r.ready.Store(true)
 	return nil
+}
+
+// schemaUsable 判断当前打开的数据库是否已经完成本版本初始化。
+// 只读检查，不修改数据库；文件被删成空库/换成旧库时返回 false，由调用方重跑
+// PRAGMA journal_mode=WAL 与 ensureSchema。
+func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
+	var ver int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return false
+	}
+	if ver < sqliteSchemaVersion {
+		return false
+	}
+	var tables int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type='table' AND name IN ('tracks','albums','album_meta','meta','scan_checkpoint','scan_checkpoint_tracks')`).Scan(&tables); err != nil {
+		return false
+	}
+	return tables == 6
 }
 
 func (r *sqliteRepo) Close() error {

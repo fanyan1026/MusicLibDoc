@@ -44,7 +44,9 @@ func StreamM4AFaststart(src *os.File, dst io.Writer) (bool, error) {
 	}
 	// 只有原来位于首个 mdat 与 moov 之间的数据会后移；moov 后面的
 	// mdat 在重排前后绝对位置不变，不能统一增加所有 chunk offset。
-	media.PatchM4AChunkOffsetsInRange(newMoov, 0, len(newMoov), int64(moovLen), int64(firstMdat.Start), int64(moov.Start))
+	if err := media.PatchM4AChunkOffsetsInRange(newMoov, 0, len(newMoov), int64(moovLen), int64(firstMdat.Start), int64(moov.Start)); err != nil {
+		return false, err
+	}
 
 	copyRange := func(start, end int) error {
 		if start >= end {

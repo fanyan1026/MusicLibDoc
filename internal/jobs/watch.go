@@ -132,25 +132,38 @@ func (m *Manager) StartMusicWatcher() {
 	go func() {
 		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环
 		// 会以 30 秒间隔重新评估，重新开启时自动恢复监听。
+		// carry 是上一轮会话退出时因扫描槽位被占而没来得及触发的目录：
+		// 会话对象随后销毁，必须由外层循环保留并交给下一轮，否则变化静默丢失。
+		var carry []string
 		for {
 			// 单次会话单独兜底：fsnotify 或会话逻辑出一次 panic，只该中断这一轮，
 			// 不能让整个监听 goroutine 消失（那之后再也不会有实时检测）。
 			func() {
 				defer store.RecoverLog("目录监听", func() { time.Sleep(watchLoopIdle) })
-				watchSessionOnce(m)
+				carry = watchSessionOnce(m, carry)
 			}()
 		}
 	}()
 }
 
 // watchSessionOnce 跑一轮监听评估：watch 关闭时按空闲间隔等待后返回，
-// 开启时进入一次 watcher 会话直到配置变化。
-func watchSessionOnce(m *Manager) {
+// 开启时进入一次 watcher 会话直到配置变化。返回未能立即触发的待扫目录，
+// 交回上层循环保留并重试。
+func watchSessionOnce(m *Manager, carry []string) []string {
 	cfg := store.LoadConfig()
 	w, _ := cfg["watch"].(map[string]any)
 	if w == nil || !core.Truthy(w["enabled"]) {
+		carry = sortedUniqueDirs(carry)
+		if len(carry) > 0 {
+			if m.startWatchScan(carry) == nil {
+				// 槽位仍被占用：保留到下一轮重试，不能丢。
+				time.Sleep(watchLoopIdle)
+				return carry
+			}
+			return nil
+		}
 		time.Sleep(watchLoopIdle)
-		return
+		return nil
 	}
 	debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
 	if debounce < watchDebounceMin {
@@ -160,7 +173,7 @@ func watchSessionOnce(m *Manager) {
 		debounce = watchDebounceMax
 	}
 	// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
-	runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m)
+	return runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m, carry)
 }
 
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool) {
@@ -254,11 +267,11 @@ type watchSig struct {
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // startWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
-func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) {
-	runWatchSessionWithManager(cfg, dirs, debounce, Default)
+func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) []string {
+	return runWatchSessionWithManager(cfg, dirs, debounce, Default, nil)
 }
 
-func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager) {
+func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
 	s := &watchSession{
 		m: m, cfg: cfg, dirs: dirs, debounce: debounce,
 		watched:  map[string]bool{},
@@ -267,22 +280,41 @@ func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time
 		roots:   &watchRootMap{},
 		pending: map[string]bool{},
 	}
+	// 上一轮会话退出时没来得及触发的目录在新会话里继续按防抖重试。
+	for _, d := range carry {
+		if d != "" {
+			s.pending[filepath.Clean(d)] = true
+		}
+	}
 	if !s.open() {
-		return
+		return s.pendingList()
 	}
 	defer s.watcher.Close()
 	if !s.subscribe() {
-		return
+		return s.pendingList()
+	}
+	if len(s.pending) > 0 {
+		s.arm()
 	}
 	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg)}
 	s.tick = time.NewTicker(watchConfigTick)
 	defer s.tick.Stop()
+	defer s.stopTimer()
 	for {
 		if s.step(&sig) {
 			s.flush()
-			return
+			return s.pendingList()
 		}
 	}
+}
+
+func (s *watchSession) pendingList() []string {
+	out := make([]string, 0, len(s.pending))
+	for d := range s.pending {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *watchSession) open() bool {

@@ -66,6 +66,33 @@ func TestProberCachesFallbackResult(t *testing.T) {
 	}
 }
 
+func TestProbeIdentityAnchorsSourceNotDerivedMtime(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.wav")
+	derived := filepath.Join(dir, "a.nopic.wav")
+	raw := minimalWAV()
+	if err := os.WriteFile(src, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(derived, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := NewProber(nil)
+	first := p.ProbeIdentity(src, derived)
+	if first == (ProbeInfo{}) {
+		t.Fatal("派生文件应能读到规格")
+	}
+	// 派生缓存被 touch 或被重建：源文件身份没变，仍应命中同一份缓存。
+	later := time.Unix(1700000100, 456000000)
+	if err := os.Chtimes(derived, later, later); err != nil {
+		t.Fatal(err)
+	}
+	second := p.ProbeIdentity(src, derived)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("派生文件 mtime 变化不应让探测缓存 miss：first=%v second=%v", first, second)
+	}
+}
+
 func TestNeedsTranscode(t *testing.T) {
 	cases := []struct {
 		name string

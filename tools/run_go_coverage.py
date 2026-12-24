@@ -45,6 +45,14 @@ def go_list() -> list[str]:
 
 
 def main() -> int:
+    allowed = {"--targets", "--write", "--strict"}
+    unknown = [a for a in sys.argv[1:] if a not in allowed]
+    if unknown:
+        print(f"未知参数：{' '.join(unknown)}（可用：--targets / --strict / --write）", file=sys.stderr)
+        return 2
+    if "--write" in sys.argv and "--strict" in sys.argv:
+        print("--write 与 --strict 不能同时使用", file=sys.stderr)
+        return 2
     pkgs = go_list()
     print(f"go test：{len(pkgs)} 个包（已排除 {EXCLUDED_PARTS[0]}）")
     rc = subprocess.run(["go", "test", "-count=1", f"-coverprofile={PROFILE}", *pkgs],

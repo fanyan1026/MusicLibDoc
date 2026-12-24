@@ -82,20 +82,30 @@ for rel, text in [
 
 internal = ROOT / "internal"
 if internal.is_dir():
-    for pkg_dir in sorted(p for p in internal.iterdir() if p.is_dir()):
+    # 递归遍历所有实际包含 Go 源码的包目录（testdata 与仅放资源的目录跳过），
+    # 不能只看 internal 第一层：嵌套子包也需要包注释与分层表登记。
+    for pkg_dir in sorted(p for p in internal.rglob("*") if p.is_dir()):
+        go_files = [f for f in pkg_dir.glob("*.go") if not f.name.endswith("_test.go")]
+        if not go_files:
+            continue
+        rel_pkg = pkg_dir.relative_to(ROOT).as_posix()
+        if f"`{rel_pkg}`" not in arch:
+            errors.append(f"docs/ARCHITECTURE.md 分层表缺少包：{rel_pkg}")
         pkg = pkg_dir.name
-        if f"`internal/{pkg}`" not in arch:
-            errors.append(f"docs/ARCHITECTURE.md 分层表缺少包：internal/{pkg}")
+        for f in go_files:
+            text = f.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"(?m)^\s*package\s+(\w+)", text)
+            if m:
+                pkg = m.group(1)
+                break
         has_doc = False
-        for go_file in pkg_dir.glob("*.go"):
-            if go_file.name.endswith("_test.go"):
-                continue
+        for go_file in go_files:
             text = go_file.read_text(encoding="utf-8", errors="ignore")
             if re.search(rf"(?m)^// Package {re.escape(pkg)}\b", text):
                 has_doc = True
                 break
         if not has_doc:
-            errors.append(f"internal/{pkg} 缺少标准包注释：// Package {pkg} ...")
+            errors.append(f"{rel_pkg} 缺少标准包注释：// Package {pkg} ...")
 
 if errors:
     for e in errors:

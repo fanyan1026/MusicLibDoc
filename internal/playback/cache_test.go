@@ -216,6 +216,23 @@ func TestCacheFlacFixAndNoFFmpeg(t *testing.T) {
 	if again := c.FlacFix(src); again != out {
 		t.Fatalf("同一源文件应命中同一缓存：%q vs %q", out, again)
 	}
+	// 命中不能再改缓存文件的 mtime；预探测缓存依赖稳定状态。
+	st1, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Unix(1700000000, 123000000)
+	if err := os.Chtimes(out, old, old); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.FlacFix(src)
+	st2, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st2.ModTime().Equal(old) {
+		t.Fatalf("FlacFix 命中不应刷新 mtime：%v -> %v (was %v)", old, st2.ModTime(), st1.ModTime())
+	}
 	bad := filepath.Join(t.TempDir(), "bad.bin")
 	if err := os.WriteFile(bad, []byte("not flac"), 0o644); err != nil {
 		t.Fatal(err)

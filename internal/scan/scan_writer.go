@@ -89,7 +89,7 @@ func finalizeScanTracks(tracks []Obj, dirtyIn map[string]bool) map[string]bool {
 func finalizeState(t Obj) []interface{} {
 	return []interface{}{
 		core.Str(t["status"]), t["issue_count"], t["issues"], t["manual"],
-		t["instrumental"], t["perfect"], core.Str(t["lrc_path"]),
+		t["instrumental"], t["perfect"], core.Str(t["lrc_path"]), core.Str(t["lrc_fp"]),
 	}
 }
 

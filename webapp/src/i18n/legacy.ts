@@ -440,6 +440,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@audit/netprobe_run": "Probe network reachability",
   "@audit/cookie_check_run": "Check cookie sign-in status",
     "@audit/account_change": "Change sign-in settings",
+    "@audit/logout": "Sign out",
     "@audit/update_check": "Check/apply update",
     "@audit/job_retry": "Retry failed items",
   "@audit/job_resume": "Resume job",
@@ -3380,18 +3381,33 @@ function rebuildTemplates(): TemplateEntry[] {
   return list;
 }
 const i18nLookupCache = new Map<string, string>();
-function trLookup(source: string, depth: number): string {
+const i18nLookupCacheMax = 500;
+function i18nCacheSet(key: string, val: string): void {
+  if (i18nLookupCache.has(key)) i18nLookupCache.delete(key);
+  i18nLookupCache.set(key, val);
+  while (i18nLookupCache.size > i18nLookupCacheMax) {
+    const oldest = i18nLookupCache.keys().next().value;
+    if (oldest === undefined) break;
+    i18nLookupCache.delete(oldest);
+  }
+}
+function trLookup(source: string, depth: number, allowTemplate = true): string {
   if (!source || !/[\u4e00-\u9fff]/.test(source)) return source;
-  const cacheKey = depth + "|" + source;
+  const cacheKey = (allowTemplate ? "t" : "e") + depth + "|" + source;
   const hit = i18nLookupCache.get(cacheKey);
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) {
+    // 命中即刷新为最近使用，保持 LRU 淘汰顺序。
+    i18nLookupCache.delete(cacheKey);
+    i18nLookupCache.set(cacheKey, hit);
+    return hit;
+  }
   const dict = I18N_TEXT.en || {};
   if (dict[source] != null) {
-    i18nLookupCache.set(cacheKey, dict[source]);
+    i18nCacheSet(cacheKey, dict[source]);
     return dict[source];
   }
   let out = source;
-  if (depth < 5) {
+  if (allowTemplate && depth < 5) {
     if (!i18nTemplates) i18nTemplates = rebuildTemplates();
     for (const tpl of i18nTemplates) {
       const m = source.match(tpl.re);
@@ -3411,13 +3427,13 @@ function trLookup(source: string, depth: number): string {
     let changed = false;
     const outParts = parts.map(part => {
       if (part === "；" || part === "、" || !/[\u4e00-\u9fff]/.test(part)) return part;
-      const sub = trLookup(part, depth + 1);
+      const sub = trLookup(part, depth + 1, allowTemplate);
       if (sub !== part) changed = true;
       return sub;
     });
     if (changed) out = outParts.join("").replace(/；/g, "; ").replace(/、/g, ", ");
   }
-  i18nLookupCache.set(cacheKey, out);
+  i18nCacheSet(cacheKey, out);
   return out;
 }
 function tr(text: unknown, vars?: I18nVars): string {
@@ -3500,7 +3516,9 @@ function trServer(text: unknown): string {
     const m = source.match(re);
     if (m) return make(m);
   }
-  return tr(source);
+  // 服务端返回的提示/错误里可能带歌名、路径等用户数据：只做精确词条查表，
+// 不能走“整串正则套模板”，否则用户数据碰巧形似模板时会被改写。
+  return trLookup(source, 0, false);
 }
 
 /* 修复动作的 details 是多条消息用「；」拼起来的；逐段翻译后统一用英文分号。 */

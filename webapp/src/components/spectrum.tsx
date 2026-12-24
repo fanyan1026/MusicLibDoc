@@ -287,6 +287,10 @@ function drawWaterfall(canvas: HTMLCanvasElement, d: Spectrum) {
   }
 }
 
+// 全曲频谱要解码整首歌并算时频图，首次请求可能超过默认 45 秒；单独放宽到
+// 120 秒，并允许超时后自动重试一次。
+const FULL_SPECTRUM_TIMEOUT_MS = 120000;
+
 export function SpectrumModal({ trackId, title, onClose }: { trackId: string; title: string; onClose: () => void }) {
   const [data, setData] = useState<Spectrum | null>(null);
   const [error, setError] = useState("");
@@ -304,7 +308,7 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
     const ac = new AbortController();
     // 全曲谱面：一次算出整首的时频谱和平均曲线，两个页签共用。
     // 关闭弹窗/切曲目时中止请求，让后端的排队等待也能响应取消。
-    get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`, ac.signal)
+    get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`, ac.signal, FULL_SPECTRUM_TIMEOUT_MS, true)
       .then((d) => {
         if (!cancelled) setData(d);
       })

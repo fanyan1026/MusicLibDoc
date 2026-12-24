@@ -288,6 +288,9 @@ func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 		for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
 			select {
 			case <-r.Context().Done():
+				// 请求被取消也返回完整 JSON，不能写 200 空正文让客户端 JSON 解析失败；
+				// 连接已断时写入失败也无副作用。
+				WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanJobBusy.Load()})
 				return
 			case <-time.After(coverGCStatusPoll):
 			}

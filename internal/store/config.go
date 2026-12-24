@@ -190,7 +190,7 @@ func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
 		cfgMu.Unlock()
 		return nil, err
 	}
-	cfg := LoadConfig()
+	cfg := loadConfig(true)
 	if err := mutate(cfg); err != nil {
 		cfgMu.Unlock()
 		return nil, err
@@ -206,6 +206,12 @@ func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
 }
 
 func LoadConfig() Obj {
+	return loadConfig(false)
+}
+
+// loadConfig 是 LoadConfig 的实现；cfgLocked 表示调用方已经持有 cfgMu
+// （UpdateConfigWithWarnings / saveConfigLocked），损坏隔离分支不能再次加锁。
+func loadConfig(cfgLocked bool) Obj {
 	// 读失败状态不能走缓存短路：权限/磁盘恢复后必须重新读盘才能清除失败状态，
 	// 否则 configReadFailed 会一直挂着，所有保存都被拒绝。
 	if !ConfigReadFailed() {
@@ -218,7 +224,10 @@ func LoadConfig() Obj {
 	// 旧目录都可能继续生效），直到重启。这里先记签名、读完再核对，变了就重读。
 	for attempt := 0; attempt < 3; attempt++ {
 		sig := configFileSig()
-		cfg := readConfigFromDisk()
+		cfg, stale := readConfigFromDisk(cfgLocked, sig)
+		if stale {
+			continue
+		}
 		if ConfigReadFailed() {
 			return lastGoodOrFallback(cfg)
 		}
@@ -229,7 +238,8 @@ func LoadConfig() Obj {
 		storeConfigCacheAt(cfg, sig)
 		return cloneCfg(cfg)
 	}
-	cfg := readConfigFromDisk()
+	sig := configFileSig()
+	cfg, _ := readConfigFromDisk(cfgLocked, sig)
 	if ConfigReadFailed() {
 		return lastGoodOrFallback(cfg)
 	}
@@ -369,7 +379,33 @@ func markRegionTablesForReplace(stored Obj) {
 	}
 }
 
-func readConfigFromDisk() Obj {
+// quarantineCorruptConfig 在 cfgMu 内复核并隔离损坏的 config.json。
+// 返回 true 表示读完之后文件已被并发保存替换，本次判定作废，调用方需重读。
+func quarantineCorruptConfig(cfgLocked bool, path string, raw []byte) bool {
+	// 判定、核对文件内容与改名必须在 cfgMu 内一次完成：并发 SaveConfig 可能
+	// 已把一份新的有效配置 rename 到 path，不能照着先前读到的坏内容误隔离新文件。
+	if !cfgLocked {
+		cfgMu.Lock()
+		defer cfgMu.Unlock()
+	}
+	cur, rerr := os.ReadFile(path) // #nosec G304 -- 固定配置文件路径
+	if rerr != nil || string(cur) != string(raw) {
+		return true
+	}
+	backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
+	configCorrupt.Store(true)
+	configCorruptBackup.Store("")
+	if renameErr := os.Rename(path, backup); renameErr != nil {
+		Logf("WARN", "Config file corrupted and backup failed: "+renameErr.Error())
+	} else {
+		configCorruptBackup.Store(backup)
+		resetConfigCache()
+		Logf("WARN", "Config file corrupted; backed up to "+backup+"; using defaults this time")
+	}
+	return false
+}
+
+func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 	cfg := defaultConfig()
 	path := cfgPath()
 	b, err := os.ReadFile(path) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
@@ -397,20 +433,15 @@ func readConfigFromDisk() Obj {
 					Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
 				}
 			}
-		} else {
-			// 损坏的 config.json 不能静默回退默认值：否则用户会以为设置丢了，
-			// 下一次保存还会把损坏内容直接覆盖。先留一份带时间戳的副本，并把
-			// 损坏状态显式暴露给 HTTP 层，恢复前拒绝首设流程。
-			backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
-			configCorrupt.Store(true)
-			configCorruptBackup.Store("")
-			if renameErr := os.Rename(path, backup); renameErr != nil {
-				Logf("WARN", "Config file corrupted and backup failed: "+renameErr.Error())
-			} else {
-				configCorruptBackup.Store(backup)
-				Logf("WARN", "Config file corrupted; backed up to "+backup+"; using defaults this time")
-			}
+			return cfg, false
 		}
+		// 损坏的 config.json 不能静默回退默认值：否则用户会以为设置丢了，
+		// 下一次保存还会把损坏内容直接覆盖。先留一份带时间戳的副本，并把
+		// 损坏状态显式暴露给 HTTP 层，恢复前拒绝首设流程。
+		if quarantineCorruptConfig(cfgLocked, path, b) {
+			return cfg, true
+		}
+		return cfg, false
 	} else if !os.IsNotExist(err) {
 		// 文件存在（或 stat 成功）但读不出来：权限/ACL/EIO 等。绝不能当成
 		// 首次启动——缓存默认配置、重建管理员或 SaveConfig 覆盖原文件都会
@@ -420,7 +451,7 @@ func readConfigFromDisk() Obj {
 	} else {
 		clearConfigReadFailed()
 	}
-	return cfg
+	return cfg, false
 }
 
 // configCorrupt 表示 config.json 解析失败、已被改名备份。此时内存里是默认

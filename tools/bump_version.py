@@ -78,7 +78,9 @@ def manifest_version(text: str) -> str:
     return m.group(1)
 
 
-def replace_once(text: str, pattern: str, repl: str, what: str) -> str:
+def replace_once(text: str, pattern: str, repl, what: str) -> str:
+    # repl 可以是字符串（支持 \g<1> 这类反向引用）或回调函数；含用户输入
+    # （如 --summary 里的反斜杠）时必须走回调，避免 re.subn 把 \ 当转义报错。
     new, n = re.subn(pattern, repl, text, count=1, flags=re.MULTILINE)
     if n != 1:
         raise BumpError(f"无法在 {what} 中定位要替换的内容（可能格式已变）")
@@ -94,7 +96,8 @@ def bump_manifest(text: str, version: str, summary: str) -> str:
     text = replace_once(text, r"^(version\s*=\s*)\S+\s*$", r"\g<1>" + version,
                         "fpk/manifest 的 version")
     # changelog 在应用商店里显示一行，保持与现有字段对齐；摘要里的换行已在校验阶段拒绝。
-    return replace_once(text, r"^changelog\s*=.*$", "changelog             = " + version + "：" + summary,
+    return replace_once(text, r"^changelog\s*=.*$",
+                        lambda _m: "changelog             = " + version + "：" + summary,
                         "fpk/manifest 的 changelog")
 
 

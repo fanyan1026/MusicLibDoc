@@ -146,7 +146,7 @@ func ensureMeta(text, title, artist string) string {
 		head = append(head, "[ti:"+title+"]")
 		var keep []string
 		for _, ln := range lines {
-			if strings.HasPrefix(strings.ToLower(strings.TrimLeft(ln, " \t")), "[ti:") {
+			if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); m != nil && strings.EqualFold(m[1], "ti") {
 				continue
 			}
 			keep = append(keep, ln)
@@ -157,7 +157,7 @@ func ensureMeta(text, title, artist string) string {
 		head = append(head, "[ar:"+artist+"]")
 		var keep []string
 		for _, ln := range lines {
-			if strings.HasPrefix(strings.ToLower(strings.TrimLeft(ln, " \t")), "[ar:") {
+			if m := MetaTagRe.FindStringSubmatch(strings.TrimSpace(ln)); m != nil && strings.EqualFold(m[1], "ar") {
 				continue
 			}
 			keep = append(keep, ln)

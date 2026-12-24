@@ -60,12 +60,30 @@ func (p *Prober) remember(key string, r ProbeInfo) {
 
 // Probe 返回音频规格；ffprobe 不可用时回退到内置解析。
 func (p *Prober) Probe(path string) ProbeInfo {
+	return p.ProbeIdentity(path, path)
+}
+
+// ProbeIdentity 以 identity（源文件）的状态做缓存键，实际探测 path。
+// path 可能是 playcache 派生的无损副本，其 mtime 会被刷新；用源文件做键
+// 才能保证同一份源音频的每个 Range/试听请求都命中同一份规格缓存。
+func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
 	if err != nil {
 		return ProbeInfo{}
 	}
+	keyPath, keyStat := identity, st
+	if identity != "" && identity != path {
+		if ist, ierr := os.Stat(identity); ierr == nil { // #nosec G703 -- identity 为已校验的源音频路径
+			keyStat = ist
+		} else {
+			// 源文件暂时 stat 不到时退回实际文件状态，至少保持当前请求可探测。
+			keyPath = path
+		}
+	} else {
+		keyPath = path
+	}
 	// 纳秒级 mtime：同一秒内被重新写入的音频不能命中旧规格缓存。
-	ks := fmt.Sprintf("%s|%d|%d", path, st.Size(), st.ModTime().UnixNano())
+	ks := fmt.Sprintf("%s|%s|%d|%d", keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
 	p.mu.Lock()
 	if v, ok := p.cache[ks]; ok {
 		p.mu.Unlock()

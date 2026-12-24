@@ -41,7 +41,7 @@ func TestPrepareBranches(t *testing.T) {
 			name: "ALAC 转码",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
+				Probe:          func(string, string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
 				NeedsTranscode: func(ProbeInfo) bool { return true },
 				Mp3From:        func(string, string) string { return "/cache/a.mp3" },
 			},
@@ -51,7 +51,7 @@ func TestPrepareBranches(t *testing.T) {
 			name: "转码失败",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
+				Probe:          func(string, string) ProbeInfo { return ProbeInfo{Codec: "alac"} },
 				NeedsTranscode: func(ProbeInfo) bool { return true },
 			},
 			want: Prepared{ErrorCode: "play_transcode_failed"},
@@ -60,7 +60,7 @@ func TestPrepareBranches(t *testing.T) {
 			name: "M4A faststart",
 			path: "/music/a.m4a",
 			deps: PrepareDeps{
-				Probe:          func(string) ProbeInfo { return ProbeInfo{Codec: "aac"} },
+				Probe:          func(string, string) ProbeInfo { return ProbeInfo{Codec: "aac"} },
 				NeedsTranscode: func(ProbeInfo) bool { return false },
 				M4A:            func(string) string { return "/cache/a.fast.m4a" },
 			},
@@ -78,11 +78,14 @@ func TestPrepareBranches(t *testing.T) {
 
 func TestPrepareBadCoverThenTranscodeKeepsSourceKey(t *testing.T) {
 	const src = "/music/a.flac"
-	var identity, transcodePath string
+	var probeID, probePath, identity, transcodePath string
 	got := Prepare(src, PrepareDeps{
 		BadPicture: func(string) bool { return true },
 		FlacFix:    func(string) string { return "/cache/a.nopic.flac" },
-		Probe:      func(string) ProbeInfo { return ProbeInfo{SampleRate: 384000} },
+		Probe: func(id, p string) ProbeInfo {
+			probeID, probePath = id, p
+			return ProbeInfo{SampleRate: 384000}
+		},
 		Mp3From: func(id, path string) string {
 			identity, transcodePath = id, path
 			return "/cache/a.mp3"
@@ -90,6 +93,9 @@ func TestPrepareBadCoverThenTranscodeKeepsSourceKey(t *testing.T) {
 	})
 	if got.Path != "/cache/a.mp3" || got.Ctype != "audio/mpeg" {
 		t.Fatalf("坏封面 + 超规格应转码：%+v", got)
+	}
+	if probeID != src || probePath != "/cache/a.nopic.flac" {
+		t.Fatalf("探测缓存键必须锚定源文件、实际探测去封面副本：id=%q path=%q", probeID, probePath)
 	}
 	if identity != src || transcodePath != "/cache/a.nopic.flac" {
 		t.Fatalf("缓存键必须锚定源文件、转码输入用去封面副本：id=%q path=%q", identity, transcodePath)

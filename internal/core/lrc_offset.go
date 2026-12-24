@@ -79,7 +79,9 @@ func EffectiveTimeRange(text string) (first, last float64, ok bool) {
 func OffsetRange(first, last, duration float64) (loMS, hiMS int, upperKnown bool) {
 	loMS = int(math.Round(-first * 1000))
 	if duration > 0 {
-		hiMS = int(math.Round((duration - last) * 1000))
+		// 与 OffsetFeasible 同一口径：上界包含时长估算容差，返回的可调区间
+		// 必须真的覆盖所有判为可行的偏移值。
+		hiMS = int(math.Round((duration - last + offsetSlackSec) * 1000))
 		return loMS, hiMS, true
 	}
 	return loMS, maxOffsetMS, false

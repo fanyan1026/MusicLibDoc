@@ -50,6 +50,33 @@ func TestPickRelocatedSimplified(t *testing.T) {
 	}
 }
 
+func TestPickRelocatedRejectsAmbiguousMatches(t *testing.T) {
+	// 两个不同歌手目录都有同名专辑目录：精确 basename 命中两条，不能选第一条。
+	dupExact := []string{
+		`/vol1/music/歌手A/精选/01 歌.flac`,
+		`/vol1/music/歌手B/精选/01 歌.flac`,
+	}
+	if got := pickRelocated(dupExact, `/vol1/music/旧目录/精选`); got != "" {
+		t.Fatalf("精确匹配多个候选应返回空，得到 %q", got)
+	}
+	// 无精确匹配，包含匹配命中两条同样不能猜。
+	dupLoose := []string{
+		`/vol1/music/歌手A/2001 - 精选集/01 歌.flac`,
+		`/vol1/music/歌手B/2002 - 精选集/01 歌.flac`,
+	}
+	if got := pickRelocated(dupLoose, `精选`); got != "" {
+		t.Fatalf("包含匹配多个候选应返回空，得到 %q", got)
+	}
+	// 精确唯一优先于包含匹配。
+	mixed := []string{
+		`/vol1/music/歌手A/精选/01 歌.flac`,
+		`/vol1/music/歌手B/2002 - 精选集/01 歌.flac`,
+	}
+	if got := pickRelocated(mixed, `精选`); got != mixed[0] {
+		t.Fatalf("精确唯一候选应优先，得到 %q", got)
+	}
+}
+
 func TestBuildAudioIndexCollectsPlayableFiles(t *testing.T) {
 	root := t.TempDir()
 	writeRelocateFile(t, filepath.Join(root, "专辑A", "龙.flac"), "fLaC")
@@ -119,7 +146,7 @@ func TestAudioIndexCacheUntilTTLOrDirChange(t *testing.T) {
 	writeRelocateFile(t, first, "fLaC")
 	r := NewRelocator()
 	dirs := []string{root}
-	key := strings.Join(dirs, "\x00")
+	key, _ := relocateKey(dirs)
 	r.ensure(dirs)
 	if !r.fresh(key) {
 		t.Fatal("建完索引后应判定为新鲜")
@@ -133,7 +160,9 @@ func TestAudioIndexCacheUntilTTLOrDirChange(t *testing.T) {
 		t.Fatalf("索引有效期内不该重新遍历：%q", got)
 	}
 	r.mu.Lock()
-	r.at = time.Now().Add(-relocateIndexTTL - time.Second)
+	e := r.indexes[key]
+	e.at = time.Now().Add(-relocateIndexTTL - time.Second)
+	r.indexes[key] = e
 	r.mu.Unlock()
 	if r.fresh(key) {
 		t.Fatal("超过 TTL 后不该新鲜")
@@ -141,12 +170,28 @@ func TestAudioIndexCacheUntilTTLOrDirChange(t *testing.T) {
 	if got := r.Relocate("b.flac", "", dirs); got != second {
 		t.Fatalf("重建后应定位新文件：%q", got)
 	}
+	// 不同目录集合各自缓存，不能把旧目录结果覆盖掉；切回旧目录应直接复用。
 	other := t.TempDir()
+	otherKey, _ := relocateKey([]string{other})
 	r.ensure([]string{other})
-	if r.fresh(key) {
-		t.Fatal("目录键变了旧索引不该新鲜")
-	}
-	if !r.fresh(strings.Join([]string{other}, "\x00")) {
+	if !r.fresh(otherKey) {
 		t.Fatal("新目录应有新索引")
+	}
+	if !r.fresh(key) {
+		t.Fatal("旧目录的索引不应被另一目录集合覆盖")
+	}
+	third := filepath.Join(root, "c.flac")
+	writeRelocateFile(t, third, "fLaC")
+	if got := r.Relocate("c.flac", "", dirs); got != "" {
+		t.Fatalf("切回旧目录应复用缓存而非重建：%q", got)
+	}
+	// 同一组目录换顺序/尾分隔符共享同一份缓存。
+	combinedKey, _ := relocateKey([]string{root, other})
+	r.ensure([]string{other, root + string(os.PathSeparator)})
+	if !r.fresh(combinedKey) {
+		t.Fatalf("顺序不同的同一目录集合应共享缓存：%q", combinedKey)
+	}
+	if got := r.Relocate("a.flac", "", []string{root + string(os.PathSeparator), other}); got != first {
+		t.Fatalf("换序后仍应命中缓存定位：%q", got)
 	}
 }

@@ -24,7 +24,10 @@ const (
 	auditMaxBytes = 4 << 20
 )
 
-var auditMu sync.Mutex
+var (
+	auditMu                sync.Mutex
+	auditRotateBackoffTill time.Time
+)
 
 func auditPath() string {
 	return filepath.Join(DataDir(), auditFileName)
@@ -61,11 +64,18 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 
 	auditMu.Lock()
 	defer auditMu.Unlock()
-
-	if info, err := os.Stat(auditPath()); err == nil && info.Size() > auditMaxBytes {
+	if info, err := os.Stat(auditPath()); err == nil && info.Size() > auditMaxBytes && !now.Before(auditRotateBackoffTill) {
 		// 只保留上一份，避免审计文件无限增长。旧文件仍可人工查看。
-		_ = os.Remove(auditPath() + ".1")
-		_ = os.Rename(auditPath(), auditPath()+".1")
+		// 轮转失败（例如旧文件被占用）时退避一段时间再试，否则每次追加都会
+		// 重复失败重命名，且日志里看不到原因。
+		oldPath := auditPath() + ".1"
+		_ = os.Remove(oldPath)
+		if rerr := os.Rename(auditPath(), oldPath); rerr != nil {
+			auditRotateBackoffTill = now.Add(5 * time.Minute)
+			Logf("WARN", "Failed to rotate the audit log; will retry later: "+rerr.Error())
+		} else {
+			auditRotateBackoffTill = time.Time{}
+		}
 	}
 	f, err := os.OpenFile(auditPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
@@ -142,6 +152,10 @@ func ListAudit(limit int) []AuditEntry {
 	if dataPath() == "" {
 		return []AuditEntry{}
 	}
+	// 与追加/轮转共用锁：轮转瞬间读取不会看到「旧文件已改名、新文件未建」
+	// 之间的空窗口。
+	auditMu.Lock()
+	defer auditMu.Unlock()
 	f, err := os.Open(auditPath())
 	if err != nil {
 		return []AuditEntry{}

@@ -57,6 +57,9 @@ func (s *Service) TopDirs() (names, roots []string) {
 				break
 			}
 		}
+		if len(names) >= topDirsLimit {
+			break
+		}
 	}
 	sort.Strings(names)
 	return names, used

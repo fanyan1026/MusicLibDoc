@@ -68,7 +68,7 @@ func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {
 	prepared := playback.Prepare(path, playback.PrepareDeps{
 		BadPicture:     playback.BadPicture,
 		FlacFix:        playCache.FlacFix,
-		Probe:          audioProber.Probe,
+		Probe:          audioProber.ProbeIdentity,
 		NeedsTranscode: playback.NeedsTranscode,
 		Mp3From:        playCache.Mp3From,
 		M4A:            playCache.M4AFaststart,

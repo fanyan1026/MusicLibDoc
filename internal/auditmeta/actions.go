@@ -74,6 +74,7 @@ var manualActions = map[string]Action{
 	"恢复损坏配置": {"恢复损坏配置", "config_restore_corrupt"},
 	"重试失败项":  {"重试失败项", "job_retry"},
 	"继续任务":   {"继续任务", "job_resume"},
+	"退出登录":   {"退出登录", "logout"},
 	"写操作":    {"写操作", "write_op"},
 }
 

@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import { apiUrl, post } from "../../api/client";
 import type { Config } from "../../api/types";
 import { Check, Field } from "../../components";
-import { t, t as __t } from "../../i18n";
+import { t as __t } from "../../i18n";
+import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { asText, type Draft, type SectionProps } from "./model";
 
@@ -27,9 +28,14 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
     setPassBusy(true);
     try {
       await post("/api/password", { password, current_password: currentPass });
-      useUi.getState().toastOk("密码已修改，请重新登录");
       setPassword("");
       setCurrentPass("");
+      // 非首次改密成功后后端会清空所有会话，当前页面已经失效；清理前端登录态并回登录页，
+      // 避免用户继续停留在无法保存的界面反复报未登录。
+      useAuth.setState({ role: "unknown", viewer: true, loaded: false });
+      useUi.getState().toastOk("密码已修改，请重新登录");
+      window.location.replace(apiUrl("/login.html"));
+      return;
     } catch (e) {
       useUi.getState().toastErr(`改密码失败：${(e as Error).message}`);
     } finally {
@@ -39,7 +45,7 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
   };
 
   const logout = async () => {
-    if (!window.confirm(t("退出登录？退出后需要重新输入账号密码。"))) return;
+    if (!window.confirm(__t("退出登录？退出后需要重新输入账号密码。"))) return;
     try {
       await post("/api/logout", {});
     } catch {

@@ -7,6 +7,7 @@ package library
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -18,13 +19,18 @@ import (
 
 const relocateIndexTTL = 5 * time.Minute
 
+type relocIndex struct {
+	byName map[string][]string
+	at     time.Time
+}
+
 // Relocator 是文件名自愈索引。零值不可用，使用 NewRelocator。
+// 每个归一后的目录集合各有一份缓存：进程里多个入口用不同顺序/不同目录集合
+// 调用时不会互相覆盖、反复全量遍历。
 type Relocator struct {
 	mu      sync.Mutex
 	buildMu sync.Mutex
-	byName  map[string][]string
-	dirKey  string
-	at      time.Time
+	indexes map[string]relocIndex
 }
 
 func NewRelocator() *Relocator {
@@ -37,8 +43,29 @@ var DefaultRelocator = NewRelocator()
 // Reset 清空索引，测试或目录配置切换后调用。
 func (r *Relocator) Reset() {
 	r.mu.Lock()
-	r.byName, r.dirKey, r.at = nil, "", time.Time{}
+	r.indexes = nil
 	r.mu.Unlock()
+}
+
+// relocateKey 归一目录集合：去空、filepath.Clean、去重、排序后拼键，返回
+// 归一后的目录列表。目录顺序不同或尾部分隔符不同不应触发重建。
+func relocateKey(dirs []string) (string, []string) {
+	clean := make([]string, 0, len(dirs))
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			continue
+		}
+		d = filepath.Clean(d)
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		clean = append(clean, d)
+	}
+	sort.Strings(clean)
+	return strings.Join(clean, "\x00"), clean
 }
 
 // Relocate 按文件名重新定位；多份同名时用 album_dir 消歧，无法确定返回空，
@@ -48,10 +75,11 @@ func (r *Relocator) Relocate(name, albumDir string, dirs []string) string {
 	if name == "" || len(dirs) == 0 {
 		return ""
 	}
-	r.ensure(dirs)
-	r.mu.Lock()
-	hits := append([]string(nil), r.byName[name]...)
-	r.mu.Unlock()
+	idx := r.ensure(dirs)
+	if len(idx) == 0 {
+		return ""
+	}
+	hits := idx[name]
 	if len(hits) == 0 {
 		return ""
 	}
@@ -61,26 +89,48 @@ func (r *Relocator) Relocate(name, albumDir string, dirs []string) string {
 	return pickRelocated(hits, albumDir)
 }
 
-func (r *Relocator) ensure(dirs []string) {
-	key := strings.Join(dirs, "\x00")
-	if r.fresh(key) {
-		return
+func (r *Relocator) ensure(dirs []string) map[string][]string {
+	key, clean := relocateKey(dirs)
+	if key == "" {
+		return nil
+	}
+	if idx, ok := r.lookup(key); ok {
+		return idx
 	}
 	r.buildMu.Lock()
 	defer r.buildMu.Unlock()
-	if r.fresh(key) {
-		return
+	if idx, ok := r.lookup(key); ok {
+		return idx
 	}
-	idx := r.buildIndex(dirs)
+	idx := r.buildIndex(clean)
 	r.mu.Lock()
-	r.byName, r.dirKey, r.at = idx, key, time.Now()
+	if r.indexes == nil {
+		r.indexes = map[string]relocIndex{}
+	}
+	now := time.Now()
+	for k, e := range r.indexes {
+		if now.Sub(e.at) > relocateIndexTTL {
+			delete(r.indexes, k)
+		}
+	}
+	r.indexes[key] = relocIndex{byName: idx, at: now}
 	r.mu.Unlock()
+	return idx
+}
+
+func (r *Relocator) lookup(key string) (map[string][]string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.indexes[key]
+	if !ok || e.byName == nil || time.Since(e.at) > relocateIndexTTL {
+		return nil, false
+	}
+	return e.byName, true
 }
 
 func (r *Relocator) fresh(key string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.byName != nil && r.dirKey == key && time.Since(r.at) <= relocateIndexTTL
+	_, ok := r.lookup(key)
+	return ok
 }
 
 // buildIndex 遍历音乐目录，按「小写繁简归一的文件名」收集音频路径。
@@ -120,21 +170,33 @@ func (r *Relocator) buildIndex(dirs []string) map[string][]string {
 }
 
 // pickRelocated 从多份同名候选中用 album_dir 选最可能是原曲的那份：
-// 先按父目录 basename 精确匹配，再按父目录路径包含匹配；都不匹配返回空。
+// 先按父目录 basename 精确匹配，再按父目录路径包含匹配；任何一层出现多个
+// 候选都视为无法确定并返回空，避免按索引顺序随便播错歌。
 func pickRelocated(hits []string, albumDir string) string {
 	want := strings.ToLower(core.ToSimplified(strings.TrimSpace(filepath.Base(albumDir))))
 	if want == "" {
 		return ""
 	}
+	var exact []string
 	for _, p := range hits {
 		if strings.ToLower(core.ToSimplified(filepath.Base(filepath.Dir(p)))) == want {
-			return p
+			exact = append(exact, p)
 		}
 	}
+	if len(exact) == 1 {
+		return exact[0]
+	}
+	if len(exact) > 1 {
+		return ""
+	}
+	var loose []string
 	for _, p := range hits {
 		if strings.Contains(strings.ToLower(core.ToSimplified(filepath.Dir(p))), want) {
-			return p
+			loose = append(loose, p)
 		}
+	}
+	if len(loose) == 1 {
+		return loose[0]
 	}
 	return ""
 }

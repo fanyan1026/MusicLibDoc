@@ -17,9 +17,9 @@ func TestRawTimeRangeUsesAllTags(t *testing.T) {
 }
 
 func TestOffsetRangeAndFeasible(t *testing.T) {
-	// 首句 1.0s、末句 175s、时长 180s：可调 -1000 ~ +5000ms
+	// 首句 1.0s、末句 175s、时长 180s：可调 -1000 ~ +5500ms（含 0.5s 容差）
 	lo, hi, known, ok := OffsetFeasible(1.0, 175.0, 180.0, -1000)
-	if !ok || !known || lo != -1000 || hi != 5000 {
+	if !ok || !known || lo != -1000 || hi != 5500 {
 		t.Fatalf("边界值应可行：lo=%d hi=%d known=%v ok=%v", lo, hi, known, ok)
 	}
 	if _, _, _, ok := OffsetFeasible(1.0, 175.0, 180.0, -1001); ok {

@@ -306,7 +306,8 @@ func MathRound(v float64, n int) float64 {
 	for i := 0; i < n; i++ {
 		pow *= 10
 	}
-	return float64(int(v*pow+0.5)) / pow
+	// 用 math.Round：int(v*pow+0.5) 对负数会向零取整，超大值还会溢出。
+	return math.Round(v*pow) / pow
 }
 
 // Truthy 把配置里的开关值归一成布尔：true、"true"/"1"/"on"、非零数字为真。

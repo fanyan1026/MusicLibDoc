@@ -109,7 +109,7 @@ func TestCheckOffset(t *testing.T) {
 		t.Fatalf("-1s 应可行：%+v", c)
 	}
 	c := CheckOffset(text, 10, -1001)
-	if c.Feasible || c.Reason != "infeasible" || c.MinMS != -1000 || c.MaxMS != 5000 {
+	if c.Feasible || c.Reason != "infeasible" || c.MinMS != -1000 || c.MaxMS != 5500 {
 		t.Fatalf("越界应回传区间：%+v", c)
 	}
 	if c := CheckOffset(text, 0, 500); c.UpperKnown {
@@ -117,7 +117,7 @@ func TestCheckOffset(t *testing.T) {
 	}
 	// 文件自带 [offset:500]：当前生效时间是 1.5~5.5，可调下界应是 -1500 而不是 -1000。
 	tagged := "[offset:500]\n[00:01.00]a\n[00:05.00]b"
-	if c := CheckOffset(tagged, 10, -1500); !c.Feasible || c.MinMS != -1500 || c.MaxMS != 4500 {
+	if c := CheckOffset(tagged, 10, -1500); !c.Feasible || c.MinMS != -1500 || c.MaxMS != 5000 {
 		t.Fatalf("带 offset 的可调范围应按生效时间计算：%+v", c)
 	}
 	if c := CheckOffset(tagged, 10, -1501); c.Feasible || c.Reason != "infeasible" {
@@ -128,7 +128,7 @@ func TestCheckOffset(t *testing.T) {
 func TestSummarizeOffsetRangeUsesEffectiveTime(t *testing.T) {
 	doc := Document{Text: "[offset:500]\n[00:01.00]a\n[00:05.00]b", Encoding: "utf-8"}
 	sum := Summarize(doc, 10)
-	if sum.OffsetRange.MinMS != -1500 || sum.OffsetRange.MaxMS != 4500 || !sum.OffsetRange.MaxKnown {
+	if sum.OffsetRange.MinMS != -1500 || sum.OffsetRange.MaxMS != 5000 || !sum.OffsetRange.MaxKnown {
 		t.Fatalf("摘要可调区间应按生效时间：%+v", sum.OffsetRange)
 	}
 }

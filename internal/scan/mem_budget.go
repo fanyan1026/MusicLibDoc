@@ -86,8 +86,8 @@ func (b *memBudget) Close() {
 
 // estimatedReadBytes 估算一次 InspectTrack 的读取峰值。整文件读取的格式按
 // 2 倍计（输入字节 + 解析/副本），流式读取的格式也按同一口径保守估计。
-func estimatedReadBytes(path string) int64 {
-	st, err := statScan(path)
+func estimatedReadBytes(path string, memo *statMemo) int64 {
+	st, err := statWithMemo(path, memo)
 	if err != nil || st == nil || st.Size() <= 0 {
 		return minScanJobBytes
 	}

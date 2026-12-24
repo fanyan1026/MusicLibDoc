@@ -208,6 +208,21 @@ func TestReadOnlyEndpointsNotBlocked(t *testing.T) {
 	}
 }
 
+func TestGuardedHandlerSecurityHeaders(t *testing.T) {
+	h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("正常 GET 应放行，实际 %d", rec.Code)
+	}
+	if got := rec.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Fatalf("缺少 X-Frame-Options: %q", got)
+	}
+	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'self'") {
+		t.Fatalf("缺少 CSP frame-ancestors: %q", got)
+	}
+}
+
 func TestRequireWriteRejectsViewerAndGet(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()

@@ -142,25 +142,40 @@ func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
 }
 
 // kuwoLRC 把 lrclist（秒 + 行文本）拼成标准 LRC：每行 [mm:ss.xx]。
-func kuwoLRC(list []struct {
+// 时间字段坏掉的行直接跳过，不能折成 0 秒把一批坏行堆在 [00:00.00]；
+// 没有任何有效行时返回空。第二个返回值是跳过的坏行数。
+func kuwoLRCBuild(list []struct {
 	Line string `json:"lineLyric"`
 	Time string `json:"time"`
-}) string {
+}) (string, int) {
 	var b strings.Builder
+	written, skipped := 0, 0
 	for _, l := range list {
 		sec, err := strconv.ParseFloat(strings.TrimSpace(l.Time), 64)
-		if err != nil {
-			sec = 0
+		if err != nil || math.IsNaN(sec) || math.IsInf(sec, 0) || sec < 0 || sec > maxTrackSeconds {
+			skipped++
+			continue
 		}
-		sec = saneSeconds(sec)
 		// 按「总百分秒」换算再拆分：以前用 %05.2f 直接格式化秒差，
 		// 59.996 会被四舍五入成 [00:60.00]，标准 LRC 不接受秒位 >= 60。
 		cs := int(math.Round(sec * 100))
 		m := cs / 6000
 		c := cs % 6000
 		b.WriteString(fmt.Sprintf("[%02d:%02d.%02d]%s\n", m, c/100, c%100, l.Line))
+		written++
 	}
-	return strings.TrimRight(b.String(), "\n")
+	if written == 0 {
+		return "", skipped
+	}
+	return strings.TrimRight(b.String(), "\n"), skipped
+}
+
+func kuwoLRC(list []struct {
+	Line string `json:"lineLyric"`
+	Time string `json:"time"`
+}) string {
+	lrc, _ := kuwoLRCBuild(list)
+	return lrc
 }
 
 func kuwoLyricEx(cfg Obj, songID string) (string, error) {
@@ -202,7 +217,11 @@ func kuwoLyricEx(cfg Obj, songID string) (string, error) {
 		// status 200 但无歌词行：平台确实没有可返回的歌词。
 		return "", nil
 	}
-	if lrc := kuwoLRC(res.Data.LrcList); lrc != "" {
+	lrc, skipped := kuwoLRCBuild(res.Data.LrcList)
+	if skipped > 0 {
+		diagDetail(cfg, LabelKuwo, fmt.Sprintf("歌词时间字段无效，已跳过 %d 行", skipped))
+	}
+	if lrc != "" {
 		return lrc, nil
 	}
 	diagDetail(cfg, LabelKuwo, "歌词行解析结果为空")

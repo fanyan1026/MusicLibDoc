@@ -1,6 +1,6 @@
 package scan
 
-// stat 复用的门禁：只在扫描期间生效，扫描之外必须直查。
+// stat 复用的门禁：缓存只属于单次扫描，并发扫描之间不能共享过期结果。
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestStatScanOnlyCachesDuringScan(t *testing.T) {
+func TestStatMemoOnlyCachesInsideItsScan(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "a.mp3")
 	write := func(n int) {
 		if err := os.WriteFile(p, bytes.Repeat([]byte("x"), n), 0o644); err != nil {
@@ -25,25 +25,26 @@ func TestStatScanOnlyCachesDuringScan(t *testing.T) {
 	if fi, err := statScan(p); err != nil || fi.Size() != 5 {
 		t.Fatalf("扫描之外应直查，读到大小 %d（err=%v）", fi.Size(), err)
 	}
-	// 扫描期间同一路径复用同一份结果。
-	beginStatMemo()
-	defer endStatMemo()
-	if fi, _ := statScan(p); fi.Size() != 5 {
+	// 本次扫描内同一路径复用同一份结果。
+	memo := newStatMemo(4096)
+	if fi, _ := statWithMemo(p, memo); fi.Size() != 5 {
 		t.Fatalf("扫描开始时应读到 5，得到 %d", fi.Size())
 	}
 	write(9)
-	if fi, _ := statScan(p); fi.Size() != 5 {
+	if fi, _ := statWithMemo(p, memo); fi.Size() != 5 {
 		t.Fatalf("扫描期间应复用结果，得到 %d", fi.Size())
 	}
-	// 结束后恢复直查，不能留下过期状态。
-	endStatMemo()
+	// 另一次扫描拿到的是新缓存，不能复用上一轮结果，扫描外也直查。
+	if fi, _ := statWithMemo(p, newStatMemo(4096)); fi.Size() != 9 {
+		t.Fatalf("新扫描应读到最新大小 9，得到 %d", fi.Size())
+	}
 	if fi, err := statScan(p); err != nil || fi.Size() != 9 {
 		t.Fatalf("扫描结束后应直查到 9，得到 %d（err=%v）", fi.Size(), err)
 	}
 }
 
-// 监控扫描与全量扫描可能并发：先结束的一方不能把另一方的缓存关掉。
-func TestStatScanStaysOnWhileAnotherScanRuns(t *testing.T) {
+// 监控扫描与全量扫描并发：A 先缓存旧状态，文件随后变化，B 必须看到新状态。
+func TestStatMemosIsolatedBetweenConcurrentScans(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "b.mp3")
 	write := func(n int) {
 		if err := os.WriteFile(p, bytes.Repeat([]byte("x"), n), 0o644); err != nil {
@@ -51,18 +52,16 @@ func TestStatScanStaysOnWhileAnotherScanRuns(t *testing.T) {
 		}
 	}
 	write(1)
-	beginStatMemo() // 扫描 A
-	beginStatMemo() // 扫描 B
-	if fi, _ := statScan(p); fi.Size() != 1 {
-		t.Fatalf("首次查询应为 1，得到 %d", fi.Size())
+	memoA := newStatMemo(4096)
+	if fi, _ := statWithMemo(p, memoA); fi.Size() != 1 {
+		t.Fatalf("扫描 A 首次查询应为 1，得到 %d", fi.Size())
 	}
 	write(7)
-	endStatMemo() // A 先结束，B 仍在跑
-	if fi, _ := statScan(p); fi.Size() != 1 {
-		t.Fatalf("还有扫描在跑时应继续复用缓存，得到 %d", fi.Size())
+	memoB := newStatMemo(4096)
+	if fi, _ := statWithMemo(p, memoB); fi.Size() != 7 {
+		t.Fatalf("扫描 B 应看到新大小 7，得到 %d（复用了其它扫描缓存）", fi.Size())
 	}
-	endStatMemo() // B 结束
-	if fi, err := statScan(p); err != nil || fi.Size() != 7 {
-		t.Fatalf("全部扫描结束后应直查到 7，得到 %d（err=%v）", fi.Size(), err)
+	if fi, _ := statWithMemo(p, memoA); fi.Size() != 1 {
+		t.Fatalf("扫描 A 在本轮内仍应稳定复用 1，得到 %d", fi.Size())
 	}
 }

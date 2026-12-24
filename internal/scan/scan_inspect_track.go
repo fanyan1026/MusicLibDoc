@@ -59,7 +59,7 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 // 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
 // 这份歌词有没有合入平台官方译文，nil 表示未知（手工放进来的歌词、外站歌词都属此列）。
 func InspectTrackWithHint(path, lrcPath string, cfg, hint Obj) Obj {
-	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint)
+	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
 }
 
 // audioReadErrorKey 是 InspectTrack 的内部状态，不写曲库。RecheckTrack 需要知道
@@ -87,6 +87,8 @@ type inspectCtx struct {
 	lrcPath string
 	cfg     Obj
 	covers  *embeddedCoverSession
+	// statMemo 是本次扫描独占的 stat 缓存；单曲复检等扫描外路径为 nil 时直查。
+	statMemo *statMemo
 
 	biMode    string
 	writeInst bool
@@ -137,13 +139,14 @@ type inspectCtx struct {
 	issues []Obj
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession, hint Obj) Obj {
+func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession, hint Obj, memo *statMemo) Obj {
 	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
 	c := &inspectCtx{
 		path:      path,
 		lrcPath:   lrcPath,
 		cfg:       cfg,
 		covers:    covers,
+		statMemo:  memo,
 		biMode:    core.NormalizeBiMode(core.Str(cfg["bi"])),
 		writeInst: writeInst,
 	}
@@ -295,7 +298,7 @@ func (c *inspectCtx) buildRecord() {
 		// 用户真的删掉了内嵌封面。全库扫描会在写库前清掉这个字段。
 		c.rec[audioReadErrorKey] = c.readErr.Error()
 	}
-	if st, err := statScan(c.path); err == nil {
+	if st, err := statWithMemo(c.path, c.statMemo); err == nil {
 		c.rec["mtime"] = st.ModTime().Unix()
 	}
 }

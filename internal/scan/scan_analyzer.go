@@ -21,15 +21,17 @@ type trackAnalyzer struct {
 	covers    *embeddedCoverSession
 	budget    *memBudget
 	markDirty func(string)
+	// statMemo 是本次扫描独占的 stat 缓存，随扫描上下文创建与丢弃。
+	statMemo *statMemo
 	// logf 是本次扫描注入的日志钩子；为 nil 时回退包级 Logf。
 	logf func(level, msg string)
 }
 
 func newTrackAnalyzer(cfg Obj, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
-	pair map[string]string, covers *embeddedCoverSession, budget *memBudget, markDirty func(string)) *trackAnalyzer {
+	pair map[string]string, covers *embeddedCoverSession, budget *memBudget, markDirty func(string), memo *statMemo) *trackAnalyzer {
 	return &trackAnalyzer{
 		cfg: cfg, full: full, prev: prev, legacy: legacy, pair: pair,
-		covers: covers, budget: budget, markDirty: markDirty,
+		covers: covers, budget: budget, markDirty: markDirty, statMemo: memo,
 	}
 }
 
@@ -46,11 +48,11 @@ func (a *trackAnalyzer) trackSigOf(j scanJob, old Obj) (string, []interface{}, [
 	lp := a.pair[j.path]
 	var lrcSig []interface{}
 	if a.full {
-		lrcSig = LrcSigArr(lp)
+		lrcSig = lrcSigArrWith(lp, a.statMemo)
 	} else {
-		lrcSig = LrcSigArrCached(lp, old)
+		lrcSig = lrcSigArrCachedWith(lp, old, a.statMemo)
 	}
-	return lp, lrcSig, TrackSig(j.path, lrcSig, a.cfg)
+	return lp, lrcSig, trackSigWith(j.path, lrcSig, a.cfg, a.statMemo)
 }
 
 // reuseOldTrack 判断这条旧记录能否原样沿用（增量模式下路径、规则版本与签名都没变）。
@@ -116,13 +118,13 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old Obj, aliasFrom stri
 	}
 	// 按文件大小申请全局内存预算：M4A / WAV / APE 仍可能整文件读入，
 	// 仅靠 4 个 worker 挡不住大文件并发峰值。
-	weight := a.budget.acquire(estimatedReadBytes(j.path))
+	weight := a.budget.acquire(estimatedReadBytes(j.path, a.statMemo))
 	if weight == 0 {
 		// 预算已关闭：扫描被取消了，排在后面的曲目不再读盘。
 		return nil, ""
 	}
 	defer a.budget.release(weight)
-	rec := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, lrcSig))
+	rec := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, lrcSig), a.statMemo)
 	if rec == nil {
 		return nil, ""
 	}

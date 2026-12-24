@@ -50,7 +50,8 @@ export const useTools = create<ToolsState>((set, getState) => ({
       set({ pending: data, pendingLoading: false });
     } catch (e) {
       if (seq !== pendingSeq) return;
-      set({ pending: null, pendingError: (e as Error).message, pendingLoading: false });
+      // 预览失败保留上一次成功结果，只显示错误；清空旧列表会让用户误以为待整理文件消失。
+      set({ pendingError: (e as Error).message, pendingLoading: false });
     }
   },
 

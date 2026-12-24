@@ -60,7 +60,17 @@ func (p *scanPool) Run(pending []string, onResult func(scanJob)) {
 	p.startGoroutines(jobsCh, results, pending)
 	for j := range results {
 		if onResult != nil {
-			onResult(j)
+			// 单条结果回调异常不能把扫描池/任务线程带崩，并要标记本次扫描
+			// 残缺，防止半份结果被当成完整扫描覆盖整库。
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						atomic.AddInt32(&p.panics, 1)
+						scanLogf(p.logf, "ERROR", "扫描结果回调异常："+fmt.Sprint(r))
+					}
+				}()
+				onResult(j)
+			}()
 		}
 	}
 }

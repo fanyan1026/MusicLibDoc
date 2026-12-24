@@ -25,6 +25,23 @@ var (
 	rescanLoopOnce sync.Once
 )
 
+func sortedUniqueDirs(dirs []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		d = filepath.Clean(d)
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // RequestRescan 登记「这些目录需要补一次增量扫描」。手动入库、撤销入库这类
 // 由接口自己移动文件的操作调用它：实时监控管不到远程挂载，也可能被用户关掉，
 // 只靠 inotify 会让曲库停在旧状态。常驻循环每 5 秒取走一次。

@@ -260,6 +260,46 @@ func TestWatchSessionFlushRetriesWhenBusy(t *testing.T) {
 	}
 }
 
+// 会话退出时槽位仍被占用：pending 必须交给外层循环带走，不能随会话销毁丢失。
+func TestWatchSessionExitCarriesPendingToNextSession(t *testing.T) {
+	root := t.TempDir()
+	runBodyEnv(t, root)
+	s := newWatchSessionForTest(t, root)
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		t.Skip("扫描槽位被其它用例占用")
+	}
+	t.Cleanup(func() { ScanJobBusy.Store(false) })
+	s.pending[filepath.Clean(root)] = true
+	s.flush() // 模拟 runWatchSessionWithManager 退出前的收尾
+	carry := s.pendingList()
+	if len(carry) != 1 || carry[0] != filepath.Clean(root) {
+		t.Fatalf("退出会话必须把未触发目录带出：%v", carry)
+	}
+}
+
+// 外层循环收到 carry 后，即使监听被关闭或槽位仍被占用，也要保留并在下一轮重试。
+func TestWatchSessionOnceCarriesPendingWhenSlotBusy(t *testing.T) {
+	root := t.TempDir()
+	runBodyEnv(t, root)
+	cfg := store.LoadConfig()
+	cfg["watch"] = map[string]any{"enabled": false}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !ScanJobBusy.CompareAndSwap(false, true) {
+		t.Skip("扫描槽位被其它用例占用")
+	}
+	t.Cleanup(func() { ScanJobBusy.Store(false) })
+	oldIdle := watchLoopIdle
+	watchLoopIdle = time.Millisecond
+	t.Cleanup(func() { watchLoopIdle = oldIdle })
+
+	carry := watchSessionOnce(Default, []string{root})
+	if len(carry) != 1 || carry[0] != filepath.Clean(root) {
+		t.Fatalf("槽位忙时应继续保留 carry 等待重试：%v", carry)
+	}
+}
+
 // watcher 报错：所有配置目录都安排一次兜底重扫（错误极少，不会变成周期全扫）。
 func TestWatchSessionRetryAndRequeue(t *testing.T) {
 	root := t.TempDir()
