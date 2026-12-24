@@ -124,6 +124,25 @@ func issueParams(items []jobIssueItem) []interface{} {
 	return out
 }
 
+// issueIDList 保存完整的失败曲目 ID 列表（去重、不截断）：明细可以只留前 1000 条，
+// 但「重试失败项」必须覆盖全部失败曲目，不能因为显示截断悄悄漏掉后面的。
+func issueIDList(items []jobIssueItem) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		id := strings.TrimSpace(it.ID)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
 // keepOldCoverOnFlushFailure 处理「复检封面读取/落盘失败」。不能简单删掉字段：
 // MergeTrackSave 会把「base 有、next 没有」当成任务主动删除，连曲库里原本有效的
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
@@ -235,11 +254,53 @@ func ApplyLyricReview(rec model.Track, pr *match.PickResult) model.Track {
 	return model.TrackFromObj(out)
 }
 
-// dbSnapshot 读取一份可安全遍历的曲库快照（扫描任务在 goroutine 里跑，不能直接读活库）。
+// dbSnapshot 读取一份可安全遍历的完整曲库快照（无损检测等需要 Albums/Stats/Extra
+// 全字段的任务使用；扫描任务改用下面的轻量快照，避免每次全库深拷贝）。
 func dbSnapshot() *model.Library {
 	var snap *model.Library
 	store.DbRead(func(lib *model.Library) {
 		snap = lib.Clone()
+	})
+	return snap
+}
+
+// scanSnapshotFromLibrary 生成扫描需要的只读写时复制快照：拷贝顶层索引 map/slice，
+// 不深拷贝每首曲目的 map/切片，也不复制扫描用不到的 Stats/Extra。
+// 前提是曲库写路径只替换顶层条目（store.Change.SetTrack/SetAlbum），不原地修改旧
+// Track/Album 的嵌套容器；扫描侧只读旧记录并在新 map 里构造结果，不回写旧对象。
+func scanSnapshotFromLibrary(lib *model.Library) *model.Library {
+	if lib == nil {
+		return &model.Library{}
+	}
+	snap := &model.Library{Updated: lib.Updated, Rev: lib.Rev}
+	if lib.Tracks != nil {
+		snap.Tracks = make(map[string]model.Track, len(lib.Tracks))
+		for id, t := range lib.Tracks {
+			snap.Tracks[id] = t
+		}
+	}
+	if lib.Albums != nil {
+		snap.Albums = make(map[string]model.Album, len(lib.Albums))
+		for id, a := range lib.Albums {
+			snap.Albums[id] = a
+		}
+	}
+	if lib.AlbumMeta != nil {
+		snap.AlbumMeta = make(map[string]model.Album, len(lib.AlbumMeta))
+		for id, a := range lib.AlbumMeta {
+			snap.AlbumMeta[id] = a
+		}
+	}
+	if len(lib.Orphans) > 0 {
+		snap.Orphans = append([]string(nil), lib.Orphans...)
+	}
+	return snap
+}
+
+func dbScanSnapshot() *model.Library {
+	var snap *model.Library
+	store.DbRead(func(lib *model.Library) {
+		snap = scanSnapshotFromLibrary(lib)
 	})
 	return snap
 }

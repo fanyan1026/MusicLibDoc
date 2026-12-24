@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -395,5 +396,53 @@ func TestResolveLiveItem(t *testing.T) {
 	bare := resolveLiveItem("a2", map[string]any{})
 	if bare.AlbumID != "a2" {
 		t.Fatalf("缺元数据时也应带 album_id：%#v", bare)
+	}
+}
+
+// 扫描阶段 ApplyManual 会按歌词正文指纹删除失效的已处理/非双语标记；
+// 合并阶段不能把扫描前未改动的旧 manual/perfect/verify/compare 覆盖回来，
+// 否则会出现 perfect=true、status=warn、仍有 issues 的矛盾状态。
+func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
+	dir := t.TempDir()
+	lrc := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]新歌词"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	issues := []any{map[string]any{"code": "bilingual_unmerged", "level": "warn", "detail": "待整理"}}
+	nextRec := map[string]any{
+		"id": "t1", "path": filepath.Join(dir, "song.flac"), "lrc_path": lrc,
+		"status": "warn", "issues": issues,
+	}
+	// 模拟扫描：旧 manual.perfect 的歌词指纹已经对不上，ApplyManual 会删掉标记。
+	fix.ApplyManual(nextRec, map[string]any{"perfect": true, "perfect_sig": "stale-sig"}, nil)
+	if nextRec["perfect"] == true {
+		t.Fatalf("前置条件失败：ApplyManual 应已使 perfect 失效：%#v", nextRec)
+	}
+	cur := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{
+			"id": "t1", "path": filepath.Join(dir, "song.flac"), "lrc_path": lrc,
+			"edited_at": 10, "perfect": true,
+			"manual": map[string]any{"perfect": true, "perfect_sig": "stale-sig"},
+			"verify": map[string]any{"status": "warn", "sig": "stale", "at": 10},
+		},
+	}}
+	next := map[string]any{"tracks": map[string]any{"t1": nextRec}}
+	mergeScanForTest(cur, next, 100, map[string]bool{lrc: true}, nil)
+
+	got, _ := next["tracks"].(map[string]any)["t1"].(map[string]any)
+	if got["perfect"] == true || model.TrackFromObj(got).Perfect {
+		t.Fatalf("合并后失效的 perfect 不应复活：%#v", got)
+	}
+	if m, ok := got["manual"].(map[string]any); ok && len(m) > 0 {
+		t.Fatalf("合并后失效的 manual 不应复活：%#v", m)
+	}
+	if core.Str(got["status"]) != "warn" {
+		t.Fatalf("状态应以扫描结果为准，实际 %#v", got["status"])
+	}
+	if issues, _ := got["issues"].([]any); len(issues) != 1 {
+		t.Fatalf("扫描发现的问题不能被旧已处理标记清掉：%#v", got["issues"])
+	}
+	if _, has := got["verify"]; has {
+		t.Fatalf("扫描前未改动的旧 verify 不应覆盖扫描结果：%#v", got)
 	}
 }

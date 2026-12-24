@@ -47,11 +47,11 @@ func (a *autoRun) scanStage() bool {
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
 	defer restorePrio()
-	res := scan.ScanLibraryDeferred(scanCfg, dbSnapshot(), a.full, func(i, total int, p scan.Progress) {
+	res := scan.ScanLibraryDeferred(scanCfg, dbScanSnapshot(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
 		}
-	}, j.Cancelled, j.Logf)
+	}, j.stopRequested, j.Logf)
 	defer res.ReleaseEmbeddedCovers()
 	// 取消或目录不可访问时结果残缺，绝不能写库，否则会用半份/空结果
 	// 覆盖整库，丢掉未扫描曲目与人工标记。
@@ -83,7 +83,7 @@ func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
 	j := a.j
 	a.source = append([]model.Track(nil), res.Tracks...)
 	next := append([]model.Track(nil), res.Tracks...)
-	prevSnap := dbSnapshot()
+	prevSnap := dbScanSnapshot()
 	prevTracks := prevSnap.TrackList()
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
@@ -191,7 +191,7 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		a.cancel()
 		return false
 	}
-	mergeFiles, prefetched := lrcPathExistsFromPaths(a.j.tracks().CurrentLrcPaths(db), db, j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(a.j.tracks().CurrentLrcPaths(db), db, j.stopRequested)
 	if !prefetched {
 		a.cancel()
 		return false

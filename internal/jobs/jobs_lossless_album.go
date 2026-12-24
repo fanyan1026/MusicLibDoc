@@ -33,6 +33,9 @@ func (b *albumHintBatch) flush() bool {
 	if len(b.pending) == 0 {
 		return true
 	}
+	if !b.j.scanSlotLeaseValid() {
+		return false
+	}
 	if err := saveTracks(b.j.tracks(), b.pending, b.base); err != nil {
 		b.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
 		b.failed = true
@@ -54,7 +57,7 @@ func applyAlbumConsistency(j *Job) (int, bool) {
 	b := &albumHintBatch{j: j, pending: make([]model.Track, 0, losslessSaveEvery),
 		base: make([]model.Track, 0, losslessSaveEvery)}
 	for _, t := range tracks {
-		if j.Cancelled() {
+		if j.stopRequested() {
 			break
 		}
 		info, ok := albumsHintCandidate(t, albums, levels[t.ID])

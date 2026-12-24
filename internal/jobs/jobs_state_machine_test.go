@@ -1,6 +1,9 @@
 package jobs
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestJobStateMachineNormalFlow(t *testing.T) {
 	j := &Job{Status: string(JobQueued)}
@@ -68,6 +71,109 @@ func TestScanSlotLeaseFencesStaleRelease(t *testing.T) {
 	if ScanJobBusy.Load() {
 		t.Fatal("当前 lease 应能释放自己的扫描槽位")
 	}
+}
+
+// 卡死任务标记 cancelling 后，宽限期内仍持有 lease；到期后必须自动回收槽位，
+// 否则原 goroutine 永久阻塞在 SMB/NFS IO 时扫描/整理/自动入库会一直 409。
+func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
+	oldBusy := ScanJobBusy.Load()
+	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+
+	j := &Job{ID: "stuck-scan", Status: string(JobRunning)}
+	j.HoldsScanSlot.Store(true)
+	j.claimScanSlotLease()
+	ScanJobBusy.Store(true)
+	if !j.scanSlotLeaseValid() {
+		t.Fatal("刚 claim 的 lease 应有效")
+	}
+	now := time.Now()
+	Default.markZombie(j, "卡死")
+	if j.GetStatus() != string(JobCancelling) || !j.Cancelled() {
+		t.Fatalf("卡死任务应标 cancelling 并取消：status=%s cancel=%v", j.GetStatus(), j.Cancelled())
+	}
+	if !j.scanSlotLeaseValid() {
+		t.Fatal("宽限期内 lease 仍应有效，允许原 worker 及时收尾")
+	}
+
+	// 模拟宽限期结束：租约清理应回收槽位并允许新持有者接管。
+	scanSlotLease.mu.Lock()
+	if scanSlotLease.expires.After(now.Add(scanSlotStuckGrace + time.Second)) {
+		scanSlotLease.mu.Unlock()
+		t.Fatal("markZombie 应把租约缩短到宽限期")
+	}
+	scanSlotLease.expires = now.Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	expireScanSlotLeases(time.Now())
+	if ScanJobBusy.Load() {
+		t.Fatal("租约到期后应回收 ScanJobBusy，让新任务能获得槽位")
+	}
+	if j.scanSlotLeaseValid() {
+		t.Fatal("租约被回收后旧任务 lease 必须失效")
+	}
+
+	nextToken, ok := ClaimScanSlot("next-scan")
+	if !ok || nextToken == 0 {
+		t.Fatal("回收后新持有者应能获取槽位")
+	}
+	if !ScanSlotLeaseValid("next-scan", nextToken) {
+		t.Fatal("新持有者 lease 应有效")
+	}
+	// 原 goroutine 迟到收尾：旧 token 不得清掉新任务的槽位。
+	j.ReleaseQueuedSlots()
+	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next-scan", nextToken) {
+		t.Fatal("旧任务迟到释放清掉了新持有者的槽位")
+	}
+	ReleaseScanSlot("next-scan", nextToken)
+	if ScanJobBusy.Load() {
+		t.Fatal("新持有者正常释放后槽位应空闲")
+	}
+}
+
+// 非任务路径（封面 GC）同样走带 TTL 的 lease：过期能回收，旧 token 不能
+// 续租或清掉后来者。
+func TestCoverGCLeaseLifecycle(t *testing.T) {
+	oldBusy := ScanJobBusy.Load()
+	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+
+	token, ok := ClaimScanSlot("cover-gc")
+	if !ok || token == 0 {
+		t.Fatal("空闲时应能获取封面 GC lease")
+	}
+	if _, ok := ClaimScanSlot("other"); ok {
+		t.Fatal("已有持有者时不能重复获取")
+	}
+	if !RenewScanSlot("cover-gc", token) {
+		t.Fatal("有效 token 应能续租")
+	}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	expireScanSlotLeases(time.Now())
+	if ScanJobBusy.Load() || ScanSlotLeaseValid("cover-gc", token) {
+		t.Fatal("过期 lease 应被回收并失效")
+	}
+	if RenewScanSlot("cover-gc", token) {
+		t.Fatal("回收后的旧 token 不能续租")
+	}
+	next, ok := ClaimScanSlot("next")
+	if !ok {
+		t.Fatal("回收后应能重新获取槽位")
+	}
+	ReleaseScanSlot("cover-gc", token)
+	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next", next) {
+		t.Fatal("旧持有者释放不应影响新持有者")
+	}
+	ReleaseScanSlot("next", next)
 }
 
 func TestLegacyJobReleaseDoesNotClearClaimedLease(t *testing.T) {

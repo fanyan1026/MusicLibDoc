@@ -214,7 +214,7 @@ func (r *scanRun) prepareDirs() bool {
 		r.j.SetStatus("error")
 		return false
 	}
-	r.snap = dbSnapshot()
+	r.snap = dbScanSnapshot()
 	r.prevTracks = r.snap.TrackList()
 	r.j.SetStage("扫描", "正在发现音频与歌词…")
 	if r.full {
@@ -229,7 +229,7 @@ func (r *scanRun) prepareDirs() bool {
 func (r *scanRun) scan() {
 	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
-	}, r.j.Cancelled, r.j.Logf)
+	}, r.j.stopRequested, r.j.Logf)
 }
 
 // progress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -257,8 +257,8 @@ func (r *scanRun) progress(i, total int, p scan.Progress) {
 
 // guardResult 处理取消与坏根：这两种结果都不能写库。
 func (r *scanRun) guardResult() bool {
-	if r.j.Cancelled() || r.res.Stopped {
-		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
+	if r.j.stopRequested() || r.res.Stopped {
+		r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
 		return false
 	}
@@ -449,16 +449,16 @@ func (r *scanRun) dropScanSnapshot() {
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
-	mergeFiles, prefetched := lrcPathExistsFromPaths(r.j.tracks().CurrentLrcPaths(r.db), r.db, r.j.Cancelled)
+	mergeFiles, prefetched := lrcPathExistsFromPaths(r.j.tracks().CurrentLrcPaths(r.db), r.db, r.j.stopRequested)
 	if !prefetched {
-		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
+		r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	// 预查可能耗时；在提交写库前再检查一次取消，避免用户刚点取消时
-	// 曲库仍被替换成扫描结果。
-	if r.j.Cancelled() {
-		r.j.LogC("warn", "扫描已取消，曲库未改动", "scan_cancelled")
+	// 预查可能耗时；在提交写库前再检查一次取消/lease，避免用户刚点取消或槽位
+	// 已被回收时曲库仍被旧 worker 替换成扫描结果。
+	if r.j.stopRequested() {
+		r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
 		return false
 	}
@@ -487,9 +487,9 @@ func (r *scanRun) commitDB() bool {
 	}
 	scan.LibraryCache.Reset()
 	scan.CoverClear()
-	if r.j.Cancelled() {
-		// 取消请求落在“最后一次取消检查”之后、写库完成之前：曲库实际上已经更新，
-		// 不能让收尾状态伪装成“扫描未改动”。summary/日志明确记 committed_after_cancel。
+	if r.j.stopRequested() {
+		// 取消请求/lease 失效落在“最后一次检查”之后、写库完成之前：曲库实际上
+		// 已经更新，不能让收尾状态伪装成“扫描未改动”。summary/日志明确记 committed_after_cancel。
 		r.committedAfterCancel = true
 		r.j.LogC("warn", "扫描已写入曲库，但取消请求在提交期间到达；曲库已更新", "scan_committed_after_cancel")
 	}

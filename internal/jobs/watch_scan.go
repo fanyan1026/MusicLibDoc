@@ -96,7 +96,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 // prepare 取快照并归一化变化目录；过滤掉已排除/不在配置内的目录，并去掉
 // 父子重复（父目录已覆盖子目录）。
 func (r *watchRun) prepare() bool {
-	r.snap = dbSnapshot()
+	r.snap = dbScanSnapshot()
 	r.prevTracks = r.snap.TrackList()
 	r.roots = normalizeWatchRoots(r.cfg, r.dirs)
 	if len(r.roots) == 0 {
@@ -115,14 +115,14 @@ func (r *watchRun) scan() {
 			r.j.SetTotal(total)
 		}
 		tickScanProgress(r.j, i, p)
-	}, r.j.Cancelled, r.j.Logf)
+	}, r.j.stopRequested, r.j.Logf)
 }
 
 // guardResult 只拦取消：单个目录暂时不可访问（挂载抖动）不是致命错误，
 // 记录后继续，跳过该目录、不整库替换，也不删除它的曲目。
 func (r *watchRun) guardResult() bool {
-	if r.j.Cancelled() || r.res.Stopped {
-		r.j.LogC("warn", "增量扫描已取消，曲库未改动", "watch_scan_cancelled")
+	if r.j.stopRequested() || r.res.Stopped {
+		r.j.LogC("warn", "增量扫描已取消或扫描槽位租约已失效，曲库未改动", "watch_scan_cancelled")
 		r.j.SetStatus("cancelled")
 		return false
 	}
@@ -229,6 +229,11 @@ func (r *watchRun) removalIDs() []string {
 // commitDB 写库：曲目与孤立歌词必须在同一次写库中更新，否则新增/删除/配对
 // LRC 后页面会长期保留上次全库扫描时的 orphan 状态。
 func (r *watchRun) commitDB() bool {
+	if r.j.stopRequested() {
+		r.j.LogC("warn", "增量扫描已取消或扫描槽位租约已失效，曲库未改动", "watch_scan_cancelled")
+		r.j.SetStatus("cancelled")
+		return false
+	}
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
 	if err := store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {

@@ -280,9 +280,11 @@ func IsWriteTempName(name string) bool {
 	}
 	return strings.Contains(name, ".mldtmp") || strings.Contains(name, ".mldbak") ||
 		strings.Contains(name, ".mldpart") ||
-		// 媒体标签/音频流式改写的 staging 临时文件也落在音乐目录里，崩溃后
-		// 同样属于半成品，扫描清理和待整理收集必须识别并清掉。
-		strings.HasPrefix(name, ".ldtag-") || strings.HasPrefix(name, ".ldtmp-")
+		// 媒体标签/音频流式改写的 staging 临时文件，以及整理发布/跨盘移动的
+		// 临时文件也落在音乐目录里，崩溃后同样属于半成品，扫描清理和待整理
+		// 收集必须识别并清掉。
+		strings.HasPrefix(name, ".ldtag-") || strings.HasPrefix(name, ".ldtmp-") ||
+		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-")
 }
 
 // sweepStaleTxInDir 只清理一个目录里的超龄留底文件，不递归。

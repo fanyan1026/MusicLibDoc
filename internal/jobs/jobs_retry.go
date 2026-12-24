@@ -22,20 +22,34 @@ func failedIDs(sum model.NoteParams) (tracks []string, albums []string) {
 		seen[id] = true
 		*dst = append(*dst, id)
 	}
-	switch rows := sum["failed"].(type) {
+	// failedIDs 从任务摘要提取失败曲目/专辑 ID。新任务带不截断的 failed_ids；
+	// 旧任务没有该字段时回退到 failed 明细（最多 1000 条，兼容历史摘要）。
+	switch ids := sum["failed_ids"].(type) {
+	case []string:
+		for _, id := range ids {
+			add(&tracks, seenT, id)
+		}
 	case []interface{}:
-		for _, row := range rows {
-			if m, ok := noteRow(row); ok {
+		for _, id := range ids {
+			add(&tracks, seenT, core.Str(id))
+		}
+	}
+	if len(tracks) == 0 {
+		switch rows := sum["failed"].(type) {
+		case []interface{}:
+			for _, row := range rows {
+				if m, ok := noteRow(row); ok {
+					add(&tracks, seenT, core.Str(m["id"]))
+				}
+			}
+		case []map[string]any:
+			for _, m := range rows {
 				add(&tracks, seenT, core.Str(m["id"]))
 			}
-		}
-	case []map[string]any:
-		for _, m := range rows {
-			add(&tracks, seenT, core.Str(m["id"]))
-		}
-	case []model.NoteParams:
-		for _, m := range rows {
-			add(&tracks, seenT, core.Str(m["id"]))
+		case []model.NoteParams:
+			for _, m := range rows {
+				add(&tracks, seenT, core.Str(m["id"]))
+			}
 		}
 	}
 	switch detail := sum["failed_detail"].(type) {

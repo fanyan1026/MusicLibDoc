@@ -152,6 +152,9 @@ type autoIngestRun struct {
 	processed, integrityChecks         int
 	firstFail                          string
 	leaseToken                         uint64
+	// leaseEnforced 仅在 prepare 真正申请到扫描槽位后启用；直接构造夹具的单测
+	// 不走 prepare，不能因为 token 为 0 就判成租约失效。
+	leaseEnforced bool
 	// 本轮落位过的目录：结束后登记补扫，否则监控关闭 / 远程挂载时
 	// 「已入库 N 首」只是账本状态，曲库里一首都不会出现。
 	rescanDirs map[string]bool
@@ -206,11 +209,14 @@ func (r *autoIngestRun) prepare() bool {
 		return false
 	}
 	r.org = org
-	// 与扫描/手动整理共用槽位：正在扫描时这一轮直接跳过，下一分钟再试。
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	// 与扫描/手动整理共用槽位；统一走带 TTL 的 lease，卡死时清理器可以回收，
+	// 本轮 worker 通过 lease 校验发现失效后不再继续搬文件。
+	token, ok := ClaimScanSlot("auto-ingest")
+	if !ok {
 		return false
 	}
-	r.leaseToken = claimScanSlotLeaseOwner("auto-ingest")
+	r.leaseToken = token
+	r.leaseEnforced = true
 	r.delay = organize.ConfigFrom(r.cfg).AutoIngestDelay
 	r.deleteSource = true
 	if v, ok := org["delete_source"].(bool); ok {
@@ -241,8 +247,22 @@ func (r *autoIngestRun) releaseScanSlot() {
 	}
 	token := r.leaseToken
 	r.leaseToken = 0
-	if releaseScanSlotLeaseOwner("auto-ingest", token) {
-		ScanJobBusy.Store(false)
+	r.leaseEnforced = false
+	ReleaseScanSlot("auto-ingest", token)
+}
+
+// leaseValid 确认本轮仍持有扫描槽位租约；被回收后旧 worker 必须停止落位/写账本。
+func (r *autoIngestRun) leaseValid() bool {
+	if !r.leaseEnforced {
+		return true
+	}
+	return r.leaseToken != 0 && ScanSlotLeaseValid("auto-ingest", r.leaseToken)
+}
+
+// renewScanSlotLease 每处理一项前续租；阻塞在 IO 里没有续租，TTL 到期后可被回收。
+func (r *autoIngestRun) renewScanSlotLease() {
+	if r.leaseToken != 0 {
+		RenewScanSlot("auto-ingest", r.leaseToken)
 	}
 }
 
@@ -290,6 +310,11 @@ func (r *autoIngestRun) collectLoop() {
 		if r.processed >= autoIngestBatch {
 			return
 		}
+		if !r.leaseValid() {
+			store.Logf("WARN", "Auto import: scan slot lease expired; stopped before moving more files")
+			return
+		}
+		r.renewScanSlotLease()
 		if !r.accept(it) {
 			continue
 		}
@@ -297,7 +322,7 @@ func (r *autoIngestRun) collectLoop() {
 		if stop {
 			return
 		}
-		if !ok {
+		if !ok || !r.leaseValid() {
 			continue
 		}
 		r.processed++
@@ -364,6 +389,9 @@ func (r *autoIngestRun) integrityGate(it organize.Item) (bool, bool) {
 
 // placeOne 落位一首并记账；统计按落位结果分三类。
 func (r *autoIngestRun) placeOne(it organize.Item) {
+	if !r.leaseValid() {
+		return
+	}
 	st, statErr := os.Stat(it.Src)
 	if statErr != nil {
 		r.recordFail(it.Src, ingestStatErrorSig, fileBase(it.Src)+"："+statErr.Error(), true)

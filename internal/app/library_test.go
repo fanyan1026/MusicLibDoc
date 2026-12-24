@@ -4,8 +4,10 @@ package app
 // 曲库缓存用 store.LibraryBuilder 注入固定数据，不联网、不碰真实曲库。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -198,5 +200,46 @@ func TestTracksViewerProjection(t *testing.T) {
 	cur := appTrackObj("t-view")
 	if cur == nil || core.Str(cur["path"]) != audio || core.Str(cur["lrc_path"]) != lrc {
 		t.Fatalf("脱敏改写了库里的记录：%v", cur)
+	}
+}
+
+// 单专辑读取也走单条访客投影：展示字段与管理员一致，但目录/文件路径必须剥离，
+// 并且不能改写缓存里的原专辑对象。
+func TestAlbumViewerMatchesAdminWithoutPaths(t *testing.T) {
+	withLibrary(t, fixtureLibrary())
+	s := New()
+	admin, ok := s.Album("a1", false)
+	if !ok {
+		t.Fatal("管理员应能读到专辑")
+	}
+	viewer, ok := s.Album("a1", true)
+	if !ok {
+		t.Fatal("访客应能读到同一张专辑")
+	}
+	if viewer.ID != admin.ID || viewer.Name != admin.Name || viewer.DirName != admin.DirName {
+		t.Fatalf("访客与管理员展示字段应一致：viewer=%+v admin=%+v", viewer, admin)
+	}
+	if viewer.Dir != "" || viewer.Path != "" {
+		t.Fatalf("访客单专辑不应带目录/路径：%+v", viewer)
+	}
+	if len(viewer.Tracks) != len(admin.Tracks) {
+		t.Fatalf("曲目数不一致：viewer=%d admin=%d", len(viewer.Tracks), len(admin.Tracks))
+	}
+	for _, tr := range viewer.Tracks {
+		if tr.Path != "" || tr.LrcPath != "" || tr.AlbumDir != "" || tr.CoverEmbeddedPath != "" {
+			t.Fatalf("访客单专辑曲目不应带敏感路径：%+v", tr)
+		}
+		raw, err := json.Marshal(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "/vol1/music") {
+			t.Fatalf("访客曲目 JSON 泄露了曲库路径：%s", raw)
+		}
+	}
+	// 管理员仍应读到原始路径，说明访客投影没有污染全局缓存。
+	again, _ := s.Album("a1", false)
+	if again == nil || again.Dir == "" || len(again.Tracks) == 0 || again.Tracks[0].Path == "" {
+		t.Fatalf("访客投影改写了缓存里的专辑：%+v", again)
 	}
 }

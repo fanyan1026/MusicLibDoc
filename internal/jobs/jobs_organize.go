@@ -215,8 +215,8 @@ func (r *organizeRun) runItems(led *intake.Ledger) {
 	r.details = make([]organizeDetail, 0, 200)
 	r.ledgerRef = led
 	for i, it := range r.items {
-		if r.j.Cancelled() {
-			r.j.LogC("warn", "整理已取消，剩余文件未处理", "organize_cancelled")
+		if r.j.stopRequested() {
+			r.j.LogC("warn", "整理已取消或扫描槽位租约已失效，剩余文件未处理", "organize_cancelled")
 			r.cancelled = true
 			break
 		}
@@ -237,6 +237,9 @@ func organizeOverwrite(it organize.Item) bool {
 
 // runOne 落位一首：执行；成功项先攒批，失败/跳过项立即收口。
 func (r *organizeRun) runOne(it organize.Item) {
+	if !r.j.scanSlotLeaseValid() {
+		return
+	}
 	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
 	srcSize := int64(0)
 	if st, err := os.Stat(it.Src); err == nil {

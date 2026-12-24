@@ -233,16 +233,30 @@ var (
 
 // artistSuffixReCache 缓存「去掉曲名结尾歌手名」的正则。原先在循环体内
 // regexp.MustCompile，逐曲逐歌手重复编译；按歌手名做包级缓存后行为不变。
-var artistSuffixReCache sync.Map // map[string]*regexp.Regexp
+// 上限 4096 条：极端库/导入噪声里的歌手字符串不会让正则缓存无限膨胀。
+const artistSuffixReCacheMax = 4096
+
+var artistSuffixReCache = struct {
+	sync.Mutex
+	items map[string]*regexp.Regexp
+}{items: map[string]*regexp.Regexp{}}
 
 func artistSuffixRe(form string) *regexp.Regexp {
-	if v, ok := artistSuffixReCache.Load(form); ok {
-		return v.(*regexp.Regexp)
+	artistSuffixReCache.Lock()
+	if re, ok := artistSuffixReCache.items[form]; ok {
+		artistSuffixReCache.Unlock()
+		return re
 	}
+	artistSuffixReCache.Unlock()
 	// 全角连字符、破折号、间隔号也要认：`歌名－周杰伦` / `歌名·周杰伦`
 	// 以前剥不掉，整串会被当成标题参与打分。
 	re := regexp.MustCompile(`(?i)\s*[-\s－–—·・]+\s*` + regexp.QuoteMeta(form) + `$`)
-	artistSuffixReCache.Store(form, re)
+	artistSuffixReCache.Lock()
+	if len(artistSuffixReCache.items) >= artistSuffixReCacheMax {
+		clear(artistSuffixReCache.items)
+	}
+	artistSuffixReCache.items[form] = re
+	artistSuffixReCache.Unlock()
 	return re
 }
 

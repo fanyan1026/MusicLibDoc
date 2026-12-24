@@ -3,21 +3,27 @@ package httpapi
 // 本文件承接静态资源与首页：newStaticRoot(assets, sub) 构造静态文件和首页 handler。
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // staticETagCache 缓存静态资源内容哈希：静态文件内容在进程内不变，
-// ETag 只算一次；键是 embed.FS 内的相对路径。
-var staticETagCache sync.Map
+// ETag 只算一次；键含静态根身份与 embed.FS 内的相对路径，容量有上限。
+const staticETagCacheMax = 512
+
+var staticETagCache = newStaticETagLRU(staticETagCacheMax)
+
+var staticRootSeq atomic.Uint64
 
 func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
+	rootID := fmt.Sprintf("root-%d", staticRootSeq.Add(1))
 	fileServer := http.FileServer(http.FS(sub))
 	// 新版前端是 Vite 单入口 SPA：主界面与登录页共用 web/dist/index.html，
 	// 脚本、样式和 i18n 词典全部打进 web/dist/assets/*，这里单独挂一份 dist 资源根。
@@ -52,7 +58,7 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 			if _, err := fs.Stat(distAssets, rel); err == nil {
 				// 打包资产也走内容 ETag：embed.FS 没有修改时间，FileServer 自己
 				// 不会产生 Last-Modified/ETag，升级后浏览器只能每次整包重传。
-				if tag, ok := staticETag(distAssets, rel, &staticETagCache); ok {
+				if tag, ok := staticETag(distAssets, rootID+"-dist", rel, staticETagCache); ok {
 					w.Header().Set("ETag", tag)
 					if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
 						w.WriteHeader(http.StatusNotModified)
@@ -63,7 +69,7 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 				return
 			}
 		}
-		if serveStaticWithETag(w, r, sub) {
+		if serveStaticWithETagRoot(w, r, sub, rootID) {
 			return
 		}
 		fileServer.ServeHTTP(w, r)
@@ -150,10 +156,10 @@ func serveRetiredEntry(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// serveStaticWithETag 给静态资源补 304：原生 ES module 入口把前端拆成上百个
+// serveStaticWithETagRoot 给静态资源补 304：原生 ES module 入口把前端拆成上百个
 // 分段，静态资源又是 no-cache；embed.FS 没有修改时间、FileServer 也不产生
 // ETag，每次打开页面都会把这些文件整包重传一遍。内容没变就回 304。
-func serveStaticWithETag(w http.ResponseWriter, r *http.Request, sub fs.FS) bool {
+func serveStaticWithETagRoot(w http.ResponseWriter, r *http.Request, sub fs.FS, rootID string) bool {
 	if !cacheableStatic(r.URL.Path) {
 		return false
 	}
@@ -161,7 +167,7 @@ func serveStaticWithETag(w http.ResponseWriter, r *http.Request, sub fs.FS) bool
 	if !ok {
 		return false
 	}
-	tag, ok := staticETag(sub, rel, &staticETagCache)
+	tag, ok := staticETag(sub, rootID, rel, staticETagCache)
 	if !ok {
 		return false
 	}

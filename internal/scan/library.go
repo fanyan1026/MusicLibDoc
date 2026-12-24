@@ -15,7 +15,31 @@ import (
 // titleViewCache 缓存「按需读音频真实 TITLE」的结果（命中与空结果都缓存），
 // 键是 path + mtime。老库里 title 被写成歌手名时，每次重建视图都会命中这段
 // 纠错逻辑；以前每命中一首就整文件读一次音频，几千首能把首屏从毫秒拖到几十秒。
-var titleViewCache sync.Map
+// 缓存有固定上限：文件频繁改动时旧 path+mtime 键不会无限堆积，满后整批清空重来。
+const titleViewCacheMax = 4096
+
+var titleViewCache = &titleViewMemo{items: map[string]string{}}
+
+type titleViewMemo struct {
+	mu    sync.Mutex
+	items map[string]string
+}
+
+func (c *titleViewMemo) get(key string) (string, bool) {
+	c.mu.Lock()
+	v, ok := c.items[key]
+	c.mu.Unlock()
+	return v, ok
+}
+
+func (c *titleViewMemo) put(key, val string) {
+	c.mu.Lock()
+	if _, ok := c.items[key]; !ok && len(c.items) >= titleViewCacheMax {
+		clear(c.items)
+	}
+	c.items[key] = val
+	c.mu.Unlock()
+}
 
 var readAudioTitleForView = func(path string) string {
 	if path == "" {
@@ -27,14 +51,14 @@ var readAudioTitleForView = func(path string) string {
 	} else {
 		return ""
 	}
-	if v, ok := titleViewCache.Load(key); ok {
-		return v.(string)
+	if v, ok := titleViewCache.get(key); ok {
+		return v
 	}
 	title := ""
 	if info, err := media.ReadAudio(path); err == nil && info != nil {
 		title = core.Str(info.Title)
 	}
-	titleViewCache.Store(key, title)
+	titleViewCache.put(key, title)
 	return title
 }
 

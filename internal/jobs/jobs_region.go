@@ -103,7 +103,7 @@ func (r *regionRun) execute() {
 	r.j.SetTotal(len(r.keys))
 	r.j.SetStage("查询", "逐个查 MusicBrainz（公共接口限速，约每秒一个）…")
 	for i, key := range r.keys {
-		if r.j.Cancelled() {
+		if r.j.stopRequested() {
 			break
 		}
 		r.lookupOne(i, key)

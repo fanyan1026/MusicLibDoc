@@ -2,9 +2,11 @@ package jobs
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestAutoRequestRawRoundTrip(t *testing.T) {
@@ -55,6 +57,30 @@ func TestFailedIDsFromSummary(t *testing.T) {
 	}
 	if len(albums) != 2 {
 		t.Fatalf("失败专辑=%v", albums)
+	}
+}
+
+// 超过 1000 条失败时，明细仍按上限截断以控制任务快照体积，但失败 ID 清单必须完整，
+// 重试失败项要能拿到第 1001 条及之后的曲目，不能悄悄漏重试。
+func TestFailedIDsKeepAllBeyondSummaryCap(t *testing.T) {
+	const total = maxIssueSummaryItems + 1
+	items := make([]jobIssueItem, total)
+	for i := range items {
+		items[i] = jobIssueItem{ID: fmt.Sprintf("t-%04d", i), Reason: "失败", ReasonCode: "test_failed"}
+	}
+	// 重复 ID 只保留一次，避免同一曲目因多个动作被重复提交。
+	items[total-1].ID = items[0].ID
+	summary := model.NoteParams{"failed": issueParams(items), "failed_ids": issueIDList(items), "failed_total": total}
+	if got := len(summary["failed"].([]interface{})); got != maxIssueSummaryItems {
+		t.Fatalf("失败明细应截断到 %d 条，实际 %d", maxIssueSummaryItems, got)
+	}
+	tracks, _ := failedIDs(summary)
+	if len(tracks) != total-1 {
+		t.Fatalf("重试应拿到全部去重后的 %d 个失败 ID，实际 %d（首尾 %q/%q）",
+			total-1, len(tracks), tracks[0], tracks[len(tracks)-1])
+	}
+	if tracks[total-2] != fmt.Sprintf("t-%04d", total-2) {
+		t.Fatalf("第 %d 条失败曲目丢失：%q", total-1, tracks[total-2])
 	}
 }
 

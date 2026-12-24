@@ -67,12 +67,12 @@ func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
 					"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 			},
-			func() bool { return j.Cancelled() },
+			func() bool { return j.stopRequested() },
 			func(albumID string, meta map[string]any) {
 				j.AddLiveItem(resolveLiveItem(albumID, meta))
 			})
 		j.Tick(len(ids), "")
-		if j.Cancelled() {
+		if j.stopRequested() {
 			j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
 			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
 			j.SetStatus("cancelled")
@@ -133,7 +133,7 @@ func (m *Manager) StartArtistAliases() *Job {
 		defer doneCfg()
 		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
 		res := match.SuggestOnlineArtistAliasesWithCfg(cfg, j.Context())
-		if j.Cancelled() {
+		if j.stopRequested() {
 			j.SetStatus("cancelled")
 			return
 		}
@@ -226,7 +226,7 @@ func (r *verifyRun) run() {
 	// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
 	defer r.flushPending()
 	for i, id := range r.targets {
-		if r.j.Cancelled() {
+		if r.j.stopRequested() {
 			r.flushPending()
 			r.summarize(true)
 			if r.saveFailed > 0 {

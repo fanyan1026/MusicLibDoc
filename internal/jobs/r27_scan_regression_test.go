@@ -197,3 +197,73 @@ func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 		t.Fatalf("perfect 曲目重扫后状态应为 ok，实际 %q", got.Status)
 	}
 }
+
+// 真实全量扫描回归：歌词内容变化后，扫描按新指纹判定旧「已处理」标记失效；
+// 合并阶段不能把扫描快照里的旧 manual/perfect 又覆盖回来，否则会出现
+// perfect=true、status=warn、issues 非空的矛盾记录。
+func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
+	root := t.TempDir()
+	runBodyEnv(t, root)
+	scan.ManualOf = fix.ManualOf
+	scan.ApplyManual = fix.ApplyManual
+
+	audio := filepath.Join(root, "album", "song.flac")
+	lrc := strings.TrimSuffix(audio, ".flac") + ".lrc"
+	writeTestFile(t, audio, "not-audio")
+	writeTestFile(t, lrc, "[00:00.00]旧歌词\n[00:01.00]第二句\n")
+
+	first := Default.StartScan(true, "", "")
+	if status := waitJobEnd(t, first); status != "done" {
+		t.Fatalf("首次扫描应完成，实际 %q（summary=%v logs=%v）", status, first.Summary, first.Logs)
+	}
+	freeScanSlot(t)
+	id := scan.TrackID(audio)
+	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
+		tr, ok := tracks[id]
+		if !ok {
+			return
+		}
+		rec := tr.Obj()
+		if core.Str(rec["lrc_path"]) == "" {
+			rec["lrc_path"] = lrc
+			rec["lrc_name"] = filepath.Base(lrc)
+		}
+		rec["manual"] = map[string]any{
+			"perfect":     true,
+			"perfect_sig": fix.FileSig(lrc),
+			"perfect_at":  10,
+		}
+		rec["perfect"] = true
+		rec["edited_at"] = int64(10)
+		rec["status"] = "ok"
+		rec["issues"] = []any{}
+		ch.SetTrack(id, model.TrackFromObj(rec))
+	}); err != nil {
+		t.Fatalf("准备旧 perfect 记录失败：%v", err)
+	}
+	if fix.FileSig(lrc) == "" {
+		t.Fatalf("测试歌词文件指纹为空：%s", lrc)
+	}
+
+	// 改写歌词内容：指纹变化，扫描阶段 ApplyManual 会清掉失效的 perfect/manual。
+	writeTestFile(t, lrc, "没有时间轴的歌词")
+
+	second := Default.StartScan(true, "", "")
+	if status := waitJobEnd(t, second); status != "done" {
+		t.Fatalf("全量重扫应完成，实际 %q（summary=%v logs=%v）", status, second.Summary, second.Logs)
+	}
+	freeScanSlot(t)
+
+	got, ok := library.Tracks.GetTrack(id)
+	if !ok {
+		t.Fatalf("重扫后曲目丢失：%s", id)
+	}
+	if got.Perfect || core.Truthy(got.Obj()["perfect"]) {
+		t.Fatalf("歌词变更后失效的 perfect 不应被合并复活：%#v", got.Obj())
+	}
+	if m, ok := got.Obj()["manual"].(map[string]any); ok {
+		if core.Truthy(m["perfect"]) {
+			t.Fatalf("失效的 manual.perfect 不应被合并复活：%#v", m)
+		}
+	}
+}

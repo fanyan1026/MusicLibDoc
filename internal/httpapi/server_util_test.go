@@ -121,6 +121,30 @@ func TestWriteErrCAddsInternalDetailCodeWithoutMutatingInput(t *testing.T) {
 	}
 }
 
+// JSON 正文缓存保留多条并按 LRU 淘汰：/api/library 与 /api/tracks 交替请求时
+// 不能互相踢掉对方；容量固定，不能随历史 revision 无限增长。
+func TestJSONBodyCacheLRUAndBounded(t *testing.T) {
+	c := newJSONBodyLRU(2)
+	c.put("a", []byte("body-a"), "tag-a")
+	c.put("b", []byte("body-b"), "tag-b")
+	if body, tag, ok := c.get("a"); !ok || string(body) != "body-a" || tag != "tag-a" {
+		t.Fatalf("应命中第一项：%q %q %v", body, tag, ok)
+	}
+	c.put("c", []byte("body-c"), "tag-c")
+	if c.len() != 2 {
+		t.Fatalf("缓存应保持有界，当前 %d 条", c.len())
+	}
+	if _, _, ok := c.get("b"); ok {
+		t.Fatal("最久未使用的条目应被淘汰")
+	}
+	if _, _, ok := c.get("a"); !ok {
+		t.Fatal("刚访问过的条目不应被淘汰")
+	}
+	if body, tag, ok := c.get("c"); !ok || string(body) != "body-c" || tag != "tag-c" {
+		t.Fatalf("新条目应在缓存中：%q %q %v", body, tag, ok)
+	}
+}
+
 func TestWriteJSONEncodeFailureHasStableCode(t *testing.T) {
 	rr := httptest.NewRecorder()
 	WriteJSON(rr, 200, map[string]any{"bad": func() {}})

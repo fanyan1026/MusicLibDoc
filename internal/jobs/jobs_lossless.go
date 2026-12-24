@@ -90,9 +90,9 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 		runLossless(j, force, limit)
 	})
 	if out == nil {
-		// 队列满（不会执行闭包）时别把运行标志留在里面。
+		// 队列满时 Submit 已调用 ReleaseQueuedSlots（带 lease token 校验）释放扫描槽位，
+		// 这里只补无损运行标志；不能再无条件 Store(false) 清掉后来者刚拿到的槽位。
 		losslessJobRunning.Store(false)
-		ScanJobBusy.Store(false)
 	}
 	return out
 }
@@ -144,7 +144,7 @@ func runLossless(j *Job, force bool, limit int) {
 		sum["save_failed"] = unsaved
 	}
 	j.SetSummary(sum)
-	if j.Cancelled() {
+	if j.stopRequested() {
 		j.SetStatus("cancelled")
 		return
 	}
@@ -171,7 +171,7 @@ func runLosslessItems(j *Job, items []losslessItem, sink *losslessSink, ffmpegPa
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, losslessWorkers)
 	for _, it := range items {
-		if j.Cancelled() {
+		if j.stopRequested() {
 			break
 		}
 		wg.Add(1)
@@ -223,6 +223,10 @@ func (s *losslessSink) flushLocked() bool {
 	if len(s.pending) == 0 {
 		return true
 	}
+	// 槽位租约被回收后旧 worker 不能再写曲库，保留 pending 让上层看到 failed。
+	if !s.j.scanSlotLeaseValid() {
+		return false
+	}
 	recs := make([]model.Track, len(s.pending))
 	bases := make([]model.Track, len(s.pending))
 	for i, p := range s.pending {
@@ -255,7 +259,7 @@ func (s *losslessSink) finish() int {
 
 // process 处理一首：探测、改写记录字段、按需变更 issue，最后攒批与上报进度。
 func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, total int) {
-	if s.j.Cancelled() {
+	if s.j.stopRequested() {
 		return
 	}
 	v, err := lossless.Probe(ffmpegPath, ffprobePath, it.path)
@@ -267,6 +271,9 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 			ID: it.id, Name: filepath.Base(it.path), Action: "频谱分析",
 			Reason: err.Error(), ReasonCode: "lossless_probe_failed",
 		}.toParams()))
+		return
+	}
+	if s.j.stopRequested() {
 		return
 	}
 	rec := core.CopyObj(it.base.Obj())
@@ -311,7 +318,7 @@ func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
 	items := make([]losslessItem, 0, len(lib.Tracks))
 	skipped := 0
 	for _, t := range lib.TrackList() {
-		if j.Cancelled() {
+		if j.stopRequested() {
 			return nil
 		}
 		path := t.Path

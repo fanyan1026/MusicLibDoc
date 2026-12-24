@@ -106,6 +106,53 @@ func TestRetiredClassicEntryReturnsGone(t *testing.T) {
 	}
 }
 
+// 静态 ETag 缓存必须有界、只缓存成功读取，并且把静态根身份编进 key：
+// 两个根下同路径但内容不同的文件不能共用同一个标签。
+func TestStaticETagCacheIsBoundedAndRootScoped(t *testing.T) {
+	assets := fstest.MapFS{
+		"web/dist/assets/app.js": {Data: []byte("root-a")},
+	}
+	otherRoot := fstest.MapFS{
+		"web/dist/assets/app.js": {Data: []byte("root-b")},
+	}
+	cache := newStaticETagLRU(2)
+	tagA, ok := staticETag(assets, "root-1", "web/dist/assets/app.js", cache)
+	if !ok || tagA == "" {
+		t.Fatal("应能读到静态文件并生成 ETag")
+	}
+	// 读失败不写缓存。
+	if _, ok := staticETag(assets, "root-1", "web/dist/assets/missing.js", cache); ok {
+		t.Fatal("不存在的静态文件不应返回 ETag")
+	}
+	if cache.len() != 1 {
+		t.Fatalf("读失败不应写入缓存，当前条目 %d", cache.len())
+	}
+	// 同一路径挂在另一个静态根下必须重新计算，不能命中旧根的标签。
+	tagB, ok := staticETag(otherRoot, "root-2", "web/dist/assets/app.js", cache)
+	if !ok || tagB == "" {
+		t.Fatal("第二个静态根应能生成 ETag")
+	}
+	if tagA == tagB {
+		t.Fatal("不同静态根下同路径但内容不同的文件应得到不同 ETag")
+	}
+	if cache.len() != 2 {
+		t.Fatalf("两个静态根应各自缓存一条，当前条目 %d", cache.len())
+	}
+	// 超过容量后淘汰最久未使用的条目。
+	cache.put("k1", "t1")
+	cache.put("k2", "t2")
+	cache.put("k3", "t3")
+	if cache.len() != 2 {
+		t.Fatalf("LRU 应保持有界，当前条目 %d", cache.len())
+	}
+	if _, hit := cache.get("k1"); hit {
+		t.Fatal("最久未使用的条目应被淘汰")
+	}
+	if tag, hit := cache.get("k3"); !hit || tag != "t3" {
+		t.Fatalf("最近写入的条目应保留：%q %v", tag, hit)
+	}
+}
+
 func TestIndexPageUsesETag(t *testing.T) {
 	h := staticTestHandler(t)
 

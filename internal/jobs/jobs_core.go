@@ -49,6 +49,7 @@ func (j *Job) logf(level, msg, code string, params model.NoteParams) {
 		j.Logs = j.Logs[len(j.Logs)-400:]
 	}
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 	JobLogf(j.ID, strings.ToUpper(level), msg)
 }
 
@@ -88,6 +89,7 @@ func (j *Job) SetStage(stage, msg string) {
 		j.MessageParams = nil
 	}
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 }
 
 // SetStageC 在保留中文 message 兜底的同时记录稳定的消息 code 和参数，
@@ -103,6 +105,7 @@ func (j *Job) SetStageC(stage, msg, code string, params model.NoteParams) {
 		j.MessageParams = core.CloneObj(params)
 	}
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 }
 
 // SetStatus / SetSummary / SetTotal 给任务字段加锁，避免轮询时读到半写状态的字符串/指针。
@@ -147,6 +150,7 @@ func (j *Job) SetTotal(n int) {
 	j.lastBeat = time.Now()
 	j.Total = n
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 }
 
 func (j *Job) Tick(progress int, msg string) {
@@ -159,6 +163,7 @@ func (j *Job) Tick(progress int, msg string) {
 		j.MessageParams = nil
 	}
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 }
 
 // TickC 在保留中文进度文案的同时记录稳定的 message code 和参数。进度文案
@@ -174,6 +179,7 @@ func (j *Job) TickC(progress int, msg, code string, params model.NoteParams) {
 		j.MessageParams = core.CloneObj(params)
 	}
 	j.mu.Unlock()
+	j.renewScanSlotLease()
 }
 
 func (j *Job) IdleFor() time.Duration {
@@ -206,6 +212,18 @@ func (j *Job) Cancelled() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.cancel
+}
+
+// stopRequested 合并用户取消与扫描槽位租约失效：写盘/写库循环统一用它判断
+// 是否继续，租约被回收后旧 worker 即使刚从阻塞 IO 返回也必须停止后续操作。
+func (j *Job) stopRequested() bool {
+	j.mu.Lock()
+	cancelled := j.cancel
+	j.mu.Unlock()
+	if cancelled {
+		return true
+	}
+	return !j.scanSlotLeaseValid()
 }
 
 func (j *Job) RequestCancel() bool {

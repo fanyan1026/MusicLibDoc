@@ -130,9 +130,18 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		no, co := n.Obj(), c.Obj()
 		if copyFields(co, no, []string{
-			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
-			"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
+			"lyric_review", "fixed_actions",
 			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
+		}) {
+			markScanDirty(dirty, id)
+		}
+		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
+		// 只有扫描结果没有做失效判定、或扫描期间确实被用户/后台改过的记录，才允许把
+		// 当前状态覆盖回去，否则旧标记会把扫描的失效判定重新复活成
+		// perfect=true 但仍有 issues 的矛盾状态。
+		if (!scanInvalidatedState(no, co) || trackTouchedSince(c, startedAt)) && copyFields(co, no, []string{
+			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
+			"notbilingual", "verify", "compare",
 		}) {
 			markScanDirty(dirty, id)
 		}
@@ -153,6 +162,22 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		next[id] = model.TrackFromObj(no)
 	}
+}
+
+// scanInvalidatedState 判断扫描结果是否按歌词指纹清掉了人工标记：
+// ApplyManual 失效 perfect/notbilingual 时会写入说明字段并把对应布尔值置 false；
+// 当前仍是 true、扫描结果却不是 true，也视为失效（兼容不写说明字段的调用方）。
+func scanInvalidatedState(no, co map[string]any) bool {
+	if core.Str(no["perfect_note"]) != "" || core.Str(no["notbilingual_note"]) != "" {
+		return true
+	}
+	if core.Truthy(co["perfect"]) && !core.Truthy(no["perfect"]) {
+		return true
+	}
+	if core.Truthy(co["notbilingual"]) && !core.Truthy(no["notbilingual"]) {
+		return true
+	}
+	return false
 }
 
 func carryRenamedTracks(cur, next map[string]model.Track, startedAt int64, fileExists map[string]bool) {

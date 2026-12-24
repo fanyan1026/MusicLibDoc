@@ -192,11 +192,17 @@ func (r *fixRun) rollbackRenamed() (rolled, notRolled int) {
 	return rolled, notRolled
 }
 
-// cancel 取消时也要先落盘，避免已写入的标签/改名没有登记进曲库。
+// cancel 取消时也要先落盘，避免已写入的标签/改名没有登记进曲库；
+// 若扫描槽位租约已被回收，旧 worker 不允许再写曲库，只清掉待落盘记录并收尾。
 func (r *fixRun) cancel() {
-	r.flushPending()
+	if r.j.scanSlotLeaseValid() {
+		r.flushPending()
+	} else {
+		r.pendingFresh, r.pendingBase, r.pendingApplied = nil, nil, nil
+	}
 	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
-		"failed": issueParams(r.failed), "failed_total": len(r.failed), "dry_run": r.dryRun, "cancelled": true})
+		"failed": issueParams(r.failed), "failed_total": len(r.failed), "failed_ids": issueIDList(r.failed),
+		"dry_run": r.dryRun, "cancelled": true})
 	r.j.SetStatus("cancelled")
 }
 
@@ -206,13 +212,13 @@ func (r *fixRun) cancel() {
 // run 返回 false 表示已走取消收尾，调用方不能再写完成摘要。
 func (r *fixRun) run() bool {
 	for i, id := range r.targets {
-		if r.j.Cancelled() {
+		if r.j.stopRequested() {
 			r.cancel()
 			return false
 		}
 		r.runItem(i, id)
 	}
-	if r.j.Cancelled() {
+	if r.j.stopRequested() {
 		r.cancel()
 		return false
 	}
@@ -399,7 +405,7 @@ func (r *fixRun) fail(row jobIssueItem) {
 func (r *fixRun) finish() {
 	// 取消请求可能刚好落在 run() 末尾检查之后、finish() 开始之前：补走一次
 	// cancel 收尾，不能让任务停在 running 且没有 cancelled 摘要。
-	if r.j.Cancelled() {
+	if r.j.stopRequested() {
 		if r.j.GetStatus() != "cancelled" {
 			r.cancel()
 		}
@@ -410,7 +416,8 @@ func (r *fixRun) finish() {
 	}
 	r.flushPending()
 	r.j.SetSummary(model.NoteParams{"applied": doneParams(r.applied), "skipped": issueParams(r.skipped),
-		"failed": issueParams(r.failed), "failed_total": len(r.failed), "dry_run": r.dryRun})
+		"failed": issueParams(r.failed), "failed_total": len(r.failed), "failed_ids": issueIDList(r.failed),
+		"dry_run": r.dryRun})
 	msg := fmt.Sprintf("已处理 %d 首", len(r.applied))
 	if len(r.failed) > 0 {
 		msg += fmt.Sprintf("，失败 %d", len(r.failed))

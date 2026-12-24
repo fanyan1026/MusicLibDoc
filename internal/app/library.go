@@ -43,12 +43,12 @@ func (s *Service) LibrarySnapshot(viewer, skel bool) *LibraryView {
 // Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
 func (s *Service) Album(id string, viewer bool) (*AlbumView, bool) {
 	lib := scan.LibraryCache.Get()
-	if viewer {
-		lib = libraryForViewerObj(lib)
-	}
 	al := albumByIDObj(lib, id)
 	if al == nil {
 		return nil, false
+	}
+	if viewer {
+		al = viewerAlbumObj(al)
 	}
 	view := albumViewFromObj(al)
 	return &view, true

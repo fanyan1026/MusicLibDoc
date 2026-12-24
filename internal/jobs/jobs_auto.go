@@ -163,7 +163,7 @@ func (a *autoRun) recordMap() map[string]model.Track {
 	return m
 }
 
-func (a *autoRun) stopped() bool { return a.j.Cancelled() }
+func (a *autoRun) stopped() bool { return a.j.stopRequested() }
 
 // cancel 取消时也要保留已经完成的数量，前端不能只看到一个空洞的「已取消」。
 func (a *autoRun) cancel() {

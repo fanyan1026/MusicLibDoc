@@ -242,7 +242,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@joblog/candidates_error": "Candidate search failed: {detail}",
     "@joblog/album_preview_error": "Album download preview failed: {detail}",
     "@joblog/job_aborted": "The job stopped unexpectedly. Check the server log for details.",
-    "@joblog/job_stalled": "The job was marked as stalled. Waiting for the original operation to exit; its slot remains reserved.",
+    "@joblog/job_stalled": "The job was marked as stalled and cancelled; if it does not exit within the grace period, its scan slot will be reclaimed.",
     "@joblog/auto_org_no_audio_prev": "No audio files found (library had {prev} tracks); auto organize stopped and library unchanged. Check the music directory path and whether files really exist.",
     "@joblog/auto_org_dirs_skipped": "{count} directories could not be read; {kept} old records under them were kept",
     "@joblog/auto_org_empty_roots": "{count} music roots had tracks last time but now scan to 0; kept {kept} old records under these roots: {roots}",

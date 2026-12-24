@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"bytes"
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -110,25 +111,76 @@ func contentTag(b []byte) string {
 	return fmt.Sprintf("%x", h)
 }
 
-// jsonBodyCache 缓存最近一次成功编码的响应正文与 ETag，避免条件请求 304
+// jsonBodyCache 缓存最近成功编码的响应正文与 ETag（小容量 LRU），避免条件请求 304
 // 仍然全量序列化并哈希整个曲库 JSON。key 是调用方传入的内容维度标签：
 // 曲库修订号、数据版本、viewer/skeleton 和用户身份都已编进标签，标签变化
-// 即缓存失效。只留一条（与单个曲库快照缓存匹配），控制常驻内存。
-var jsonBodyCache struct {
-	sync.Mutex
+// 即缓存失效。保留少量条目，让 /api/library 与 /api/tracks 交替请求时不会
+// 互相把对方踢掉，同时把常驻内存限制固定条数。
+const jsonBodyCacheMax = 4
+
+var jsonBodyCache = newJSONBodyLRU(jsonBodyCacheMax)
+
+type jsonBodyLRU struct {
+	mu    sync.Mutex
+	max   int
+	items map[string]*list.Element
+	order *list.List
+}
+
+type jsonBodyEntry struct {
 	key  string
 	body []byte
 	tag  string
 }
 
+func newJSONBodyLRU(max int) *jsonBodyLRU {
+	return &jsonBodyLRU{max: max, items: make(map[string]*list.Element, max), order: list.New()}
+}
+
+func (c *jsonBodyLRU) get(key string) ([]byte, string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.items[key]; ok {
+		c.order.MoveToFront(el)
+		e := el.Value.(jsonBodyEntry)
+		return e.body, e.tag, true
+	}
+	return nil, "", false
+}
+
+func (c *jsonBodyLRU) put(key string, body []byte, tag string) {
+	if c.max <= 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if el, ok := c.items[key]; ok {
+		el.Value = jsonBodyEntry{key: key, body: body, tag: tag}
+		c.order.MoveToFront(el)
+		return
+	}
+	el := c.order.PushFront(jsonBodyEntry{key: key, body: body, tag: tag})
+	c.items[key] = el
+	for c.order.Len() > c.max {
+		oldest := c.order.Back()
+		if oldest == nil {
+			break
+		}
+		c.order.Remove(oldest)
+		delete(c.items, oldest.Value.(jsonBodyEntry).key)
+	}
+}
+
+func (c *jsonBodyLRU) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.items)
+}
+
 func cachedJSONBody(v interface{}, etag string) (body []byte, tag string, err error) {
-	jsonBodyCache.Lock()
-	if jsonBodyCache.key == etag && jsonBodyCache.body != nil {
-		body, tag = jsonBodyCache.body, jsonBodyCache.tag
-		jsonBodyCache.Unlock()
+	if body, tag, ok := jsonBodyCache.get(etag); ok {
 		return body, tag, nil
 	}
-	jsonBodyCache.Unlock()
 
 	body, err = encodeJSONBody(v)
 	if err != nil {
@@ -139,11 +191,7 @@ func cachedJSONBody(v interface{}, etag string) (body []byte, tag string, err er
 	// 标签，浏览器 304 之后继续沿用旧正文（列表刷不出来）。带上正文摘要后，
 	// 内容一变标签必变，缓存只在真正相同时命中。
 	tag = weakETag(etag, contentTag(body))
-	jsonBodyCache.Lock()
-	jsonBodyCache.key = etag
-	jsonBodyCache.body = body
-	jsonBodyCache.tag = tag
-	jsonBodyCache.Unlock()
+	jsonBodyCache.put(etag, body, tag)
 	return body, tag, nil
 }
 

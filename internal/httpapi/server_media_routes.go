@@ -242,11 +242,14 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
 		return
 	}
-	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
+	token, ok := jobs.ClaimScanSlot("cover-gc")
+	if !ok {
 		WriteErrC(w, http.StatusConflict, "cover_gc_busy", "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存", nil)
 		return
 	}
-	defer jobs.ScanJobBusy.Store(false)
+	// 走与扫描/整理统一的带 TTL lease：迟到释放不会清掉新持有者，卡死时由租约
+	// 清理回收槽位，避免封面 GC 永久卡住扫描入口。
+	defer jobs.ReleaseScanSlot("cover-gc", token)
 	// 曲库损坏时底层 GC 会直接返回 0（宁可不清也不能删空缓存）。必须在接口层
 	// 说清楚是「跳过」而不是「没有可清理的文件」，否则用户只会看到清 0 个。
 	if store.DBCorrupt() {

@@ -237,6 +237,13 @@ func (m *Manager) Exec(j *Job) {
 		}
 		m.finish(j)
 	}()
+	// 排队期间如果扫描槽位 lease 已被租约清理回收，禁止再启动原任务去写盘/写库；
+	// 直接走收尾（ReleaseQueuedSlots 使用旧 token，不会清掉新持有者的槽位）。
+	if !j.scanSlotLeaseValid() {
+		j.LogP("warn", "任务排队期间扫描槽位租约已失效，本次不再执行", "job_lease_expired", nil)
+		j.SetStatus(string(JobCancelled))
+		return
+	}
 	go func() {
 		// 看门狗是 30 秒 tick 的常驻循环：它 panic 会直接终止进程，
 		// 任务也就永远停在 running。单次兜底只丢一拍。
@@ -251,9 +258,10 @@ func (m *Manager) Exec(j *Job) {
 	}
 }
 
-// markZombie 把疑似卡死的任务标成 cancelling，但不在这里 finish/释放槽位。
-// 原 goroutine 可能仍阻塞在 SMB/NFS IO 里，等它真正返回后 Exec 的 defer 才会
-// 调 finish 并释放槽位；在此之前保持槽位占用，避免新任务抢到同一批文件后双写。
+// markZombie 把疑似卡死的任务标成 cancelling 并中断在途请求；running 任务不会
+// 立刻释放槽位（原 goroutine 可能还阻塞在 SMB/NFS IO 里），而是把 lease 缩短到
+// 宽限期：worker 在宽限期内正常收尾就按正常 release；届时仍未退出则由租约清理
+// 撤销 lease 并回收槽位，原 worker 的旧 token 无法再清槽位/通过写入口校验。
 func (m *Manager) markZombie(j *Job, msg string) {
 	j.mu.Lock()
 	if JobState(j.Status).terminal() {
@@ -282,7 +290,11 @@ func (m *Manager) markZombie(j *Job, msg string) {
 	j.abortMsg = msg
 	j.transitionLocked(JobCancelling, "watchdog_running")
 	stop := j.stop
+	token := j.scanLease
 	j.mu.Unlock()
+	if token != 0 {
+		shortenScanSlotLeaseOwner(j.ID, token, time.Now().Add(scanSlotStuckGrace))
+	}
 	j.LogP("error", msg, "job_stalled", nil)
 	if stop != nil {
 		stop()
@@ -290,8 +302,9 @@ func (m *Manager) markZombie(j *Job, msg string) {
 }
 
 // watchdog 监控「运行中但长时间没有任何进度/日志」的任务。NAS 上的 SMB/
-// NFS 挂载可能永久阻塞 Read，单靠 ctx 取消不一定能唤醒底层 IO；这里只标记
-// 僵尸状态并中断在途请求，槽位保留到原 goroutine 真正退出，避免并发写同一批文件。
+// NFS 挂载可能永久阻塞 Read，单靠 ctx 取消不一定能唤醒底层 IO；这里先标记
+// 僵尸状态并中断在途请求，同时把 lease 缩到宽限期：worker 及时收尾会正常释放，
+// 超过宽限期仍未退出就由租约清理回收槽位，旧 worker 的旧 token 不能通过写入口校验。
 func (m *Manager) watchdog(j *Job) {
 	const idleLimit = 30 * time.Minute
 	const watchdogTick = 30 * time.Second
@@ -309,7 +322,7 @@ func (m *Manager) watchdog(j *Job) {
 				continue
 			}
 			if idle := j.IdleFor(); idle > idleLimit {
-				m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死；正在等待原任务退出，期间不释放槽位", int(idleLimit.Minutes())))
+				m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死并取消；若 %d 秒内仍未退出，将回收扫描槽位", int(idleLimit.Minutes()), int(scanSlotStuckGrace.Seconds())))
 				return
 			}
 		}

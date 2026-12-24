@@ -3,6 +3,7 @@ package httpapi
 // 诊断类只读接口：运行日志尾读、曲库问题清单导出（CSV）。
 
 import (
+	"bufio"
 	"bytes"
 	"io"
 	"net/http"
@@ -40,19 +41,34 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, http.StatusForbidden, "viewer_report_denied", "只读访客不能导出诊断报告", nil)
 		return
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
-	_, _ = w.Write([]byte("\xEF\xBB\xBF"))
-	writeCSVRow(w, []string{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"})
+	// 先短时间持有曲库读锁只收集字符串行，释放读锁后再流式写给慢客户端，
+	// 避免网络卡顿长期占住 RLock 阻塞扫描/整理提交写库；每行写完检查错误，
+	// 客户端断开后立即停止遍历写出。
+	rows := make([][]string, 0, 256)
 	s.repo().Each(func(t model.Track) {
 		var codes, details []string
 		for _, is := range t.Issues {
 			codes = append(codes, core.Str(is.Extra["label"]))
 			details = append(details, is.Detail)
 		}
-		writeCSVRow(w, []string{t.Name, t.Album, t.Status,
+		rows = append(rows, []string{t.Name, t.Album, t.Status,
 			strings.Join(codes, " / "), strings.Join(details, "；"), t.LrcName})
 	})
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
+	bw := bufio.NewWriterSize(w, 32<<10)
+	if _, err := bw.WriteString("\xEF\xBB\xBF"); err != nil {
+		return
+	}
+	if err := writeCSVRow(bw, []string{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"}); err != nil {
+		return
+	}
+	for _, row := range rows {
+		if err := writeCSVRow(bw, row); err != nil {
+			return
+		}
+	}
+	_ = bw.Flush()
 }
 
 // readTail 读文件最后 max 字节；文件更短时整份返回。
@@ -136,10 +152,12 @@ func csvCell(s string) string {
 }
 
 // writeCSVRow 逐行写出并转义；整库先拼成 [][]string 再写会多占大量内存。
-func writeCSVRow(w io.Writer, fields []string) {
+// 返回写入错误供调用方在客户端断开时及时停止。
+func writeCSVRow(w io.Writer, fields []string) error {
 	out := make([]string, len(fields))
 	for i := range fields {
 		out[i] = csvCell(fields[i])
 	}
-	_, _ = w.Write([]byte(strings.Join(out, ",") + "\n"))
+	_, err := w.Write([]byte(strings.Join(out, ",") + "\n"))
+	return err
 }
