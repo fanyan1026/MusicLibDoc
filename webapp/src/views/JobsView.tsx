@@ -86,7 +86,14 @@ export default function JobsView() {
   // 监听扫描是被动触发的，没有原始请求可重放，也不该从这里手动续。
   const resumable = kind === "scan" || kind === "auto";
   const retryable = ["fix", "download", "resolve"].includes(kind);
-  const summary = job?.summary as { failed?: unknown; failed_total?: unknown; failed_detail?: unknown } | undefined;
+  const summary = job?.summary as {
+    failed?: unknown;
+    failed_total?: unknown;
+    failed_detail?: unknown;
+    drop_blocked?: boolean;
+    found?: number;
+    previous?: number;
+  } | undefined;
   const failedRows = summary?.failed;
   // fix/download 的失败项是曲目数组；resolve 的 failed 只是数字，专辑清单在
   // failed_detail 里。只认数组会让「匹配专辑」永远拿不到重试入口。
@@ -103,9 +110,37 @@ export default function JobsView() {
           ? failedRows.length
           : 0;
   const resuming = status === "cancelled";
+  const dropBlocked = kind === "scan" && status === "done" && summary?.drop_blocked === true;
   const resumeLabel = autoJob
     ? __t(resuming ? "继续整理" : "重新整理")
     : __t(resuming ? "继续扫描" : "重新扫描");
+
+  const forceApplyDrop = async () => {
+    if (!job) return;
+    const found = typeof summary?.found === "number" ? summary.found : 0;
+    const previous = typeof summary?.previous === "number" ? summary.previous : 0;
+    if (
+      !window.confirm(
+        t(
+          "确认文件确实被大量删除？本次扫描仅找到 {found} 首（原有 {previous} 首），强制应用会删除缺失曲目的库内记录与人工标记（不会删除磁盘音频文件）。",
+          { found, previous },
+        ),
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await post("/api/scan", { bi: "std", full: job.full === true, force: true });
+      useUi.getState().toastOk(__t("已开始扫描并强制应用结果"));
+      void useStatus.getState().refresh();
+      jobs.reload();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // 继续/重新都尽量让服务端按原任务参数重发：扫描的 full 决定能不能命中断点，
   // 全自动的 album_ids 决定写盘范围，任何一个猜错都会从头扫或放大到整库。
@@ -201,6 +236,9 @@ export default function JobsView() {
                     onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}
                   >
                     {__t(stopping ? "正在停止…" : "取消")}</button>
+                ) : resumable && dropBlocked ? (
+                  <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void forceApplyDrop()}>
+                    {__t("仍要应用本次结果")}</button>
                 ) : resumable ? (
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeOrRestart()}>
                     {resumeLabel}</button>
@@ -219,6 +257,14 @@ export default function JobsView() {
           <div className="progress">
             <div className="bar" style={{ width: `${jobPercent(job)}%` }} />
           </div>
+          {dropBlocked ? (
+            <p className="error">
+              {__t("本次扫描仅找到 {found} 首（原有 {previous} 首），降幅超过 50%，曲库未改动。若确认是真实删除文件，请点「仍要应用本次结果」。", {
+                found: summary?.found ?? 0,
+                previous: summary?.previous ?? 0,
+              })}
+            </p>
+          ) : null}
           {authLoaded && !viewer && expanded ? (
             <div className="log">
               {(job.logs || []).length ? (

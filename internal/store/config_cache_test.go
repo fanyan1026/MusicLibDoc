@@ -119,6 +119,49 @@ func TestLoadConfigPicksUpExternalEdit(t *testing.T) {
 	}
 }
 
+// 外部用同长度、同 mtime 的新文件原子替换 config.json（新 inode）：
+// 仅靠 mtime+size 的签名会误命中旧缓存，必须靠文件身份发现变化。
+func TestLoadConfigDetectsSameSizeReplacement(t *testing.T) {
+	dir := setupConfigDir(t)
+	if err := SaveConfig(Obj{"scan_workers": 3}); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "config.json")
+	if got := core.NumOr(LoadConfig()["scan_workers"], 0); got != 3 {
+		t.Fatalf("预热缓存应读到 3，实际 %v", got)
+	}
+	orig, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldText := `"scan_workers": 3`
+	newText := `"scan_workers": 7`
+	if !strings.Contains(string(orig), oldText) {
+		t.Fatalf("测试假设的 JSON 形态变化：%s", orig)
+	}
+	replaced := strings.Replace(string(orig), oldText, newText, 1)
+	if len(replaced) != len(orig) {
+		t.Fatalf("替换前后长度应一致：%d -> %d", len(orig), len(replaced))
+	}
+	tmp := filepath.Join(dir, "config.replaced")
+	if err := os.WriteFile(tmp, []byte(replaced), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tmp, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.NumOr(LoadConfig()["scan_workers"], 0); got != 7 {
+		t.Fatalf("同长度同 mtime 的文件替换应使缓存失效，实际仍读到 %v", got)
+	}
+}
+
 // 重复读取必须稳定（这条只验证缓存不会返回不同内容）。
 func TestConfigCacheStableAcrossReads(t *testing.T) {
 	setupConfigDir(t)

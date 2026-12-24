@@ -80,46 +80,6 @@ func lockDstPath(dst string) func() {
 	}
 }
 
-// reservePartPath 占一个唯一的中间态**名字**：同目录、隐藏、保留扩展名。
-// 返回时该路径并不存在（CreateTemp 建好随即删除），交给 copyFileWithMode 独占创建，
-// 并发写入同一目标时不会互相删掉对方的半成品。
-// 注意和 cue.uniquePartTempFile 的区别：那边返回的是已经建好的临时文件。
-const maxPartBaseBytes = 230 // 留足 ".<stem>.<rand>.mldtmp<ext>" 的固定前后缀
-
-// tempNameParts 把目标文件名裁到中间态临时名预算内，返回 (stem, ext)。
-// 正常规划路径经 SafeName 已截到 180 字节，这里主要兜住用户手动传入的超长目标路径。
-func tempNameParts(dst string) (string, string) {
-	ext := filepath.Ext(dst)
-	stem := strings.TrimSuffix(filepath.Base(dst), ext)
-	if len(ext) > 20 {
-		// 正常音频/歌词/封面扩展名都远短于 20；异常长扩展名不能挤掉临时名预算。
-		stem, ext = filepath.Base(dst), ""
-	}
-	if budget := maxPartBaseBytes - len(ext); len(stem) > budget {
-		stem = strings.TrimRight(truncateBytes(stem, budget), " .")
-	}
-	if stem == "" {
-		stem = "f"
-	}
-	return stem, ext
-}
-
-func reservePartPath(dst string) (string, error) {
-	stem, ext := tempNameParts(dst)
-	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".*.mldtmp"+ext)
-	if err != nil {
-		return "", err
-	}
-	name := f.Name()
-	if cerr := f.Close(); cerr != nil {
-		_ = os.Remove(name)
-		return "", cerr
-	}
-	// 只借 CreateTemp 拿一个唯一名字，文件随后由 copyFileWithMode 以独占方式创建。
-	_ = os.Remove(name)
-	return name, nil
-}
-
 // ExecOptions 控制落位行为。
 type ExecOptions struct {
 	// DeleteSource 落位校验通过后删除源文件。默认由调用方按配置决定。
@@ -342,7 +302,7 @@ func (r *execRun) makePart() bool {
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.part = part
-	if err := copyFileWithMode(r.it.Src, part, r.before.Mode()); err != nil {
+	if err := copyFileWithModeChecked(r.it.Src, part, r.before.Mode(), r.before); err != nil {
 		_ = os.Remove(part)
 		var se *srcReadError
 		if errors.As(err, &se) {
@@ -367,14 +327,17 @@ func (r *execRun) makePart() bool {
 }
 
 // checkSourceStable 确认源文件在复制期间没被改动（别的工具正在写标签/覆盖
-// 下载时，副本内容不可信）。
+// 下载时，副本内容不可信；路径被替换成另一个 inode 也要识别出来）。
 func (r *execRun) checkSourceStable() bool {
-	after, err := os.Stat(r.it.Src)
-	if err == nil && after.Size() == r.before.Size() && after.ModTime().Equal(r.before.ModTime()) {
+	same, err := sourceStillOriginal(r.it.Src, r.before)
+	if err == nil && same {
 		return true
 	}
 	_ = os.Remove(r.part)
-	return r.unknown("organize_source_changed", "复制期间源文件被改动，已丢弃副本", nil)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return r.unknown("organize_source_changed", "复制期间源文件被改动或无法确认状态，已丢弃副本", model.NoteParams{"detail": err.Error()})
+	}
+	return r.unknown("organize_source_changed", "复制期间源文件被改动或替换，已丢弃副本", nil)
 }
 
 // commit 把中间文件挪到目标位置；需要覆盖时先备份旧文件。
@@ -529,15 +492,28 @@ func (r *execRun) deleteSource() {
 		return
 	}
 	audioRemoved := false
-	if err := os.Remove(r.it.Src); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			audioRemoved = true
-		} else {
-			detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
-			r.out.AddNote("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
-		}
-	} else {
+	// 删除前按路径再复核 inode/大小/mtime：提交与随行文件处理期间源路径可能被
+	// 外部替换，不能把新换进来的文件删掉。源已不在视为已删除，后续歌词清理照旧。
+	same, checkErr := sourceStillOriginal(r.it.Src, r.before)
+	switch {
+	case checkErr != nil && errors.Is(checkErr, fs.ErrNotExist):
 		audioRemoved = true
+	case checkErr != nil:
+		detail := storage.DescribeFSAccessError(checkErr, filepath.Dir(r.it.Src), true)
+		r.out.AddNote("organize_source_check_failed", "已落位，但无法确认源文件状态，未删除："+detail, model.NoteParams{"detail": detail})
+	case !same:
+		r.out.AddNote("organize_source_changed_kept", "已落位，但源文件在提交后已被替换或修改，已保留当前源文件", nil)
+	default:
+		if err := os.Remove(r.it.Src); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				audioRemoved = true
+			} else {
+				detail := storage.DescribeFSAccessError(err, filepath.Dir(r.it.Src), true)
+				r.out.AddNote("organize_delete_source_failed", "已落位，但删除源文件失败："+detail, model.NoteParams{"detail": detail})
+			}
+		} else {
+			audioRemoved = true
+		}
 	}
 	// 歌词源跟着音频一起清掉；封面是整张专辑共用的，别删——
 	// 同一专辑还有别的歌要靠它。

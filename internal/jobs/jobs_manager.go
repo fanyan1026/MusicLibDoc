@@ -93,13 +93,7 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 	// 平台请求的「成绩单」挂在任务 ctx 上：任务里所有子流程（检索、取正文、专辑、封面）
 	// 都从 cfg 取这条 ctx，收尾时一次性汇总成一行日志与 Summary 字段。
 	ctx = provider.WithRunStats(ctx)
-	var suffix [4]byte
-	if _, err := rand.Read(suffix[:]); err != nil {
-		var stamp [8]byte
-		binary.LittleEndian.PutUint64(stamp[:], uint64(time.Now().UnixNano())) // #nosec G115 -- 当前纪元 UnixNano 必为正数
-		copy(suffix[:], stamp[:4])
-	}
-	id := fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
+	id := newJobID()
 	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
 		Logs: []model.JobLog{}, Summary: model.NoteParams{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
 	j.owner = m
@@ -107,29 +101,7 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
 	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
 	if holdsSlots {
-		switch kind {
-		case "scan", "organize", "watchscan":
-			j.HoldsScanSlot.Store(true)
-		case "auto":
-			j.HoldsAutoSlot.Store(true)
-			j.HoldsScanSlot.Store(true)
-		case "download":
-			j.HoldsDownloadSlot.Store(true)
-			j.HoldsScanSlot.Store(true)
-		case "fix":
-			j.HoldsFixSlot.Store(true)
-			j.HoldsScanSlot.Store(true)
-		case "cue", "cue_tag":
-			j.HoldsCueSlot.Store(true)
-			j.HoldsScanSlot.Store(true)
-		case "region":
-			j.HoldsRegionSlot.Store(true)
-		case "lossless":
-			// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
-			// 两边同时写会把刚写进去的判定字段冲掉。
-			j.HoldsLosslessSlot.Store(true)
-			j.HoldsScanSlot.Store(true)
-		}
+		applyJobSlotOwnership(j, kind)
 	}
 	if init != nil {
 		init(j)
@@ -137,31 +109,72 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 	m.mu.Lock()
 	m.Jobs[id] = j
 	m.Order = append(m.Order, id)
-	if len(m.Order) > 60 {
-		// 只淘汰已经结束的任务。排队/运行中的任务即使超过 60 条也不能从
-		// order 摘掉，否则 list()/activeByKind() 看不到它，但它仍会在队列里
-		// 执行，形成“隐形任务”并让扫描/自动互斥漏判。
-		keep := make([]string, 0, len(m.Order))
-		remove := len(m.Order) - 60
-		for _, oid := range m.Order {
-			old := m.Jobs[oid]
-			if old == nil {
-				continue
-			}
-			if remove > 0 {
-				switch old.GetStatus() {
-				case "done", "error", "cancelled":
-					delete(m.Jobs, oid)
-					remove--
-					continue
-				}
-			}
-			keep = append(keep, oid)
-		}
-		m.Order = keep
-	}
+	m.pruneOrderLocked()
 	m.mu.Unlock()
 	return j
+}
+
+func newJobID() string {
+	var suffix [4]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		var stamp [8]byte
+		binary.LittleEndian.PutUint64(stamp[:], uint64(time.Now().UnixNano())) // #nosec G115 -- 当前纪元 UnixNano 必为正数
+		copy(suffix[:], stamp[:4])
+	}
+	return fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
+}
+
+func applyJobSlotOwnership(j *Job, kind string) {
+	switch kind {
+	case "scan", "organize", "watchscan":
+		j.HoldsScanSlot.Store(true)
+	case "auto":
+		j.HoldsAutoSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "download":
+		j.HoldsDownloadSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "fix":
+		j.HoldsFixSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "cue", "cue_tag":
+		j.HoldsCueSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	case "region":
+		j.HoldsRegionSlot.Store(true)
+	case "lossless":
+		// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
+		// 两边同时写会把刚写进去的判定字段冲掉。
+		j.HoldsLosslessSlot.Store(true)
+		j.HoldsScanSlot.Store(true)
+	}
+}
+
+// pruneOrderLocked 只淘汰已经结束的任务。调用方必须持有 m.mu。
+// 排队/运行中的任务即使超过 60 条也不能从 order 摘掉，否则 list()/activeByKind()
+// 看不到它，但它仍会在队列里执行，形成“隐形任务”并让扫描/自动互斥漏判。
+func (m *Manager) pruneOrderLocked() {
+	if len(m.Order) <= 60 {
+		return
+	}
+	keep := make([]string, 0, len(m.Order))
+	remove := len(m.Order) - 60
+	for _, oid := range m.Order {
+		old := m.Jobs[oid]
+		if old == nil {
+			continue
+		}
+		if remove > 0 {
+			switch old.GetStatus() {
+			case "done", "error", "cancelled":
+				delete(m.Jobs, oid)
+				remove--
+				continue
+			}
+		}
+		keep = append(keep, oid)
+	}
+	m.Order = keep
 }
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
 	return m.submit(j, 0, fn)

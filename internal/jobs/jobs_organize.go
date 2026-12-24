@@ -188,7 +188,7 @@ func (r *organizeRun) collect() bool {
 	}
 	r.items = res.Items
 	r.j.SetTotal(len(r.items))
-	r.j.SetStageC("整理", fmt.Sprintf("Total %d 首（待整理目录Total %d 首）", len(r.items), res.Total),
+	r.j.SetStageC("整理", fmt.Sprintf("共 %d 首（待整理目录共 %d 首）", len(r.items), res.Total),
 		"organize_start", model.NoteParams{"n": len(r.items), "total": res.Total})
 	return true
 }

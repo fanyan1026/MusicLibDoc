@@ -54,6 +54,16 @@ func copyMoveNoReplace(src, dst string) error {
 	if err != nil {
 		return err
 	}
+	// stat 与 open 之间源路径可能被替换：确认打开的是 stat 看到的同一个文件。
+	opened, statErr := srcFile.Stat()
+	if statErr != nil {
+		_ = srcFile.Close()
+		return statErr
+	}
+	if !sourceMatches(before, opened) {
+		_ = srcFile.Close()
+		return fmt.Errorf("%w：打开时源文件已被替换或修改，未移动", errSourceChanged)
+	}
 	tmpName, sum, err := stageCopy(srcFile, before, dst)
 	closeErr := srcFile.Close()
 	if err != nil {
@@ -67,13 +77,50 @@ func copyMoveNoReplace(src, dst string) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
+	// 发布前再按路径确认一次：复制期间源可能被别的进程替换成另一个 inode，
+	// 即使打开句柄里的旧文件没变，也不能把旧内容发布后去删新文件。
+	if err := confirmSourceAtPath(src, before); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
 	if err := renameNoReplace(tmpName, dst); err != nil {
 		_ = os.Remove(tmpName)
 		return err
 	}
 	syncDirQuiet(filepath.Dir(dst))
+	// 发布后、删除前再复核路径指向的仍是同一个文件（含大小与 mtime）。
+	// 此时目标已就位：若源被替换/改写，保留当前源文件并返回 ErrSourceKept，
+	// 绝不能删掉刚被换进来的新文件。
+	if err := confirmSourceAtPath(src, before); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("%w（已复制到 %s，但源文件在提交后发生变化：%v）", ErrSourceKept, filepath.Base(dst), err)
+	}
 	if err := removeSource(src); err != nil {
 		return fmt.Errorf("%w（已复制到 %s，删除原文件失败：%v）", ErrSourceKept, filepath.Base(dst), err)
+	}
+	return nil
+}
+
+// errSourceChanged 表示跨设备移动期间源路径不再是开始时看到的那个文件。
+var errSourceChanged = errors.New("移动期间源文件发生变化")
+
+// sourceMatches 比较同一个文件的两个快照：inode 身份、大小与修改时间必须一致。
+func sourceMatches(before, after os.FileInfo) bool {
+	return os.SameFile(before, after) &&
+		after.Size() == before.Size() &&
+		after.ModTime().Equal(before.ModTime())
+}
+
+// confirmSourceAtPath 按路径重新 stat 源文件，确认仍是开始时那个文件且未被改写。
+func confirmSourceAtPath(src string, before os.FileInfo) error {
+	now, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !sourceMatches(before, now) {
+		return fmt.Errorf("%w：源文件路径已被替换或修改，未移动", errSourceChanged)
 	}
 	return nil
 }
@@ -117,7 +164,7 @@ func stageCopy(srcFile *os.File, before os.FileInfo, dst string) (string, []byte
 	if err != nil {
 		return "", nil, err
 	}
-	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+	if !sourceMatches(before, after) {
 		return "", nil, errors.New("复制期间源文件发生变化，未移动")
 	}
 	keep = true

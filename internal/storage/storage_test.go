@@ -134,6 +134,52 @@ func TestMoveNoReplaceDoesNotFallbackOnPermission(t *testing.T) {
 	}
 }
 
+// 跨设备移动在临时文件发布后、删源前，源路径被替换成另一个文件：
+// 已发布的目标保留原内容，但绝不能把刚换进来的新源文件删掉。
+func TestMoveNoReplaceCrossDeviceKeepsReplacedSource(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "a.txt")
+	dst := filepath.Join(dir, "b.txt")
+	if err := os.WriteFile(src, []byte("original"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	old := renameNoReplace
+	calls := 0
+	renameNoReplace = func(s, d string) error {
+		calls++
+		if calls == 1 {
+			return errCrossDevice
+		}
+		// 模拟在发布瞬间，外部把源路径换成了另一个 inode 的文件。
+		replacement := filepath.Join(dir, "replacement.txt")
+		if err := os.WriteFile(replacement, []byte("new-source"), 0o640); err != nil {
+			t.Errorf("写替换源失败：%v", err)
+			return err
+		}
+		if err := os.Remove(src); err != nil {
+			t.Errorf("移除旧源失败：%v", err)
+			return err
+		}
+		if err := os.Rename(replacement, src); err != nil {
+			t.Errorf("替换源路径失败：%v", err)
+			return err
+		}
+		return atomicfs.RenameNoReplace(s, d)
+	}
+	t.Cleanup(func() { renameNoReplace = old })
+
+	err := MoveNoReplace(src, dst)
+	if !errors.Is(err, ErrSourceKept) {
+		t.Fatalf("源路径被替换时应返回 ErrSourceKept，实际 %v", err)
+	}
+	if got, rerr := os.ReadFile(dst); rerr != nil || string(got) != "original" {
+		t.Fatalf("目标应保留已发布的原文件内容：%q err=%v", got, rerr)
+	}
+	if got, rerr := os.ReadFile(src); rerr != nil || string(got) != "new-source" {
+		t.Fatalf("删源前必须复核 inode，不能删掉新换进来的源文件：%q err=%v", got, rerr)
+	}
+}
+
 func TestProbeClassifiesMissingAndNotDir(t *testing.T) {
 	dir := t.TempDir()
 	if h := Probe(dir, true); !h.OK() {

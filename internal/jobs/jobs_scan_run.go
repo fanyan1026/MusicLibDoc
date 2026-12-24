@@ -55,9 +55,16 @@ func (m *Manager) StartScan(full bool, title string, bi string) *Job {
 	return m.startScanWithHook(full, title, bi, nil)
 }
 
+// StartScanWithForce 与 StartScan 相同，仅允许显式 force 越过“扫描结果骤降”
+// 保护。force 只应由用户在确认大量文件被真实删除后传入；不能拿 full 代替：
+// full 表示忽略标签缓存重读，不是同意把大部分曲库记录删掉。
+func (m *Manager) StartScanWithForce(full, force bool, title string, bi string) *Job {
+	return m.startScan(full, force, title, bi, nil)
+}
+
 // startScanWithHook 保留包级入口，测试/旧调用走 Default。
 func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
-	return Default.startScanWithHook(full, title, bi, hook)
+	return Default.startScan(full, false, title, bi, hook)
 }
 
 // tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -74,6 +81,7 @@ func tickScanProgress(j *Job, progress int, p scan.Progress) {
 type scanRun struct {
 	j       *Job
 	full    bool
+	force   bool
 	bi      string
 	started int64
 
@@ -103,6 +111,15 @@ type scanRun struct {
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
 func (m *Manager) startScanWithHook(full bool, title string, bi string, hook func()) *Job {
+	return m.startScan(full, false, title, bi, hook)
+}
+
+// startScan 抢扫描槽位并创建任务；hook 在槽位到手后、任务起跑前同步执行。
+//
+// 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
+// 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
+// 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
+func (m *Manager) startScan(full, force bool, title string, bi string, hook func()) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -112,10 +129,10 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 	j := m.newJobEx(core.OrDefault(title, "扫描曲库"), "scan", true, func(j *Job) {
 		// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
 		// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
-		j.Request = RequestParams{"full": full, "bi": bi}
+		j.Request = RequestParams{"full": full, "force": force, "bi": bi}
 	})
 	j.claimScanSlotLease()
-	r := &scanRun{j: j, full: full, bi: bi, started: time.Now().Unix()}
+	r := &scanRun{j: j, full: full, force: force, bi: bi, started: time.Now().Unix()}
 	return m.Submit(j, func(j *Job) {
 		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
 		// defer 还会再执行；若无条件 Store(false)，旧任务会把刚被新扫描
@@ -159,6 +176,9 @@ func (r *scanRun) execute(releaseSlot func()) {
 		return
 	}
 	r.preserveSkipped()
+	if !r.guardDrop(releaseSlot) {
+		return
+	}
 	r.carryAutoState()
 	recomputeScanStats(r.res.Stats, r.tracks)
 	r.buildDB()
@@ -264,6 +284,45 @@ func (r *scanRun) groupTracks() {
 	}
 }
 
+// scanDropMinPrevious 是总量骤降保护生效的最小曲库规模。小曲库删几首很常见，
+// 空扫描（0 首）另有 guardEmpty 兜底；从 20 首起再按比例拦截，避免为正常整理
+// 制造过多阻力，同时能挡住挂载异常、排除规则误配这类大规模误删。
+const scanDropMinPrevious = 20
+
+// scanDropBlocked 判断本次扫描结果是否相对上次骤降超过一半。必须由用户显式
+// force 才放行；full 只代表忽略缓存重扫，不是“同意删掉大部分曲目”。
+func scanDropBlocked(previous, found int, force bool) bool {
+	if force || previous < scanDropMinPrevious || found >= previous {
+		return false
+	}
+	return found*2 < previous
+}
+
+// guardDrop 拦住“根目录仍可读，但扫描结果总量骤降”的情况。它排在
+// preserveSkipped 之后、按保留不可读目录旧记录后的总数判断：只有真的会
+// 丢掉超过一半曲库记录时才拦，不会和空根/跳过目录的保留逻辑冲突。
+func (r *scanRun) guardDrop(releaseSlot func()) bool {
+	prev, found := len(r.prevTracks), len(r.tracks)
+	if !scanDropBlocked(prev, found, r.force) {
+		return true
+	}
+	SaveScanDiag(r.j.ID, r.j.Title, r.res.SkippedDirs, r.emptyRoots, r.res.BadRoots)
+	params := model.NoteParams{"previous": prev, "found": found}
+	r.j.LogP("warn", fmt.Sprintf("本次扫描只找到 %d 首，曲库原有 %d 首，降幅超过 50%%。为防止误删曲库记录，本次结果未保存，曲库保持不变。请确认音乐目录挂载、目录权限与排除规则；若确实是大量删除文件，请显式使用 force 重试。", found, prev),
+		"scan_drop_blocked", params)
+	r.j.SetSummary(model.NoteParams{
+		"warning": "扫描结果骤降：曲库未改动", "drop_blocked": true, "force_required": true,
+		"found": found, "previous": prev,
+		"skipped_count": len(r.res.SkippedDirs), "skipped_dirs": capSkippedDirs(r.res.SkippedDirs),
+		"skipped_dirs_total": len(r.res.SkippedDirs), "empty_roots": r.emptyRoots,
+	})
+	r.j.EmitEvent(EventStage, "scan_drop_blocked", fmt.Sprintf("本次仅扫描到 %d 首（原有 %d 首），曲库未改动", found, prev), params)
+	r.j.SetStage("完成", fmt.Sprintf("扫描结果骤降（%d/%d 首）· 曲库未改动", found, prev))
+	releaseSlot()
+	r.j.SetStatus("done")
+	return false
+}
+
 // guardEmpty 拦住「本次一首都没扫到」的结果；返回 false 表示已结束任务。
 // 空扫描保护必须排在下面所有 preserveSkippedRecords 之前，并且按「本次
 // 真实扫到的曲目数」判断：保留逻辑会把旧记录复制回 tmap，用 len(tmap)
@@ -307,7 +366,7 @@ func (r *scanRun) preserveSkipped() {
 		if len(skippedTop) > 20 {
 			skippedTop = skippedTop[:20]
 		}
-		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留（Total %d 首）。前 20 个：%s",
+		r.j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留（共 %d 首）。前 20 个：%s",
 			r.skippedCount, kept, strings.Join(skippedTop, "；")),
 			"scan_dirs_skipped", model.NoteParams{"count": r.skippedCount, "kept": kept, "top": strings.Join(skippedTop, "; ")})
 		// 跳过目录是「本次结果可能不完整」的核心信号，单独发一条阶段事件，
@@ -420,7 +479,7 @@ func (r *scanRun) commitDB() bool {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
 	}); err != nil {
-		r.j.LogP("error", "Failed to write the library: "+err.Error(),
+		r.j.LogP("error", "写入曲库失败："+err.Error(),
 			"scan_save_failed", model.NoteParams{"detail": err.Error()})
 		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+err.Error(), core.DetailParams(err))
 		r.j.SetStatus("error")

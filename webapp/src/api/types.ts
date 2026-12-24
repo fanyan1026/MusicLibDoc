@@ -254,6 +254,8 @@ export type OrganizeStyleInfo = {
 
 export type Config = {
   music_dirs?: string[];
+  /** 库内目录软链（软链专辑）显式允许指向的真实目录；空表示仅允许指向已配置音乐根内。 */
+  allowed_symlink_dirs?: string[];
   exclude_dirs?: string[];
   min_match_score?: number;
   artist_aliases?: string[];

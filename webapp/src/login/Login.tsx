@@ -11,6 +11,7 @@ import { t as __t } from "../i18n";
 type Health = {
   version?: string;
   config_corrupt?: boolean;
+  config_read_failed?: boolean;
   config_backup?: string;
   config_restore_allowed?: boolean;
   must_change_password?: boolean;
@@ -21,7 +22,7 @@ type Health = {
   setup_code_required?: boolean;
 };
 
-type Mode = "loading" | "corrupt" | "first-login" | "first-setup" | "login" | "change";
+type Mode = "loading" | "corrupt" | "config-error" | "first-login" | "first-setup" | "login" | "change";
 
 function lang(): "zh-CN" | "en" {
   return currentLang();
@@ -125,6 +126,11 @@ export default function Login() {
         const j = (await r.json()) as Health;
         if (!live) return;
         if (j.version) setVersion(String(j.version));
+        if (j.config_read_failed) {
+          // 读配置失败可能是权限/ACL/EIO，不能当作首次启动去引导重建管理员。
+          setMode("config-error");
+          return;
+        }
         if (j.config_corrupt) {
           // 配置损坏后管理员凭据随默认配置一起“消失”，此时绝不能进入首设，
           // 否则会覆盖可恢复的配置。只展示损坏状态和受控恢复入口。
@@ -172,7 +178,9 @@ export default function Login() {
     const title =
       mode === "corrupt"
         ? t("乐库医生 MusicLibDoc · 配置损坏")
-        : mode === "first-login"
+        : mode === "config-error"
+          ? t("乐库医生 MusicLibDoc · 配置读取失败")
+          : mode === "first-login"
           ? t("乐库医生 MusicLibDoc · 首次登录")
           : mode === "first-setup"
             ? t("乐库医生 MusicLibDoc · 首次设置")
@@ -332,17 +340,20 @@ export default function Login() {
   };
 
   const corrupt = mode === "corrupt";
+  const configError = mode === "config-error";
   const firstSetup = mode === "first-setup";
   const firstLogin = mode === "first-login";
-  const showLoginForm = mode !== "change" && mode !== "loading";
+  const showLoginForm = mode !== "change" && mode !== "loading" && !configError;
 
   const modeTitle = corrupt
     ? t("配置损坏")
-    : firstLogin
-      ? t("首次登录")
-      : firstSetup
-        ? t("首次设置")
-        : t("登录");
+    : configError
+      ? t("配置读取失败")
+      : firstLogin
+        ? t("首次登录")
+        : firstSetup
+          ? t("首次设置")
+          : t("登录");
   const goLabel = corrupt
     ? t("登录入口已锁定")
     : firstSetup
@@ -352,14 +363,16 @@ export default function Login() {
         : t("进入");
   const hint = corrupt
     ? t("配置文件损坏，首次设置已停止。请先从备份恢复配置，避免账号和设置被覆盖。")
-    : firstLogin
-      ? t("请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。")
-      : firstSetup
-        ? needSetupCode
-          ? t("首次使用：请输入设置码并设置管理员账号和密码。")
-          : t("首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。")
-        : t("请输入账号和访问密码。");
-  const goDisabled = mode === "loading" || corrupt || busy || changing;
+    : configError
+      ? t("无法读取配置文件 config.json，首次设置与配置保存已停止。请检查应用数据目录的读取权限或磁盘状态后重启应用。")
+      : firstLogin
+        ? t("请输入内置账号 admin 和初始密码，登录成功后必须先修改密码才能使用。")
+        : firstSetup
+          ? needSetupCode
+            ? t("首次使用：请输入设置码并设置管理员账号和密码。")
+            : t("首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。")
+          : t("请输入账号和访问密码。");
+  const goDisabled = mode === "loading" || corrupt || configError || busy || changing;
 
   return (
     <div className="login-shell">
@@ -374,6 +387,21 @@ export default function Login() {
           </select>
         </div>
         <p className="login-hint">{__t(hint)}</p>
+
+        {configError ? (
+          <div>
+            <div className="login-warn">
+              {t("配置文件 config.json 读取失败，已停止首次设置与配置保存。请检查应用数据目录的读取权限或磁盘状态，修复后重启应用。")}
+            </div>
+            <button
+              type="button"
+              className="login-btn secondary"
+              onClick={() => location.reload()}
+            >
+              {t("重新检测")}
+            </button>
+          </div>
+        ) : null}
 
         {corrupt ? (
           <div>

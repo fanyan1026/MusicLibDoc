@@ -3312,6 +3312,24 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "已上架飞牛应用中心，请前往应用中心检查更新": "Available in the Feiniu App Center; check for updates there",
     "第一层不像语种/流派分类（取值多或不在常见词表），按艺人处理": "The first level does not look like a language/genre category (many distinct values or not in the common list), so it is treated as artist",
     "若它其实是分类，把最外层换成 {分类}": "If it is actually a category, replace the outermost level with {分类}",
+    "乐库医生 MusicLibDoc · 配置读取失败": "MusicLibDoc · Config read failed",
+    "配置读取失败": "Config read failed",
+    "无法读取配置文件 config.json，首次设置与配置保存已停止。请检查应用数据目录的读取权限或磁盘状态后重启应用。":
+      "Unable to read config.json; first-time setup and config saves are disabled. Check read permissions or disk health for the app data directory, then restart.",
+    "配置文件 config.json 读取失败，已停止首次设置与配置保存。请检查应用数据目录的读取权限或磁盘状态，修复后重启应用。":
+      "Failed to read config.json; first-time setup and config saves are disabled. Check read permissions or disk health for the app data directory, then restart after fixing it.",
+    "@api/config_read_failed": "Failed to read the config file. Check permissions or disk health for the app data directory, then restart.",
+    "@api/first_setup_config_read_failed": "The config file could not be read, so first-time setup is blocked. Check read permissions or disk health for the app data directory.",
+    "@joblog/scan_drop_blocked": "This scan found only {found} tracks (library had {previous}); the drop exceeds 50%. To prevent accidental record loss, this result was not saved and the library is unchanged. Check mounts, permissions and exclusion rules; if files were genuinely deleted, retry with force.",
+    "允许的软链目标目录": "Allowed symlink target directories",
+    "可选，每行一个绝对路径。库内软链专辑只有指向已配置音乐目录或这些目录时才允许访问；留空表示仅允许音乐目录内。":
+      "Optional, one absolute path per line. Symlinked album directories inside the library are only followed when their target is inside a configured music directory or one of these directories; leave empty to allow targets inside music directories only.",
+    "确认文件确实被大量删除？本次扫描仅找到 {found} 首（原有 {previous} 首），强制应用会删除缺失曲目的库内记录与人工标记（不会删除磁盘音频文件）。":
+      "Confirm the files were genuinely deleted en masse? This scan found only {found} tracks (previously {previous}). Forcing it will remove library records and manual marks for missing tracks (audio files on disk are not deleted).",
+    "已开始扫描并强制应用结果": "Scan started; results will be applied",
+    "仍要应用本次结果": "Apply this result anyway",
+    "本次扫描仅找到 {found} 首（原有 {previous} 首），降幅超过 50%，曲库未改动。若确认是真实删除文件，请点「仍要应用本次结果」。":
+      "This scan found only {found} tracks (previously {previous}), a drop of more than 50%; the library was not changed. If files were genuinely deleted, click \"Apply this result anyway\".",
   },
 };
 

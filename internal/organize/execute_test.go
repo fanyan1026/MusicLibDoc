@@ -171,6 +171,56 @@ func TestExecuteOverwriteReplacesTarget(t *testing.T) {
 	}
 }
 
+// 提交发布期间源路径被外部替换成另一个 inode：已落位后删源前必须复核，
+// 不能把刚换进来的新源文件删掉；结果仍是 placed，并留下明确备注。
+func TestExecuteCommitKeepsReplacedSource(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "inbox", "歌.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(src, 2); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(dir, "library", "专辑")
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dstDir, "歌.wav")
+	if err := makeWAV(dst, 1); err != nil {
+		t.Fatal(err)
+	}
+	oldPublish := overwritePublish
+	t.Cleanup(func() { overwritePublish = oldPublish })
+	overwritePublish = func(part, target, backup string) error {
+		if err := os.Remove(src); err != nil {
+			return err
+		}
+		if err := os.WriteFile(src, []byte("replacement-source"), 0o644); err != nil {
+			return err
+		}
+		return oldPublish(part, target, backup)
+	}
+
+	out := ExecuteItem(Item{Src: src, Dst: dst, DstDir: dstDir, DstName: filepath.Base(dst)},
+		ExecOptions{DeleteSource: true, Overwrite: true})
+	if out.Status != ExecPlaced {
+		t.Fatalf("目标已发布应判 placed，实际 %s：%s", out.Status, out.Note)
+	}
+	if got, err := os.ReadFile(src); err != nil || string(got) != "replacement-source" {
+		t.Fatalf("删源前复核发现被替换时必须保留新源文件：%q err=%v", got, err)
+	}
+	saw := false
+	for _, n := range out.Notes {
+		if n.Code == "organize_source_changed_kept" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatalf("应记录源文件被替换的备注，实际 %+v", out.Notes)
+	}
+}
+
 // 覆盖前备份不能使用固定 .歌名.mldbak.ext：用户自己恰好有同名文件时，
 // 旧实现会无条件 os.Remove 把它删掉，崩溃后连唯一副本都没了。
 func TestExecuteOverwriteKeepsUserBackupFile(t *testing.T) {

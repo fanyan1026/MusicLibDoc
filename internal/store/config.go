@@ -4,13 +4,10 @@ package store
 // 旧版 tracks.json 只作为历史数据导入来源，不再作为主存储。
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -99,135 +96,12 @@ func InitPaths() {
 	ResetRepo()
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
+	configReadFailed.Store(false)
+	configReadErr.Store("")
 	configSnapshotted.Store(false)
 	resetConfigCache()
+	setAllowedSymlinkTargets(nil)
 	closeLogSink()
-}
-
-// 日志改成「攒够再写」。
-//
-// 旧实现每条日志 open/write/close 一次：正常态写得不多，但任务/异常时
-// 密集写入会把数据目录所在磁盘反复唤醒。这里先把行攒在内存，
-// 每 15 秒或攒够 8KB 才落一次文件，WARN/ERROR 仍然立即落盘，
-// 保证排障时关键行不会卡在缓冲里。
-//
-// 不长期持有文件句柄：Windows 上句柄不关会让目录删不掉（测试用临时目录
-// 会直接报错），而且句柄常驻对减少唤醒没有额外收益——真正省的是写入次数。
-var (
-	logMu      sync.Mutex
-	logBuf     bytes.Buffer
-	logFlushAt time.Time
-)
-
-const (
-	logFlushInterval = 15 * time.Second
-	logFlushBytes    = 8 << 10
-)
-
-// logMaxBytes 是单个日志文件的上限。超过就轮转成同目录的 .1（只保留一份），
-// 与 audit.jsonl 的策略保持一致：否则长跑的 NAS 上日志会无限增长，
-// 诊断页每次打开都要整份读进内存。变量形式便于测试调小阈值。
-var logMaxBytes int64 = 8 << 20
-
-// rotateLogLocked 在文件超过上限时把它挪到 .1；失败不影响本次写入。
-// 调用方必须持有 logMu。
-func rotateLogLocked(p string) {
-	st, err := os.Stat(p)
-	if err != nil || st.Size() < logMaxBytes {
-		return
-	}
-	backup := p + ".1"
-	_ = os.Remove(backup)
-	if err := os.Rename(p, backup); err != nil {
-		// 挪不动就继续往原文件写，宁可超限也不要丢日志。
-		// 这里持有 logMu，不能调 Logf（会自我死锁），直接往缓冲里补一行。
-		logBuf.WriteString(fmt.Sprintf("[%s] [WARN] Failed to rotate the runtime log (continuing to append): %s\n",
-			time.Now().Format("2006-01-02 15:04:05"), err.Error()))
-	}
-}
-
-func flushLogLocked() {
-	if logBuf.Len() == 0 {
-		logFlushAt = time.Now().Add(logFlushInterval)
-		return
-	}
-	p := logPath()
-	if p == "" {
-		logBuf.Reset()
-		return
-	}
-	rotateLogLocked(p)
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- logFile 是进程启动时确定的私有数据目录常量
-	if err != nil {
-		// 写不了就丢掉这批，避免内存里无限堆积；下次照样能写。
-		logBuf.Reset()
-		return
-	}
-	_, _ = f.Write(logBuf.Bytes())
-	_ = f.Close()
-	logBuf.Reset()
-	logFlushAt = time.Now().Add(logFlushInterval)
-}
-
-// closeLogSink 落盘并清空日志缓冲，供 initPaths（测试切换数据目录）与退出时调用。
-func closeLogSink() {
-	logMu.Lock()
-	defer logMu.Unlock()
-	flushLogLocked()
-}
-
-// SyncLogs 主动把日志缓冲刷到文件。进程正常结束前调用一次即可。
-func SyncLogs() {
-	logMu.Lock()
-	flushLogLocked()
-	logMu.Unlock()
-}
-
-func Logf(level, msg string) {
-	logLine("", level, msg)
-}
-
-// LogfJob 写任务级运行日志，在级别后附带 [job:<id>]。
-// 任务 ID 由任务创建时生成，并发或重启后可以凭它把持久日志里的行归回具体任务；
-// jobID 为空时保持原来的日志行格式。
-func LogfJob(jobID, level, msg string) {
-	logLine(strings.TrimSpace(jobID), level, msg)
-}
-
-func logLine(jobID, level, msg string) {
-	// 级别统一成大写再比较：调用方写 "warn"/"error" 的几处曾因此不走立即刷盘，
-	// 进程被强杀时那几行留在缓冲里丢掉，日志页也按级别分不出来。
-	level = strings.ToUpper(strings.TrimSpace(level))
-	if level == "" {
-		level = "INFO"
-	}
-	ts := time.Now().Format("2006-01-02 15:04:05")
-	var line string
-	if jobID != "" {
-		line = fmt.Sprintf("[%s] [%s] [job:%s] %s\n", ts, level, jobID, msg)
-	} else {
-		line = fmt.Sprintf("[%s] [%s] %s\n", ts, level, msg)
-	}
-	logMu.Lock()
-	defer logMu.Unlock()
-	logBuf.WriteString(line)
-	// WARN/ERROR 立刻落盘；其余按时间或缓冲水位批量刷。
-	if level == "WARN" || level == "ERROR" || time.Now().After(logFlushAt) || logBuf.Len() >= logFlushBytes {
-		flushLogLocked()
-	}
-}
-
-// RecoverLog 给后台 goroutine 用：捕获 panic 记 ERROR，不让一个异常把整个进程带走。
-// onPanic 在记录之后调用（例如无限循环的 goroutine 需要补一次 sleep，避免刚崩完就空转）。
-func RecoverLog(what string, onPanic func()) {
-	r := recover()
-	if r == nil {
-		return
-	}
-	Logf("ERROR", what+"异常退出："+fmt.Sprint(r))
-	if onPanic != nil {
-		onPanic()
-	}
 }
 
 // 类型不符的键会在合并时告警（每个键只报一次），避免"设置项莫名消失"却无日志。
@@ -280,6 +154,9 @@ func MergeObj(base Obj, over Obj) Obj {
 			}
 			if kindName(dv) != kindName(v) {
 				warnCfgType(k, kindName(dv), kindName(v))
+				// 日志承诺保留原值：补丁类型与当前配置不一致时不能落盘覆盖，
+				// 否则错误类型会污染后续读取方（例如把 music_dirs 写成字符串）。
+				continue
 			}
 		}
 		base[k] = v
@@ -302,7 +179,14 @@ func UpdateConfig(mutate func(cfg Obj) error) error {
 // 这类不致命问题返回给调用方，让保存接口能把目录和授权位置直接提示给用户，
 // 而不是只写一条 WARN 日志。
 func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
+	if err := configWriteBlockedError(); err != nil {
+		return nil, err
+	}
 	cfgMu.Lock()
+	if err := configWriteBlockedError(); err != nil {
+		cfgMu.Unlock()
+		return nil, err
+	}
 	cfg := LoadConfig()
 	if err := mutate(cfg); err != nil {
 		cfgMu.Unlock()
@@ -319,8 +203,12 @@ func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
 }
 
 func LoadConfig() Obj {
-	if cfg, ok := cachedConfig(); ok {
-		return cfg
+	// 读失败状态不能走缓存短路：权限/磁盘恢复后必须重新读盘才能清除失败状态，
+	// 否则 configReadFailed 会一直挂着，所有保存都被拒绝。
+	if !ConfigReadFailed() {
+		if cfg, ok := cachedConfig(); ok {
+			return cfg
+		}
 	}
 	// 读盘到写缓存之间可能被并发保存抢先：SaveConfig 会作废缓存并换掉文件。
 	// 若此时把「旧内容」配上「新签名」写进缓存，之后会一直命中旧配置（旧口令、
@@ -328,16 +216,37 @@ func LoadConfig() Obj {
 	for attempt := 0; attempt < 3; attempt++ {
 		sig := configFileSig()
 		cfg := readConfigFromDisk()
-		if configFileSig() != sig {
+		if ConfigReadFailed() {
+			return lastGoodOrFallback(cfg)
+		}
+		if !configFileSig().equal(sig) {
 			continue
 		}
+		setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 		storeConfigCacheAt(cfg, sig)
 		return cloneCfg(cfg)
 	}
 	cfg := readConfigFromDisk()
+	if ConfigReadFailed() {
+		return lastGoodOrFallback(cfg)
+	}
+	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 	// 返回深拷贝：调用方常拿 LoadConfig 的结果就地改字段再 SaveConfig，
 	// 直接返回缓存对象会让这些改动悄悄污染缓存。
 	return cloneCfg(cfg)
+}
+
+// lastGoodOrFallback 在配置读失败时优先返回同路径的上一次有效缓存，
+// 避免一次瞬时 IO/权限错误把内存里的管理员、音乐目录和平台配置直接冲成默认值；
+// 没有有效缓存时返回默认配置，但调用方仍可通过 ConfigReadFailed() 识别异常。
+func lastGoodOrFallback(fallback Obj) Obj {
+	cfgCacheMu.Lock()
+	e := cfgCache
+	cfgCacheMu.Unlock()
+	if e != nil && e.path == cfgPath() {
+		return cloneCfg(e.cfg)
+	}
+	return cloneCfg(fallback)
 }
 
 // ---------------- 配置缓存 ----------------
@@ -346,13 +255,29 @@ func LoadConfig() Obj {
 // 都会 LoadConfig；每次都真读一遍 config.json，在机械盘/休眠唤醒场景下等于
 // 持续产生块层 IO。这里缓存解析结果，命中时零文件读取。
 //
-// 一致性：每次命中前先 stat 一次（只碰 inode，不读数据块），mtime/size 变了
-// 就重读，所以外部手工改文件、配置被写坏都能立刻发现；SaveConfig 成功后
-// 还会显式作废缓存，本进程写的改动下一刻就生效。
+// 一致性：每次命中前先 stat 一次（只碰 inode，不读数据块），文件身份、mtime/size
+// 任一变化就重读，所以外部手工改文件、同长度同时间戳替换文件、配置被写坏都能
+// 立刻发现；SaveConfig 成功后还会显式作废缓存，本进程写的改动下一刻就生效。
+
+type configSig struct {
+	info os.FileInfo // 文件不存在或 stat 失败时为 nil
+}
+
+// equal 判断两次 stat 看到的还是不是同一个文件版本：优先比较文件身份
+// （inode/卷序列号+文件索引），再比大小与 mtime，避免仅靠 mtime+size 时
+// 同长度文件在时间戳分辨率内被替换却命中旧缓存。
+func (s configSig) equal(other configSig) bool {
+	if s.info == nil || other.info == nil {
+		return s.info == nil && other.info == nil
+	}
+	return os.SameFile(s.info, other.info) &&
+		s.info.Size() == other.info.Size() &&
+		s.info.ModTime().Equal(other.info.ModTime())
+}
 
 type configCacheEntry struct {
 	path string
-	sig  string // mtime+size；文件不存在时为空串
+	sig  configSig
 	cfg  Obj
 }
 
@@ -361,19 +286,19 @@ var (
 	cfgCache   *configCacheEntry
 )
 
-func configFileSig() string {
+func configFileSig() configSig {
 	info, err := os.Stat(cfgPath())
 	if err != nil {
-		return ""
+		return configSig{}
 	}
-	return strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(info.Size(), 10)
+	return configSig{info: info}
 }
 
 func cachedConfig() (Obj, bool) {
 	cfgCacheMu.Lock()
 	defer cfgCacheMu.Unlock()
 	e := cfgCache
-	if e == nil || e.path != cfgPath() || configFileSig() != e.sig {
+	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
 		return nil, false
 	}
 	return cloneCfg(e.cfg), true
@@ -381,7 +306,8 @@ func cachedConfig() (Obj, bool) {
 
 // storeConfigCacheAt 只在「读到的内容」与「读前记下的签名」仍一致时调用，
 // 避免把过期内容冠上新签名。
-func storeConfigCacheAt(cfg Obj, sig string) {
+func storeConfigCacheAt(cfg Obj, sig configSig) {
+	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 	cfgCacheMu.Lock()
 	cfgCache = &configCacheEntry{path: cfgPath(), sig: sig, cfg: cfg}
 	cfgCacheMu.Unlock()
@@ -445,6 +371,7 @@ func readConfigFromDisk() Obj {
 	path := cfgPath()
 	b, err := os.ReadFile(path) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
 	if err == nil {
+		clearConfigReadFailed()
 		var stored Obj
 		if json.Unmarshal(b, &stored) == nil {
 			// 默认配置里有一整套内置国家码。stored 里已经有 map/dirs 时，
@@ -478,7 +405,13 @@ func readConfigFromDisk() Obj {
 			}
 		}
 	} else if !os.IsNotExist(err) {
+		// 文件存在（或 stat 成功）但读不出来：权限/ACL/EIO 等。绝不能当成
+		// 首次启动——缓存默认配置、重建管理员或 SaveConfig 覆盖原文件都会
+		// 造成配置与账号丢失。
+		setConfigReadFailed(err)
 		Logf("WARN", "Failed to read the config file: "+err.Error())
+	} else {
+		clearConfigReadFailed()
 	}
 	return cfg
 }
@@ -486,14 +419,43 @@ func readConfigFromDisk() Obj {
 // configCorrupt 表示 config.json 解析失败、已被改名备份。此时内存里是默认
 // 配置（没有管理员凭据），必须把状态暴露给 UI，并在恢复前拒绝首设，否则
 // 用户会以为设置和账号被重置，重新设置还会覆盖掉可恢复的备份。
+//
+// configReadFailed 表示 config.json 读取失败（非 NotExist，例如权限/ACL/EIO）。
+// 它与损坏状态分开记录：读失败不能擅自改名/覆盖原文件，也不缓存默认配置；
+// 在恢复可读前拒绝首设、写回配置和恢复流程，只允许只读地使用上一次有效缓存。
 var (
 	configCorrupt       atomic.Bool
 	configCorruptBackup atomic.Value // string
+	configReadFailed    atomic.Bool
+	configReadErr       atomic.Value // string
 	configSnapshotted   atomic.Bool
 )
 
+func setConfigReadFailed(err error) {
+	configReadFailed.Store(true)
+	if err != nil {
+		configReadErr.Store(err.Error())
+	}
+}
+
+func clearConfigReadFailed() {
+	configReadFailed.Store(false)
+	configReadErr.Store("")
+}
+
 // ConfigCorrupt 供 HTTP 层判断配置是否处于损坏保护状态。
 func ConfigCorrupt() bool { return configCorrupt.Load() }
+
+// ConfigReadFailed 表示配置文件读取失败，启动/首设/保存必须停止在保护状态。
+func ConfigReadFailed() bool { return configReadFailed.Load() }
+
+// ConfigReadError 返回最近一次配置读取失败的原始错误文案（可能为空）。
+func ConfigReadError() string {
+	if v, ok := configReadErr.Load().(string); ok {
+		return v
+	}
+	return ""
+}
 
 // ConfigCorruptBackup 返回最近一次损坏备份的绝对路径；备份失败时为空。
 func ConfigCorruptBackup() string {
@@ -558,8 +520,10 @@ func RestoreConfigBackup(source string) (string, error) {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	resetConfigCache()
+	setAllowedSymlinkTargets(core.ParseStringList(parsed["allowed_symlink_dirs"]))
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
+	clearConfigReadFailed()
 	configSnapshotted.Store(true)
 	Logf("INFO", "Config restored from backup: "+src)
 	return src, nil

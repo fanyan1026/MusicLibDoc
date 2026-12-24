@@ -150,7 +150,7 @@ func (a *autoRun) preserveRecords(scanCfg map[string]any, prevTracks, next []mod
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)
 		var kept int
 		next, kept = preserveSkippedRecords(prevTracks, next, skippedProtect)
-		j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的 %d 首旧记录已保留",
+		j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的 %d 首旧记录已保留",
 			len(res.SkippedDirs), kept),
 			"auto_org_dirs_skipped", model.NoteParams{"count": len(res.SkippedDirs), "kept": kept})
 		j.EmitEvent(EventStage, "auto_org_dirs_skipped",

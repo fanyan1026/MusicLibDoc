@@ -74,3 +74,46 @@ func TestConfigCorruptHealthAndSetupBlock(t *testing.T) {
 		t.Fatalf("恢复配置后应留下审计记录，实际 %v", audit)
 	}
 }
+
+func TestConfigReadFailedHealthAndFirstSetupBlock(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+
+	// config.json 位置变成目录：可 stat 但读失败（非 NotExist）。
+	if err := os.Mkdir(store.ConfigFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	h := Handler(fstest.MapFS{})
+
+	health := httptest.NewRecorder()
+	h.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	var hj map[string]interface{}
+	if err := json.Unmarshal(health.Body.Bytes(), &hj); err != nil {
+		t.Fatalf("健康检查不是 JSON：%v", err)
+	}
+	if hj["config_read_failed"] != true {
+		t.Fatalf("健康检查应暴露 config_read_failed，实际 %v", hj["config_read_failed"])
+	}
+	if hj["first_setup"] == true || hj["setup_required"] == true {
+		t.Fatalf("读失败时不能提示首次设置：%v", hj)
+	}
+
+	loginBody := []byte(`{"username":"admin","password":"12345678"}`)
+	login := httptest.NewRequest(http.MethodPost, "/api/login", bytes.NewReader(loginBody))
+	login.Header.Set("Content-Type", "application/json")
+	login.RemoteAddr = "127.0.0.1:12345"
+	lw := httptest.NewRecorder()
+	h.ServeHTTP(lw, login)
+	if lw.Code != http.StatusConflict {
+		t.Fatalf("读失败时首设应返回 409，实际 %d：%s", lw.Code, lw.Body.String())
+	}
+	var lj map[string]interface{}
+	if err := json.Unmarshal(lw.Body.Bytes(), &lj); err != nil {
+		t.Fatalf("登录错误不是 JSON：%v", err)
+	}
+	if lj["code"] != "first_setup_config_read_failed" {
+		t.Fatalf("应返回 first_setup_config_read_failed，实际 %v", lj["code"])
+	}
+}

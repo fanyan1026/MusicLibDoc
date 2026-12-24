@@ -240,7 +240,7 @@ func (r *watchRun) commitDB() bool {
 		}
 		ch.SetMeta("orphans", r.orphans)
 	}); err != nil {
-		r.j.LogP("error", "增量Failed to write the library: "+err.Error(), "watch_save_failed", model.NoteParams{"detail": err.Error()})
+		r.j.LogP("error", "增量扫描写入曲库失败："+err.Error(), "watch_save_failed", model.NoteParams{"detail": err.Error()})
 		r.j.SetStatus("error")
 		return false
 	}
@@ -267,7 +267,7 @@ func (r *watchRun) finish(releaseSlot func()) {
 	r.j.SetStageC("完成", fmt.Sprintf("更新 %d 首，移除 %d 首", len(r.tmap), len(r.removeIDs)), "watch_scan_done",
 		model.NoteParams{"updated": len(r.tmap), "removed": len(r.removeIDs)})
 	if len(r.res.SkippedDirs) > 0 {
-		r.j.LogP("warn", fmt.Sprintf("有 %d directories读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(r.res.SkippedDirs)),
+		r.j.LogP("warn", fmt.Sprintf("有 %d 个目录读取失败，这些目录下的旧记录已保留；完整清单可在任务完成后下载", len(r.res.SkippedDirs)),
 			"watch_skipped_dirs", model.NoteParams{"n": len(r.res.SkippedDirs)})
 	}
 	if len(r.res.AliasCarried) > 0 {

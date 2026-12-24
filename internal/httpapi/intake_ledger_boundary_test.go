@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // symlinkDirOrSkip 建指向目录的链接：Windows 普通用户建不了 symlink，用
@@ -117,6 +118,12 @@ func TestIntakeMoveAllowsSymlinkedAlbumTarget(t *testing.T) {
 	writeFile(t, real, "audio")
 	albumLink := filepath.Join(fx.root, "软链专辑")
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["allowed_symlink_dirs"] = []interface{}{outsideAlbum}
+		return nil
+	}); err != nil {
+		t.Fatalf("授权软链目标目录失败：%v", err)
+	}
 	logical := filepath.Join(albumLink, "01.mp3")
 	e, err := fx.led.Add(intake.Entry{
 		Source: intake.SourceManual, Src: filepath.Join(t.TempDir(), "源.mp3"), Dst: logical,

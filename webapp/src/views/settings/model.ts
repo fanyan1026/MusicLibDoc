@@ -7,6 +7,7 @@ import type { Config } from "../../api/types";
 
 export type Draft = {
   music_dirs: string;
+  allowed_symlink_dirs: string;
   exclude_dirs: string;
   skip_hidden: boolean;
   scan_workers: number;
@@ -106,6 +107,7 @@ export function toDraft(cfg: Config): Draft {
   const lrclib = cfg.lrclib || {};
   return {
     music_dirs: (cfg.music_dirs || []).join("\n"),
+    allowed_symlink_dirs: (cfg.allowed_symlink_dirs || []).join("\n"),
     exclude_dirs: (cfg.exclude_dirs || []).join("\n"),
     skip_hidden: flagOf(cfg.skip_hidden, DEFAULTS.skip_hidden),
     scan_workers: numOr(cfg.scan_workers, DEFAULTS.scan_workers),
@@ -172,7 +174,7 @@ export function toDraft(cfg: Config): Draft {
 const SECTION_FIELDS = {
   "sec-skin": [],
   "sec-maint": [],
-  "sec-lib": ["music_dirs", "exclude_dirs", "skip_hidden"],
+  "sec-lib": ["music_dirs", "allowed_symlink_dirs", "exclude_dirs", "skip_hidden"],
   "sec-scan": [
     "scan_workers", "scan_pace", "min_match_score", "tag_write", "rename_audio_with_lrc",
     "write_instrumental_lrc", "verify_skip_instrumental",
@@ -291,6 +293,7 @@ export function buildPatch(draft: Draft, section?: string): Record<string, unkno
   const watch: Record<string, unknown> = {};
   if (!section || section === "sec-lib") {
     patch.music_dirs = draft.music_dirs.split("\n").map((s) => s.trim()).filter(Boolean);
+    patch.allowed_symlink_dirs = draft.allowed_symlink_dirs.split("\n").map((s) => s.trim()).filter(Boolean);
     patch.exclude_dirs = draft.exclude_dirs.split("\n").map((s) => s.trim()).filter(Boolean);
     patch.skip_hidden = draft.skip_hidden;
   }

@@ -4,10 +4,13 @@ package store
 // 不必在一百行的字面量里找键。
 func defaultConfig() Obj {
 	return Obj{
-		"music_dirs":     []interface{}{},
-		"providers":      defaultProviders(),
-		"cookies":        defaultCookies(),
-		"artist_aliases": []interface{}{},
+		"music_dirs": []interface{}{},
+		// 库内目录软链（软链专辑）显式允许指向的真实目录：空列表时软链目标
+		// 必须仍在已配置音乐根内；填写后允许指向这些额外目录（如另一个卷）。
+		"allowed_symlink_dirs": []interface{}{},
+		"providers":            defaultProviders(),
+		"cookies":              defaultCookies(),
+		"artist_aliases":       []interface{}{},
 		// 歌手分组是否自动套用内置别名清单（中文名/英文名/拼音归到同一位）。
 		// 缺省开启；用户显式关掉时必须能存下来，否则每次保存又被默认值盖回去。
 		"artist_alias_seed": true,

@@ -32,14 +32,17 @@ func syncDirQuiet(path string) {
 // atomicWriteMode 允许调用方为含敏感字段的文件指定更严格权限；
 // config.json 里有 Cookie、SMTP 密码和企业微信 Webhook，必须是 0600。
 func AtomicWriteMode(path, data string, mode os.FileMode) error {
-	tmp := fmt.Sprintf("%s.%d.tmp", path, time.Now().UnixNano())
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) // #nosec G304 -- tmp 由 path 同目录固定后缀生成
+	// 用 os.CreateTemp（O_EXCL + 随机后缀）创建同目录临时文件，避免并发写同一
+	// 路径时固定纳秒名撞车互相截断，也不能沿用可预测的临时名被抢注。
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
+	tmp := f.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
 	if _, err := f.WriteString(data); err != nil {
 		_ = f.Close()
-		_ = os.Remove(tmp)
+		cleanup()
 		return storage.WrapDirWriteError(err, path)
 	}
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
@@ -49,19 +52,19 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	// 掉电后可能只剩空文件或半截配置，原文件也已被顶掉。失败就删临时文件保留原文件。
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		_ = os.Remove(tmp)
+		cleanup()
 		return storage.WrapDirWriteError(err, path)
 	}
 	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
+		cleanup()
 		return storage.WrapDirWriteError(err, path)
 	}
 	// 应用账号（或 root）在用户曲库新建的 .lrc 不能改变原文件属主；保留原文件
 	// 所有者，新建文件则继承父目录所有者（无法获取时静默跳过）。
 	// 写临时文件与 fsync 放在锁外：这是唯一可能长时间阻塞的一步（SMB/NFS
-	// 上一条歌词的 fsync 挂住时，保存设置/改密码不该跟着卡到超时）。临时名带
-	// 纳秒后缀，各写各的；锁只保护「取旧文件属主 + 改名」这一段，保证最终落盘
-	// 的是一份完整文件。
+	// 上一条歌词的 fsync 挂住时，保存设置/改密码不该跟着卡到超时）。CreateTemp
+	// 用 O_EXCL 随机后缀保证并发写各自独立；锁只保护「取旧文件属主 + 改名」，
+	// 保证最终落盘的是一份完整文件。
 	muFS.Lock()
 	defer muFS.Unlock()
 	PreserveOwner(tmp, path)
@@ -73,7 +76,28 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	return nil
 }
 
+// configWriteBlockedError 在配置处于损坏/读失败保护状态时拒绝写回。
+// 损坏时内存里是默认配置、读失败时可能是上一次缓存或默认值，任何保存都
+// 可能覆盖掉磁盘上仍可恢复的原配置。
+func configWriteBlockedError() error {
+	if ConfigCorrupt() {
+		return core.NewDetailError("config_corrupt", fmt.Errorf("配置文件损坏，恢复前不能保存配置"), nil)
+	}
+	if ConfigReadFailed() {
+		detail := ConfigReadError()
+		if detail == "" {
+			detail = "未知读取错误"
+		}
+		return core.NewDetailError("config_read_failed", fmt.Errorf("读取配置文件失败，保存已停止：%s", detail),
+			model.NoteParams{"detail": detail})
+	}
+	return nil
+}
+
 func SaveConfig(cfg Obj) error {
+	if err := configWriteBlockedError(); err != nil {
+		return err
+	}
 	cfgMu.Lock()
 	newDirs, err := saveConfigLocked(cfg)
 	cfgMu.Unlock()
@@ -89,6 +113,9 @@ func SaveConfig(cfg Obj) error {
 // saveConfigLocked 要求调用方已持有 cfgMu。只负责落盘与缓存失效，
 // 不在这里等目录检查结果。
 func saveConfigLocked(cfg Obj) ([]string, error) {
+	if err := configWriteBlockedError(); err != nil {
+		return nil, err
+	}
 	// 任务内使用的 cfg 克隆会带一个内部取消上下文标记（普通字符串），
 	// 绝不能把它写进 config.json。
 	if _, ok := cfg["__mld_request_ctx"]; ok {
@@ -123,6 +150,7 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()
+	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 	// music_dirs 真的变了就把上一次目录体检标记 stale：同进程内刚改完配置
 	// 继续显示旧目录列表的体检结果会误导用户。只对目录变化触发，其他字段
 	// （比如 cover_cache_max_mb / smtp）不影响体检有效性。

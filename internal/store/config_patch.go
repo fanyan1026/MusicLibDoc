@@ -24,6 +24,17 @@ func patchMusicDirs(body, out Obj) {
 		}
 		out["music_dirs"] = dirs
 	}
+	if v, ok := body["allowed_symlink_dirs"]; ok {
+		var dirs []interface{}
+		for _, x := range lineList(v) {
+			x = strings.TrimSpace(x)
+			if !validMusicDirSyntax(x) {
+				continue
+			}
+			dirs = append(dirs, filepath.Clean(x))
+		}
+		out["allowed_symlink_dirs"] = dirs
+	}
 	if v, ok := body["exclude_dirs"]; ok {
 		var dirs []interface{}
 		for _, x := range core.ParseStringList(v) {

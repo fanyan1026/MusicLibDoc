@@ -164,15 +164,16 @@ func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !requireBoolFields(w, body, "full") {
+	if !requireBoolFields(w, body, "full", "force") {
 		return
 	}
 	full, _ := body["full"].(bool)
+	force, _ := body["force"].(bool)
 	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return
 	}
-	j := s.manager().StartScan(full, "扫描曲库", core.Str(body["bi"]))
+	j := s.manager().StartScanWithForce(full, force, "扫描曲库", core.Str(body["bi"]))
 	if j == nil {
 		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 		return

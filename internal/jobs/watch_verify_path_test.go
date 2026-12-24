@@ -102,8 +102,10 @@ func TestWatchFollowsLibrarySymlinkDir(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("当前环境无法创建软链：%v", err)
 	}
-	// 库内软链指向库外：扫描会收录，监听也必须放行并返回逻辑路径所在目录。
-	cfg := map[string]any{"music_dirs": []interface{}{lib}}
+	// 库内软链指向库外：管理员显式授权目标目录后，监听必须放行并返回逻辑路径所在目录。
+	store.SetAllowedSymlinkTargetsForTest([]string{outside})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
+	cfg := map[string]any{"music_dirs": []interface{}{lib}, "allowed_symlink_dirs": []interface{}{outside}}
 	gotDir, ok := isWatchablePath(filepath.Join(link, "a.flac"), cfg)
 	if !ok || gotDir != filepath.Clean(link) {
 		t.Fatalf("软链专辑目录内音频应可监听：dir=%q ok=%v", gotDir, ok)

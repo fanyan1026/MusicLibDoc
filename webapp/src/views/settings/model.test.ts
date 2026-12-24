@@ -78,11 +78,13 @@ describe("toDraft：默认值", () => {
   it("数组字段拼成多行文本", () => {
     const d = draft({
       music_dirs: ["/vol1/music", "/vol2/music"],
+      allowed_symlink_dirs: ["/vol3/pool"],
       exclude_dirs: ["/vol1/music/@eaDir"],
       trusted_proxies: ["10.0.0.0/8"],
       gateway_admins: ["admin"],
     });
     expect(d.music_dirs).toBe("/vol1/music\n/vol2/music");
+    expect(d.allowed_symlink_dirs).toBe("/vol3/pool");
     expect(d.exclude_dirs).toBe("/vol1/music/@eaDir");
     expect(d.trusted_proxies).toBe("10.0.0.0/8");
     expect(d.gateway_admins).toBe("admin");
@@ -115,7 +117,7 @@ describe("toDraft：默认值", () => {
 describe("buildPatch：按段保存", () => {
   it("只发本段字段，其它段一个都不带", () => {
     const patch = buildPatch(draft(), "sec-lib");
-    expect(Object.keys(patch).sort()).toEqual(["exclude_dirs", "music_dirs", "skip_hidden"]);
+    expect(Object.keys(patch).sort()).toEqual(["allowed_symlink_dirs", "exclude_dirs", "music_dirs", "skip_hidden"]);
   });
 
   it("providers 只归歌词段，保存扫描段不会顺带提交歌词来源改动", () => {
@@ -139,7 +141,7 @@ describe("buildPatch：按段保存", () => {
   it("整页保存带齐所有段", () => {
     const patch = buildPatch(draft());
     for (const k of [
-      "music_dirs", "exclude_dirs", "skip_hidden", "scan_workers", "scan_pace", "min_match_score",
+      "music_dirs", "allowed_symlink_dirs", "exclude_dirs", "skip_hidden", "scan_workers", "scan_pace", "min_match_score",
       "tag_write", "rename_audio_with_lrc", "write_instrumental_lrc", "verify_skip_instrumental",
       "providers", "lrclib", "artist_alias_seed", "artist_aliases",
       "organize", "net", "trusted_proxies", "gateway_admins", "notify", "auto_scrape", "watch",

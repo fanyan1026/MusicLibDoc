@@ -34,6 +34,7 @@ type healthResponse struct {
 	InitialPasswordFile  string `json:"initial_password_file"`
 	SetupCodeRequired    bool   `json:"setup_code_required"`
 	ConfigCorrupt        bool   `json:"config_corrupt"`
+	ConfigReadFailed     bool   `json:"config_read_failed"`
 	ConfigBackup         string `json:"config_backup"`
 	ConfigRestoreAllowed bool   `json:"config_restore_allowed"`
 	Viewer               bool   `json:"viewer"`
@@ -64,8 +65,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
 	cfg := store.LoadConfig()
 	_, hasAuth := store.AuthOf(cfg)
-	firstSetup := !hasAuth
-	mustChange := store.MustChangePassword(cfg)
+	configCorrupt := store.ConfigCorrupt()
+	configReadFailed := store.ConfigReadFailed()
+	// 配置读失败时内存可能是默认配置或旧缓存，不能向客户端宣布“首次设置”，
+	// 否则页面会引导重建管理员，掩盖真实的权限/磁盘故障。
+	firstSetup := !hasAuth && !configCorrupt && !configReadFailed
+	mustChange := !configReadFailed && !configCorrupt && store.MustChangePassword(cfg)
 	setupCodeRequired := firstSetup && !GatewayAdmin(r) && !LoopbackClient(r)
 
 	initialPassword := ""
@@ -82,7 +87,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			initialPassword = store.InitialPassword()
 		}
 	}
-	configCorrupt := store.ConfigCorrupt()
 	restoreAllowed := GatewayAdmin(r) || LoopbackClient(r)
 	configBackup := ""
 	if configCorrupt && restoreAllowed {
@@ -92,7 +96,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		TokenEnabled: hasAuth, SetupRequired: firstSetup, FirstSetup: firstSetup,
 		MustChangePassword: mustChange, InitialPassword: initialPassword,
 		InitialPasswordFile: initialPasswordFile, SetupCodeRequired: setupCodeRequired,
-		ConfigCorrupt: configCorrupt, ConfigBackup: configBackup,
+		ConfigCorrupt: configCorrupt, ConfigReadFailed: configReadFailed, ConfigBackup: configBackup,
 		ConfigRestoreAllowed: restoreAllowed, Viewer: GatewayViewer(r),
 		GatewayAdmin: GatewayAdmin(r), Platform: "go", Uptime: int(time.Since(startedAt).Seconds())})
 }
@@ -125,6 +129,12 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	if store.ConfigReadFailed() {
+		WriteErrC(w, http.StatusServiceUnavailable, "config_read_failed",
+			"无法读取配置文件，请检查应用数据目录的读取权限或磁盘状态后重启应用",
+			model.NoteParams{"detail": store.ConfigReadError()})
+		return
+	}
 	if r.Method == "GET" {
 		cfg := store.LoadConfig()
 		if GatewayViewer(r) {

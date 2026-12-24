@@ -117,10 +117,10 @@ func (a *autoRun) scopeLabel() string {
 }
 func (a *autoRun) doneMsg(scopeLabel string, scopeTracks int) string {
 	if a.dryRun {
-		return fmt.Sprintf("%s Total %d 首，预检可补歌词 %d 首，可本地修复 %d 首，可统一格式 %d 首（未写入任何文件）",
+		return fmt.Sprintf("%s共 %d 首，预检可补歌词 %d 首，可本地修复 %d 首，可统一格式 %d 首（未写入任何文件）",
 			scopeLabel, scopeTracks, a.plannedDownload, a.fixed, a.formatted)
 	}
-	msg := fmt.Sprintf("%s Total %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
+	msg := fmt.Sprintf("%s共 %d 首，新补歌词 %d 首（其中补时间轴 %d 首），本地修复 %d 首，格式统一 %d 首，标签 %d 首 / 封面 %d 首",
 		scopeLabel, scopeTracks, a.got, a.axisGot, a.fixed, a.formatted, a.tagged, a.covers)
 	if a.downloadFailed > 0 {
 		msg += fmt.Sprintf("，歌词写入失败 %d 首", a.downloadFailed)

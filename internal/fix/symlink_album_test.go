@@ -39,6 +39,12 @@ func TestFixAllowsSymlinkAlbumAndGuardsInline(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	if err := store.UpdateConfig(func(cfg store.Obj) error {
+		cfg["allowed_symlink_dirs"] = []interface{}{outsideAlbum}
+		return nil
+	}); err != nil {
+		t.Fatalf("授权软链目标目录失败：%v", err)
+	}
 
 	audio := filepath.Join(albumLink, "a.mp3")
 	lrc := filepath.Join(albumLink, "a.lrc")

@@ -71,6 +71,7 @@ describe("SettingsView 交互", () => {
     const postCall = fetchMock.mock.calls.find(([u, i]) => String(u) === "/api/config" && i?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
       music_dirs: ["/music/a", "/music/b"],
+      allowed_symlink_dirs: [],
       exclude_dirs: [],
       skip_hidden: true,
     });

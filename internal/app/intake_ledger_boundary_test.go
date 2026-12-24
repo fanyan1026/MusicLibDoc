@@ -95,6 +95,12 @@ func TestIntakeTagTargetRequiresLibraryRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["allowed_symlink_dirs"] = []interface{}{outsideAlbum}
+		return nil
+	}); err != nil {
+		t.Fatalf("授权软链目标目录失败：%v", err)
+	}
 	logical := filepath.Join(albumLink, "song.mp3")
 	add(logical)
 	if !IntakeTagTarget(logical) {

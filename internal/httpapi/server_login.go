@@ -89,8 +89,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
 	loginUpgradePasswordHash(cfg, curUser, pass)
 	issueLoginSession(w, r, user)
-	// warning 是给人看的兜底文案，前端优先用 warning_code 本地化：
-	// 英文界面直接渲染中文告警属于半成品体验。
+	writeLoginOK(w, cfg, user, setupPortWarn)
+}
+
+// writeLoginOK 写登录成功响应；warning 是给人看的兜底文案，前端优先用
+// warning_code 本地化，避免英文界面直接渲染中文告警。
+func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn string) {
 	warningCode := ""
 	if setupPortWarn != "" {
 		warningCode = "setup_port_write_failed"
@@ -125,6 +129,12 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置。
 // 返回写入后的账号名与端口告警；ok=false 表示已经把错误响应写回，调用方直接结束。
 func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, user, pass, ip, key string) (string, bool, string) {
+	// 配置读不出来时内存里可能是默认配置，管理员凭据看起来“丢失”；继续首设
+	// 会覆盖磁盘上原本完好的 config.json，必须先修复读取权限/磁盘错误。
+	if store.ConfigReadFailed() {
+		WriteErrC(w, 409, "first_setup_config_read_failed", "无法读取配置文件，已停止首次设置；请检查应用数据目录的读取权限或磁盘状态", nil)
+		return "", false, ""
+	}
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {

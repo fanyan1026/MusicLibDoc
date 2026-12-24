@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // SafeInside 是 G304/G703 抑制点的共同前置校验：只要它能把越界路径挡住，
@@ -161,21 +163,39 @@ func TestSafeInsideLoose(t *testing.T) {
 	}
 
 	t.Run("跨卷软链兜底", func(t *testing.T) {
-		// 跨卷软链：逻辑路径在配置根内，真实目标在根外。严格口径判库外，loose 按
-		// 逻辑路径兜底放行（扫描跟进的库内软链专辑）。
 		link := filepath.Join(root, "pool-album")
 		if err := os.Symlink(outside, link); err != nil {
 			t.Skipf("当前系统不允许创建软链: %v", err)
 		}
 		linkFile := filepath.Join(link, "song.mp3")
+		// 严格只按真实路径判断：目标在库外时规则为库外。
 		if SafeInside(linkFile, []string{root}) {
 			t.Fatal("跨卷软链严格口径应判库外")
 		}
+		// 默认没有授权白名单：即使逻辑路径在库内，也不得跟随到未授权库外目录。
+		if SafeInsideLoose(linkFile, []string{root}) {
+			t.Fatal("未授权的库内目录软链不得放行")
+		}
+		if SafeInsideLoose(link, []string{root}) {
+			t.Fatal("未授权的目录软链本身也不得放行")
+		}
+		// 管理员显式把软链目标目录加入 allowed_symlink_dirs 后，才恢复支持软链专辑。
+		setAllowedSymlinkTargets([]string{outside})
+		t.Cleanup(func() { setAllowedSymlinkTargets(nil) })
 		if !SafeInsideLoose(linkFile, []string{root}) {
-			t.Fatal("库内软链专辑 loose 应按逻辑路径兜底放行")
+			t.Fatal("已授权目标目录内的软链专辑应按逻辑路径兜底放行")
 		}
 		if !SafeInsideLoose(link, []string{root}) {
 			t.Fatal("末级是目录软链的库内专辑目录本身仍应放行")
+		}
+		// 白名单只授权指定目录：指向其他目录的软链仍拒绝。
+		other := t.TempDir()
+		otherLink := filepath.Join(root, "other-album")
+		if err := os.Symlink(other, otherLink); err != nil {
+			t.Skipf("当前系统不允许创建软链: %v", err)
+		}
+		if SafeInsideLoose(filepath.Join(otherLink, "song.mp3"), []string{root}) {
+			t.Fatal("白名单外的目标目录不得借库内软链放行")
 		}
 
 		// 库外软链（逻辑路径本身就在根外）：loose 不得兜底放行。
@@ -210,6 +230,59 @@ func TestSafeInsideLoose(t *testing.T) {
 			t.Fatal("末级文件软链应统一拒绝，而不是跟随到目标文件")
 		}
 	})
+}
+
+func TestConfigAllowedSymlinkDirsSync(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	InitPathsForTest()
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "inside.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "song.mp3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "album")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+
+	cfg := LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	cfg["allowed_symlink_dirs"] = []interface{}{outside}
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("保存配置失败：%v", err)
+	}
+	if !SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
+		t.Fatal("保存 allowed_symlink_dirs 后库内软链专辑应放行")
+	}
+
+	// 清除内存缓存与路径快照后重新从磁盘加载同样生效，不依赖同进程保存时的内存状态。
+	setAllowedSymlinkTargets(nil)
+	cfgCacheMu.Lock()
+	cfgCache = nil
+	cfgCacheMu.Unlock()
+	reloaded := LoadConfig()
+	if dirs := core.ParseStringList(reloaded["allowed_symlink_dirs"]); len(dirs) != 1 || dirs[0] != outside {
+		t.Fatalf("重新加载配置应解析 allowed_symlink_dirs，实际 %v", reloaded["allowed_symlink_dirs"])
+	}
+	if !SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
+		t.Fatal("加载配置后 allowed_symlink_dirs 应同步到路径校验")
+	}
+
+	// 撤销授权立即生效，避免残留白名单让旧软链继续可写。
+	cfg["allowed_symlink_dirs"] = []interface{}{}
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("撤销授权保存失败：%v", err)
+	}
+	if SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
+		t.Fatal("撤销 allowed_symlink_dirs 后库内软链专辑不得继续放行")
+	}
 }
 
 func TestIsPathAbsentError(t *testing.T) {

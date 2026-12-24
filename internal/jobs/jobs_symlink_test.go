@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // symlinkDirOrSkip 在 Windows 用无需权限的目录 junction，其它平台用软链。
@@ -39,6 +40,8 @@ func TestNormalizeWatchRootsKeepsSymlinkAlbum(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	store.SetAllowedSymlinkTargetsForTest([]string{outsideAlbum})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
 	cfg := map[string]any{"music_dirs": []interface{}{root}}
 
 	got := normalizeWatchRoots(cfg, []string{albumLink})
@@ -62,6 +65,12 @@ func TestFinalizeLocalLyricAllowsSymlinkAlbum(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["allowed_symlink_dirs"] = []interface{}{outsideAlbum}
+		return nil
+	}); err != nil {
+		t.Fatalf("授权软链目标目录失败：%v", err)
+	}
 
 	audio := filepath.Join(albumLink, "a.flac")
 	lrc := filepath.Join(albumLink, "a.lrc")

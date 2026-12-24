@@ -159,6 +159,8 @@ func TestApplyOrganizeOneAllowsSymlinkedAlbumSource(t *testing.T) {
 	if err := os.Symlink(realAlbum, logicalAlbum); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
+	store.SetAllowedSymlinkTargetsForTest([]string{realAlbum})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
 	src := filepath.Join(logicalAlbum, "song.flac")
 	if !IntakeSourceAllowed(cfg, src) {
 		t.Fatal("库内软链专辑里的普通源文件应允许手动入库")

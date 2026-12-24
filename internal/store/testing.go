@@ -67,5 +67,9 @@ func PathLockHeld(path string) bool {
 // NormalizeLockKey 归一化路径锁键，供跨包测试验证等价路径落到同一把锁。
 func NormalizeLockKey(path string) string { return normalizeLockKey(path) }
 
+// SetAllowedSymlinkTargetsForTest 直接重置软链目标白名单快照，供不走配置
+// 保存路径的跨包测试模拟管理员授权；生产代码通过配置加载/保存维护快照。
+func SetAllowedSymlinkTargetsForTest(dirs []string) { setAllowedSymlinkTargets(dirs) }
+
 // NewChange 创建一个空的显式变更集，供跨包测试直接构造变更。
 func NewChange() *Change { return newChange() }

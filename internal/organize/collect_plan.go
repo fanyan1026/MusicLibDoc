@@ -32,33 +32,50 @@ type collectRun struct {
 	allowed  func(string) bool
 }
 
+type collectInputs struct {
+	inbox, root, tpl, overwrite string
+	inboxReal, rootReal         string
+}
+
+// prepareCollectInputs 读取并校验待整理目录/目标库/模板/冲突策略，再解析真实根路径。
+func prepareCollectInputs(cfg Config) (collectInputs, error) {
+	in := collectInputs{
+		inbox:     strings.TrimSpace(cfg.Inbox),
+		root:      strings.TrimSpace(cfg.Root),
+		tpl:       strings.TrimSpace(cfg.Template),
+		overwrite: strings.ToLower(strings.TrimSpace(cfg.Overwrite)),
+	}
+	if in.overwrite == "" {
+		in.overwrite = "quality"
+	}
+	if in.tpl == "" {
+		in.tpl = DefaultTemplate
+	}
+	if in.inbox == "" || in.root == "" || !store.ValidMusicDir(in.inbox) || !store.ValidMusicDir(in.root) {
+		return collectInputs{}, ErrBadConfig
+	}
+	var err error
+	if in.inboxReal, err = store.ResolveWalkRoot(in.inbox); err != nil {
+		return collectInputs{}, ErrBadConfig
+	}
+	if in.rootReal, err = store.ResolveWalkRoot(in.root); err != nil {
+		return collectInputs{}, ErrBadConfig
+	}
+	return in, nil
+}
+
 // Collect 遍历待整理目录、逐首规划目标路径。全程只读。
 func Collect(cfg Config, limit int) (*CollectResult, error) {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
-	inbox := strings.TrimSpace(cfg.Inbox)
-	root := strings.TrimSpace(cfg.Root)
-	tpl := strings.TrimSpace(cfg.Template)
-	overwrite := strings.ToLower(strings.TrimSpace(cfg.Overwrite))
-	if overwrite == "" {
-		overwrite = "quality"
+	in, err := prepareCollectInputs(cfg)
+	if err != nil {
+		return nil, err
 	}
-	if tpl == "" {
-		tpl = DefaultTemplate
-	}
-	if inbox == "" || root == "" || !store.ValidMusicDir(inbox) || !store.ValidMusicDir(root) {
-		return nil, ErrBadConfig
-	}
+	inbox, root, tpl, overwrite := in.inbox, in.root, in.tpl, in.overwrite
+	inboxReal, rootReal := in.inboxReal, in.rootReal
 	rc := cfg.Regions
-	inboxReal, err := store.ResolveWalkRoot(inbox)
-	if err != nil {
-		return nil, ErrBadConfig
-	}
-	rootReal, err := store.ResolveWalkRoot(root)
-	if err != nil {
-		return nil, ErrBadConfig
-	}
 
 	c := &collectRun{
 		dirEntries: map[string][]string{}, seen: map[string]bool{}, allowed: cfg.Allowed,

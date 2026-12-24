@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // symlinkDirOrSkip 在 Windows 用无需权限的目录 junction，其它平台用软链；
@@ -227,6 +228,8 @@ func TestExecuteItemAllowsSymlinkAlbumDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
+	store.SetAllowedSymlinkTargetsForTest([]string{outsideAlbum})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
 
 	it := libItem(root)
 	it.DstDir = albumLink

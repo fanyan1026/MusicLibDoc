@@ -14,6 +14,12 @@ export function SectionLibrary({ draft, set, save, saving, viewer }: SectionProp
       <Field label={__t("音乐库目录")} hint={__t("每行一个绝对路径；扫描只读这些目录。")}>
         <textarea className="input mono" rows={3} value={draft.music_dirs} onChange={(e) => setd("music_dirs", e.target.value)} />
       </Field>
+      <Field
+        label={__t("允许的软链目标目录")}
+        hint={__t("可选，每行一个绝对路径。库内软链专辑只有指向已配置音乐目录或这些目录时才允许访问；留空表示仅允许音乐目录内。")}
+      >
+        <textarea className="input mono" rows={2} value={draft.allowed_symlink_dirs} onChange={(e) => setd("allowed_symlink_dirs", e.target.value)} />
+      </Field>
       <Field label={__t("排除目录")} hint={__t("每行一个，命中前缀的目录不扫描。")}>
         <textarea className="input mono" rows={2} value={draft.exclude_dirs} onChange={(e) => setd("exclude_dirs", e.target.value)} />
       </Field>

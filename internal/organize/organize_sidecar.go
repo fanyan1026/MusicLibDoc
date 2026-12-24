@@ -305,6 +305,13 @@ func (e *srcReadError) Unwrap() error { return e.err }
 
 // copyFileWithMode 把 src 整份复制到 dst（dst 由调用方保证不存在）。
 func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
+	return copyFileWithModeChecked(srcPath, dstPath, mode, nil)
+}
+
+// copyFileWithModeChecked 在复制前确认打开的源文件仍是期望的那个快照
+// （inode 身份、大小、mtime 一致），避免规划后源路径被替换却仍把新文件
+// 当成旧文件复制/在收尾时删掉。expect 为 nil 时只做普通复制。
+func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo) error {
 	if mode == 0 {
 		mode = 0o644
 	}
@@ -313,12 +320,17 @@ func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 		return &srcReadError{err: err}
 	}
 	defer src.Close()
-	if st, err := src.Stat(); err != nil {
+	st, err := src.Stat()
+	if err != nil {
 		return &srcReadError{err: err}
-	} else if st.IsDir() {
+	}
+	if st.IsDir() {
 		// Linux 的 io.Copy 可能走 copy_file_range，把 EISDIR 报成目标 write 错误；
 		// 在进入复制前先识别源目录，统一按源读取错误处理。
 		return &srcReadError{err: fmt.Errorf("源路径是目录：%s", srcPath)}
+	}
+	if expect != nil && !sameSourceSnapshot(expect, st) {
+		return &srcReadError{err: fmt.Errorf("源文件在复制前已被替换或修改：%s", srcPath)}
 	}
 
 	// #nosec G304 -- dstPath 由规划器在音乐库根目录下拼出，且带固定中间后缀

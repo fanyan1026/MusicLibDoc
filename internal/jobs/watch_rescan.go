@@ -236,7 +236,9 @@ func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap [
 	if autoJob == nil {
 		return
 	}
-	if !waitJob(autoJob, autoScrapeCycleWait) {
+	// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
+	// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
+	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
 		msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return

@@ -2,7 +2,27 @@ package jobs
 
 import (
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
+
+func TestSetSummaryClonesInput(t *testing.T) {
+	j := newTestJob()
+	sum := model.NoteParams{"total": 3, "nested": map[string]any{"done": 1}}
+	j.SetSummary(sum)
+	// 调用方在发布后继续改写原 map 与嵌套容器，不应影响任务摘要。
+	sum["total"] = 999
+	sum["nested"].(map[string]any)["done"] = 999
+	snap := j.Snapshot()
+	if core.NumOr(snap.Summary["total"], -1) != 3 {
+		t.Fatalf("SetSummary 应保存独立副本，实际 total=%v", snap.Summary["total"])
+	}
+	nested, ok := snap.Summary["nested"].(map[string]any)
+	if !ok || core.NumOr(nested["done"], -1) != 1 {
+		t.Fatalf("嵌套 map 也应深拷贝，实际 %#v", snap.Summary["nested"])
+	}
+}
 
 func TestJobSettersAndAbort(t *testing.T) {
 	j := newTestJob()

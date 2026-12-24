@@ -113,8 +113,11 @@ func (j *Job) SetStatus(s string) {
 }
 
 func (j *Job) SetSummary(sum model.NoteParams) {
+	// 防御性深拷贝：调用方之后若继续改写自己传入的 map（如复用局部统计对象），
+	// 不能与 Snapshot/接口读到的 Summary 产生数据竞争或把已发布摘要改花。
+	cloned := model.NoteParams(core.CloneObj(sum))
 	j.mu.Lock()
-	j.Summary = sum
+	j.Summary = cloned
 	j.mu.Unlock()
 }
 

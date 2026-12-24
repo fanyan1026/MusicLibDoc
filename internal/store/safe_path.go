@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -173,6 +174,44 @@ func literalInside(path string, dirs []string) bool {
 	return false
 }
 
+// allowedSymlinkTargets 是管理员显式授权的软链目标根（config 的
+// allowed_symlink_dirs）。库内目录软链只有真实目标落在已配置音乐根或这个
+// 白名单里才放行，避免音乐目录可被低权限用户写入时，放一个任意目录软链就
+// 把应用对库外的读写引出去。空列表 = 仅允许指向已配置音乐根内。
+var allowedSymlinkTargets atomic.Value // []string
+
+// setAllowedSymlinkTargets 由配置加载/保存路径调用，维护白名单快照。
+// 传空重置为空列表；存储副本避免调用方后续修改切片影响快照。
+func setAllowedSymlinkTargets(dirs []string) {
+	clean := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d == "" || !filepath.IsAbs(d) {
+			continue
+		}
+		clean = append(clean, filepath.Clean(d))
+	}
+	allowedSymlinkTargets.Store(clean)
+}
+
+func allowedSymlinkTargetsSnapshot() []string {
+	if v, ok := allowedSymlinkTargets.Load().([]string); ok {
+		return v
+	}
+	return nil
+}
+
+// symlinkTargetAllowed 判断已经确认是目录软链的路径，其真实目标是否落在
+// 管理员显式授权的软链目标目录内。这里必须走严格 SafeInside（解析软链后
+// 比较真实路径），不能再用字面路径兜底，否则等于没有限制。
+func symlinkTargetAllowed(path string) bool {
+	allowed := allowedSymlinkTargetsSnapshot()
+	if len(allowed) == 0 {
+		return false
+	}
+	return SafeInside(path, allowed)
+}
+
 // IsPathAbsentError 判断路径查询错误是否等价于「末级路径不存在」。
 // POSIX 上父路径被普通文件占住时 Lstat/Stat 返回 ENOTDIR，而不是 ENOENT；
 // 它和 Windows 上对应的 ERROR_PATH_NOT_FOUND 一样，都不存在可检查的末级节点。
@@ -201,11 +240,12 @@ func looseLeafAllows(path string) bool {
 	return target.IsDir()
 }
 
-// SafeInsideLoose 与 SafeInside 口径一致，额外放行「逻辑路径在配置根内」的库内软链：
-// 先按真实路径解析（拦截库外软链逃逸）；不通过时再按字面根兜底，覆盖扫描跟进的
-// 库内软链专辑（真实目标在另一个卷）。试听、歌词、标签、CUE 等内容入口统一走这里，
-// 避免出现「同一首歌能读不能播」或「能播不能写」的口径分裂。
-// 末级文件软链（含断链）一律拒绝；末级目录软链仍按库内软链专辑放行。
+// SafeInsideLoose 与 SafeInside 口径一致，额外放行「逻辑路径在配置根内、
+// 真实目标落在管理员显式授权的 allowed_symlink_dirs」的库内软链专辑。
+// 先按真实路径解析（拦截库外软链逃逸）；不通过时再按字面根兜底，且必须
+// 再核对软链目标在 allowed_symlink_dirs 内。试听、歌词、标签、CUE 等内容
+// 入口统一走这里，避免出现「同一首歌能读不能播」或「能播不能写」的口径分裂。
+// 末级文件软链（含断链）一律拒绝；末级目录软链按上述白名单放行。
 func SafeInsideLoose(path string, dirs []string) bool {
 	if path == "" || !looseLeafAllows(path) {
 		return false
@@ -213,5 +253,8 @@ func SafeInsideLoose(path string, dirs []string) bool {
 	if SafeInside(path, dirs) {
 		return true
 	}
-	return literalInside(path, dirs)
+	if !literalInside(path, dirs) {
+		return false
+	}
+	return symlinkTargetAllowed(path)
 }

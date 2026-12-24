@@ -191,10 +191,15 @@ func EnsureInitialAuth() (string, bool) {
 	// config.json 已损坏时绝不能凭空重建管理员：readConfigFromDisk 刚把坏文件
 	// 备份并置了 config_corrupt，这里再 SetPassword+SaveConfig 等于把“损坏保护”
 	// 变成静默重置，用户会以为所有设置被清空却又能用新初始密码登录。
-	if ConfigCorrupt() {
+	// 读失败（权限/ACL/EIO）同理：原配置可能完好，只是暂时读不到，不能生成新管理员覆盖。
+	if ConfigCorrupt() || ConfigReadFailed() {
 		return "", false
 	}
 	cfg := LoadConfig()
+	// 首次 LoadConfig 才真正读盘；读失败可能刚刚在上一行发生，必须再查一次。
+	if ConfigCorrupt() || ConfigReadFailed() {
+		return "", false
+	}
 	if _, has := AuthOf(cfg); has {
 		if MustChangePassword(cfg) {
 			if pw := InitialPassword(); pw != "" {
@@ -277,7 +282,13 @@ func SetPassword(cfg Obj, pw string) {
 // EnsureSetupCode 由启动流程显式调用（main 在 EnsureInitialAuth 之后调用）：没有管理员凭据就保证设置码文件存在，
 // 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
 func EnsureSetupCode() {
+	if ConfigCorrupt() || ConfigReadFailed() {
+		return
+	}
 	cfg := LoadConfig()
+	if ConfigCorrupt() || ConfigReadFailed() {
+		return
+	}
 	if _, has := AuthOf(cfg); has {
 		RemoveSetupCodeFile()
 		return
