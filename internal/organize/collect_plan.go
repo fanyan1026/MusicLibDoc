@@ -20,6 +20,10 @@ import (
 // collectRun 是一次扫盘规划的执行状态：结果、父目录列表缓存与批内去重表。
 type collectRun struct {
 	res *CollectResult
+	// inboxReal/rootReal 是 ResolveWalkRoot 后的真实路径；字面配置可能经软链、
+	// junction 或 Windows 大小写别名指向同一位置，嵌套判断必须用真实路径兜底。
+	inboxReal string
+	rootReal  string
 	// dirEntries 缓存每个目录下的子目录名：500 首通常只落在十几个艺人目录里。
 	dirEntries map[string][]string
 	// seen 记录本批已经规划出的目标路径，用来判批内重名。
@@ -47,8 +51,19 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 		return nil, ErrBadConfig
 	}
 	rc := cfg.Regions
+	inboxReal, err := store.ResolveWalkRoot(inbox)
+	if err != nil {
+		return nil, err
+	}
+	rootReal, err := store.ResolveWalkRoot(root)
+	if err != nil {
+		return nil, ErrBadConfig
+	}
 
-	c := &collectRun{dirEntries: map[string][]string{}, seen: map[string]bool{}, allowed: cfg.Allowed}
+	c := &collectRun{
+		dirEntries: map[string][]string{}, seen: map[string]bool{}, allowed: cfg.Allowed,
+		inboxReal: inboxReal, rootReal: rootReal,
+	}
 	c.res = &CollectResult{
 		Inbox: inbox, Root: root, Template: tpl, Overwrite: overwrite, Limit: limit,
 		Rule: Rule{
@@ -63,10 +78,10 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 	}
 	// 待整理放在音乐库内部会很自然，但扫描会先把这些文件收进库（标签可能全空），
 	// 整理完的目录又会被 watcher 当成外部新增。这里只提示，不阻止。
-	if insideDir(root, inbox) {
+	if insideDir(root, inbox) || insideDir(rootReal, inboxReal) {
 		c.res.Warnings = append(c.res.Warnings,
 			"「待整理」目录在目标音乐库内部：扫描会先把这里的文件当成正式曲目收录，建议放到音乐库之外")
-	} else if insideDir(inbox, root) {
+	} else if insideDir(inbox, root) || insideDir(inboxReal, rootReal) {
 		c.res.Warnings = append(c.res.Warnings,
 			"「目标音乐库」目录在「待整理」目录内部：将忽略目标库内的文件，建议把待整理目录移到音乐库之外")
 	}
@@ -99,11 +114,12 @@ func (c *collectRun) collectFiles(limit int) ([]string, error) {
 		return nil, err
 	}
 	// 目标音乐库嵌套在待整理目录内时，不能把已入库的曲目当成待整理源：否则
-	// delete_source=true 会移动/拆碎现有曲库。先按逻辑路径排除目标库子树。
-	if insideDir(c.res.Inbox, c.res.Root) {
+	// delete_source=true 会移动/拆碎现有曲库。按逻辑路径和真实路径同时排除目标库子树，
+	// 覆盖待整理根/目标库经软链、junction 或大小写别名指向同一目录的配置。
+	if insideDir(c.res.Inbox, c.res.Root) || insideDir(c.inboxReal, c.rootReal) {
 		kept := make([]string, 0, len(files))
 		for _, p := range files {
-			if !insideDir(c.res.Root, p) {
+			if !c.fileInRoot(p) {
 				kept = append(kept, p)
 			}
 		}
@@ -132,6 +148,25 @@ func (c *collectRun) collectFiles(limit int) ([]string, error) {
 		kept = kept[:limit]
 	}
 	return kept, nil
+}
+
+// realInboxPath 把 collectAudio 返回的待整理逻辑路径映射回软链根的真实路径。
+// 嵌套软链在 collectAudio 中已被跳过，因此文件相对路径可直接拼到 inboxReal。
+func (c *collectRun) realInboxPath(p string) string {
+	rel, err := filepath.Rel(filepath.Clean(c.res.Inbox), filepath.Clean(p))
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return p
+	}
+	return filepath.Join(c.inboxReal, rel)
+}
+
+// fileInRoot 判断待整理候选是否落在目标音乐库内：逻辑路径和真实路径任一命中都算，
+// 避免待整理根与目标库分别配置为同一目录的软链/大小写别名时漏过滤。
+func (c *collectRun) fileInRoot(p string) bool {
+	if insideDir(c.res.Root, p) {
+		return true
+	}
+	return insideDir(c.rootReal, c.realInboxPath(p))
 }
 
 // readDirNames 读目录下的子目录名并缓存。

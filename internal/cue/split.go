@@ -456,14 +456,21 @@ func resolveAudio(baseDir, want string) string {
 // 同目录里的 evil.flac -> 库外音频 也必须拒绝，不能只防 "../"。
 // 末级文件软链同样拒绝（即使目标在目录内），与扫描器跳过文件软链的口径一致。
 func cueAudioInsideDir(dir, p string) bool {
-	if !withinDir(dir, p) || !store.SafeInside(p, []string{dir}) {
+	if !withinDir(dir, p) {
 		return false
 	}
 	fi, err := os.Lstat(p)
 	if err != nil {
-		// 尚不存在的回落路径仍由调用方后续 stat/报错处理；安全边界已由
-		// withinDir + SafeInside 校验，不能让不存在的文件被误判成越界。
-		return errors.Is(err, os.ErrNotExist)
+		if !store.IsPathAbsentError(err) {
+			return false
+		}
+		// 尚不存在的回落路径（含 POSIX 下父路径为普通文件返回 ENOTDIR 的情况）
+		// 没有末级软链可跟随，但父路径仍可能是库外目录软链；改校验父路径真实位置，
+		// 通过后交由调用方后续 stat/报错处理，不能在 Linux/Windows 上分叉。
+		return store.SafeInside(filepath.Dir(p), []string{dir})
+	}
+	if !store.SafeInside(p, []string{dir}) {
+		return false
 	}
 	return fi.Mode()&os.ModeSymlink == 0
 }

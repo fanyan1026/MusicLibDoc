@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -209,6 +210,32 @@ func TestSafeInsideLoose(t *testing.T) {
 			t.Fatal("末级文件软链应统一拒绝，而不是跟随到目标文件")
 		}
 	})
+}
+
+func TestIsPathAbsentError(t *testing.T) {
+	if !IsPathAbsentError(&os.PathError{Op: "lstat", Path: "x", Err: syscall.ENOTDIR}) {
+		t.Fatal("POSIX 下父路径为普通文件的 ENOTDIR 应按末级不存在处理")
+	}
+	if !IsPathAbsentError(&os.PathError{Op: "lstat", Path: "x", Err: os.ErrNotExist}) {
+		t.Fatal("ENOENT 应按末级不存在处理")
+	}
+	if IsPathAbsentError(&os.PathError{Op: "lstat", Path: "x", Err: os.ErrPermission}) {
+		t.Fatal("权限错误必须保持失败关闭，不能被当成路径不存在")
+	}
+}
+
+func TestSafeInsideLooseParentPathIsFile(t *testing.T) {
+	root := t.TempDir()
+	blocker := filepath.Join(root, "占位.mp3")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 父级被普通文件占住时末级必然不存在；Linux 返回 ENOTDIR、Windows 返回
+	// ERROR_PATH_NOT_FOUND，两个平台都应在 loose 入口按“末级不存在”放行，
+	// 再由后续具体操作报告文件/目录错误。
+	if !SafeInsideLoose(filepath.Join(blocker, "song.lrc"), []string{root}) {
+		t.Fatal("父路径为普通文件的末级不存在路径不应被判成库外")
+	}
 }
 
 func TestPathBlocksFallback(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // evalSymlinks 区分「路径不存在」与「解析失败」。
@@ -172,6 +173,14 @@ func literalInside(path string, dirs []string) bool {
 	return false
 }
 
+// IsPathAbsentError 判断路径查询错误是否等价于「末级路径不存在」。
+// POSIX 上父路径被普通文件占住时 Lstat/Stat 返回 ENOTDIR，而不是 ENOENT；
+// 它和 Windows 上对应的 ERROR_PATH_NOT_FOUND 一样，都不存在可检查的末级节点。
+// 其它错误（权限不足、软链环等）仍返回 false，调用方保持失败关闭。
+func IsPathAbsentError(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
 // looseLeafAllows 检查末级组件是不是指向文件的软链。
 // 库内软链专辑（末级是目录软链）要保留；但末级文件软链会让读取/改标签跟随到
 // 库外目标，扫描器又明确跳过文件软链、保留旧记录，必须在路径入口拒绝。
@@ -180,7 +189,7 @@ func looseLeafAllows(path string) bool {
 	clean := filepath.Clean(path)
 	fi, err := os.Lstat(clean)
 	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+		return IsPathAbsentError(err)
 	}
 	if fi.Mode()&os.ModeSymlink == 0 {
 		return true

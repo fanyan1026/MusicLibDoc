@@ -251,13 +251,14 @@ func isLinkedWalkEntry(p string, d fs.DirEntry) bool {
 }
 
 // insideDir 判断 child 是否在 parent 内部（含 parent 自身）。
+// 用 filepath.Rel 而不是字符串前缀：Windows 盘符/目录名大小写不敏感，
+// 同一个目录的不同大小写写法不能被当成两个位置。
 func insideDir(parent, child string) bool {
-	parent = filepath.Clean(parent)
-	child = filepath.Clean(child)
-	if parent == child {
-		return true
+	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(child))
+	if err != nil || filepath.IsAbs(rel) {
+		return false
 	}
-	return strings.HasPrefix(child, parent+string(os.PathSeparator))
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 // ParseCategoryRules 把配置里的分类表还原成 CategoryRule。
