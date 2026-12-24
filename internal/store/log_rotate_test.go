@@ -9,6 +9,26 @@ import (
 	"testing"
 )
 
+// 日志缓冲属于旧数据目录：切换目录时必须先刷回旧路径，不能漏进新目录。
+func TestInitPathsFlushesPendingLogsBeforeSwitchingDir(t *testing.T) {
+	setupConfigDir(t)
+	oldLog := logFile
+	// 先落一条 WARN 让后续 INFO 进入内存缓冲。
+	Logf("WARN", "buffer warmup")
+	Logf("INFO", "pending-old-dir-line")
+
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	InitPaths()
+	newLog := logFile
+	if data, err := os.ReadFile(newLog); err == nil && len(data) > 0 {
+		t.Fatalf("切换目录后新日志不应带有旧缓冲内容，实际 %d 字节", len(data))
+	}
+	oldData, err := os.ReadFile(oldLog)
+	if err != nil || !strings.Contains(string(oldData), "pending-old-dir-line") {
+		t.Fatalf("旧缓冲应刷回旧日志文件：err=%v len=%d", err, len(oldData))
+	}
+}
+
 // 轮转的正确语义是「旧内容被挪走、新文件从空开始」，不是「新文件一定小于阈值」：
 // 写入是在轮转之后进行的，一批日志可能把新文件顶到阈值以上（单行就超限时
 // 更是必然）。所以这里按内容判定：第一行必须只在 .1 里，不在当前文件里。

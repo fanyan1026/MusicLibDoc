@@ -85,6 +85,10 @@ func InitPaths() {
 		exe, _ := os.Executable()
 		dir = filepath.Join(filepath.Dir(exe), "data")
 	}
+	// 先把旧数据目录里尚未落盘的日志刷回旧路径，再切换全局路径。
+	// 否则测试（或运行期重新初始化）切换目录时，残留缓冲会被写进新目录，
+	// 新日志文件一开始就不为空，轮转判断也会被前一段日志干扰。
+	closeLogSink()
 	pathsMu.Lock()
 	dataDir = dir
 	logFile = filepath.Join(dir, "MusicLibDoc.log")
@@ -101,7 +105,6 @@ func InitPaths() {
 	configSnapshotted.Store(false)
 	resetConfigCache()
 	setAllowedSymlinkTargets(nil)
-	closeLogSink()
 }
 
 // 类型不符的键会在合并时告警（每个键只报一次），避免"设置项莫名消失"却无日志。
