@@ -104,6 +104,7 @@ func InitPaths() {
 	configSnapshotted.Store(false)
 	resetConfigCache()
 	setAllowedSymlinkTargets(nil)
+	resetWriteTempSweepGate()
 }
 
 // 类型不符的键会在合并时告警（每个键只报一次），避免"设置项莫名消失"却无日志。

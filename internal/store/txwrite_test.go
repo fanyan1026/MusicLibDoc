@@ -312,7 +312,7 @@ func TestSweepStaleWriteTempsUsesLdtagCreationTime(t *testing.T) {
 	if err := os.Chtimes(activeByTime, old, old); err != nil {
 		t.Fatal(err)
 	}
-	SweepStaleWriteTemps(dir)
+	MaybeSweepStaleWriteTemps(dir)
 	for _, name := range []string{staleByTime, legacyStale} {
 		if _, err := os.Stat(name); !os.IsNotExist(err) {
 			t.Fatalf("应清理超龄 staging：%s err=%v", name, err)

@@ -48,8 +48,8 @@ func stageExt(ext string) string {
 // 仍按扩展名/文件头正确识别。
 func stageAudioFile(path string) (string, func(), error) {
 	dir := filepath.Dir(path)
-	// 标签写入目录也做一次同目录懒清理，覆盖没有歌词写入、等不到 TxWrite 的目录。
-	store.SweepStaleWriteTemps(dir)
+	// 标签写入目录也按目录节流做同目录懒清理，覆盖没有歌词写入、等不到 TxWrite 的目录。
+	store.MaybeSweepStaleWriteTemps(dir)
 	ext := stageExt(filepath.Ext(path))
 	// 硬链接 staging 会继承原文件的旧 ModTime，清扫不能只看它；
 	// 文件名里带上创建时间，供 store 的超龄清扫判断。

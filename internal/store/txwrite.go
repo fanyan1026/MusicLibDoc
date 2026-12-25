@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -74,8 +75,8 @@ func withTxResult(err error, restored, deleted bool) error {
 // 校验失败则无法还原，错误信息会说明。
 func TxWrite(path string, write func() error, verify func(path string) error) error {
 	// 懒清理同目录的崩溃残留：只读目录、只删超过 1 小时的留底，
-	// 不递归、不碰其它目录，避免启动时为了清残留把整个音乐库走一遍。
-	sweepStaleTxInDir(filepath.Dir(path))
+	// 不递归、不碰其它目录，按目录节流避免同一批写入反复枚举目录。
+	MaybeSweepStaleWriteTemps(filepath.Dir(path))
 	stage, err := stageCopy(path)
 	if err != nil {
 		return err
@@ -305,10 +306,80 @@ func isSweepableTxTempName(name string) bool {
 	return strings.Contains(name, ".mldtmp")
 }
 
-// SweepStaleWriteTemps 清理指定目录里的超龄写入临时文件，不递归。
+const (
+	writeTempSweepInterval      = 10 * time.Minute
+	writeTempSweepRetryInterval = time.Minute
+)
+
+// sweepGate 记录每个目录最近一次清扫结果，按目录独立节流。
+// busy 防止同一目录并发重复扫；failed 让失败目录用更短退避重试。
+type sweepGate struct {
+	mu     sync.Mutex
+	last   map[string]time.Time
+	busy   map[string]bool
+	failed map[string]bool
+}
+
+var writeTempSweepGate = sweepGate{
+	last:   make(map[string]time.Time),
+	busy:   make(map[string]bool),
+	failed: make(map[string]bool),
+}
+
+// resetWriteTempSweepGate 清空节流状态，供 InitPaths 切换目录及测试隔离使用。
+func resetWriteTempSweepGate() {
+	writeTempSweepGate.mu.Lock()
+	writeTempSweepGate.last = make(map[string]time.Time)
+	writeTempSweepGate.busy = make(map[string]bool)
+	writeTempSweepGate.failed = make(map[string]bool)
+	writeTempSweepGate.mu.Unlock()
+}
+
+func sweepGateKey(dir string) string {
+	if abs, ok := absCleanPath(dir); ok {
+		return abs
+	}
+	return filepath.Clean(dir)
+}
+
+// MaybeSweepStaleWriteTemps 带节流地清理指定目录里的超龄写入临时文件，不递归。
+// 同一目录 10 分钟内只扫描一次；扫描失败退避 1 分钟重试；并发调用只放行一个。
 // 供会创建临时文件的写入入口复用，避免只依赖 TxWrite 的目录一直等不到清扫。
-func SweepStaleWriteTemps(dir string) {
-	sweepStaleTxInDir(dir)
+func MaybeSweepStaleWriteTemps(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	key := sweepGateKey(dir)
+	g := &writeTempSweepGate
+	g.mu.Lock()
+	if g.busy[key] {
+		g.mu.Unlock()
+		return
+	}
+	if last, ok := g.last[key]; ok {
+		interval := writeTempSweepInterval
+		if g.failed[key] {
+			interval = writeTempSweepRetryInterval
+		}
+		if time.Since(last) < interval {
+			g.mu.Unlock()
+			return
+		}
+	}
+	g.busy[key] = true
+	g.mu.Unlock()
+
+	var scanErr error
+	finished := false
+	defer func() {
+		g.mu.Lock()
+		delete(g.busy, key)
+		g.last[key] = time.Now()
+		g.failed[key] = !finished || scanErr != nil
+		g.mu.Unlock()
+	}()
+	scanErr = sweepStaleTxInDir(dir)
+	finished = true
 }
 
 // ldtagCreatedAt 从新格式 .ldtag-t<unixnano>-* 文件名中解析 staging 创建时间。
@@ -330,10 +401,11 @@ func ldtagCreatedAt(name string) (time.Time, bool) {
 }
 
 // sweepStaleTxInDir 只清理一个目录里的超龄临时文件，不递归。
-func sweepStaleTxInDir(dir string) {
+// 目录无法枚举时返回错误，供节流门用较短退避重试失败目录。
+func sweepStaleTxInDir(dir string) error {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return err
 	}
 	cutoff := time.Now().Add(-TxSweepMaxAge)
 	for _, ent := range ents {
@@ -353,4 +425,5 @@ func sweepStaleTxInDir(dir string) {
 		}
 		_ = os.Remove(filepath.Join(dir, ent.Name()))
 	}
+	return nil
 }
