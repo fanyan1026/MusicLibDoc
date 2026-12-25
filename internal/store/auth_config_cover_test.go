@@ -525,6 +525,23 @@ func TestConfigRestoreCandidate(t *testing.T) {
 	if got := ConfigRestoreCandidate(); got != corrupt {
 		t.Fatalf("lastgood 为空时应回落到 corrupt 备份：%q", got)
 	}
+	// 非空但 JSON 损坏的 lastgood 同样不可用
+	if err := os.WriteFile(lastGood, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ConfigRestoreCandidate(); got != corrupt {
+		t.Fatalf("lastgood 损坏时应回落到 corrupt 备份：%q", got)
+	}
+	// 目录等非普通文件也不能当作恢复源
+	if err := os.Remove(lastGood); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lastGood, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := ConfigRestoreCandidate(); got != corrupt {
+		t.Fatalf("lastgood 非普通文件时应回落到 corrupt 备份：%q", got)
+	}
 }
 
 func TestIsTxStageName(t *testing.T) {

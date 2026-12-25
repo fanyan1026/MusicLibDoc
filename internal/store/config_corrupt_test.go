@@ -157,6 +157,133 @@ func TestSaveConfigRefreshesLastGoodSnapshot(t *testing.T) {
 	}
 }
 
+// 默认恢复源 .lastgood 非空但已损坏时，应自动尝试可能已手工修复的 .corrupt。
+func TestRestoreConfigFallsBackToRepairedCorruptWhenLastGoodInvalid(t *testing.T) {
+	for name, source := range map[string]string{"default": "", "explicit lastgood": "lastgood"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("TRIM_PKGVAR", dir)
+			InitPathsForTest()
+
+			valid := []byte(`{"username":"alice","access_token_hash":"hash","music_dirs":[]}`)
+			if err := os.WriteFile(ConfigFile(), valid, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			LoadConfig()
+			if err := os.WriteFile(ConfigFile(), []byte("{broken"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			LoadConfig()
+			backup := ConfigCorruptBackup()
+			if backup == "" {
+				t.Fatal("测试前置：应生成损坏备份")
+			}
+			repaired := []byte(`{"username":"bob","access_token_hash":"repaired-hash"}`)
+			if err := os.WriteFile(backup, repaired, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			lastGood := ConfigFile() + ".lastgood"
+			if err := os.WriteFile(lastGood, []byte("{broken"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			restored, err := RestoreConfigBackup(source)
+			if err != nil {
+				t.Fatalf("lastgood 损坏时应回退到修复后的 .corrupt：%v", err)
+			}
+			if restored != backup {
+				t.Fatalf("应从 .corrupt 恢复，实际来源 %s", restored)
+			}
+			if ConfigCorrupt() || ConfigCorruptBackup() != "" {
+				t.Fatal("恢复后应清除损坏状态与备份登记")
+			}
+			gotLastGood, err := os.ReadFile(lastGood)
+			if err != nil {
+				t.Fatalf("恢复后应刷新 lastgood：%v", err)
+			}
+			if string(gotLastGood) != string(repaired) {
+				t.Fatalf("恢复后 lastgood 应为修复内容：%s", gotLastGood)
+			}
+			if got := core.CfgStr(LoadConfig(), "username"); got != "bob" {
+				t.Fatalf("恢复后账号应为 bob，实际 %q", got)
+			}
+		})
+	}
+}
+
+// .lastgood 与 .corrupt 都不可用时，默认恢复应报告损坏备份的 JSON 错误。
+func TestRestoreConfigReportsInvalidWhenLastGoodAndCorruptInvalid(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPathsForTest()
+
+	if err := os.WriteFile(ConfigFile(), []byte(`{"username":"alice"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	LoadConfig()
+	if err := os.WriteFile(ConfigFile(), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	LoadConfig()
+	backup := ConfigCorruptBackup()
+	if backup == "" {
+		t.Fatal("测试前置：应生成损坏备份")
+	}
+	lastGood := ConfigFile() + ".lastgood"
+	if err := os.WriteFile(lastGood, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := RestoreConfigBackup("")
+	if err == nil {
+		t.Fatal("两个恢复源都损坏时应拒绝恢复")
+	}
+	ae, ok := core.AppErrorOf(err)
+	if !ok || ae.Code != "config_restore_invalid_json" || ae.Params["file"] != filepath.Base(backup) {
+		t.Fatalf("应返回 .corrupt 的 config_restore_invalid_json，实际 %#v", err)
+	}
+	if !ConfigCorrupt() {
+		t.Fatal("恢复失败后应保持损坏状态")
+	}
+}
+
+// 首次读盘快照写失败后不能永久占位，下一次重新读盘应再次尝试写 .lastgood。
+func TestConfigSnapshotRetriesAfterInitialWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPathsForTest()
+
+	valid := []byte(`{"username":"alice","access_token_hash":"hash","music_dirs":[]}`)
+	if err := os.WriteFile(ConfigFile(), valid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lastGood := ConfigFile() + ".lastgood"
+	if err := os.Mkdir(lastGood, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := LoadConfig(); cfg["username"] != "alice" {
+		t.Fatalf("快照写失败不应影响配置读取：%v", cfg["username"])
+	}
+	if st, err := os.Stat(lastGood); err != nil || !st.IsDir() {
+		t.Fatalf("测试前置：首次快照应因目标为目录而失败：%v", err)
+	}
+
+	if err := os.Remove(lastGood); err != nil {
+		t.Fatal(err)
+	}
+	resetConfigCache()
+	if cfg := LoadConfig(); cfg["username"] != "alice" {
+		t.Fatalf("重试读取配置失败：%v", cfg["username"])
+	}
+	got, err := os.ReadFile(lastGood)
+	if err != nil {
+		t.Fatalf("快照失败后下一次读盘应重试并写出 lastgood：%v", err)
+	}
+	if string(got) != string(valid) {
+		t.Fatalf("重试写出的 lastgood 内容不一致：%s", got)
+	}
+}
+
 // 从手工修复好的 .corrupt 备份恢复后，也要把 .lastgood 刷新为新内容。
 func TestRestoreFromCorruptRefreshesLastGood(t *testing.T) {
 	dir := t.TempDir()
