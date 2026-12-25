@@ -92,4 +92,15 @@ func TestScoreCandidatePenalizesVersionConflict(t *testing.T) {
 	if got := ScoreCandidatePy(liveTrack, liveRemix); got >= ScoreCandidatePy(liveTrack, live) {
 		t.Fatalf("Live 与 Live Remix 应有版本差异，实际 %.1f", got)
 	}
+	// 中文紧贴版本词、全角括号也要命中；普通括号副标题不能被误判。
+	for _, title := range []string{"晴天 (Live版)", "晴天（Ｌｉｖｅ版）", "晴天 (Remix版)"} {
+		c := &Candidate{Source: "LRCLIB", Title: title, Artist: "周杰伦", Duration: 269}
+		if got := ScoreCandidatePy(track, c); got >= 65 {
+			t.Fatalf("%q 应被版本冲突惩罚压到 65 分以下，实际 %.1f", title, got)
+		}
+	}
+	notVersion := &Candidate{Source: "LRCLIB", Title: "晴天 (Alive)", Artist: "周杰伦", Duration: 269}
+	if got := ScoreCandidatePy(track, notVersion); got <= 65 {
+		t.Fatalf("不含独立版本词的括号副标题不应触发版本惩罚，实际 %.1f", got)
+	}
 }

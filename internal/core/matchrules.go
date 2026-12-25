@@ -178,6 +178,11 @@ func (j *lyricJudge) analyzeTimeline() {
 	if j.coverage > 1.2 {
 		j.coverage = 1.2
 	}
+	if j.coverage < 0 {
+		// 负 [offset:] 尚未修复时末行可能落在 0 之前；覆盖率按 0 展示和计分，
+		// 不能在诊断里写出「-67%」这种负数百分比。
+		j.coverage = 0
+	}
 	j.tailGap = j.duration - j.last
 	den := j.lines
 	if den < 1 {

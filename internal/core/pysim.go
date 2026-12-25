@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/width"
@@ -207,16 +206,7 @@ func versionKind(title string) string {
 		return ""
 	}
 	low := strings.ToLower(FoldWidth(rest))
-	hasWord := func(word string) bool {
-		for _, f := range strings.FieldsFunc(low, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		}) {
-			if f == word {
-				return true
-			}
-		}
-		return false
-	}
+	hasWord := func(word string) bool { return hasASCIIWord(low, word) }
 	hasAny := func(words ...string) bool {
 		for _, w := range words {
 			if strings.Contains(low, w) {
@@ -240,6 +230,29 @@ func versionKind(title string) string {
 		return "cover"
 	}
 	return ""
+}
+
+// hasASCIIWord 判断 s 中是否出现独立的 ASCII 单词 word。边界按 ASCII
+// 字母/数字判断，中文等非 ASCII 字符自然构成边界：Live版 / Live现场 都要能
+// 命中 live，而 Alive / Deliver 不能误命中。
+func hasASCIIWord(s, word string) bool {
+	for from := 0; ; {
+		i := strings.Index(s[from:], word)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(word)
+		if (start == 0 || !isASCIIAlnum(s[start-1])) &&
+			(end == len(s) || !isASCIIAlnum(s[end])) {
+			return true
+		}
+		from = start + 1
+	}
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
 // versionConflict 两个标题的版本标签是否互相冲突：一方带版本词而另一方没有，

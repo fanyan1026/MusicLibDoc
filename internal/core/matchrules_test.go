@@ -2,7 +2,10 @@ package core
 
 // 时间轴合格性：末行明显晚于音频结束时不能再靠「覆盖高」蒙混过关。
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTimelineOKRejectsLyricFarBeyondDuration(t *testing.T) {
 	// 3 分钟的音频，歌词却排到 8 分钟（串烧/错版本）。
@@ -22,5 +25,17 @@ func TestTimelineOKToleratesSmallOvershoot(t *testing.T) {
 	q := AnalyzeLyric(text, map[string]any{"duration": 180.0}, 180.0)
 	if !TimelineOK(q) {
 		t.Fatalf("末行 %.0fs、时长 %.0fs，30 秒余量内不该判不合格", q.Last, q.Duration)
+	}
+}
+
+func TestAnalyzeLyricNegativeOffsetClampsCoverage(t *testing.T) {
+	// 负 offset 尚未清理时末行为负；诊断不能出现负数覆盖率。
+	text := "[offset:-5000]\n[00:01.00]第一句\n[00:02.00]第二句\n[00:03.00]第三句\n"
+	q := AnalyzeLyric(text, map[string]any{"duration": 180.0}, 180.0)
+	if q.Coverage != 0 {
+		t.Fatalf("负时间覆盖率应归零，实际 %.2f", q.Coverage)
+	}
+	if joined := strings.Join(q.Reasons, "；"); strings.Contains(joined, "-") {
+		t.Fatalf("诊断不应出现负数百分比：%v", q.Reasons)
 	}
 }
