@@ -62,7 +62,7 @@ chmod +x MusicLibDoc-linux-amd64
 
 ## 开发
 
-要求 Go 1.26.0+（以 `go.mod` 为准），前端另需 Node `^22.22.2 || ^24.15.0 || >=26.0.0`（jsdom 31.3.0 的下限；CI 使用 Node 24）。
+要求 Go 1.26.0+（以 `go.mod` 为准；实际 `toolchain` 指定 Go 1.27.5，包含 4 个标准库安全公告的修复）。离线环境若没有 Go 1.27.5 且无法下载 toolchain，可临时用本机 Go 1.26.x 配合 `GOTOOLCHAIN=local` 开发调试，但不要用于正式构建或发布。前端另需 Node `^22.22.2 || ^24.15.0 || >=26.0.0`（jsdom 31.3.0 的下限；CI 使用 Node 24）。
 
 ```bash
 go test ./cmd/... ./internal/... -coverprofile=coverage.out

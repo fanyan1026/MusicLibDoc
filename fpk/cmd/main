@@ -39,8 +39,13 @@ find_app_pids() {
 socket_alive() {
     local sock="$1"
     [ -S "$sock" ] || return 1
-    if [ -r /proc/net/unix ] && grep -Fq " $sock" /proc/net/unix; then
-        return 0
+    if [ -r /proc/net/unix ]; then
+        local line
+        while IFS= read -r line; do
+            case "$line" in
+                *" $sock") return 0 ;;
+            esac
+        done < /proc/net/unix
     fi
     if command -v curl >/dev/null 2>&1; then
         curl --unix-socket "$sock" -sS --max-time 2 -o /dev/null "http://localhost/api/health" >/dev/null 2>&1 && return 0
@@ -240,29 +245,71 @@ start)
     exit 1
     ;;
 stop)
+    # PID 文件可能丢失或过期，不能只信它：汇总 PID 文件与 /proc 中真实属于本应用的进程。
+    stop_pids=""
     if [ -f "$PID_FILE" ]; then
         pid=$(tr -d '[:space:]' < "$PID_FILE")
         if pid_is_app "$pid"; then
-            kill "$pid" 2>/dev/null
-            for _ in 1 2 3 4 5; do
-                sleep 1
-                kill -0 "$pid" 2>/dev/null || break
-            done
-            pid_is_app "$pid" && kill -9 "$pid" 2>/dev/null
-            # kill -9 后仍存活（D 状态/权限问题）要明确失败，升级脚本据此中止，
-            # 否则旧进程占着端口，新版启动会失败且已覆盖旧二进制。
-            if pid_is_app "$pid"; then
-                echo "停止失败：进程 $pid 仍在运行" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-                exit 1
-            fi
+            stop_pids="$pid"
         fi
-        rm -f "$PID_FILE"
     fi
-    rm -f "${TRIM_PKGVAR}/app.sock"
-    # target 目录里可能留有上一条分支建的 app.sock 软链；不清理的话，下次
-    # target 变为可写时 serve 侧会把残留软链当成「非 Socket」直接退出。
-    if [ -L "${TRIM_APPDEST}/app.sock" ]; then
-        rm -f "${TRIM_APPDEST}/app.sock"
+    for pid in $(find_app_pids); do
+        case " $stop_pids " in
+            *" $pid "*) ;;
+            *) stop_pids="$stop_pids $pid" ;;
+        esac
+    done
+
+    for pid in $stop_pids; do
+        kill "$pid" 2>/dev/null
+    done
+    remaining=""
+    for _ in 1 2 3 4 5; do
+        remaining=""
+        for pid in $stop_pids; do
+            pid_is_app "$pid" && remaining="$remaining $pid"
+        done
+        [ -z "$remaining" ] && break
+        sleep 1
+    done
+    for pid in $stop_pids; do
+        if pid_is_app "$pid"; then
+            kill -9 "$pid" 2>/dev/null
+        fi
+    done
+    if [ -n "$remaining" ]; then
+        sleep 1
+    fi
+    for pid in $stop_pids; do
+        if pid_is_app "$pid"; then
+            echo "停止失败：进程 $pid 仍在运行" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+    done
+    rm -f "$PID_FILE"
+
+    # 删除 socket 前再探活：进程未清干净或仍有未追踪监听时保留入口，避免网关 502。
+    SOCK_VAR="${TRIM_PKGVAR}/app.sock"
+    SOCK_TARGET="${TRIM_APPDEST}/app.sock"
+    if [ -S "$SOCK_VAR" ] && socket_alive "$SOCK_VAR"; then
+        echo "停止失败：socket $SOCK_VAR 仍有进程监听，未删除" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
+    if [ -e "$SOCK_VAR" ] || [ -L "$SOCK_VAR" ]; then
+        rm -f "$SOCK_VAR"
+    fi
+    if [ -L "$SOCK_TARGET" ]; then
+        if socket_alive "$SOCK_TARGET"; then
+            echo "停止失败：socket $SOCK_TARGET 仍有进程监听，未删除" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+        rm -f "$SOCK_TARGET"
+    elif [ -S "$SOCK_TARGET" ]; then
+        if socket_alive "$SOCK_TARGET"; then
+            echo "停止失败：socket $SOCK_TARGET 仍有进程监听，未删除" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
+        fi
+        rm -f "$SOCK_TARGET"
     fi
     exit 0
     ;;

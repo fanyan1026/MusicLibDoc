@@ -253,6 +253,14 @@ func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, out)
 		return
 	}
+	// 库记录被历史脏数据指到音乐目录外时只说明越界，不再 stat/open/ffprobe 该文件；
+	// acl_allows 仍只作展示，权限失败要靠后续 open 结果定位。
+	if inside, _ := out["safe_inside"].(bool); !inside {
+		out["step"] = "outside_music_dirs"
+		out["diagnosis"] = "曲目路径不在已配置的音乐目录内，已跳过文件探测"
+		WriteJSON(w, 200, out)
+		return
+	}
 	path := core.Str(out["path"])
 	if !diagAudioStat(out, path) {
 		WriteJSON(w, 200, out)

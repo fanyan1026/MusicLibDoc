@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -435,6 +436,44 @@ func TestDiagRoutesViewerIsolation(t *testing.T) {
 	rec = serveAdmin(t, http.MethodPost, "/api/cookie/check", "{}")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("管理员做 Cookie 检测应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+}
+
+// 库记录被历史脏数据指到音乐目录外时，诊断接口只返回越界说明，不得继续探测文件。
+func TestDiagAudioSkipsOutsideMusicDirs(t *testing.T) {
+	httpapiEnv(t)
+	authConfig(t)
+	musicDir := filepath.Join(t.TempDir(), "music")
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{musicDir}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存音乐目录失败：%v", err)
+	}
+	outsidePath := filepath.Join(t.TempDir(), "outside.flac")
+	if err := os.WriteFile(outsidePath, []byte("not-audio"), 0o600); err != nil {
+		t.Fatalf("造库外文件失败：%v", err)
+	}
+	const id = "diag-outside"
+	if err := saveHTTPTestTracks([]map[string]any{{"id": id, "name": "outside", "path": outsidePath}}, nil); err != nil {
+		t.Fatalf("造库外曲目失败：%v", err)
+	}
+	t.Cleanup(func() {
+		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
+			ch.DelTrack(id)
+		})
+	})
+
+	body := decodeBody(t, serveAdmin(t, http.MethodGet, "/api/diag/audio?track="+id, ""))
+	if got := core.Str(body["step"]); got != "outside_music_dirs" {
+		t.Fatalf("库外曲目 step 应为 outside_music_dirs，实际 %q（%v）", got, body)
+	}
+	if inside, _ := body["safe_inside"].(bool); inside {
+		t.Fatalf("库外曲目 safe_inside 应为 false：%v", body)
+	}
+	for _, key := range []string{"stat_ok", "open_path", "probe"} {
+		if _, found := body[key]; found {
+			t.Fatalf("库外曲目不应继续探测文件，却出现 %s：%v", key, body)
+		}
 	}
 }
 

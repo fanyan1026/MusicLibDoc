@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func AuthOf(cfg Obj) (string, bool) {
@@ -37,12 +36,15 @@ const (
 	pbkdf2KeyLen = 32
 )
 
+// fillRandom 用系统随机源填满 buf。Go 1.24+ 起 crypto/rand.Read 永不返回错误，
+// 底层失败会直接中止进程，不存在降级到时间戳/PID 弱随机的问题。
+func fillRandom(buf []byte) {
+	_, _ = rand.Read(buf)
+}
+
 func hashPassword(pw string) string {
 	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		// 取不到随机数就退回时间戳，仍然不落明文
-		copy(salt, []byte(fmt.Sprintf("%016d", time.Now().UnixNano())))
-	}
+	fillRandom(salt)
 	key, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iters, pbkdf2KeyLen)
 	if err != nil {
 		// 理论上不会失败；失败时退回旧算法，至少不把密码写成空。
@@ -54,9 +56,7 @@ func hashPassword(pw string) string {
 
 func hashPasswordLegacy(pw string) string {
 	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		copy(salt, []byte(fmt.Sprintf("%016d", time.Now().UnixNano())))
-	}
+	fillRandom(salt)
 	h := []byte(pw)
 	saltB := salt
 	for i := 0; i < passIters; i++ {
@@ -160,10 +160,7 @@ func InitialPasswordPath() string { return filepath.Join(dataPath(), "initial-pa
 
 func randomInitialPassword() string {
 	b := make([]byte, initialPasswordLen)
-	if _, err := rand.Read(b); err != nil {
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
-		copy(b, sum[:])
-	}
+	fillRandom(b)
 	out := make([]byte, initialPasswordLen)
 	for i, v := range b {
 		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
@@ -302,11 +299,7 @@ func EnsureSetupCode() {
 // randomSetupCode 供 EnsureSetupCode 与测试共用，生成一次性的首启设置码。
 func randomSetupCode() string {
 	b := make([]byte, setupCodeLen)
-	if _, err := rand.Read(b); err != nil {
-		// 取不到系统随机数时退回时间戳摘要，仍是一次性且不可预测的值
-		sum := sha256.Sum256([]byte(fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid())))
-		copy(b, sum[:])
-	}
+	fillRandom(b)
 	out := make([]byte, setupCodeLen)
 	for i, v := range b {
 		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]

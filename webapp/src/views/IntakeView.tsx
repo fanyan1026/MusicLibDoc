@@ -10,10 +10,9 @@ import { Badge, Empty, Modal } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
-import type { IntakeItem } from "../api/types";
+import type { IntakeItem, OrganizeOutcomeReply } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
-import { t } from "../i18n";
-import { t as __t } from "../i18n";
+import { t, t as __t, trOrganizeNote } from "../i18n";
 
 export default function IntakeView() {
   const viewer = useAuth((s) => s.viewer);
@@ -30,6 +29,37 @@ export default function IntakeView() {
     try {
       await post(path, body);
       useUi.getState().toastOk(ok);
+      await loadIntake();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // 改路径未落位时服务端返回 200 + status/note（没有 ok），不能当成功提示；
+  // 未落位保留弹窗，方便用户按原因改目标路径后重试。
+  const move = async (it: IntakeItem) => {
+    const key = String(it.id || "");
+    if (!key) return;
+    setBusy(key);
+    try {
+      const r = await post<OrganizeOutcomeReply>("/api/intake/move", { id: it.id, dst });
+      const ui = useUi.getState();
+      const note = trOrganizeNote(r);
+      if (r.ok) {
+        ui.toastOk(note || __t("已移动到新路径"));
+        setMoving(null);
+        await loadIntake();
+        return;
+      }
+      if (r.status === "skipped") {
+        ui.toastWarn(note || __t("这首已跳过，文件未移动"));
+      } else if (r.status === "failed") {
+        ui.toastErr(note || __t("移动失败"));
+      } else {
+        ui.toastWarn(note || __t("移动结果不明，请刷新列表核对"));
+      }
       await loadIntake();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -90,7 +120,7 @@ export default function IntakeView() {
                       </button>
                       <button
                         className="btn tiny"
-                        disabled={!it.id}
+                        disabled={!it.id || busy === key}
                         onClick={() => {
                           setMoving(it);
                           setDst(it.path || it.dst || "");
@@ -147,10 +177,8 @@ export default function IntakeView() {
                 {__t("取消")}</button>
               <button
                 className="btn primary"
-                onClick={() => {
-                  void act(String(moving.id), "/api/intake/move", { id: moving.id, dst }, "已移动到新路径");
-                  setMoving(null);
-                }}
+                disabled={!moving.id || busy === String(moving.id)}
+                onClick={() => void move(moving)}
               >
                 {__t("移动")}</button>
             </>

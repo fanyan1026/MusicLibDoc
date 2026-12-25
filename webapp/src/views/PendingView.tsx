@@ -10,9 +10,9 @@ import { Badge, Empty, Modal } from "../components";
 import { useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
-import type { OrganizeRow } from "../api/types";
+import type { OrganizeOutcomeReply, OrganizeRow } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
-import { t as __t } from "../i18n";
+import { t as __t, trOrganizeNote, trResponseWarning } from "../i18n";
 
 export default function PendingView() {
   const viewer = useAuth((s) => s.viewer);
@@ -70,21 +70,23 @@ export default function PendingView() {
   const ingest = async (row: OrganizeRow, target?: string) => {
     if (!row.src || !(target || row.dst)) return;
     try {
-      const r = await post<{ status?: string; note?: string; ledger_warning?: string }>("/api/organize/one", {
+      const r = await post<OrganizeOutcomeReply>("/api/organize/one", {
         src: row.src,
         dst: target || row.dst,
       });
       const status = r.status || "placed";
       const ui = useUi.getState();
+      const note = trOrganizeNote(r);
       if (status === "placed") {
-        if (r.ledger_warning) ui.toastWarn(__t("文件已落位，但{warn}", { warn: r.ledger_warning }));
-        else ui.toastOk("已入库一首");
+        const warn = trResponseWarning(r, "ledger");
+        if (warn) ui.toastWarn(__t("文件已落位，但{warn}", { warn }));
+        else ui.toastOk(__t("已入库一首"));
       } else if (status === "skipped") {
-        ui.toastWarn(r.note || __t("这首已跳过，文件未移动"));
+        ui.toastWarn(note || __t("这首已跳过，文件未移动"));
       } else if (status === "failed") {
-        ui.toastErr(r.note || "入库失败");
+        ui.toastErr(note || __t("入库失败"));
       } else {
-        ui.toastWarn(r.note || __t("入库结果不明，请人工确认"));
+        ui.toastWarn(note || __t("入库结果不明，请人工确认"));
       }
       void loadPending();
     } catch (e) {

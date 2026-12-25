@@ -53,8 +53,9 @@ func (w *gatewayLocationWriter) Flush() {
 }
 
 // WithGatewayPrefix 兼容飞牛保留完整网关前缀、或代理剥掉前缀后直接转发 / 两种形态。
-// Socket 只有 root 可连，因此这里放宽路径不会绕过网关鉴权；同时把网关注入的
-// 用户身份放进 context。
+// 信任边界来自网关转发链路与 Unix Socket 文件权限（2.3.06 起按 run-as: package 以
+// 应用账号运行，socket 0600 归应用账号，不再是“只有 root 可连”）；这里只做前缀兼容
+// 与身份上下文注入，不改变各接口自身的登录鉴权和访客 ACL。
 func WithGatewayPrefix(h http.Handler, prefix string) http.Handler {
 	prefix = strings.TrimRight(prefix, "/")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

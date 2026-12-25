@@ -334,6 +334,27 @@ export type CueItem = {
   [k: string]: unknown;
 };
 
+/** 整理执行说明中的一段：note 是中文兜底，展示优先按 note_code 本地化。 */
+export type OrganizeNotePart = {
+  note_code?: string;
+  text?: string;
+  note_params?: Record<string, unknown>;
+};
+
+/** /api/organize/one、/api/intake/move 等单条执行结果。 */
+export type OrganizeOutcomeReply = {
+  ok?: boolean;
+  status?: string;
+  note?: string;
+  note_code?: string;
+  note_params?: Record<string, unknown>;
+  note_parts?: OrganizeNotePart[];
+  ledger_warning?: string;
+  ledger_warning_code?: string;
+  ledger_warning_params?: Record<string, unknown>;
+  [k: string]: unknown;
+};
+
 /** /api/organize/preview 的一行：目标路径是算出来的，不代表文件已经动过。 */
 export type OrganizeRow = {
   src?: string;
