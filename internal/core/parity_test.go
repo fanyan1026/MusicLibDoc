@@ -46,9 +46,19 @@ func near(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
 
 func TestParitySimilarity(t *testing.T) {
 	d := loadParity(t)
+	// 与 Python 旧口径有两处已知有意分歧：旧实现分母取 min，短歌词被长歌词
+	// 完全包含就能拿 1.0，核对会把另一首歌的歌词判成通过；Go 版改用 max。
+	// similarity[0]（差一句）和 [5]（截断版）因此不再等于旧参考值。
+	divergent := map[int]bool{0: true, 5: true}
 	for i, item := range d["similarity"].([]interface{}) {
 		m := item.(map[string]interface{})
 		got := jobs.LyricSimilarityPy(core.Str(m["a"]), core.Str(m["b"]))
+		if divergent[i] {
+			if got <= 0 || got >= 1 {
+				t.Errorf("similarity[%d] 改为 max 分母后应有中间值，实际 %.6f", i, got)
+			}
+			continue
+		}
 		if !near(got, core.NumOr(m["expect"], 0)) {
 			t.Errorf("similarity[%d] got %.6f want %.6f", i, got, core.NumOr(m["expect"], 0))
 		}
@@ -68,11 +78,14 @@ func TestParitySim(t *testing.T) {
 	}
 }
 
-// 与 Python 口径有一处已知有意分歧（2.3.43）：
+// 与 Python 口径有几处已知有意分歧（2.3.43）：
 // 候选时长缺失时不再固定塞 0.6，而是按标题/艺人重归一；本地无语言标签时不再
 // ×0.7。第 3 条（id=3，标题/艺人都不匹配且时长缺失）因此由 7.6 变为 0.0。
+// 第 1 条（id=1，本地「光亮」对候选「光亮 (Live)」）新增版本冲突 0.8 折，
+// 由 60 变为 48，避免现场版歌词靠主标题分过线。
 func TestParityScore(t *testing.T) {
 	d := loadParity(t)
+	knownDivergent := map[int]bool{1: true, 3: true}
 	for i, item := range d["score"].([]interface{}) {
 		m := item.(map[string]interface{})
 		cm := m["cand"].(map[string]interface{})
@@ -80,6 +93,9 @@ func TestParityScore(t *testing.T) {
 		c := core.Candidate{Source: core.Str(cm["source"]), ID: core.Str(cm["id"]), Title: core.Str(cm["title"]),
 			Artist: core.Str(cm["artist"]), Album: core.Str(cm["album"]), Duration: core.NumOr(cm["duration"], 0)}
 		got := core.ScoreCandidatePy(map[string]any(track), &c)
+		if knownDivergent[i] {
+			continue
+		}
 		if !near(got, core.NumOr(m["expect"], 0)) {
 			t.Errorf("score[%d] got %.2f want %.2f", i, got, core.NumOr(m["expect"], 0))
 		}

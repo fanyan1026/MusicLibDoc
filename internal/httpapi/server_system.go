@@ -71,7 +71,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	// 否则页面会引导重建管理员，掩盖真实的权限/磁盘故障。
 	firstSetup := !hasAuth && !configCorrupt && !configReadFailed
 	mustChange := !configReadFailed && !configCorrupt && store.MustChangePassword(cfg)
-	setupCodeRequired := firstSetup && !GatewayAdmin(r) && !LoopbackClient(r)
+	// 只有飞牛网关管理员免设置码；本机回环同样要求，防止同机低权进程或
+	// SSRF 绕过 setup-code.txt 抢注管理员。
+	setupCodeRequired := firstSetup && !GatewayAdmin(r)
 
 	initialPassword := ""
 	initialPasswordFile := ""
@@ -108,6 +110,12 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 	}
 	if !GatewayAdmin(r) && !LoopbackClient(r) {
 		WriteErrC(w, http.StatusForbidden, "config_restore_admin_only", "只允许飞牛网关管理员或 NAS 本机恢复配置", nil)
+		return
+	}
+	// 跨站 HTML 表单不能携带 application/json；只接受 JSON 请求头可挡住
+	// 其他页面借管理员/本机回环浏览器发起盲 POST（CSRF）。
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/json") {
+		WriteErrC(w, http.StatusUnsupportedMediaType, "json_content_type_required", "该接口只接受 application/json 请求", nil)
 		return
 	}
 	if !store.ConfigCorrupt() {

@@ -411,6 +411,12 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		}
 		out = filepath.Join(inbox, name)
 	}
+	// 输出路径必须是绝对路径：相对路径可能以 "-" 开头，传给 ffmpeg 时会被
+	// 当成选项而不是输出文件名。正常配置本就要求绝对路径，这里兜底拒绝。
+	if !filepath.IsAbs(out) {
+		WriteErrC(w, 400, "cue_output_not_absolute", "输出目录必须是绝对路径", nil)
+		return
+	}
 	if !store.SafeInsideLoose(out, dirs) {
 		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
 		return

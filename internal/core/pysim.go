@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/width"
@@ -181,6 +182,11 @@ func titleParts(s string) (string, string) {
 func TitleSim(a, b string) float64 {
 	coreA, restA := titleParts(a)
 	coreB, restB := titleParts(b)
+	if strings.TrimSpace(coreA) == "" || strings.TrimSpace(coreB) == "" {
+		// 主标题为空时不能靠「两边都没有版本说明」白拿版本分（0.4）。
+		// 退化为整串比较：空标题对任何非空候选都是 0，纯括号标题仍可互相匹配。
+		return PSim(a, b)
+	}
 	coreS := PSim(coreA, coreB)
 	var restS float64
 	if restA == "" && restB == "" {
@@ -191,6 +197,59 @@ func TitleSim(a, b string) float64 {
 		restS = PSim(restA, restB)
 	}
 	return coreS*0.6 + restS*0.4
+}
+
+// versionKind 识别括号里的常见版本说明，用于对「录音室版 vs 现场/混音/伴奏」
+// 这类明显不同录音的候选追加惩罚。只认版本词，不把普通副标题当版本。
+func versionKind(title string) string {
+	_, rest := titleParts(title)
+	if rest == "" {
+		return ""
+	}
+	low := strings.ToLower(FoldWidth(rest))
+	hasWord := func(word string) bool {
+		for _, f := range strings.FieldsFunc(low, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}) {
+			if f == word {
+				return true
+			}
+		}
+		return false
+	}
+	hasAny := func(words ...string) bool {
+		for _, w := range words {
+			if strings.Contains(low, w) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case hasAny("伴奏", "纯音乐", "instrumental", "karaoke", "卡拉ok", "ktv"):
+		return "accompaniment"
+	case hasWord("remix") || hasAny("混音", "rmx"):
+		return "remix"
+	case hasWord("live") || hasAny("现场", "演唱会"):
+		return "live"
+	case hasWord("acoustic") || hasAny("不插电", "unplugged"):
+		return "acoustic"
+	case hasWord("demo"):
+		return "demo"
+	case hasWord("cover") || hasAny("翻唱"):
+		return "cover"
+	}
+	return ""
+}
+
+// versionConflict 两个标题的版本标签是否互相冲突：一方带版本词而另一方没有，
+// 或双方版本词不同（如 Live vs Remix）。两边都没有版本词不算冲突。
+func versionConflict(a, b string) bool {
+	va, vb := versionKind(a), versionKind(b)
+	if va == "" && vb == "" {
+		return false
+	}
+	return va != vb
 }
 
 // feat/ft 必须处于词/括号边界（前面是空白、行首或左括号；后面是点/空白/行尾），
@@ -447,6 +506,12 @@ func ScoreCandidatePy(track map[string]any, c *Candidate) float64 {
 		if !overlap {
 			total *= 0.7
 		}
+	}
+	// 录音室版标题对 Live/Remix/伴奏 候选：TitleSim 已把版本说明权重压到 0，
+	// 但 0.6 的主标题分叠加歌手/时长后仍可能过 65 分线。这里再打 0.8 折，
+	// 让版本冲突候选落到阈值以下，避免现场版歌词覆盖录音室版。
+	if versionConflict(base, candTitle) {
+		total *= 0.8
 	}
 	// 本地没有语言标签时不惩罚：原版本可能本来就和本地同一语言，
 	// 只有「双方都有标签且完全不重叠」才算语言版冲突。

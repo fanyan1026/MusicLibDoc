@@ -81,7 +81,9 @@ func bigrams(s string) map[string]bool {
 	return out
 }
 
-// LyricSimilarityPy 等价 verify.similarity：字符二元组交集 / min(两组大小)。
+// LyricSimilarityPy 比较两份歌词正文的字符二元组重合度：交集 / max(两组大小)。
+// 分母必须取较大的一组：取 min 时，几行重复歌词只要被长歌词包含就能拿到 1.0，
+// 核对会把完全不同歌的歌词判成「核对通过」。
 func LyricSimilarityPy(a, b string) float64 {
 	na := verifyNormBody(verifyBodyText(a))
 	nb := verifyNormBody(verifyBodyText(b))
@@ -102,7 +104,7 @@ func LyricSimilarityPy(a, b string) float64 {
 		return 0.0
 	}
 	den := len(ba)
-	if len(bb) < den {
+	if len(bb) > den {
 		den = len(bb)
 	}
 	return float64(inter) / float64(den)

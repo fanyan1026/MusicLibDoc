@@ -90,6 +90,14 @@ func TestLoginFirstSetupFlow(t *testing.T) {
 	if code := decodeErrCode(t, rec); code != "setup_code_invalid" {
 		t.Fatalf("code 应为 setup_code_invalid，实际 %q", code)
 	}
+	// 本机回环不再免码：同机低权进程/SSRF 也不能绕过 setup-code.txt 抢注。
+	rec = doLogin(t, "127.0.0.1:5555", `{"username":"boss","password":"firstpass123"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("回环缺少设置码的首设也应 403，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrCode(t, rec); code != "setup_code_invalid" {
+		t.Fatalf("回环首设 code 应为 setup_code_invalid，实际 %q", code)
+	}
 
 	const setupCode = "ABCD2345"
 	if err := os.WriteFile(store.SetupCodePath(), []byte(setupCode+"\n"), 0o600); err != nil {

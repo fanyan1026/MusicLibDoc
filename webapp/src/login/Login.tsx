@@ -370,7 +370,7 @@ export default function Login() {
         : firstSetup
           ? needSetupCode
             ? t("首次使用：请输入设置码并设置管理员账号和密码。")
-            : t("首次使用：请设置管理员账号和密码（本机/网关入口免设置码）。")
+            : t("首次使用：请设置管理员账号和密码（飞牛网关管理员入口免设置码）。")
           : t("请输入账号和访问密码。");
   const goDisabled = mode === "loading" || corrupt || configError || busy || changing;
 
@@ -464,9 +464,9 @@ export default function Login() {
                   onChange={(e) => setSetupCode(e.target.value)}
                 />
                 <div className="login-extra">
-                  {t("局域网首次设置需要应用数据目录下")} <code>setup-code.txt</code>{" "}
+                  {t("首次设置需要应用数据目录下")} <code>setup-code.txt</code>{" "}
                   {t(
-                    "里的一次性设置码（权限 0600，仅 NAS 本机可读）；本机或飞牛桌面图标进入时免设置码。设置成功后该文件会自动删除。",
+                    "里的一次性设置码（权限 0600，仅 NAS 本机可读）；直连（含本机回环）都需输入，仅飞牛网关管理员入口免设置码。设置成功后该文件会自动删除。",
                   )}
                 </div>
               </div>
@@ -564,10 +564,10 @@ export default function Login() {
 
             {firstSetup ? (
               <div className="login-extra" id="setupHint">
-                {t("首次使用：局域网直连需要先查看应用数据目录下的")}{" "}
+                {t("首次使用：直连（局域网或本机）请先查看应用数据目录下的")}{" "}
                 <code>setup-code.txt</code>{" "}
                 {t(
-                  "取得设置码；从飞牛桌面图标或 NAS 本机进入可直接设置管理员账号和密码。音乐目录和端口可选填，也可以登录后再改。",
+                  "取得设置码；仅飞牛网关管理员入口免设置码。音乐目录和端口可选填，也可以登录后再改。",
                 )}
               </div>
             ) : null}

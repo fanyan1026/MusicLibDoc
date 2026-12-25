@@ -540,7 +540,12 @@ func (j *Job) finalStatusLocked() {
 	before := JobState(j.Status)
 	if before == JobError {
 		// 任务在执行中可能已因保存失败等写入明确 error 终态，不能被随后收尾时
-		// 的 cancel 标志覆盖成 cancelled；done 后取消仍按既有契约落 cancelled。
+		// 的 cancel 标志覆盖成 cancelled。
+		return
+	}
+	if before == JobDone {
+		// 任务已写入 done 后，收尾窗口内的取消请求不能让终态回退成 cancelled：
+		// 结果已经产出，若被改成 cancelled，自动整理会不记账并在下一轮重跑。
 		return
 	}
 	switch {

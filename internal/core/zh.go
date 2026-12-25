@@ -238,13 +238,48 @@ func zhConvert(s, locale string) string {
 	return b.String()
 }
 
-// hasPrefix 判断 runes 是否为某个词的前缀。
-// 仍由 export.go 对外导出；内部匹配已合并到 prefix[frag] 判断中。
-func ToSimplified(s string) string  { return zhConvert(s, "zh-hans") }
-func ToTraditional(s string) string { return zhConvert(s, "zh-hant") }
+// containsKana 判断文本是否含日文假名（平假名/片假名，含半角片假名与片假名扩展）。
+// 日文歌词里的汉字（如 聞/節/車）与中文繁体字字形重叠，但日文新字体本身就是
+// 简体写法，不能套中文繁简转换表；带假名的文本按日文原样保留。
+func containsKana(s string) bool {
+	for _, r := range s {
+		switch {
+		case r >= 0x3040 && r <= 0x309F: // 平假名
+			return true
+		case r >= 0x30A0 && r <= 0x30FF && r != 0x30FB: // 片假名（排除中文名也会用的「・」）
+			return true
+		case r >= 0x31F0 && r <= 0x31FF: // 片假名扩展
+			return true
+		case r >= 0xFF66 && r <= 0xFF9D: // 半角片假名
+			return true
+		}
+	}
+	return false
+}
+
+// ToSimplified 把中文文本转成简体；含日文假名的文本原样返回，避免把日文
+// 汉字转成半日半中的混合结果。
+func ToSimplified(s string) string {
+	if containsKana(s) {
+		return s
+	}
+	return zhConvert(s, "zh-hans")
+}
+
+// ToTraditional 把中文文本转成繁体；日文文本同样保持原样。
+func ToTraditional(s string) string {
+	if containsKana(s) {
+		return s
+	}
+	return zhConvert(s, "zh-hant")
+}
 
 // countTraditional 返回 (繁体字符数, 示例)
 func CountTraditional(s string) (int, []string) {
+	// 日文歌词不参与繁体检测：日文汉字会被中文繁简表误判成繁体字。
+	if containsKana(s) {
+		return 0, nil
+	}
 	// 按「单字转换后是否变化」逐 rune 判断：整句转换后逐位对齐会被
 	// 长度变化的词条（3 字→4 字）整体带偏，计数与样例都不可信。
 	n := 0

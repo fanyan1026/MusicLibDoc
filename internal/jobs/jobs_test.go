@@ -2,8 +2,10 @@ package jobs
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -304,6 +306,17 @@ func TestBigramsAndSimilarity(t *testing.T) {
 	}
 	if got := LyricSimilarityPy("abc", "xyz"); got != 0.0 {
 		t.Fatalf("完全不同文本相似度=%v", got)
+	}
+	// 短文本被长文本完全包含时不能拿到高分：分母取较大集合，避免几行重复歌词
+	// 把另一首歌的整段歌词判成同一首。
+	short := "[00:01.00]我爱你\n[00:02.00]我爱你\n[00:03.00]我爱你\n[00:04.00]我爱你"
+	var other strings.Builder
+	for i := 0; i < 40; i++ {
+		other.WriteString(fmt.Sprintf("[%02d:00.00]这是另一首歌的第%d句完全不同歌词\n", i%59, i))
+	}
+	long := short + "\n" + other.String()
+	if got := LyricSimilarityPy(short, long); got >= 0.2 {
+		t.Fatalf("短重复歌词 vs 长歌词相似度应显著下降，实际 %v", got)
 	}
 }
 

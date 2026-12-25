@@ -123,3 +123,35 @@ func TestFoldLRCOffsetKeepsEOLAndUnsignedLines(t *testing.T) {
 		t.Fatalf("CRLF 应保留：%q", got)
 	}
 }
+
+func TestNegativeOffsetPreservesTimelineSpacing(t *testing.T) {
+	text := "[offset:-5000]\n[00:01.00]第一句\n[00:02.00]第二句\n[00:03.00]第三句\n"
+	p := ParseText(text)
+	if len(p.Entries) != 3 {
+		t.Fatalf("应解析 3 行，实际 %d", len(p.Entries))
+	}
+	want := []float64{-4, -3, -2}
+	for i, w := range want {
+		if p.Entries[i].Start != w {
+			t.Fatalf("第 %d 行生效时间=%v，应为 %v（不能逐行钳到 0）", i+1, p.Entries[i].Start, w)
+		}
+	}
+	out := CleanTimeline(p, 0)
+	for _, line := range []string{"[00:00.00]第一句", "[00:01.00]第二句", "[00:02.00]第三句"} {
+		if !strings.Contains(out, line) {
+			t.Fatalf("整体平移后应包含 %q：%q", line, out)
+		}
+	}
+	if strings.Contains(out, "[offset:") {
+		t.Fatalf("清理输出不应保留 offset 标签：%q", out)
+	}
+}
+
+func TestFoldLRCOffsetNegativeShiftDoesNotFlatten(t *testing.T) {
+	out := FoldLRCOffset("[offset:-5000]\n[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n", 0)
+	for _, line := range []string{"[00:00.00]A", "[00:01.00]B", "[00:02.00]C"} {
+		if !strings.Contains(out, line) {
+			t.Fatalf("负偏移应整体平移而非压平，缺少 %q：%q", line, out)
+		}
+	}
+}

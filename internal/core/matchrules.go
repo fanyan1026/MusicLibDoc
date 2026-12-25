@@ -442,11 +442,10 @@ func EnrichCandidates(track map[string]any, cands []Candidate, cfg map[string]an
 			text = EnsureLyric(cfg, &c)
 		}
 		// 覆盖率必须按本地音频时长算：平台候选是剪辑版/加长版时，
-		// 用候选自己的时长会把本来合格的歌词判成覆盖不足。
+		// 用候选自己的时长会把本来合格的歌词判成覆盖不足。本地时长未知时保持 0，
+		// 交给 TimelineOK 判「无法确认」；不能拿候选时长兜底，否则串烧歌词
+		// 会被按候选自己的时长算出满覆盖并判合格。
 		duration := NumOr(track["duration"], 0)
-		if duration <= 0 {
-			duration = c.Duration
-		}
 		q := AnalyzeLyric(text, track, duration)
 		enriched = append(enriched, Enriched{Cand: c, Text: text, Quality: q})
 	}

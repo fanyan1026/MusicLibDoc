@@ -104,6 +104,12 @@ func OffsetFeasible(first, last, duration float64, offsetMS int) (loMS, hiMS int
 // 并删除 [offset:] 行。offsetMS 是「相对当前生效时间的增量」，不是绝对目标值。
 func FoldLRCOffset(text string, offsetMS int) string {
 	totalMS := LrcOffsetMS(text) + offsetMS
+	// 折算后如果首句落到 0 之前，整体平移到首句为 0：绝不逐行钳零，否则多行
+	// 会挤到同一时间点。正常接口会先经 OffsetFeasible 拦掉这种增量，这里兜底
+	// 保护直接调用 FoldLRCOffset 的场景。
+	if first, _, ok := RawTimeRange(text); ok && first+float64(totalMS)/1000.0 < 0 {
+		totalMS = int(math.Round(-first * 1000))
+	}
 	eol := detectEOL(text)
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")

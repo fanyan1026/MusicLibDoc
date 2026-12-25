@@ -115,7 +115,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 			return fmt.Errorf("写入音频标签失败: %w；回退修复也失败: %v", err, repairErr)
 		}
 	}
-	if err := verifyStagedTags(staging, libraryUsed); err != nil {
+	if err := verifyStagedTags(staging, plan, libraryUsed); err != nil {
 		return err
 	}
 	// 硬链接 staging 靠“库必须另建新文件再改名”才能保证原件不被牵连。
@@ -415,7 +415,9 @@ func writeTagsWithLibrary(path string, plan tagPlan) error {
 		opts.ClearFields = append(opts.ClearFields, tagio.ClearLyrics)
 	}
 	if plan.lyrics != nil || plan.clearLyricLike {
-		clearLyricAliases(path, &opts)
+		if err := clearLyricAliases(path, &opts); err != nil {
+			return fmt.Errorf("读取待清理的歌词标签失败: %w", err)
+		}
 	}
 
 	if len(plan.cover) > 0 {
@@ -486,10 +488,11 @@ func writeTagsWithRepair(path string, plan tagPlan) error {
 // clearLyricAliases 读取现有标签里所有“歌词类”键，用空 CustomTags 显式删除。
 // hanxi/tag 的 FieldLyrics 只映射规范的 LYRICS/USLT，不会碰 UNSYNCEDLYRICS、
 // SYNCLYRICS 等历史字段；这里补齐，保证写回后仍只留一份歌词。
-func clearLyricAliases(path string, opts *tagio.WriteOptions) {
+// 读取失败必须报错：静默返回会让别名留在文件里，却照样向上报写入成功。
+func clearLyricAliases(path string, opts *tagio.WriteOptions) error {
 	info, err := ReadAudio(path)
 	if err != nil {
-		return
+		return err
 	}
 	for _, lyric := range info.Lyrics {
 		key := strings.TrimSpace(lyric.Key)
@@ -502,4 +505,5 @@ func clearLyricAliases(path string, opts *tagio.WriteOptions) {
 		}
 		opts.CustomTags[key] = ""
 	}
+	return nil
 }

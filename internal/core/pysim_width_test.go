@@ -49,3 +49,47 @@ func TestTitleSimFullWidthBracket(t *testing.T) {
 		t.Fatalf("全角括号/标题应判同：%.3f", v)
 	}
 }
+
+func TestTitleSimEmptyTitleNoFreeVersionScore(t *testing.T) {
+	if v := TitleSim("", "晴天"); v != 0 {
+		t.Fatalf("空标题对非空候选应为 0，实际 %.3f", v)
+	}
+	if v := TitleSim("  ", "晴天 (Live)"); v != 0 {
+		t.Fatalf("空白标题对非空候选应为 0，实际 %.3f", v)
+	}
+	if v := TitleSim("", ""); v != 0 {
+		t.Fatalf("双方空标题应为 0，实际 %.3f", v)
+	}
+	if v := TitleSim("(Live)", "(Live)"); v < 0.99 {
+		t.Fatalf("纯括号标题应可整串比较：%.3f", v)
+	}
+	// 正常标题对缺版本说明的候选仍保持原有 0.6 版本权重，不改变既有打分口径。
+	if v := TitleSim("晴天", "晴天 (Live)"); v < 0.59 || v > 0.61 {
+		t.Fatalf("普通标题 vs Live 候选应约 0.60，实际 %.3f", v)
+	}
+}
+
+func TestScoreCandidatePenalizesVersionConflict(t *testing.T) {
+	track := map[string]any{"title": "晴天", "artist": "周杰伦", "duration": 269.0}
+	studio := &Candidate{Source: "LRCLIB", Title: "晴天", Artist: "周杰伦", Duration: 269}
+	live := &Candidate{Source: "LRCLIB", Title: "晴天 (Live)", Artist: "周杰伦", Duration: 269}
+	remix := &Candidate{Source: "LRCLIB", Title: "晴天 (Remix)", Artist: "周杰伦", Duration: 269}
+	if got := ScoreCandidatePy(track, studio); got < 99 {
+		t.Fatalf("同版本候选应接近满分，实际 %.1f", got)
+	}
+	if got := ScoreCandidatePy(track, live); got >= 65 {
+		t.Fatalf("录音室标题对 Live 候选应因版本冲突低于 65 分线，实际 %.1f", got)
+	}
+	if got := ScoreCandidatePy(track, remix); got >= 65 {
+		t.Fatalf("录音室标题对 Remix 候选应因版本冲突低于 65 分线，实际 %.1f", got)
+	}
+	// 两边都带同一版本词时不触发版本冲突惩罚。
+	liveTrack := map[string]any{"title": "晴天 (Live)", "artist": "周杰伦", "duration": 269.0}
+	if got := ScoreCandidatePy(liveTrack, live); got < 99 {
+		t.Fatalf("同版本 Live 候选应接近满分，实际 %.1f", got)
+	}
+	liveRemix := &Candidate{Source: "LRCLIB", Title: "晴天 (Live Remix)", Artist: "周杰伦", Duration: 269}
+	if got := ScoreCandidatePy(liveTrack, liveRemix); got >= ScoreCandidatePy(liveTrack, live) {
+		t.Fatalf("Live 与 Live Remix 应有版本差异，实际 %.1f", got)
+	}
+}

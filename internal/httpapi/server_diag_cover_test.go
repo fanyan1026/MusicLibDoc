@@ -106,6 +106,11 @@ func TestHealthContractAndCredentialIsolation(t *testing.T) {
 	if b, _ := body["setup_code_required"].(bool); !b {
 		t.Fatalf("匿名首设必须要求设置码：%v", body)
 	}
+	// 本机回环首次设置同样要求设置码，防止同机低权进程/SSRF 绕过。
+	loopFirst := decodeBody(t, anonGet(t, "/api/health", "127.0.0.1:5555"))
+	if b, _ := loopFirst["setup_code_required"].(bool); !b {
+		t.Fatalf("本机回环首设也必须要求设置码：%v", loopFirst)
+	}
 	if core.Str(body["initial_password"]) != "" || core.Str(body["initial_password_file"]) != "" {
 		t.Fatalf("没有初始密码时不得凭空返回凭据：%v", body)
 	}
@@ -148,8 +153,9 @@ func TestHealthContractAndCredentialIsolation(t *testing.T) {
 	if core.Str(loop["initial_password_file"]) == "" {
 		t.Fatalf("本机回环应能给初始密码文件路径：%v", loop)
 	}
+	// 已有管理员凭据后不再处于首次设置，任何来源都不再显示设置码要求。
 	if b, _ := loop["setup_code_required"].(bool); b {
-		t.Fatalf("本机回环不应再要求设置码：%v", loop)
+		t.Fatalf("已有凭据时不应再要求设置码：%v", loop)
 	}
 
 	// 局域网匿名：既没有明文也没有路径。

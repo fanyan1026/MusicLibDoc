@@ -120,16 +120,74 @@ func copyAudioFile(srcPath, dstPath string) error {
 }
 
 // verifyStagedTags 在 rename 前回读 staging：
-// 1. 库写路径必须能被库重新解析，防止写坏容器；
-// 2. 回退修复路径只要求项目 ReadAudio 能读出音频（最小容器本身就不被库接受）。
-func verifyStagedTags(path string, libraryUsed bool) error {
+//  1. 库写路径必须能被库重新解析，防止写坏容器；
+//  2. 回退修复路径只要求项目 ReadAudio 能读出音频（最小容器本身就不被库接受）；
+//  3. 回读字段值：核心文本字段必须与 plan 一致，歌词必须只有写入的那一份，
+//     清除歌词时不能残留任何别名，避免「容器能解析但内容没写进去」照样提交。
+func verifyStagedTags(path string, plan tagPlan, libraryUsed bool) error {
 	if libraryUsed {
 		if err := tagio.Validate(path); err != nil {
 			return fmt.Errorf("回读写入后的标签失败: %w", err)
 		}
 	}
-	if _, err := ReadAudio(path); err != nil {
+	info, err := ReadAudio(path)
+	if err != nil {
 		return fmt.Errorf("回读写入后的音频失败: %w", err)
+	}
+	return verifyTagReadback(info, plan)
+}
+
+// verifyTagReadback 比对回读值与写入计划。只检查各格式都有稳定读取口径的
+// 核心字段与歌词，避免把容器自身的格式差异误判成写失败。
+func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
+	checkField := func(key, want, got string) error {
+		if strings.TrimSpace(got) != strings.TrimSpace(want) {
+			return fmt.Errorf("回读字段 %s 与写入不一致：写入 %q，回读 %q", key, want, got)
+		}
+		return nil
+	}
+	for key, want := range plan.updates {
+		var got string
+		switch key {
+		case "title":
+			got = info.Title
+		case "artist":
+			got = info.Artist
+		case "album":
+			got = info.Album
+		case "albumartist":
+			got = info.AlbumArtist
+		default:
+			continue
+		}
+		if err := checkField(key, want, got); err != nil {
+			return err
+		}
+	}
+	nonEmpty := 0
+	wantLyrics := ""
+	if plan.lyrics != nil {
+		wantLyrics = strings.TrimSpace(*plan.lyrics)
+	}
+	foundLyrics := false
+	for _, lyric := range info.Lyrics {
+		if strings.TrimSpace(lyric.Text) == "" {
+			continue
+		}
+		nonEmpty++
+		if wantLyrics != "" && strings.TrimSpace(lyric.Text) == wantLyrics {
+			foundLyrics = true
+		}
+	}
+	if wantLyrics != "" {
+		if !foundLyrics {
+			return fmt.Errorf("回读歌词与写入内容不一致：未找到写入的歌词")
+		}
+		if nonEmpty != 1 {
+			return fmt.Errorf("回读发现 %d 份歌词，应只保留写入的一份", nonEmpty)
+		}
+	} else if plan.clearLyricLike && nonEmpty != 0 {
+		return fmt.Errorf("回读发现歌词未清理干净：仍有 %d 份", nonEmpty)
 	}
 	return nil
 }

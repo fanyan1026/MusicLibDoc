@@ -51,8 +51,22 @@ func TestConfigCorruptHealthAndSetupBlock(t *testing.T) {
 		t.Fatalf("配置损坏时首设应返回 409，实际 %d：%s", lw.Code, lw.Body.String())
 	}
 
+	// 跨站表单式 POST（非 application/json）必须被拒绝，且不能消耗恢复机会。
+	csrf := httptest.NewRequest(http.MethodPost, "/api/config/restore-corrupt", nil)
+	csrf.RemoteAddr = "127.0.0.1:12345"
+	csrf.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	crw := httptest.NewRecorder()
+	h.ServeHTTP(crw, csrf)
+	if crw.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("非 JSON 恢复请求应 415，实际 %d：%s", crw.Code, crw.Body.String())
+	}
+	if !store.ConfigCorrupt() {
+		t.Fatal("被拒绝的恢复请求不应改变损坏状态")
+	}
+
 	restore := httptest.NewRequest(http.MethodPost, "/api/config/restore-corrupt", nil)
 	restore.RemoteAddr = "127.0.0.1:12345"
+	restore.Header.Set("Content-Type", "application/json")
 	rw := httptest.NewRecorder()
 	h.ServeHTTP(rw, restore)
 	if rw.Code != http.StatusOK {

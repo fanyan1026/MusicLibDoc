@@ -371,7 +371,9 @@ func ParseText(text string) Parsed {
 	}
 	if off != 0 {
 		for i := range entries {
-			entries[i].Start = math.Round(math.Max(0, entries[i].Start+float64(off)/1000.0)*1000) / 1000
+			// 保留负的生效时间，不在这里逐行钳到 0：那会把多行歌词挤到同一
+			// 时间点，时间轴间距全部丢失。清理输出时再整体平移成非负时间。
+			entries[i].Start = math.Round((entries[i].Start+float64(off)/1000.0)*1000) / 1000
 		}
 	}
 	// 稳定排序：同一时间戳的多行（英中双语）必须保持源文件里的先后顺序，
@@ -562,13 +564,23 @@ func CleanTimeline(p Parsed, duration float64) string {
 			continue
 		}
 		seen[k] = true
-		if e.Start >= 0 {
-			cleaned = append(cleaned, e)
-		}
+		cleaned = append(cleaned, e)
 	}
 	// 稳定排序：同一时间戳的中英两行（以及重复时间戳的注释行）在写回时要保持
 	// 原始先后顺序，否则每次清理都可能把双语行对调，读路径那边已经是 SliceStable。
 	sort.SliceStable(cleaned, func(i, j int) bool { return cleaned[i].Start < cleaned[j].Start })
+	// 负 offset 折算后首句可能落在 0 之前。输出时间标签不能为负，也不能逐行
+	// 钳到 0（会把多行压成同一时间）；整体平移使首句落到 0，保留各行间距。
+	if len(cleaned) > 0 && cleaned[0].Start < 0 {
+		shift := -cleaned[0].Start
+		digits := offsetDigits(int(math.Round(shift * 1000)))
+		for i := range cleaned {
+			cleaned[i].Start = math.Round((cleaned[i].Start+shift)*1000) / 1000
+			if cleaned[i].Precision < digits {
+				cleaned[i].Precision = digits
+			}
+		}
+	}
 	var lines []string
 	lines = append(lines, renderMetaLines(p)...)
 	for _, e := range cleaned {

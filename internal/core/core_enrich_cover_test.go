@@ -4,6 +4,7 @@ package core
 // 这段逻辑此前 0% —— 改坏会让「两个源都拿到同一首歌词」的候选排不进推荐位。
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -73,6 +74,32 @@ func TestEnrichCandidatesTopN(t *testing.T) {
 	// topN<=0 回落 4；这里只有 3 条，应全部评估
 	if got := EnrichCandidates(track, cands, map[string]any{}, 0); len(got) != 3 {
 		t.Fatalf("topN<=0 应回落 4，实际 %d", len(got))
+	}
+}
+
+func TestEnrichCandidatesKeepsUnknownLocalDuration(t *testing.T) {
+	orig := EnsureLyric
+	EnsureLyric = nil
+	t.Cleanup(func() { EnsureLyric = orig })
+
+	// 本地时长未知，候选自称 300 秒、歌词排到 295 秒：不能拿候选时长兜底，
+	// 否则串烧/错版本歌词会算出满覆盖并判 TimelineOK 合格。
+	var b strings.Builder
+	for i := 0; i < 30; i++ {
+		fmt.Fprintf(&b, "[%02d:%02d.00]第%d句歌词\n", (i*10)/60, (i*10)%60, i+1)
+	}
+	b.WriteString("[04:55.00]最后一句\n")
+	track := map[string]any{"title": "串烧", "artist": "某人", "duration": float64(0)}
+	cand := Candidate{Source: "A", Title: "串烧", Artist: "某人", Duration: 300, Score: 80, Text: b.String()}
+	got := EnrichCandidates(track, []Candidate{cand}, map[string]any{}, 1)
+	if len(got) != 1 {
+		t.Fatalf("期望 1 条结果，实际 %d", len(got))
+	}
+	if got[0].Quality.Duration != 0 {
+		t.Fatalf("本地时长未知时 Quality.Duration 应保持 0，实际 %v", got[0].Quality.Duration)
+	}
+	if TimelineOK(got[0].Quality) {
+		t.Fatalf("本地时长未知时不能判 TimelineOK 合格：%+v", got[0].Quality)
 	}
 }
 

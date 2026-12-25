@@ -147,11 +147,11 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 		WriteErrC(w, 409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
 		return "", false, ""
 	}
-	// 首次设置：局域网直连必须带数据目录 setup-code.txt 里的一次性
-	// 设置码，否则同网段任何人都能在主人打开页面之前抢注管理员
-	// （AUTH-01）。只有飞牛网关管理员和本机回环免码；普通网关用户
+	// 首次设置：局域网直连和本机回环都必须带数据目录 setup-code.txt 里的
+	// 一次性设置码，否则同网段或同机任意低权进程/SSRF 能在主人打开页面之前
+	// 抢注管理员（AUTH-01）。只有飞牛网关管理员凭网关身份免码；普通网关用户
 	// 即使能打开图标，也不能抢注管理员。
-	exempt := GatewayAdmin(r) || LoopbackClient(r)
+	exempt := GatewayAdmin(r)
 	if !exempt && !store.SetupCodeOK(core.Str(body["setup_code"])) {
 		LoginFail(key)
 		LoginPeerFail(ip)

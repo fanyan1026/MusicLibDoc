@@ -152,6 +152,14 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
 		postJSONBody(t, map[string]any{"cue": cuePath, "audio": audio,
+			"out_dir": "relative-output"})); rec.Code != http.StatusBadRequest {
+		t.Errorf("相对输出目录应 400，实际 %d", rec.Code)
+	} else if code := decodeErrCode(t, rec); code != "cue_output_not_absolute" {
+		t.Errorf("code=%q，应为 cue_output_not_absolute", code)
+	}
+
+	if rec := serveAdmin(t, http.MethodPost, "/api/cue/split",
+		postJSONBody(t, map[string]any{"cue": cuePath, "audio": audio,
 			"out_dir": filepath.Join(t.TempDir(), "库外")})); rec.Code != http.StatusForbidden {
 		t.Errorf("输出目录越界应 403，实际 %d", rec.Code)
 	} else if code := decodeErrCode(t, rec); code != "cue_output_outside_library" {

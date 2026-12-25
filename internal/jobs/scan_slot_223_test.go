@@ -97,7 +97,7 @@ func TestSubmitDoesNotReviveCancelledScan(t *testing.T) {
 	}
 }
 
-func TestExecKeepsAcceptedCancellationFinal(t *testing.T) {
+func TestExecKeepsCompletedStatusAfterCancel(t *testing.T) {
 	oldJM := jobs.Default
 	m := &jobs.Manager{Jobs: map[string]*jobs.Job{}, Running: map[string]*jobs.Job{}}
 	jobs.Default = m
@@ -107,9 +107,11 @@ func TestExecKeepsAcceptedCancellationFinal(t *testing.T) {
 	if !j.RequestCancel() {
 		t.Fatal("running job should accept cancel")
 	}
+	// Run 已经把结果写完并落了 done：收尾不能再把已完成的终态覆盖成
+	// cancelled，否则文件已改、任务却不记账，下一轮会重跑。
 	j.Run = func(j *jobs.Job) { j.SetStatus("done") }
 	m.Exec(j)
-	if got := j.GetStatus(); got != "cancelled" {
-		t.Fatalf("取消后任务收尾状态 = %s，应为 cancelled", got)
+	if got := j.GetStatus(); got != "done" {
+		t.Fatalf("任务已完成并落 done 后收尾状态 = %s，应为 done", got)
 	}
 }
