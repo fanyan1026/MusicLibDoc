@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -182,6 +186,38 @@ func OutputNameExt(t Track, ext string) string {
 // safeNameMaxBytes 是单段文件名的字节上限：255 字节是文件系统上限，
 // 这里留出曲号前缀、扩展名和「 (2)」去重后缀的余量。
 const safeNameMaxBytes = 180
+
+// 整条输出路径的上限：单段文件名合规不代表整路径合规。
+// Linux/POSIX PATH_MAX 通常为 4096 字节；Windows 传统 MAX_PATH 为 260
+// 个 UTF-16 单元（未开启长路径时）。预留 48 字节/单元给隐藏中间态
+// 「.<stem>.mldpart-<随机>」与备份后缀，避免最终名刚好合规但临时名超限。
+const (
+	splitPathMaxBytesUnix   = 4096
+	splitPathMaxUnitsWin    = 260
+	splitPathTempSuffixRoom = 48
+)
+
+// checkSplitTargetPathLen 在调用 ffmpeg 前拒绝整路径过长的目标，避免切到中途
+// 才因 ENAMETOOLONG / MAX_PATH 失败留下半成品。
+func checkSplitTargetPathLen(dst string, trackNo int) error {
+	return checkSplitTargetPathLenFor(runtime.GOOS, dst, trackNo)
+}
+
+func checkSplitTargetPathLenFor(goos, dst string, trackNo int) error {
+	length, limit := len(dst), splitPathMaxBytesUnix-splitPathTempSuffixRoom
+	if goos == "windows" {
+		length = len(utf16.Encode([]rune(dst)))
+		limit = splitPathMaxUnitsWin - splitPathTempSuffixRoom
+	}
+	if length <= limit {
+		return nil
+	}
+	base := filepath.Base(dst)
+	return core.NewAppError("cue_target_path_too_long",
+		fmt.Sprintf("第 %d 轨输出路径过长（当前 %d，上限 %d）：%s，请缩短输出目录或歌名",
+			trackNo, length, limit, base),
+		model.NoteParams{"track": trackNo, "length": length, "limit": limit, "file": base})
+}
 
 func safeName(s string) string {
 	s = strings.TrimSpace(s)

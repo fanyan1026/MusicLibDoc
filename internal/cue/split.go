@@ -118,10 +118,16 @@ func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
 					model.NoteParams{"first": n, "second": sh.Tracks[i].No, "file": name})
 			}
 			seen[low] = sh.Tracks[i].No
+			dst := filepath.Join(outDir, name)
+			if abs, aerr := filepath.Abs(dst); aerr == nil {
+				dst = abs
+			}
+			if err := checkSplitTargetPathLen(dst, sh.Tracks[i].No); err != nil {
+				return err
+			}
 			if opt.Overwrite || opt.Resume {
 				continue
 			}
-			dst := filepath.Join(outDir, name)
 			if _, err := os.Stat(dst); err == nil {
 				return core.NewAppError("cue_target_exists",
 					"目标文件已存在，未覆盖（确认要重新切分请开启覆盖）："+filepath.Base(dst),

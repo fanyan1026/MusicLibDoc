@@ -140,6 +140,8 @@ type Ledger struct {
 	// 条目因 maxEntries 裁剪或确认归档后，delete_source=false 的旧源仍不会被
 	// 自动入库反复重放；源文件更新（mtime 变大）后仍会自然放行。
 	handled map[string]int64
+	// pending 是尚未写入 intake.json 的整理落位预写记录（见 intake_pending.go）。
+	pending map[string]pendingEntry
 }
 
 // Open 打开（或新建）账本。dir 是数据目录。
@@ -159,7 +161,7 @@ func (l *Ledger) load() error {
 	raw, err := os.ReadFile(l.path())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return l.recoverPendingJournal()
 		}
 		return core.NewDetailError("intake_read_failed", err, model.NoteParams{"detail": err.Error()})
 	}
@@ -180,14 +182,14 @@ func (l *Ledger) load() error {
 		if rerr := os.Rename(l.path(), bak); rerr != nil {
 			return core.NewDetailError("intake_corrupt_backup_failed", rerr, model.NoteParams{"detail": rerr.Error()})
 		}
-		return nil
+		return l.recoverPendingJournal()
 	}
 	l.entries = doc.Entries
 	// 旧版本把「被覆盖作废」也写成 reverted；读入时懒迁移为 superseded，
 	// 保留原 At 供自动入库抑制判断。不在这里写盘，避免只读打开也改文件。
 	migrateVoidedStatuses(l.entries)
 	l.handled = mergeHandledSources(doc.Handled, l.entries)
-	return nil
+	return l.recoverPendingJournal()
 }
 
 const (

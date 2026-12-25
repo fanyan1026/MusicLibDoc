@@ -43,8 +43,8 @@ func ActAdoptLrc(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, er
 		return fmt.Sprintf("歌词改名 → %s（由 %s 配对）", filepath.Base(dest), filepath.Base(guess)), nil
 	}
 	// 改名走「锁 + 读回校验」；跨挂载点（孤儿歌词在别的盘）rename 会 EXDEV，
-	// 此时退化成复制 + 校验 + 删源文件，不能直接失败。
-	unlock := store.LockPath(dest)
+	// 此时退化成复制 + 校验 + 删源文件，不能直接失败。两条路径一起按序加锁。
+	unlock := store.LockPaths(guess, dest)
 	defer unlock()
 	// 锁外检查到锁内之间有窗口：候选保存任务可能刚写到目标 .lrc，
 	// 拿到同一把锁后必须再确认一次，不能直接 rename 覆盖。
@@ -188,7 +188,8 @@ func ActRenameLrc(track Obj, issue Obj, dryRun bool) (string, error) {
 		return ActAdoptNamedLrc(track, Obj{"extra": Obj{"target_lrc": core.Str(pl["adopt_path"])}}, dryRun)
 	}
 	if !dryRun {
-		unlock := store.LockPath(dest)
+		// 旧/新歌词路径一起按序加锁：避免改名途中另一路保存刚写到旧路径或新路径。
+		unlock := store.LockPaths(p, dest)
 		defer unlock()
 		if _, statErr := os.Stat(dest); statErr == nil {
 			return "", errors.New("目标歌词文件已存在：" + filepath.Base(dest))

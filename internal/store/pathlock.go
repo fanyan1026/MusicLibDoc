@@ -3,6 +3,7 @@ package store
 import (
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -44,24 +45,62 @@ func normalizeLockKey(path string) string {
 
 // LockPath 返回同路径互斥的解锁函数，供改写歌词/音频前后串行化。
 func LockPath(path string) func() {
-	key := normalizeLockKey(path)
-	pathLocksMu.Lock()
-	e := pathLocks[key]
-	if e == nil {
-		e = &pathLockEntry{}
-		pathLocks[key] = e
+	return LockPaths(path)
+}
+
+// LockPaths 按排序后的归一化键一次锁住多条路径，供改名这类同时涉及
+// 旧路径、新路径、随行歌词的操作使用。所有多路径调用都按同一顺序加锁，
+// 单路径调用也只拿一把锁，因此不会出现 A 等 B、B 等 A 的死锁。
+// 返回的解锁函数可安全重复调用。
+func LockPaths(paths ...string) func() {
+	seen := make(map[string]struct{}, len(paths))
+	keys := make([]string, 0, len(paths))
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		key := normalizeLockKey(p)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
 	}
-	e.refs++
+	if len(keys) == 0 {
+		return func() {}
+	}
+	sort.Strings(keys)
+	pathLocksMu.Lock()
+	entries := make([]*pathLockEntry, len(keys))
+	for i, key := range keys {
+		e := pathLocks[key]
+		if e == nil {
+			e = &pathLockEntry{}
+			pathLocks[key] = e
+		}
+		e.refs++
+		entries[i] = e
+	}
 	pathLocksMu.Unlock()
 
-	e.mu.Lock()
+	for _, e := range entries {
+		e.mu.Lock()
+	}
+	var once sync.Once
 	return func() {
-		e.mu.Unlock()
-		pathLocksMu.Lock()
-		e.refs--
-		if e.refs == 0 {
-			delete(pathLocks, key)
-		}
-		pathLocksMu.Unlock()
+		once.Do(func() {
+			for i := len(entries) - 1; i >= 0; i-- {
+				entries[i].mu.Unlock()
+			}
+			pathLocksMu.Lock()
+			for i, e := range entries {
+				e.refs--
+				if e.refs == 0 && pathLocks[keys[i]] == e {
+					delete(pathLocks, keys[i])
+				}
+			}
+			pathLocksMu.Unlock()
+		})
 	}
 }
