@@ -13,7 +13,6 @@ import (
 	"os"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -51,12 +50,7 @@ type Entry struct {
 	HasRaw   bool
 }
 
-// UntimedLine 保留没有时间标签的正文行（典型场景是平台官方双语里的译文行）。
-// After 表示它跟在第几条 Entry 之后（0 表示在最前面），清理/重排时据此保持位置。
-type UntimedLine struct {
-	After int
-	Text  string
-}
+// UntimedLine 定义见 lrc_untimed.go。
 
 type Parsed struct {
 	Meta        map[string]string
@@ -318,111 +312,15 @@ func NormalizeText(text string) string {
 	return strings.ReplaceAll(text, "\n", eol)
 }
 
-// parseTimeTagPrecision 在解析时间的同时返回小数位数，供原样写回使用。
-// 小数位为 0 时表示源标签没有小数部分（例如 [00:01]）。
-func parseTimeTagPrecision(ln string, loc []int) (float64, int, bool) {
-	mm, err := strconv.Atoi(ln[loc[2]:loc[3]])
-	if err != nil || mm < 0 {
-		return 0, 0, false
-	}
-	ss, err := strconv.Atoi(ln[loc[4]:loc[5]])
-	if err != nil || ss < 0 || ss > 59 {
-		return 0, 0, false
-	}
-	ms := 0
-	precision := 0
-	if loc[6] >= 0 {
-		frac := ln[loc[6]:loc[7]]
-		v, err := strconv.Atoi(frac)
-		if err != nil {
-			return 0, 0, false
-		}
-		precision = len(frac)
-		switch len(frac) {
-		case 1:
-			ms = v * 100
-		case 2:
-			ms = v * 10
-		default:
-			ms = v
-		}
-	}
-	return math.Round((float64(mm*60+ss)+float64(ms)/1000.0)*1000) / 1000, precision, true
-}
-
 func ParseText(text string) Parsed {
-	meta := map[string]string{}
-	metaOrder := []string{}
-	entries := []Entry{}
-	type rawUntimed struct {
-		after int
-		text  string
+	meta, metaOrder, entries, rawUntimed, eol := parseTextLines(text)
+	applyParsedOffset(entries, meta)
+	entries, newPos := sortParsedEntries(entries)
+	untimed := mapUntimedLines(rawUntimed, newPos)
+	p := Parsed{
+		Meta: meta, MetaOrder: metaOrder, Entries: entries, Untimed: untimed,
+		HasTimeline: len(entries) > 0, EOL: eol,
 	}
-	var rawUntimedLines []rawUntimed
-	eol := detectEOL(text)
-	// 先归一 CRLF/CR-only，再按 LF 切行；否则 CR-only 文件整份会被当成一行，
-	// 同行的多个时间标签还会把全文重复挂到每条 Entry 上。
-	text = strings.ReplaceAll(text, "\r\n", "\n")
-	text = strings.ReplaceAll(text, "\r", "\n")
-	for _, ln := range strings.Split(text, "\n") {
-		ln = strings.TrimSpace(ln)
-		if m := MetaTagRe.FindStringSubmatch(ln); m != nil {
-			key := strings.ToLower(m[1])
-			if _, seen := meta[key]; !seen {
-				metaOrder = append(metaOrder, key)
-			}
-			meta[key] = strings.TrimSpace(m[2])
-			continue
-		}
-		before := len(entries)
-		entries = parseTimedLine(entries, ln)
-		// 没产出时间轴行的非空正文（官方译文行、或坏时间标签行）不能直接丢；
-		// 记在它前面的 Entry 之后，写回/清理时按原顺序输出。
-		if len(entries) == before && ln != "" {
-			rawUntimedLines = append(rawUntimedLines, rawUntimed{after: before, text: ln})
-		}
-	}
-	off := 0
-	if s := strings.TrimSpace(meta["offset"]); s != "" {
-		if v, err := strconv.Atoi(s); err == nil {
-			off = v
-		}
-	}
-	if off != 0 {
-		for i := range entries {
-			// 保留负的生效时间，不在这里逐行钳到 0：那会把多行歌词挤到同一
-			// 时间点，时间轴间距全部丢失。清理输出时再整体平移成非负时间。
-			entries[i].Start = math.Round((entries[i].Start+float64(off)/1000.0)*1000) / 1000
-		}
-	}
-	// 稳定排序：同一时间戳的多行（英中双语）必须保持源文件里的先后顺序，
-	// 否则会被判成「顺序错」并被双语整理改写。同时把无时间行绑定到它前面那条
-	// Entry 排序后的新位置，避免乱序文件里译文跟错行。
-	order := make([]int, len(entries))
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(i, j int) bool { return entries[order[i]].Start < entries[order[j]].Start })
-	sorted := make([]Entry, len(entries))
-	newPos := make([]int, len(entries))
-	for newIdx, oldIdx := range order {
-		sorted[newIdx] = entries[oldIdx]
-		newPos[oldIdx] = newIdx
-	}
-	entries = sorted
-	var untimed []UntimedLine
-	for _, u := range rawUntimedLines {
-		after := 0
-		if u.after > 0 && len(newPos) > 0 {
-			oldIdx := u.after - 1
-			if oldIdx >= len(newPos) {
-				oldIdx = len(newPos) - 1
-			}
-			after = newPos[oldIdx] + 1
-		}
-		untimed = append(untimed, UntimedLine{After: after, Text: u.text})
-	}
-	p := Parsed{Meta: meta, MetaOrder: metaOrder, Entries: entries, Untimed: untimed, HasTimeline: len(entries) > 0, EOL: eol}
 	if len(entries) > 0 {
 		p.FirstStart = entries[0].Start
 		p.LastStart = entries[len(entries)-1].Start
@@ -636,76 +534,6 @@ func CleanTimeline(p Parsed, duration float64) string {
 		lines = append(lines, trail[r.orig]...)
 	}
 	return joinLRCLines(lines, p.EOL)
-}
-
-// bucketUntimedByEntry 把无时间行按 After 分桶：After<=0 归 leading，
-// After>0 挂到它前面那条 Entry 的尾部（越界时贴到最后一条，避免丢行）。
-func bucketUntimedByEntry(untimed []UntimedLine, n int) (leading []string, trail map[int][]string) {
-	trail = map[int][]string{}
-	for _, u := range untimed {
-		if u.Text == "" {
-			continue
-		}
-		idx := u.After
-		if idx <= 0 || n <= 0 {
-			leading = append(leading, u.Text)
-			continue
-		}
-		if idx > n {
-			idx = n
-		}
-		trail[idx-1] = append(trail[idx-1], u.Text)
-	}
-	return leading, trail
-}
-
-// remapUntimed 在 Entry 被去重/过滤后，用 prefix[i]（原前 i 条里保留下来的数量）
-// 重算无时间行的 After。
-func remapUntimed(untimed []UntimedLine, prefix []int) []UntimedLine {
-	if len(untimed) == 0 {
-		return nil
-	}
-	n := len(prefix) - 1
-	out := make([]UntimedLine, 0, len(untimed))
-	for _, u := range untimed {
-		idx := u.After
-		if idx < 0 {
-			idx = 0
-		}
-		if idx > n {
-			idx = n
-		}
-		out = append(out, UntimedLine{After: prefix[idx], Text: u.Text})
-	}
-	return out
-}
-
-// shiftEntriesNonNegative 返回把整体平移量补齐后的副本：负 offset 折算后
-// 首句落在 0 之前时，整体平移到 0 起算并提升小数位，避免逐行钳 0 把间距压没。
-func shiftEntriesNonNegative(entries []Entry) []Entry {
-	if len(entries) == 0 {
-		return entries
-	}
-	minStart := entries[0].Start
-	for _, e := range entries[1:] {
-		if e.Start < minStart {
-			minStart = e.Start
-		}
-	}
-	if minStart >= 0 {
-		return entries
-	}
-	shift := -minStart
-	digits := offsetDigits(int(math.Round(shift * 1000)))
-	out := make([]Entry, len(entries))
-	copy(out, entries)
-	for i := range out {
-		out[i].Start = math.Round((out[i].Start+shift)*1000) / 1000
-		if out[i].Precision < digits {
-			out[i].Precision = digits
-		}
-	}
-	return out
 }
 
 // ---------------- 制作名单 / 干扰行 ----------------

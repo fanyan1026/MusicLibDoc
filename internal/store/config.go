@@ -414,6 +414,30 @@ func writeConfigSnapshot(path string, b []byte) error {
 	return AtomicWriteMode(path+".lastgood", string(b), 0o600)
 }
 
+// snapshotInitialConfigIfCurrent 在进程首次成功读配置后补一份 .lastgood 快照。
+// 快照写必须在 cfgMu 内复核磁盘内容仍等于 b：否则读盘后并发 Save 已写入新配置
+// 和新快照，这里再把旧 b 写进 .lastgood，会把好快照覆盖回旧版。
+// 返回 false 表示磁盘配置已变化，调用方应重新读盘。
+func snapshotInitialConfigIfCurrent(cfgLocked bool, path string, b []byte) bool {
+	if len(b) == 0 || !configSnapshotted.CompareAndSwap(false, true) {
+		return true
+	}
+	if !cfgLocked {
+		cfgMu.Lock()
+		defer cfgMu.Unlock()
+	}
+	cur, rerr := os.ReadFile(path) // #nosec G304 -- 固定配置文件路径
+	if rerr != nil || string(cur) != string(b) {
+		configSnapshotted.Store(false)
+		return false
+	}
+	if snapErr := writeConfigSnapshot(path, b); snapErr != nil {
+		configSnapshotted.Store(false)
+		Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
+	}
+	return true
+}
+
 func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 	cfg := defaultConfig()
 	path := cfgPath()
@@ -448,27 +472,8 @@ func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 			delete(cfg, "backup_mode")
 			// 进程启动后的第一次成功读取留一份有效快照，供配置损坏时恢复。
 			// 不能每次 LoadConfig 都写：登录失败计数等路径会频繁读配置。
-			if len(b) > 0 && configSnapshotted.CompareAndSwap(false, true) {
-				// 快照写必须在 cfgMu 内复核文件内容与 b 相同：否则读盘后并发 Save
-				// 已写入新配置和新快照，这里再把旧 b 写进 .lastgood，会把好快照覆盖回旧版。
-				if !cfgLocked {
-					cfgMu.Lock()
-				}
-				cur, rerr := os.ReadFile(path) // #nosec G304 -- 固定配置文件路径
-				if rerr != nil || string(cur) != string(b) {
-					configSnapshotted.Store(false)
-					if !cfgLocked {
-						cfgMu.Unlock()
-					}
-					return cfg, true // 交给 loadConfig 重新读盘
-				}
-				if snapErr := writeConfigSnapshot(path, b); snapErr != nil {
-					configSnapshotted.Store(false)
-					Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
-				}
-				if !cfgLocked {
-					cfgMu.Unlock()
-				}
+			if !snapshotInitialConfigIfCurrent(cfgLocked, path, b) {
+				return cfg, true // 交给 loadConfig 重新读盘
 			}
 			return cfg, false
 		}

@@ -3,9 +3,7 @@ package provider
 // QQ 音乐：检索（smartbox 优先、旧接口兜底）、歌词、Cookie 体检、专辑级接口。
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -257,104 +255,6 @@ var (
 	QQSingleSong = "https://c.y.qq.com/v8/fcg-bin/fcg_play_single_song.fcg"
 	QQMusicu     = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 )
-
-// QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
-// 「可重试的失败」与「确实无歌词」。
-func QqLyricEx(cfg Obj, songmid string) (string, error) {
-	text, _, err := QqLyricTransEx(cfg, songmid)
-	return text, err
-}
-
-// QqLyricTransEx 额外回传「是否合入了官方翻译（trans 字段）」，供上层记来源。
-func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
-	if songmid == "" {
-		return "", false, nil
-	}
-	payload := map[string]interface{}{
-		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": "0"},
-		"req_0": map[string]interface{}{
-			"module": "music.musichallSong.PlayLyricInfo",
-			"method": "GetPlayLyricInfo",
-			"param":  map[string]interface{}{"songMID": songmid, "songID": 0, "lrc_t": 0, "qrc_t": 0, "trans_t": 0, "format": "lrc", "type": 1},
-		},
-	}
-	b, _ := json.Marshal(payload)
-	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
-	if err == nil {
-		var res struct {
-			Code int `json:"code"`
-			Req0 struct {
-				Code int `json:"code"`
-				Data struct {
-					Lyric string `json:"lyric"`
-					Trans string `json:"trans"`
-				} `json:"data"`
-			} `json:"req_0"`
-		}
-		if json.Unmarshal(body, &res) == nil {
-			if res.Code != 0 || res.Req0.Code != 0 {
-				code := res.Code
-				if code == 0 {
-					code = res.Req0.Code
-				}
-				err = fmt.Errorf("QQ 音乐歌词接口返回 code=%d", code)
-			} else {
-				lyric, trans := res.Req0.Data.Lyric, res.Req0.Data.Trans
-				lyric = DecodeMaybeBase64(lyric)
-				trans = DecodeMaybeBase64(trans)
-				merged, inserted := MergeTranslationCount(lyric, trans)
-				if merged != "" {
-					return merged, inserted > 0, nil
-				}
-			}
-		} else {
-			err = errors.New("QQ 音乐歌词响应解析失败")
-		}
-	}
-	q := QqBaseQuery(cfg, "")
-	q.Del("key")
-	q.Set("songmid", songmid)
-	q.Set("nobase64", "1")
-	h := QqHeaders()
-	h["Referer"] = QQWebBase + "/n/ryqq/songDetail/" + songmid
-	body2, err2 := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
-	if err2 != nil {
-		if err != nil {
-			return "", false, err
-		}
-		return "", false, err2
-	}
-	s := strings.TrimSpace(string(body2))
-	s = strings.TrimPrefix(s, "MusicJsonCallback(")
-	s = strings.TrimSuffix(s, ")")
-	var res2 struct {
-		Code  *int   `json:"code"`
-		Lyric string `json:"lyric"`
-	}
-	if json.Unmarshal([]byte(s), &res2) != nil {
-		return "", false, errors.New("QQ 音乐旧接口歌词响应解析失败")
-	}
-	if res2.Code != nil && *res2.Code != 0 {
-		err2 = fmt.Errorf("QQ 音乐旧歌词接口返回 code=%d", *res2.Code)
-		if err != nil {
-			return "", false, err
-		}
-		return "", false, err2
-	}
-	return DecodeMaybeBase64(res2.Lyric), false, nil
-}
-func DecodeMaybeBase64(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.HasPrefix(s, "[") {
-		return s
-	}
-	if out, err := base64.StdEncoding.DecodeString(s); err == nil && isPlainLyricText(out) {
-		return string(out)
-	}
-	// 不是 base64 就按纯文本返回。以前解码失败返回空串，QQ 的无时间轴歌词 /
-	// 译文会被静默丢掉，看起来就是“接口有返回但歌词没了”。
-	return s
-}
 
 var htmlTagRe = regexp.MustCompile(`<[^>]+>`)
 

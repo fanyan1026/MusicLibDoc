@@ -233,16 +233,24 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		return nil, err
 	}
 	lib.AlbumMeta = albumMeta
+	if err := r.loadLibraryMetaRows(lib); err != nil {
+		return nil, err
+	}
+	return lib, nil
+}
 
+// loadLibraryMetaRows 读取 meta 表的 stats/orphans/updated/rev 与扩展键；
+// 单条 JSON 坏掉时只跳过该条，不让整库读不出来。
+func (r *sqliteRepo) loadLibraryMetaRows(lib *model.Library) error {
 	mrows, err := r.db.Query(`SELECT k,v FROM meta`)
 	if err != nil {
-		return nil, sqliteReadError(err)
+		return sqliteReadError(err)
 	}
 	defer mrows.Close()
 	for mrows.Next() {
 		var k, v string
 		if err := mrows.Scan(&k, &v); err != nil {
-			return nil, sqliteReadError(err)
+			return sqliteReadError(err)
 		}
 		var val interface{}
 		if err := json.Unmarshal([]byte(v), &val); err != nil {
@@ -266,9 +274,9 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		}
 	}
 	if err := mrows.Err(); err != nil {
-		return nil, sqliteReadError(err)
+		return sqliteReadError(err)
 	}
-	return lib, nil
+	return nil
 }
 
 // migrateFromJSON 把旧单文件曲库一次性导入 SQLite（调用方已持有 opMu）。
