@@ -77,6 +77,7 @@ python3 tools/build_fpk.py --arch all --build
 2. 重新构建前端 `cmd/musiclibdoc/web/dist`，再交叉编译 amd64 / arm64 二进制到 `build/`（默认不加 `--build` 时要求 `build/MusicLibDoc` 已存在）。
 3. 打包 `server/MusicLibDoc`，并从 `cmd/musiclibdoc/web`、`cmd/musiclibdoc/ui` 读取前端与图标。
 4. 生成 `dist/MusicLibDoc-<version>-amd64.fpk` 与 `dist/MusicLibDoc-<version>-arm64.fpk`，并打印 MD5 / SHA256。
+5. 自动修正 Windows 版 `fnpack` 丢失的 Unix 执行位（`cmd/*` 与 `app.tgz` 内的服务二进制），必要时同步更新 `manifest` 的 MD5、`checksums.json` 与签名；打包末尾会自检权限、校验和与签名，失败即终止。对应回归测试：`python tools/test_fpk_permissions.py`。
 
 FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASCII。FPK 仅用于提交飞牛应用中心上架与本机手动安装，不再上传 GitHub Release。
 

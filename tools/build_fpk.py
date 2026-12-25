@@ -44,6 +44,9 @@ import subprocess
 import sys
 import tarfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fpk_permissions import repair_fpk_permissions, verify_fpk_package  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "fpk")
 BUILD_DIR = os.path.join(ROOT, "build")
@@ -249,8 +252,8 @@ def build_binary(arch, binary, go):
 def set_exec(path):
     """把文件权限设为 0755。
 
-    Windows 检出的仓库文件没有 Unix 执行位，shutil.copy2 会原样带过来；
-    fnOS 的安装/升级脚本靠这个位执行，丢了这个位会直接「安装失败」。
+    Linux/macOS 上 fnpack 会保留该权限；Windows 的 os.chmod 无法设置 Unix 执行位，
+    由打包后的 repair_fpk_permissions 统一修正并同步重签。
     """
     try:
         os.chmod(path, 0o755)
@@ -323,11 +326,16 @@ def build_package_fnpack(arch, binary, version, manifest_source, fnpack, nosign=
     made = os.path.join(workdir, "MusicLibDoc.fpk")
     if not os.path.isfile(made):
         raise SystemExit("fnpack 未产出 %s" % made)
+    if repair_fpk_permissions(made, fnpack):
+        print("fix     fnpack 在当前系统丢失 Unix 权限，已修复执行位并同步校验和/签名")
 
     out_dir = os.path.join(ROOT, "dist")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "MusicLibDoc-%s%s.fpk" % (version, suffix))
     shutil.copy2(made, out)
+    problems = verify_fpk_package(out)
+    if problems:
+        raise SystemExit("FPK 自检失败：\n  - " + "\n  - ".join(problems))
     report_package(out, arch, platform)
     return out
 
@@ -416,6 +424,9 @@ def build_package_legacy(arch, binary, version, manifest_source):
     with open(out, "wb") as fh:
         with gzip.GzipFile(filename=os.path.basename(out), mode="wb", mtime=0, fileobj=fh) as gz:
             gz.write(raw)
+    problems = verify_fpk_package(out)
+    if problems:
+        raise SystemExit("FPK 自检失败：\n  - " + "\n  - ".join(problems))
     report_package(out, arch, platform)
     return out
 
