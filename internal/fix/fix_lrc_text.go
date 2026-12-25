@@ -72,9 +72,10 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (stri
 	if !parsed.HasTimeline {
 		return "", errors.New("没有时间轴，无法清理，建议重新下载")
 	}
-	before := len(parsed.Entries)
+	before := len(parsed.Entries) + len(parsed.Untimed)
 	out := core.CleanTimeline(parsed, core.NumOr(track["duration"], 0))
-	after := len(core.ParseText(out).Entries)
+	afterParsed := core.ParseText(out)
+	after := len(afterParsed.Entries) + len(afterParsed.Untimed)
 	// 清理必须防止「一清到底」：duration 偏小（旧库记录或其它格式时长异常）
 	// 会把整份歌词当越界删到只剩抬头，而写入前的校验备份随即被丢弃，无法恢复。
 	if after == 0 {

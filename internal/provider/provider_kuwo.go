@@ -136,6 +136,9 @@ func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
 			Album:  core.Str(row["ALBUM"]),
 			// 搜索接口的 DURATION 是秒（字符串），候选侧统一用秒。
 			Duration: kuwoSeconds(row["DURATION"]),
+			// 酷我和网易云/QQ 一样支持按 id 取带时间轴的歌词；没这个标记会被
+			// search 路径过滤掉，自动补词永远拿不到这两个平台的候选。
+			HasSync: true,
 		})
 	}
 	return out

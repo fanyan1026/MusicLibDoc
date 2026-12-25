@@ -92,6 +92,8 @@ func searchKugou(cfg Obj, track Obj, limit int) []Candidate {
 			Album:  core.Str(row["album_name"]),
 			// duration 是秒（数字）。
 			Duration: core.NumOr(row["duration"], 0),
+			// 酷狗同样支持按 hash 取带时间轴的歌词；未标记会在 search 候选中被过滤。
+			HasSync: true,
 		})
 	}
 	return out

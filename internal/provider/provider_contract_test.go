@@ -75,11 +75,11 @@ func TestProviderContractFixtures(t *testing.T) {
 		got := searchKugou(Obj{"providers": Obj{"kugou": true}}, Obj{"title": "童话", "artist": "光良"}, 10)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelKugou, id: "472ff9d57bce90288ec88cbe100bcb2a", title: "童话",
-				artist: "光良", album: "童话", duration: 244},
+				artist: "光良", album: "童话", duration: 244, hasSync: true},
 			{source: LabelKugou, id: "9d6f1f5beed61e5f98d7a4ef89c2db91", title: "童话 (3D环绕版)",
-				artist: "光良", album: "", duration: 245},
+				artist: "光良", album: "", duration: 245, hasSync: true},
 			{source: LabelKugou, id: "e05d529b0427fac534d23ea3ce9684fa", title: "童话 (Live)",
-				artist: "光良 / 陈卓璇", album: "我们的歌第五季 第2期", duration: 294},
+				artist: "光良 / 陈卓璇", album: "我们的歌第五季 第2期", duration: 294, hasSync: true},
 		})
 	})
 
@@ -102,11 +102,11 @@ func TestProviderContractFixtures(t *testing.T) {
 		got := searchKuwo(Obj{"providers": Obj{"kuwo": true}}, Obj{"title": "童话", "artist": "光良"}, 10)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelKuwo, id: "126543", title: "童话",
-				artist: "光良", album: "童话", duration: 244},
+				artist: "光良", album: "童话", duration: 244, hasSync: true},
 			{source: LabelKuwo, id: "684132559", title: "童话 (Lonely Planet Live)",
-				artist: "光良", album: "今晚我不孤独 巡回演唱会 LIVE 精选", duration: 243},
+				artist: "光良", album: "今晚我不孤独 巡回演唱会 LIVE 精选", duration: 243, hasSync: true},
 			{source: LabelKuwo, id: "527708956", title: "童话 (3D环绕版)",
-				artist: "光良", album: "", duration: 245},
+				artist: "光良", album: "", duration: 245, hasSync: true},
 		})
 	})
 

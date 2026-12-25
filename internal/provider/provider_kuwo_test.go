@@ -47,6 +47,9 @@ func TestSearchKuwoParsesAbsList(t *testing.T) {
 	if got[0].Source != LabelKuwo {
 		t.Fatalf("来源应为酷我音乐：%+v", got[0])
 	}
+	if !got[0].HasSync {
+		t.Fatalf("酷我候选必须标记 HasSync，否则会被 search 路径过滤：%+v", got[0])
+	}
 }
 
 func TestKuwoLyricLRCAndVIP(t *testing.T) {

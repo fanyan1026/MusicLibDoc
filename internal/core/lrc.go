@@ -51,10 +51,18 @@ type Entry struct {
 	HasRaw   bool
 }
 
+// UntimedLine 保留没有时间标签的正文行（典型场景是平台官方双语里的译文行）。
+// After 表示它跟在第几条 Entry 之后（0 表示在最前面），清理/重排时据此保持位置。
+type UntimedLine struct {
+	After int
+	Text  string
+}
+
 type Parsed struct {
 	Meta        map[string]string
 	MetaOrder   []string
 	Entries     []Entry
+	Untimed     []UntimedLine
 	HasTimeline bool
 	FirstStart  float64
 	LastStart   float64
@@ -346,6 +354,11 @@ func ParseText(text string) Parsed {
 	meta := map[string]string{}
 	metaOrder := []string{}
 	entries := []Entry{}
+	type rawUntimed struct {
+		after int
+		text  string
+	}
+	var rawUntimedLines []rawUntimed
 	eol := detectEOL(text)
 	// 先归一 CRLF/CR-only，再按 LF 切行；否则 CR-only 文件整份会被当成一行，
 	// 同行的多个时间标签还会把全文重复挂到每条 Entry 上。
@@ -361,7 +374,13 @@ func ParseText(text string) Parsed {
 			meta[key] = strings.TrimSpace(m[2])
 			continue
 		}
+		before := len(entries)
 		entries = parseTimedLine(entries, ln)
+		// 没产出时间轴行的非空正文（官方译文行、或坏时间标签行）不能直接丢；
+		// 记在它前面的 Entry 之后，写回/清理时按原顺序输出。
+		if len(entries) == before && ln != "" {
+			rawUntimedLines = append(rawUntimedLines, rawUntimed{after: before, text: ln})
+		}
 	}
 	off := 0
 	if s := strings.TrimSpace(meta["offset"]); s != "" {
@@ -377,9 +396,33 @@ func ParseText(text string) Parsed {
 		}
 	}
 	// 稳定排序：同一时间戳的多行（英中双语）必须保持源文件里的先后顺序，
-	// 否则会被判成「顺序错」并被双语整理改写。
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Start < entries[j].Start })
-	p := Parsed{Meta: meta, MetaOrder: metaOrder, Entries: entries, HasTimeline: len(entries) > 0, EOL: eol}
+	// 否则会被判成「顺序错」并被双语整理改写。同时把无时间行绑定到它前面那条
+	// Entry 排序后的新位置，避免乱序文件里译文跟错行。
+	order := make([]int, len(entries))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return entries[order[i]].Start < entries[order[j]].Start })
+	sorted := make([]Entry, len(entries))
+	newPos := make([]int, len(entries))
+	for newIdx, oldIdx := range order {
+		sorted[newIdx] = entries[oldIdx]
+		newPos[oldIdx] = newIdx
+	}
+	entries = sorted
+	var untimed []UntimedLine
+	for _, u := range rawUntimedLines {
+		after := 0
+		if u.after > 0 && len(newPos) > 0 {
+			oldIdx := u.after - 1
+			if oldIdx >= len(newPos) {
+				oldIdx = len(newPos) - 1
+			}
+			after = newPos[oldIdx] + 1
+		}
+		untimed = append(untimed, UntimedLine{After: after, Text: u.text})
+	}
+	p := Parsed{Meta: meta, MetaOrder: metaOrder, Entries: entries, Untimed: untimed, HasTimeline: len(entries) > 0, EOL: eol}
 	if len(entries) > 0 {
 		p.FirstStart = entries[0].Start
 		p.LastStart = entries[len(entries)-1].Start
@@ -542,51 +585,127 @@ func MaxInt(a, b int) int {
 }
 
 func CleanTimeline(p Parsed, duration float64) string {
-	entries := p.Entries
-	if duration > 0 {
-		var keep []Entry
-		for _, e := range entries {
-			if e.Start <= duration+5 {
-				keep = append(keep, e)
-			}
+	type cleanRec struct {
+		e    Entry
+		orig int
+	}
+	var recs []cleanRec
+	for i, e := range p.Entries {
+		if duration > 0 && e.Start > duration+5 {
+			continue
 		}
-		entries = keep
+		recs = append(recs, cleanRec{e: e, orig: i})
 	}
 	type key struct {
 		s float64
 		t string
 	}
 	seen := map[key]bool{}
-	var cleaned []Entry
-	for _, e := range entries {
-		k := key{math.Round(e.Start*100) / 100, e.Text}
+	var cleaned []cleanRec
+	for _, r := range recs {
+		k := key{math.Round(r.e.Start*100) / 100, r.e.Text}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
-		cleaned = append(cleaned, e)
+		cleaned = append(cleaned, r)
 	}
 	// 稳定排序：同一时间戳的中英两行（以及重复时间戳的注释行）在写回时要保持
 	// 原始先后顺序，否则每次清理都可能把双语行对调，读路径那边已经是 SliceStable。
-	sort.SliceStable(cleaned, func(i, j int) bool { return cleaned[i].Start < cleaned[j].Start })
+	sort.SliceStable(cleaned, func(i, j int) bool { return cleaned[i].e.Start < cleaned[j].e.Start })
 	// 负 offset 折算后首句可能落在 0 之前。输出时间标签不能为负，也不能逐行
 	// 钳到 0（会把多行压成同一时间）；整体平移使首句落到 0，保留各行间距。
-	if len(cleaned) > 0 && cleaned[0].Start < 0 {
-		shift := -cleaned[0].Start
+	if len(cleaned) > 0 && cleaned[0].e.Start < 0 {
+		shift := -cleaned[0].e.Start
 		digits := offsetDigits(int(math.Round(shift * 1000)))
 		for i := range cleaned {
-			cleaned[i].Start = math.Round((cleaned[i].Start+shift)*1000) / 1000
-			if cleaned[i].Precision < digits {
-				cleaned[i].Precision = digits
+			cleaned[i].e.Start = math.Round((cleaned[i].e.Start+shift)*1000) / 1000
+			if cleaned[i].e.Precision < digits {
+				cleaned[i].e.Precision = digits
 			}
 		}
 	}
+	leading, trail := bucketUntimedByEntry(p.Untimed, len(p.Entries))
 	var lines []string
 	lines = append(lines, renderMetaLines(p)...)
-	for _, e := range cleaned {
-		lines = append(lines, fmt.Sprintf("[%s]%s", entryTimeTag(e), e.Text))
+	if len(cleaned) > 0 {
+		lines = append(lines, leading...)
+	}
+	for _, r := range cleaned {
+		lines = append(lines, fmt.Sprintf("[%s]%s", entryTimeTag(r.e), r.e.Text))
+		lines = append(lines, trail[r.orig]...)
 	}
 	return joinLRCLines(lines, p.EOL)
+}
+
+// bucketUntimedByEntry 把无时间行按 After 分桶：After<=0 归 leading，
+// After>0 挂到它前面那条 Entry 的尾部（越界时贴到最后一条，避免丢行）。
+func bucketUntimedByEntry(untimed []UntimedLine, n int) (leading []string, trail map[int][]string) {
+	trail = map[int][]string{}
+	for _, u := range untimed {
+		if u.Text == "" {
+			continue
+		}
+		idx := u.After
+		if idx <= 0 || n <= 0 {
+			leading = append(leading, u.Text)
+			continue
+		}
+		if idx > n {
+			idx = n
+		}
+		trail[idx-1] = append(trail[idx-1], u.Text)
+	}
+	return leading, trail
+}
+
+// remapUntimed 在 Entry 被去重/过滤后，用 prefix[i]（原前 i 条里保留下来的数量）
+// 重算无时间行的 After。
+func remapUntimed(untimed []UntimedLine, prefix []int) []UntimedLine {
+	if len(untimed) == 0 {
+		return nil
+	}
+	n := len(prefix) - 1
+	out := make([]UntimedLine, 0, len(untimed))
+	for _, u := range untimed {
+		idx := u.After
+		if idx < 0 {
+			idx = 0
+		}
+		if idx > n {
+			idx = n
+		}
+		out = append(out, UntimedLine{After: prefix[idx], Text: u.Text})
+	}
+	return out
+}
+
+// shiftEntriesNonNegative 返回把整体平移量补齐后的副本：负 offset 折算后
+// 首句落在 0 之前时，整体平移到 0 起算并提升小数位，避免逐行钳 0 把间距压没。
+func shiftEntriesNonNegative(entries []Entry) []Entry {
+	if len(entries) == 0 {
+		return entries
+	}
+	minStart := entries[0].Start
+	for _, e := range entries[1:] {
+		if e.Start < minStart {
+			minStart = e.Start
+		}
+	}
+	if minStart >= 0 {
+		return entries
+	}
+	shift := -minStart
+	digits := offsetDigits(int(math.Round(shift * 1000)))
+	out := make([]Entry, len(entries))
+	copy(out, entries)
+	for i := range out {
+		out[i].Start = math.Round((out[i].Start+shift)*1000) / 1000
+		if out[i].Precision < digits {
+			out[i].Precision = digits
+		}
+	}
+	return out
 }
 
 // ---------------- 制作名单 / 干扰行 ----------------

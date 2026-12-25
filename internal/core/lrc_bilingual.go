@@ -10,9 +10,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作曲|编曲|制作人|监制|出品|演唱|和声|吉他|贝斯|鼓|混音|母带|录音|词曲|词|曲|翻译|校对|策划|统筹|发行|版权|人声|器乐|编配|助理|制作|后期|原唱|翻唱|来源|整理)\s*[:：]`)
-var requestRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(OP|SP|OST|主题曲|片头曲|片尾曲|插曲)\s*[:：]`)
-var noiseRe = regexp.MustCompile(`^(?:纯音乐|暂无歌词|请欣赏|无歌词)[，,。.、 ]*$`)
+var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監製|出品|演唱|和声|和聲|吉他|贝斯|貝斯|鼓|混音|母带|母帶|录音|錄音|词曲|詞曲|词|詞|曲|翻译|翻譯|校对|校對|策划|策劃|统筹|統籌|发行|發行|版权|版權|人声|人聲|器乐|器樂|编配|編配|助理|制作|製作|后期|後期|原唱|翻唱|来源|來源|整理|主题曲|主題曲|主题歌|主題歌|片头曲|片頭曲|片尾曲|插曲)\s*[:：]`)
+var requestRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(OP|SP|OST|主题曲|主題曲|主题歌|主題歌|片头曲|片頭曲|片尾曲|插曲)\s*[:：]`)
+var noiseRe = regexp.MustCompile(`(?i)^[\s（(【\[]*(?:(?:此歌曲|此曲|本歌曲|这首歌)?(?:为|為)?(?:没有填词的|沒有填詞的))?(?:纯音乐|純音樂|暂无歌词|暫無歌詞|请欣赏|請欣賞|无歌词|無歌詞|instrumental(?:\s+music)?|no\s+lyrics?)(?:[，,。.、\s]*(?:请?您?欣赏|請?您?欣賞|请欣赏|請欣賞))?[）)】\]]*[。.!！~～\s]*$`)
 
 // 英文制作行只认两种形态：行首角色词 + 分隔符 + 内容，或「角色词 + by/at + 内容」。
 // 不能再对任意短句做子串匹配，否则 "I hear the chorus - right now"、
@@ -360,10 +360,11 @@ func StandardizeBilingualMode(p Parsed, gap float64, mode string) (string, int) 
 		return renderParsed(p), 0
 	}
 	merge := NormalizeBiMode(mode) == "merge"
-	raw := p.Entries
-	entries := dedupeNearDups(raw, DupTsTol)
+	raw := shiftEntriesNonNegative(p.Entries)
+	entries, prefix := dedupeNearDupsMapped(raw, DupTsTol)
 	changed := len(raw) - len(entries)
-	lines, added := renderBilingualLines(entries, bilingualPairIndex(entries, gap), merge)
+	untimed := remapUntimed(p.Untimed, prefix)
+	lines, added := renderBilingualLines(entries, bilingualPairIndex(entries, gap), merge, untimed)
 	changed += added
 	head := renderMetaLines(p)
 	return joinLRCLines(append(head, lines...), p.EOL), changed
@@ -395,9 +396,12 @@ func bilingualPairIndex(entries []Entry, gap float64) map[int]pair {
 }
 
 // renderBilingualLines 按配对结果重排歌词行，返回新行与「实际改动条数」。
-func renderBilingualLines(entries []Entry, pairByIdx map[int]pair, merge bool) ([]string, int) {
+// untimed 是无时间标签的断行（如官方译文），按绑定位置原样插回。
+func renderBilingualLines(entries []Entry, pairByIdx map[int]pair, merge bool, untimed []UntimedLine) ([]string, int) {
 	changed := 0
 	var lines []string
+	leading, trail := bucketUntimedByEntry(untimed, len(entries))
+	lines = append(lines, leading...)
 	tagOf := func(e Entry) string {
 		return fmtTimePrecision(entryRawTime(e), e.Precision)
 	}
@@ -419,23 +423,30 @@ func renderBilingualLines(entries []Entry, pairByIdx map[int]pair, merge bool) (
 				lines = append(lines, fmt.Sprintf("[%s]%s", tag, strings.TrimSpace(pp.latin)))
 				lines = append(lines, fmt.Sprintf("[%s]%s", tag, strings.TrimSpace(pp.cjk)))
 			}
+			consume := 2
 			if pp.Kind == "inline" {
-				i++
-			} else {
-				i += 2
+				consume = 1
 			}
+			for k := i; k < i+consume && k < len(entries); k++ {
+				lines = append(lines, trail[k]...)
+			}
+			i += consume
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("[%s]%s", tagOf(entries[i]), entries[i].Text))
+		lines = append(lines, trail[i]...)
 		i++
 	}
 	return lines, changed
 }
 func renderParsed(p Parsed) string {
 	head := renderMetaLines(p)
-	var lines []string
-	for _, e := range p.Entries {
+	entries := shiftEntriesNonNegative(p.Entries)
+	leading, trail := bucketUntimedByEntry(p.Untimed, len(entries))
+	lines := append([]string{}, leading...)
+	for i, e := range entries {
 		lines = append(lines, fmt.Sprintf("[%s]%s", entryTimeTag(e), e.Text))
+		lines = append(lines, trail[i]...)
 	}
 	return joinLRCLines(append(head, lines...), p.EOL)
 }
@@ -458,6 +469,32 @@ func DuplicateLines(entries []Entry, tol float64) []Entry {
 	}
 	return out
 }
+// dedupeNearDupsMapped 在去重时返回 prefix：prefix[i] 表示原前 i 条里保留了几条，
+// 供 remapUntimed 保持无时间行绑定关系。
+func dedupeNearDupsMapped(entries []Entry, tol float64) ([]Entry, []int) {
+	var out []Entry
+	prefix := make([]int, len(entries)+1)
+	seen := map[string]float64{}
+	for i, e := range entries {
+		k := NormLine(e.Text)
+		keep := true
+		if k != "" {
+			if prev, ok := seen[k]; ok && math.Abs(e.Start-prev) <= tol {
+				keep = false
+			} else {
+				seen[k] = e.Start
+			}
+		}
+		if keep {
+			out = append(out, e)
+			prefix[i+1] = prefix[i] + 1
+		} else {
+			prefix[i+1] = prefix[i]
+		}
+	}
+	return out, prefix
+}
+
 func dedupeNearDups(entries []Entry, tol float64) []Entry {
 	var out []Entry
 	seen := map[string]float64{}

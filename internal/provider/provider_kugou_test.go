@@ -45,6 +45,9 @@ func TestSearchKugouParsesInfo(t *testing.T) {
 	if got[0].Source != LabelKugou {
 		t.Fatalf("来源应为酷狗音乐：%+v", got[0])
 	}
+	if !got[0].HasSync {
+		t.Fatalf("酷狗候选必须标记 HasSync，否则会被 search 路径过滤：%+v", got[0])
+	}
 }
 
 // kugouLRCFixture 造一份带 BOM、CRLF 和酷狗私有标签的 LRC。

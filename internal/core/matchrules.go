@@ -14,7 +14,7 @@ var (
 	adWords = []string{"网易云音乐", "本歌曲来自", "QQ音乐", "酷狗", "酷我", "虾米", "未经许可", "翻唱",
 		"关注主播", "每晚直播", "点击收听", "独家", "版权所有", "首发", "试听", "DJ版",
 		"伴奏", "纯音乐", " instrumental"}
-	matchNoiseLine = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
+	matchNoiseLine = noiseRe
 	// 广告/版权整行：这类行即使带时间轴也是推广，不是歌词正文。
 	promoLineRe  = regexp.MustCompile(`(?i)^(本歌曲来自|未经许可|关注主播|每晚直播|点击收听|版权所有|请勿转载|版权归)`)
 	lrcTagRe     = regexp.MustCompile(`^\[[^\]]*\]`)

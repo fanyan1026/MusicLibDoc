@@ -282,7 +282,9 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err == nil {
 		var res struct {
+			Code int `json:"code"`
 			Req0 struct {
+				Code int `json:"code"`
 				Data struct {
 					Lyric string `json:"lyric"`
 					Trans string `json:"trans"`
@@ -290,12 +292,20 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 			} `json:"req_0"`
 		}
 		if json.Unmarshal(body, &res) == nil {
-			lyric, trans := res.Req0.Data.Lyric, res.Req0.Data.Trans
-			lyric = DecodeMaybeBase64(lyric)
-			trans = DecodeMaybeBase64(trans)
-			merged, inserted := MergeTranslationCount(lyric, trans)
-			if merged != "" {
-				return merged, inserted > 0, nil
+			if res.Code != 0 || res.Req0.Code != 0 {
+				code := res.Code
+				if code == 0 {
+					code = res.Req0.Code
+				}
+				err = fmt.Errorf("QQ 音乐歌词接口返回 code=%d", code)
+			} else {
+				lyric, trans := res.Req0.Data.Lyric, res.Req0.Data.Trans
+				lyric = DecodeMaybeBase64(lyric)
+				trans = DecodeMaybeBase64(trans)
+				merged, inserted := MergeTranslationCount(lyric, trans)
+				if merged != "" {
+					return merged, inserted > 0, nil
+				}
 			}
 		} else {
 			err = errors.New("QQ 音乐歌词响应解析失败")
@@ -318,10 +328,18 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 	s = strings.TrimPrefix(s, "MusicJsonCallback(")
 	s = strings.TrimSuffix(s, ")")
 	var res2 struct {
+		Code  *int   `json:"code"`
 		Lyric string `json:"lyric"`
 	}
 	if json.Unmarshal([]byte(s), &res2) != nil {
 		return "", false, errors.New("QQ 音乐旧接口歌词响应解析失败")
+	}
+	if res2.Code != nil && *res2.Code != 0 {
+		err2 = fmt.Errorf("QQ 音乐旧歌词接口返回 code=%d", *res2.Code)
+		if err != nil {
+			return "", false, err
+		}
+		return "", false, err2
 	}
 	return DecodeMaybeBase64(res2.Lyric), false, nil
 }
