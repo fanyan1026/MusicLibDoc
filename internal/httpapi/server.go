@@ -19,17 +19,19 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 const VERSION = core.Version
 
 // albumDirInside 判断曲目专辑目录 ad 是否落在选中目录 dir 内（含自身与子目录）。
-// 用路径分隔符边界比较，避免 /music/a 把 /music/ab 也算进去。
+// 保持字面路径语义，按组件边界和目录身份判断，避免 /music/a 把 /music/ab 算进去。
 func albumDirInside(ad, dir string) bool {
-	if ad == dir {
+	switch store.RelateLexical(ad, dir) {
+	case store.PathInside, store.PathSame:
 		return true
 	}
-	return strings.HasPrefix(ad, dir+string(filepath.Separator))
+	return false
 }
 
 // selectTagEditTargets 从曲库全集中挑出本次要写标签的曲目：

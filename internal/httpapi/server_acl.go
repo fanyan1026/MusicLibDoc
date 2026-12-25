@@ -96,22 +96,6 @@ func sharedRootList() []string {
 	return append([]string(nil), clean...)
 }
 
-// canonAclPath 把路径归一化成可比较形式：Clean + 尽量解析软链 + Windows 小写。
-// 与 osCanRead 的语义保持一致——后者会跟随软链，比较时也必须先解析，
-// 否则形如 /share/../share2 或经软链的路径能绕过共享根前缀判定。
-func canonAclPath(path string) string {
-	p := filepath.Clean(path)
-	if rp, err := filepath.EvalSymlinks(p); err == nil {
-		p = rp
-	} else if rd, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-		p = filepath.Join(rd, filepath.Base(p))
-	}
-	if runtime.GOOS == "windows" {
-		p = strings.ToLower(p)
-	}
-	return filepath.ToSlash(p)
-}
-
 // logicalAclPath 归一化「未解析软链」的逻辑路径：Abs + Clean + Windows 小写，
 // 刻意不 EvalSymlinks。它与 aclRealPath 返回的真实路径配对，用来判断逻辑路径
 // 是否被软链改写——两边都解析软链会让软链的逻辑/真实路径恒等，比较永远落空。
@@ -132,8 +116,6 @@ func sameAclPath(a, b string) bool {
 	return logicalAclPath(a) == logicalAclPath(b)
 }
 
-// underSharedRoot 判断 path 是否落在某个共享授权目录内（含其自身）。
-// 两边都做 canonAclPath 后再比较，避免 "root/../root/x" 这类写法绕过前缀判断。
 // aclForRequestPath 在 checkUserACL 的多条结果里找出请求路径对应的那一条。
 // 老网关可能不回 path 字段，这种情况下只有单条结果时才敢直接采用。
 func aclForRequestPath(path string, acls []trimapi.ACL) (trimapi.ACL, bool) {
@@ -148,11 +130,19 @@ func aclForRequestPath(path string, acls []trimapi.ACL) (trimapi.ACL, bool) {
 	return trimapi.ACL{}, false
 }
 
+// underSharedRoot 判断 path 是否落在某个共享授权目录内（含其自身）。
+// 交给 store.Relate 统一解析软链、清理路径并用目录身份兜底，避免
+// "root/../root/x"、库外软链以及 CIFS/Unicode 归一化路径误判。
 func underSharedRoot(path string, roots []string) bool {
-	p := canonAclPath(path)
+	if path == "" {
+		return false
+	}
 	for _, root := range roots {
-		r := canonAclPath(root)
-		if p == r || strings.HasPrefix(p, r+"/") {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		switch store.Relate(path, root) {
+		case store.PathInside, store.PathSame:
 			return true
 		}
 	}

@@ -117,6 +117,163 @@ func resolveForCheck(p string) (string, bool) {
 	}
 }
 
+// PathRelation 表示路径相对某个根目录的位置关系。
+// PathOutside 表示已确认不在根内；PathUnknown 表示无法确认，调用方必须失败关闭。
+type PathRelation int
+
+const (
+	PathOutside PathRelation = iota
+	PathInside
+	PathSame
+	PathUnknown
+)
+
+// Relate 判断 path 相对 root 的位置关系。先清理做精确比较，再解析软链后用
+// filepath.Rel 判断；字符串比较不成立时用同层祖先目录身份兜底，覆盖 CIFS/exFAT
+// 大小写不敏感和 macOS NFC/NFD 归一化差异。兜底阶段只 stat 祖先目录，不依赖
+// 大小写折叠，也不再整条解析软链。
+func Relate(path, root string) PathRelation {
+	return relatePaths(path, root, true)
+}
+
+// RelateLexical 与 Relate 相同，但不解析路径里的软链，供 literalInside 这类
+// 按逻辑路径判断的入口使用；身份兜底只比较同层祖先目录。
+func RelateLexical(path, root string) PathRelation {
+	return relatePaths(path, root, false)
+}
+
+func relatePaths(path, root string, resolveLinks bool) PathRelation {
+	if path == "" || root == "" {
+		return PathUnknown
+	}
+	p, ok := absCleanPath(path)
+	if !ok {
+		return PathUnknown
+	}
+	r, ok := absCleanPath(root)
+	if !ok {
+		return PathUnknown
+	}
+	if p == r {
+		return PathSame
+	}
+	if resolveLinks {
+		p, ok = resolveForCheck(p)
+		if !ok {
+			return PathUnknown
+		}
+		r, ok = resolveForCheck(r)
+		if !ok {
+			return PathUnknown
+		}
+		if p == r {
+			return PathSame
+		}
+	}
+	if rel, err := filepath.Rel(r, p); err == nil {
+		if rel == "." {
+			return PathSame
+		}
+		if relWithinRoot(rel) {
+			return PathInside
+		}
+	}
+	return relateByAncestor(p, r)
+}
+
+func absCleanPath(path string) (string, bool) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", false
+	}
+	return filepath.Clean(abs), true
+}
+
+func relWithinRoot(rel string) bool {
+	if rel == "" || rel == "." || rel == ".." || filepath.IsAbs(rel) {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
+// relateByAncestor 只比较与 root 同层级的祖先目录身份，不整条解析软链。
+// 两侧都必须是真实目录，SameFile 为真才算同一目录；不做任何路径名大小写折叠。
+func relateByAncestor(path, root string) PathRelation {
+	pvol, pparts, ok := splitAbsComponents(path)
+	if !ok {
+		return PathUnknown
+	}
+	rvol, rparts, ok := splitAbsComponents(root)
+	if !ok {
+		return PathUnknown
+	}
+	if !strings.EqualFold(pvol, rvol) {
+		return PathOutside
+	}
+	if len(pparts) < len(rparts) {
+		return PathOutside
+	}
+	ri, err := os.Stat(root)
+	if err != nil || !ri.IsDir() {
+		return PathUnknown
+	}
+	ancestor := joinVolumeParts(pvol, pparts[:len(rparts)])
+	ai, err := os.Stat(ancestor)
+	if err != nil {
+		if IsPathAbsentError(err) {
+			return PathOutside
+		}
+		return PathUnknown
+	}
+	if !ai.IsDir() {
+		return PathOutside
+	}
+	if !os.SameFile(ai, ri) {
+		return PathOutside
+	}
+	if len(pparts) == len(rparts) {
+		return PathSame
+	}
+	return PathInside
+}
+
+func splitAbsComponents(path string) (string, []string, bool) {
+	if !filepath.IsAbs(path) {
+		return "", nil, false
+	}
+	vol := filepath.VolumeName(path)
+	rest := strings.TrimLeft(path[len(vol):], string(os.PathSeparator))
+	if rest == "" {
+		return vol, nil, true
+	}
+	parts := strings.Split(rest, string(os.PathSeparator))
+	for _, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return "", nil, false
+		}
+	}
+	return vol, parts, true
+}
+
+func joinVolumeParts(vol string, parts []string) string {
+	sep := string(os.PathSeparator)
+	if len(parts) == 0 {
+		if vol == "" {
+			return sep
+		}
+		return vol + sep
+	}
+	joined := strings.Join(parts, sep)
+	if vol == "" {
+		return sep + joined
+	}
+	return vol + sep + joined
+}
+
+func relationWithinRoot(rel PathRelation) bool {
+	return rel == PathInside || rel == PathSame
+}
+
 // SafeInside 判断路径是否在允许的音乐目录内。
 // 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
 // 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
@@ -124,26 +281,11 @@ func SafeInside(path string, dirs []string) bool {
 	if path == "" || len(dirs) == 0 {
 		return false
 	}
-	pa, ok := resolveForCheck(path)
-	if !ok {
-		return false
-	}
 	for _, d := range dirs {
 		if strings.TrimSpace(d) == "" {
 			continue
 		}
-		da, ok := resolveForCheck(d)
-		if !ok {
-			continue
-		}
-		rel, err := filepath.Rel(da, pa)
-		if err != nil || filepath.IsAbs(rel) {
-			continue
-		}
-		if rel == "." {
-			return true
-		}
-		if rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		if relationWithinRoot(Relate(path, d)) {
 			return true
 		}
 	}
@@ -157,17 +299,12 @@ func literalInside(path string, dirs []string) bool {
 	if path == "" || len(dirs) == 0 {
 		return false
 	}
-	clean := filepath.Clean(path)
 	for _, d := range dirs {
 		d = strings.TrimSpace(d)
 		if d == "" {
 			continue
 		}
-		rel, err := filepath.Rel(filepath.Clean(d), clean)
-		if err != nil || filepath.IsAbs(rel) {
-			continue
-		}
-		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))) {
+		if relationWithinRoot(RelateLexical(path, d)) {
 			return true
 		}
 	}

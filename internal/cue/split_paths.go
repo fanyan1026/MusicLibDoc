@@ -80,16 +80,14 @@ func cueAudioInsideDir(dir, p string) bool {
 	return fi.Mode()&os.ModeSymlink == 0
 }
 
-// withinDir 判断 p 是否落在 base 之内（含 base 自身）。
+// withinDir 判断 p 是否落在 base 之内（含 base 自身），保持字面路径语义、不解析软链。
+// 交给 store.RelateLexical 统一处理 CIFS/Unicode 归一化挂载上的同目录别名。
 func withinDir(base, p string) bool {
-	rel, err := filepath.Rel(base, p)
-	if err != nil {
-		return false
-	}
-	if rel == "." {
+	switch store.RelateLexical(p, base) {
+	case store.PathInside, store.PathSame:
 		return true
 	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
+	return false
 }
 
 func buildArgs(src, dst string, t Track, dur float64, cover string, sh *Sheet, total int) []string {

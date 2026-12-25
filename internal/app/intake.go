@@ -387,11 +387,14 @@ func RepathedSidecars(old []string, oldDst string, placed []string) []string {
 	return append(out, placed...)
 }
 
+// PathWithin 判断 p 是否落在 root 内（含 root 自身），保持字面路径语义、不解析软链。
+// 交给 store.RelateLexical 统一处理 CIFS/Unicode 归一化挂载上的同目录别名。
 func PathWithin(root, p string) bool {
-	root = filepath.Clean(root)
-	p = filepath.Clean(p)
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	switch store.RelateLexical(p, root) {
+	case store.PathInside, store.PathSame:
+		return true
+	}
+	return false
 }
 
 func OutcomeResponse(out organize.Outcome) OutcomeReply {
