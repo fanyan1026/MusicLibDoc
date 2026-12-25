@@ -966,3 +966,34 @@ func TestRollbackCueCommitKeepsRecordOnFailure(t *testing.T) {
 		t.Fatalf("回滚失败后旧备份必须保留：%v", err)
 	}
 }
+
+func TestRecoverPendingPrunesMissingRetryWarnings(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	missingDir := filepath.Join(out, "offline-drive")
+	dst := filepath.Join(missingDir, "05 - 第五首.flac")
+	bak := filepath.Join(missingDir, ".05 - 第五首.mldbak-p.flac")
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	retainedPath := cueRecoveryFile(dst)
+	stalePath := filepath.Join(cueRecoveryDir(), "removed-record.json")
+	cueRecoveryMu.Lock()
+	cueRetryWarned[retainedPath] = "offline"
+	cueRetryWarned[stalePath] = "old-error"
+	cueRecoveryMu.Unlock()
+
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("恢复扫描不应因清理旧告警而失败：%v", err)
+	}
+	cueRecoveryMu.Lock()
+	_, retained := cueRetryWarned[retainedPath]
+	_, stale := cueRetryWarned[stalePath]
+	cueRecoveryMu.Unlock()
+	if !retained {
+		t.Fatal("仍存在清单的告警签名不应被清理")
+	}
+	if stale {
+		t.Fatal("清单已不存在时应清理对应告警签名")
+	}
+}

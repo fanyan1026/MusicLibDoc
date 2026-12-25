@@ -216,6 +216,34 @@ func watchPathHasPrefix(p, prefix string) bool {
 	return core.PathHasPrefix(p, cleanPrefix)
 }
 
+// watchPathSuffix 返回 path 位于 dir 之下时的相对后缀（不含前导分隔符）。
+// 不按 len(dir) 切 path：Unix 大小写不敏感挂载上，Unicode 大小写折叠后
+// 字节长度可能与 dir 不同，按字节长度偏移会切错甚至越界。
+func watchPathSuffix(path, dir string) (string, bool) {
+	cleanPath := filepath.Clean(path)
+	cleanDir := filepath.Clean(dir)
+	if !core.PathHasPrefix(cleanPath, cleanDir) {
+		return "", false
+	}
+	cur := cleanPath
+	var parts []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false
+		}
+		parts = append(parts, filepath.Base(cur))
+		cur = parent
+		if !core.SamePath(cur, cleanDir) {
+			continue
+		}
+		for i, j := 0, len(parts)-1; i < j; i, j = i+1, j-1 {
+			parts[i], parts[j] = parts[j], parts[i]
+		}
+		return filepath.Join(parts...), true
+	}
+}
+
 // toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的
 // 两个软链逻辑根，事件要分别映射回去，否则第二个逻辑根下的曲目不会增量更新。
 func (m *watchRootMap) toLogicalAll(p string) []string {
@@ -229,10 +257,13 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 		switch {
 		case watchPathEqual(clean, pair.real):
 			logical = pair.logical
-		case watchPathHasPrefix(clean, pair.real+string(os.PathSeparator)):
-			logical = pair.logical + clean[len(pair.real):]
 		default:
-			continue
+			suffix, ok := watchPathSuffix(clean, pair.real)
+			if !ok {
+				continue
+			}
+			sep := string(os.PathSeparator)
+			logical = strings.TrimRight(pair.logical, sep) + sep + suffix
 		}
 		if !seen[logical] {
 			seen[logical] = true

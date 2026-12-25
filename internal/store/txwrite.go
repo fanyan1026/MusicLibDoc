@@ -304,6 +304,12 @@ func isSweepableTxTempName(name string) bool {
 	return strings.Contains(name, ".mldtmp")
 }
 
+// SweepStaleWriteTemps 清理指定目录里的超龄写入临时文件，不递归。
+// 供会创建临时文件的写入入口复用，避免只依赖 TxWrite 的目录一直等不到清扫。
+func SweepStaleWriteTemps(dir string) {
+	sweepStaleTxInDir(dir)
+}
+
 // sweepStaleTxInDir 只清理一个目录里的超龄临时文件，不递归。
 func sweepStaleTxInDir(dir string) {
 	ents, err := os.ReadDir(dir)

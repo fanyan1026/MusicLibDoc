@@ -434,12 +434,14 @@ func recoverPendingLocked() error {
 	dir := cueRecoveryDir()
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
+		clear(cueRetryWarned)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	now := time.Now()
+	seen := make(map[string]bool, len(ents))
 	for _, e := range ents {
 		if e.IsDir() {
 			continue
@@ -450,7 +452,15 @@ func recoverPendingLocked() error {
 		case strings.HasPrefix(name, ".pending-"):
 			cleanupStaleCueTemp(dir, path, e, now)
 		case strings.HasSuffix(name, ".json"):
+			seen[path] = true
 			processCueRecordFile(dir, path)
+		}
+	}
+	// 清单被外部删除后，对应告警签名也要清掉，避免长驻进程里只增不减，
+	// 也避免同一路径的新清单复用旧签名而漏报。
+	for path := range cueRetryWarned {
+		if !seen[path] {
+			delete(cueRetryWarned, path)
 		}
 	}
 	return nil

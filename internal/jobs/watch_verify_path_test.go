@@ -309,6 +309,33 @@ func TestWatchRootMapMapping(t *testing.T) {
 	}
 }
 
+func TestWatchPathSuffixHandlesUnicodeCaseFold(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "K")
+	path := filepath.Join(root, "k", "sub", "x.flac")
+	if runtime.GOOS != "windows" {
+		if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sub", "x.flac"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(dir, filepath.Join(root, "k")); err != nil {
+			t.Skipf("创建大小写变体别名失败: %v", err)
+		}
+	}
+	suffix, ok := watchPathSuffix(path, dir)
+	if !ok || suffix != filepath.Join("sub", "x.flac") {
+		t.Fatalf("大小写折叠后字节长度不同的路径后缀应正确，得到 %q ok=%v", suffix, ok)
+	}
+	m := &watchRootMap{pairs: []watchRootPair{{real: dir, logical: filepath.Join(root, "logical")}}}
+	got := m.toLogicalAll(path)
+	want := filepath.Join(root, "logical", "sub", "x.flac")
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("事件路径应映射回正确逻辑路径，得到 %v，应为 %q", got, want)
+	}
+}
+
 // 歌词正文归一：LRC 与纯正文走同一套清洗，制作名单与纯音乐占位不算歌词行。
 func TestVerifyBodyHelpers(t *testing.T) {
 	if got := core.VerifySongKey("晴天 (Live)"); got == "" || got == "晴天 (Live)" {

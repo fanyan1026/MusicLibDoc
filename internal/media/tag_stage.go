@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
@@ -46,6 +47,8 @@ func stageExt(ext string) string {
 // 仍按扩展名/文件头正确识别。
 func stageAudioFile(path string) (string, func(), error) {
 	dir := filepath.Dir(path)
+	// 标签写入目录也做一次同目录懒清理，覆盖没有歌词写入、等不到 TxWrite 的目录。
+	store.SweepStaleWriteTemps(dir)
 	ext := stageExt(filepath.Ext(path))
 	f, err := os.CreateTemp(dir, ".ldtag-*"+ext)
 	if err != nil {

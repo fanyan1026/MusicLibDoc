@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // makeFakeAudio 造一个占位“音频”文件，仅用于验证 staging 的 inode 关系。
@@ -93,5 +96,61 @@ func TestForceStageCopySeparatesImmediately(t *testing.T) {
 	}
 	if string(got) != "fake-audio-body" {
 		t.Fatalf("复制内容应等同原文件，实际 %q", string(got))
+	}
+}
+
+func TestStageAudioFileSweepsStaleWriteTemps(t *testing.T) {
+	dir := t.TempDir()
+	orig := makeFakeAudio(t, dir)
+	old := time.Now().Add(-store.TxSweepMaxAge - time.Minute)
+	stale := []string{
+		".ldtag-old.flac",
+		".ldtmp-old",
+		".mldpublish-old",
+		".mldmove-old",
+		".song.mldtmp.flac",
+		".song.mltx-0123456789ab",
+	}
+	for _, name := range stale {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("stale"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep := []string{".song.mldbak-abc.flac", ".song.mldpart-abc.flac"}
+	for _, name := range keep {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := filepath.Join(dir, ".ldtag-fresh.flac")
+	if err := os.WriteFile(fresh, []byte("fresh"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	staging, cleanup, err := stageAudioFile(orig)
+	if err != nil {
+		t.Fatalf("stageAudioFile: %v", err)
+	}
+	defer cleanup()
+	if staging == "" {
+		t.Fatal("应创建 staging 文件")
+	}
+	for _, name := range stale {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("超龄临时文件应被清扫: %s err=%v", name, err)
+		}
+	}
+	for _, name := range append(keep, filepath.Base(fresh)) {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("受保护或未超龄文件不应被清扫: %s err=%v", name, err)
+		}
 	}
 }
