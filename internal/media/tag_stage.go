@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -50,7 +51,10 @@ func stageAudioFile(path string) (string, func(), error) {
 	// 标签写入目录也做一次同目录懒清理，覆盖没有歌词写入、等不到 TxWrite 的目录。
 	store.SweepStaleWriteTemps(dir)
 	ext := stageExt(filepath.Ext(path))
-	f, err := os.CreateTemp(dir, ".ldtag-*"+ext)
+	// 硬链接 staging 会继承原文件的旧 ModTime，清扫不能只看它；
+	// 文件名里带上创建时间，供 store 的超龄清扫判断。
+	template := fmt.Sprintf(".ldtag-t%d-*%s", time.Now().UnixNano(), ext)
+	f, err := os.CreateTemp(dir, template)
 	if err != nil {
 		return "", nil, err
 	}

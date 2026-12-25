@@ -154,3 +154,41 @@ func TestStageAudioFileSweepsStaleWriteTemps(t *testing.T) {
 		}
 	}
 }
+
+// 原文件 mtime 很旧时，硬链接 staging 也会继承旧 mtime；同目录再次 staging
+// 触发清扫时不能误删仍在使用的 staging。
+func TestStageAudioFileKeepsActiveHardlinkStagingWithOldSourceMtime(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-store.TxSweepMaxAge - time.Hour)
+	origA := filepath.Join(dir, "a.flac")
+	origB := filepath.Join(dir, "b.flac")
+	for _, p := range []string{origA, origB} {
+		if err := os.WriteFile(p, []byte("audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stagingA, cleanupA, err := stageAudioFile(origA)
+	if err != nil {
+		t.Fatalf("stageAudioFile A: %v", err)
+	}
+	defer cleanupA()
+	if !stagingSharesOriginal(stagingA, origA) {
+		t.Fatal("测试前置：staging A 应为硬链接并继承原文件旧 mtime")
+	}
+
+	stagingB, cleanupB, err := stageAudioFile(origB)
+	if err != nil {
+		t.Fatalf("stageAudioFile B: %v", err)
+	}
+	defer cleanupB()
+	if _, err := os.Stat(stagingA); err != nil {
+		t.Fatalf("同目录并发 staging 不应误删活动 staging A：%v", err)
+	}
+	if stagingB == stagingA {
+		t.Fatal("两次 staging 不应使用同一路径")
+	}
+}

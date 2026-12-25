@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -310,6 +311,24 @@ func SweepStaleWriteTemps(dir string) {
 	sweepStaleTxInDir(dir)
 }
 
+// ldtagCreatedAt 从新格式 .ldtag-t<unixnano>-* 文件名中解析 staging 创建时间。
+// 旧格式 / 名称不符合时返回 false，调用方回退到文件 ModTime。
+func ldtagCreatedAt(name string) (time.Time, bool) {
+	if !strings.HasPrefix(name, ".ldtag-t") {
+		return time.Time{}, false
+	}
+	rest := strings.TrimPrefix(name, ".ldtag-t")
+	digits, _, ok := strings.Cut(rest, "-")
+	if !ok || digits == "" {
+		return time.Time{}, false
+	}
+	nano, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || nano <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(0, nano), true
+}
+
 // sweepStaleTxInDir 只清理一个目录里的超龄临时文件，不递归。
 func sweepStaleTxInDir(dir string) {
 	ents, err := os.ReadDir(dir)
@@ -322,7 +341,14 @@ func sweepStaleTxInDir(dir string) {
 			continue
 		}
 		info, err := ent.Info()
-		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		createdAt := info.ModTime()
+		if ts, ok := ldtagCreatedAt(ent.Name()); ok {
+			createdAt = ts
+		}
+		if !createdAt.Before(cutoff) {
 			continue
 		}
 		_ = os.Remove(filepath.Join(dir, ent.Name()))

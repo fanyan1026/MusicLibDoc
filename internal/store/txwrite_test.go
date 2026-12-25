@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -287,6 +288,38 @@ func TestTxWriteSweepsStaleWriteTempVariants(t *testing.T) {
 	}
 	if st, err := os.Stat(oldDir); err != nil || !st.IsDir() {
 		t.Fatalf("目录不能被清扫：err=%v", err)
+	}
+}
+
+// 新格式 .ldtag-t<时间戳>-* 按创建时间判断，不依赖可能继承原文件的 ModTime。
+func TestSweepStaleWriteTempsUsesLdtagCreationTime(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	old := now.Add(-2 * time.Hour)
+	staleByTime := filepath.Join(dir, ".ldtag-t"+strconv.FormatInt(old.UnixNano(), 10)+"-abc.flac")
+	activeByTime := filepath.Join(dir, ".ldtag-t"+strconv.FormatInt(now.UnixNano(), 10)+"-abc.flac")
+	legacyStale := filepath.Join(dir, ".ldtag-legacy-old.flac")
+	for _, name := range []string{staleByTime, activeByTime, legacyStale} {
+		if err := os.WriteFile(name, []byte("tmp"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// staleByTime 的 mtime 很新，仍应按文件名时间判超龄；activeByTime 的 mtime
+	// 模拟硬链接继承的旧时间，仍应按文件名时间保留。
+	if err := os.Chtimes(legacyStale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(activeByTime, old, old); err != nil {
+		t.Fatal(err)
+	}
+	SweepStaleWriteTemps(dir)
+	for _, name := range []string{staleByTime, legacyStale} {
+		if _, err := os.Stat(name); !os.IsNotExist(err) {
+			t.Fatalf("应清理超龄 staging：%s err=%v", name, err)
+		}
+	}
+	if _, err := os.Stat(activeByTime); err != nil {
+		t.Fatalf("新时间戳 staging 即使继承旧 mtime 也不应被清理：%v", err)
 	}
 }
 
