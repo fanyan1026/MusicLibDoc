@@ -53,13 +53,26 @@ socket_alive() {
     return 1
 }
 
+# 监听地址只允许 IP/主机名字符，且 tcp_alive 通过位置参数传给 bash，
+# 不把从可变文件读到的 bind 值拼进可执行命令，避免被注入。
+safe_host() {
+    case "$1" in
+        ''|*[!0-9A-Za-z.:_%-]*) return 1 ;;
+    esac
+    return 0
+}
+
 tcp_alive() {
     local host="$1" port="$2"
+    safe_host "$host" || return 1
+    case "$port" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
     if command -v curl >/dev/null 2>&1; then
         curl -sS --max-time 2 -o /dev/null "http://$host:$port/api/health" >/dev/null 2>&1 && return 0
     fi
     if command -v timeout >/dev/null 2>&1; then
-        timeout 2 bash -c "exec 3<>/dev/tcp/$host/$port" >/dev/null 2>&1 && return 0
+        timeout 2 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" >/dev/null 2>&1 && return 0
         return 1
     fi
     (exec 3<>"/dev/tcp/$host/$port") >/dev/null 2>&1
@@ -136,6 +149,10 @@ start)
         BIND=$(tr -d '[:space:]' < "$TRIM_PKGVAR/bind")
     fi
     [ -n "$BIND" ] || BIND=127.0.0.1
+    if ! safe_host "$BIND"; then
+        echo "监听地址无效：$BIND（只支持 IP 或主机名）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    fi
     # 先探活再决定是否清理陈旧 socket：旧进程仍活着但 PID 文件丢失时，
     # unlink socket 会让新进程抢端口失败、网关入口 502。
     if [ -S "$SOCK" ]; then

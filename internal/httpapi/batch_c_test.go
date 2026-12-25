@@ -1,0 +1,91 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+)
+
+func TestNormalizeSharedRootPreservesRoots(t *testing.T) {
+	if got := normalizeSharedRoot("relative/path"); got != "" {
+		t.Fatalf("相对路径应拒绝：%q", got)
+	}
+	if runtime.GOOS != "windows" {
+		if got := normalizeSharedRoot("/"); got != "/" {
+			t.Fatalf("Unix 根应保持 /：%q", got)
+		}
+		if got := normalizeSharedRoot("/music/library/"); got != "/music/library" {
+			t.Fatalf("普通路径应去掉尾斜杠：%q", got)
+		}
+		return
+	}
+	if got := normalizeSharedRoot(`C:\`); got != "C:/" {
+		t.Fatalf("Windows 盘根应保持 C:/：%q", got)
+	}
+	if got := normalizeSharedRoot(`C:\Music\`); got != "C:/Music" {
+		t.Fatalf("Windows 路径应统一为正斜杠去尾：%q", got)
+	}
+}
+
+func TestTrackAudioSigUsesNanoseconds(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "a.flac")
+	if err := os.WriteFile(f, []byte("12345"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
+	if got := trackAudioSig(model.Track{Path: f}); got != want {
+		t.Fatalf("音频签名应为大小-纳秒 mtime：got=%q want=%q", got, want)
+	}
+}
+
+func TestCueLogicalPathMapsWalkRootItself(t *testing.T) {
+	walkRoot := filepath.Join("/real", "music")
+	logicalRoot := filepath.Join("/vol1", "music")
+	if got := cueLogicalPath(walkRoot, walkRoot, logicalRoot); got != logicalRoot {
+		t.Fatalf("根路径自身应映射回逻辑根：got=%q want=%q", got, logicalRoot)
+	}
+	child := filepath.Join(walkRoot, "album", "a.cue")
+	want := filepath.Join(logicalRoot, "album", "a.cue")
+	if got := cueLogicalPath(child, walkRoot, logicalRoot); got != want {
+		t.Fatalf("子路径映射错误：got=%q want=%q", got, want)
+	}
+}
+
+func TestCueWalkItemsReturnsWalkError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "not-exist")
+	if _, err := cueWalkItems(missing, missing, "", nil); err == nil {
+		t.Fatal("目录不可读时 cueWalkItems 必须返回错误，不能当空目录")
+	}
+}
+
+func TestOrganizeTagsRejectedWhileOrganizeRunning(t *testing.T) {
+	m := jobs.NewManager()
+	_ = m.NewJob("整理入库", "organize")
+	s := NewServerWithManager(m)
+
+	rec := httptest.NewRecorder()
+	if !s.rejectOrganizeBusy(rec) {
+		t.Fatal("存在进行中的整理任务时应拒绝修改标签")
+	}
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "organize_busy") {
+		t.Fatalf("应返回 409 organize_busy：code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	idle := NewServerWithManager(jobs.NewManager())
+	rec2 := httptest.NewRecorder()
+	if idle.rejectOrganizeBusy(rec2) {
+		t.Fatal("没有整理任务时不应拦截")
+	}
+}

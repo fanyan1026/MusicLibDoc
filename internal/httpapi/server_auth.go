@@ -19,7 +19,10 @@ import (
 
 func NewSessionToken() string {
 	b := make([]byte, 24)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		// 无法取得密码学随机数时不能签发可预测的会话令牌，直接失败关闭。
+		panic("生成会话令牌失败：" + err.Error())
+	}
 	return hex.EncodeToString(b)
 }
 
@@ -301,6 +304,18 @@ func (w *auditStatusWriter) Write(p []byte) (int, error) {
 		w.status = http.StatusOK
 	}
 	return w.ResponseWriter.Write(p)
+}
+
+// Unwrap/Flush 透传底层 ResponseWriter：SSE、流式下载等长请求需要
+// http.ResponseController 或直接类型断言拿到底层连接，包装层不能把它截断。
+func (w *auditStatusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *auditStatusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 func auditUserName(r *http.Request) string {

@@ -194,18 +194,18 @@ func spectrumPayload(sp lossless.Spectrum, rec model.Track) spectrumResponse {
 	return out
 }
 
-// trackAudioSig 与 jobs.audioSig 同构：大小 + mtime。放在 httpapi 侧是为了
-// 缓存键与任务写入的 sig 对齐，文件被替换后缓存自动失效。
+// trackAudioSig 与 jobs.audioSig 同构：大小 + 纳秒级 mtime。秒级精度会漏掉
+// 同一秒内的覆盖写，导致无损缓存命中旧文件结论。
 func trackAudioSig(rec model.Track) string {
 	path := rec.Path
 	if path == "" {
 		return ""
 	}
 	st, err := os.Stat(path)
-	if err != nil {
+	if err != nil || st.IsDir() {
 		return ""
 	}
-	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().Unix())
+	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
 }
 
 func (s *Server) registerLosslessRoutes(mux *http.ServeMux) {

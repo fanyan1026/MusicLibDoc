@@ -67,14 +67,19 @@ func WriteTextVerified(path, text string) error {
 // 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
 // 内容相同不留；新文件（无旧内容）也不留。
 func WriteTextWithBackup(path, text string, logf ...LogFunc) error {
-	if old, err := os.ReadFile(path); err == nil && len(old) > 0 && // #nosec G304 -- path 为已校验音乐目录内歌词
-		strings.TrimSpace(string(old)) != strings.TrimSpace(text) {
-		// #nosec G306 -- 备份跟随原歌词文件，0644 可读即可
-		if berr := os.WriteFile(path+".bak", old, 0o644); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
+	old, rerr := os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
+	needBackup := rerr == nil && len(old) > 0 && strings.TrimSpace(string(old)) != strings.TrimSpace(text)
+	if err := WriteTextVerified(path, text); err != nil {
+		// 写入失败时不动已有 .bak：否则旧备份被这次失败的旧内容覆盖，回退选择变少。
+		return err
+	}
+	if needBackup {
+		// 写入成功后再落备份，内容取写入前的完整旧字节（不受换行归一化影响）。
+		if berr := store.AtomicWrite(path+".bak", string(old)); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
 			pickLogf(logf)("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
 		}
 	}
-	return WriteTextVerified(path, text)
+	return nil
 }
 
 func WriteTextLocked(path, text string, logf ...LogFunc) error {

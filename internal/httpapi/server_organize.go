@@ -230,8 +230,21 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 // 允许两种来源：①「待整理」目录里的文件——改完前端重新预览，目标路径会按新标签重算；
 // ②本应用刚刚放进库里、账本里还有记录的曲目——「最近入库」工作台里改标签用。
 // 第二种按账本目标路径白名单比对，不接受任意路径，避免变成「认证用户可写库内任意文件」。
+// rejectOrganizeBusy 在整理任务执行期间挡住改标签：整理会移动/改名文件，
+// 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
+func (s *Server) rejectOrganizeBusy(w http.ResponseWriter) bool {
+	if s.manager().ActiveByKind("organize") != nil {
+		WriteErrC(w, http.StatusConflict, "organize_busy", "整理任务进行中，请等它结束后再修改标签", nil)
+		return true
+	}
+	return false
+}
+
 func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
+		return
+	}
+	if s.rejectOrganizeBusy(w) {
 		return
 	}
 	body, ok := ReadBodyOrReject(w, r)
@@ -295,6 +308,9 @@ const maxOrganizeTagBatch = app.MaxOrganizeTagBatch
 
 func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
+		return
+	}
+	if s.rejectOrganizeBusy(w) {
 		return
 	}
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)

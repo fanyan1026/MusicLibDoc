@@ -31,6 +31,12 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (str
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
 	p := core.Str(track["lrc_path"])
+	if !dryRun {
+		// 读-改-写全程持有同一路径锁；只在写回瞬间加锁会让两个并发修复
+		// 各读旧内容后后写覆盖先写。
+		unlock := store.LockPath(p)
+		defer unlock()
+	}
 	if _, err := os.Stat(p); err != nil {
 		return "", errors.New("歌词文件不存在")
 	}
@@ -53,7 +59,7 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (str
 		}
 	}
 	if !dryRun {
-		if err := WriteTextLocked(p, text, logf...); err != nil {
+		if err := WriteTextWithBackup(p, text, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -64,6 +70,10 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (stri
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
 	p := core.Str(track["lrc_path"])
+	if !dryRun {
+		unlock := store.LockPath(p)
+		defer unlock()
+	}
 	text, _, err := ReadLrcText(p)
 	if err != nil {
 		return "", err
@@ -88,7 +98,7 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (stri
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextLocked(p, out, logf...); err != nil {
+		if err := WriteTextWithBackup(p, out, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -99,6 +109,10 @@ func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string, logf ...L
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
 	p := core.Str(track["lrc_path"])
+	if !dryRun {
+		unlock := store.LockPath(p)
+		defer unlock()
+	}
 	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		return "", errors.New("没有可整理的歌词文件")
 	}
@@ -112,7 +126,7 @@ func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string, logf ...L
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextLocked(p, out, logf...); err != nil {
+		if err := WriteTextWithBackup(p, out, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -135,6 +149,10 @@ func ActZhConvert(track Obj, dryRun bool, toTrad bool, logf ...LogFunc) (string,
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
 	p := core.Str(track["lrc_path"])
+	if !dryRun {
+		unlock := store.LockPath(p)
+		defer unlock()
+	}
 	if st, err := os.Stat(p); err != nil || st.IsDir() {
 		return "", errors.New("没有可转换的歌词文件")
 	}
@@ -163,7 +181,7 @@ func ActZhConvert(track Obj, dryRun bool, toTrad bool, logf ...LogFunc) (string,
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextLocked(p, conv, logf...); err != nil {
+		if err := WriteTextWithBackup(p, conv, logf...); err != nil {
 			return "", err
 		}
 	}

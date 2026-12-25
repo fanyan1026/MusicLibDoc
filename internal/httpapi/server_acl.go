@@ -64,6 +64,23 @@ const sharedRootsTTL = 5 * time.Minute
 // sharedRootList 返回应用共享授权目录（不区分用户）。
 // 优先用官方 API trim.file.getSharedAccessibleFolders；旧系统不支持/调用失败时，
 // 降级到官方注入的环境变量 TRIM_DATA_ACCESSIBLE_PATHS（等价于共享授权目录）。
+// normalizeSharedRoot 统一共享根目录写法：绝对路径、正斜杠、去尾斜杠，
+// 但保留 Unix 根 "/" 与 Windows 盘根 "C:/"，不能裁成空串或 "C:"。
+func normalizeSharedRoot(raw string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" || !filepath.IsAbs(p) {
+		return ""
+	}
+	p = filepath.ToSlash(filepath.Clean(p))
+	if p == "/" {
+		return p
+	}
+	if len(p) == 3 && p[1] == ':' && p[2] == '/' {
+		return p
+	}
+	return strings.TrimRight(p, "/")
+}
+
 func sharedRootList() []string {
 	now := time.Now()
 	sharedRootsCache.Lock()
@@ -80,12 +97,10 @@ func sharedRootList() []string {
 	}
 	// 去掉尾部斜杠，便于 underRoot 做前缀匹配。
 	clean := make([]string, 0, len(roots))
-	for _, p := range roots {
-		p = strings.TrimSpace(p)
-		if p == "" || !filepath.IsAbs(p) {
-			continue
+	for _, raw := range roots {
+		if p := normalizeSharedRoot(raw); p != "" {
+			clean = append(clean, p)
 		}
-		clean = append(clean, strings.TrimRight(p, "/"))
 	}
 
 	sharedRootsCache.Lock()

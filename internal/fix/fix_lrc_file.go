@@ -248,6 +248,10 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, 
 	if err := requireMusicPath(p); err != nil {
 		return "", err
 	}
+	if !dryRun {
+		unlock := store.LockPath(p)
+		defer unlock()
+	}
 	text, _, err := ReadLrcText(p)
 	if err != nil {
 		return "", err
@@ -309,7 +313,7 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, 
 	if dryRun {
 		return fmt.Sprintf("预检：将同步 LRC 抬头：ti=%s ar=%s al=%s（未写入）", final["ti"], final["ar"], final["al"]), nil
 	}
-	if err := WriteTextLocked(p, out, logf...); err != nil {
+	if err := WriteTextWithBackup(p, out, logf...); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("已同步 LRC 抬头：ti=%s ar=%s al=%s", final["ti"], final["ar"], final["al"]), nil

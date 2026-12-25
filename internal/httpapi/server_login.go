@@ -359,14 +359,22 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	mustChange := store.MustChangePassword(cfg)
 	curPass := ""
 	// 已设置管理员凭据时，改账号或改密码必须额外提供当前密码（AUTH-02）：
-	// 仅凭一个有效会话不应直接升级为账号接管。
+	// 仅凭一个有效会话不应直接升级为账号接管。当前密码校验与登录共用
+	// IP/账号失败限流，拿到会话也不能无限次爆破当前密码。
+	ip := LoginPeerKey(r)
+	loginKey := ip + "|" + strings.ToLower(curUser)
 	if hasAuth {
+		if rejectLoginRateLimited(w, ip, loginKey) {
+			return
+		}
 		curPass = core.Str(body["current_password"])
 		if curPass == "" {
 			WriteErrC(w, http.StatusForbidden, "password_current_required", "请输入当前密码", nil)
 			return
 		}
 		if !store.PasswordOK(cfg, curPass) {
+			LoginFail(loginKey)
+			LoginPeerFail(ip)
 			WriteErrC(w, http.StatusForbidden, "password_current_wrong", "当前密码不正确", nil)
 			return
 		}
@@ -384,6 +392,10 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		}
 		WriteErrC(w, 500, "password_save_failed", "保存失败", nil)
 		return
+	}
+	if hasAuth {
+		loginOK(loginKey)
+		loginPeerOK(ip)
 	}
 	msg, msgCode := passwordChangedMessage(mustChange)
 	WriteJSON(w, 200, passwordResponse{OK: true, Username: user,

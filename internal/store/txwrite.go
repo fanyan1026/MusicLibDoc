@@ -10,6 +10,7 @@ package store
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -320,6 +321,10 @@ type sweepGate struct {
 	failed map[string]bool
 }
 
+// sweepGateMaxKeys 限制节流表的目录数上限，超过后清掉非当前、非忙的旧条目；
+// 长时间运行且不停切换曲库目录时，last/failed 不能无界增长。
+const sweepGateMaxKeys = 2048
+
 var writeTempSweepGate = sweepGate{
 	last:   make(map[string]time.Time),
 	busy:   make(map[string]bool),
@@ -376,6 +381,15 @@ func MaybeSweepStaleWriteTemps(dir string) {
 		delete(g.busy, key)
 		g.last[key] = time.Now()
 		g.failed[key] = !finished || scanErr != nil
+		if len(g.last) > sweepGateMaxKeys {
+			for k := range g.last {
+				if k == key || g.busy[k] {
+					continue
+				}
+				delete(g.last, k)
+				delete(g.failed, k)
+			}
+		}
 		g.mu.Unlock()
 	}()
 	scanErr = sweepStaleTxInDir(dir)
@@ -408,6 +422,7 @@ func sweepStaleTxInDir(dir string) error {
 		return err
 	}
 	cutoff := time.Now().Add(-TxSweepMaxAge)
+	var firstErr error
 	for _, ent := range ents {
 		if ent.IsDir() || !isSweepableTxTempName(ent.Name()) {
 			continue
@@ -423,7 +438,11 @@ func sweepStaleTxInDir(dir string) error {
 		if !createdAt.Before(cutoff) {
 			continue
 		}
-		_ = os.Remove(filepath.Join(dir, ent.Name()))
+		if rmErr := os.Remove(filepath.Join(dir, ent.Name())); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) && firstErr == nil {
+			// 删不掉不能当成功：调用方要靠这个错误缩短退避重试，否则 10 分钟
+			// 内都不会再清，残骸一直堆到目录里。
+			firstErr = rmErr
+		}
 	}
-	return nil
+	return firstErr
 }

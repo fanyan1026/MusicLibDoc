@@ -800,6 +800,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/cue_parse_failed": "Failed to parse cue: {detail_text}",
     "@api/cue_file_not_found": "File not found: {path}",
     "@api/cue_dir_resolve_failed": "Cannot resolve directory: {dir}: {detail}",
+    "@api/cue_dir_read_failed": "Cannot read CUE directory: {dir}: {detail}",
     "@api/cue_dir_not_found": "Directory not found: {dir}",
     "@api/cue_inbox_unset": "No inbox directory configured. Set it in Settings or pass the dir parameter.",
     "@api/cue_dir_outside_library": "The directory is not inside the music library or the inbox.",

@@ -65,7 +65,16 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := cueOutBase(inbox, dir)
-	items := maskCueItems(r, cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) }))
+	walked, werr := cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) })
+	if werr != nil {
+		if GatewayViewer(r) {
+			WriteErrC(w, 500, "cue_dir_read_failed", "目录读取失败", model.NoteParams{"dir": viewerPath(r, dir), "detail": "读取失败"})
+			return
+		}
+		WriteErrC(w, 500, "cue_dir_read_failed", "读取 CUE 目录失败："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
+		return
+	}
+	items := maskCueItems(r, walked)
 	sort.Slice(items, func(i, j int) bool { return items[i].Cue < items[j].Cue })
 	WriteJSON(w, 200, cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items})
 }
@@ -112,13 +121,13 @@ func cueOutBase(inbox, dir string) string {
 
 // cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
 // acl 非空时跳过当前用户无权读取的 CUE；软链文件不跟随，避免枚举库外目标。
-func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []cueItemView {
+// 目录打不开时返回错误，不能吞掉后让接口返回 200 空列表。
+func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]cueItemView, error) {
 	items := make([]cueItemView, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
-	// 根目录本身读不了时 WalkDir 会直接返回错误：记下来，别当成「这个目录没有 cue」。
 	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
 		if err != nil {
-			return nil
+			return err
 		}
 		lp := cueLogicalPath(p, walkRoot, logicalRoot)
 		if d.IsDir() {
@@ -141,8 +150,9 @@ func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) []c
 	})
 	if err != nil {
 		Logf("WARN", "CUE scan: cannot walk "+walkRoot+"："+err.Error())
+		return items, err
 	}
-	return items
+	return items, nil
 }
 
 // cueLogicalPath 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
@@ -150,9 +160,16 @@ func cueLogicalPath(p, walkRoot, logicalRoot string) string {
 	if walkRoot == logicalRoot {
 		return p
 	}
+	if p == walkRoot {
+		return logicalRoot
+	}
 	sep := string(os.PathSeparator)
 	if strings.HasPrefix(p, walkRoot+sep) {
-		return logicalRoot + p[len(walkRoot):]
+		rel := strings.TrimPrefix(p, walkRoot+sep)
+		if rel == "" {
+			return logicalRoot
+		}
+		return filepath.Join(logicalRoot, rel)
 	}
 	return p
 }

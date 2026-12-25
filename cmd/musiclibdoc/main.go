@@ -104,7 +104,7 @@ func main() {
 // parseCLI 解析命令行参数并做范围校验；管理员密码可从 stdin 读，避免出现在 argv。
 func parseCLI() *cliOptions {
 	port := flag.Int("port", 0, fmt.Sprintf("监听端口（默认读环境变量 %s、%s 或 %d）", envkeys.TrimServicePort, envkeys.Port, httpapi.DefaultListenPort))
-	bind := flag.String("bind", "", "监听地址（默认 0.0.0.0；私有 root 包由 cmd/main 传 127.0.0.1）")
+	bind := flag.String("bind", "", "监听地址（默认 127.0.0.1；如需局域网直连可传 0.0.0.0）")
 	socket := flag.String("socket", "", "飞牛统一网关的 Unix Socket 路径（例如 $TRIM_PKGVAR/app.sock）")
 	dataDir := flag.String("data-dir", "", "数据目录（默认 TRIM_PKGVAR 或可执行文件旁的 data）")
 	resetAuth := flag.String("reset-auth", "", "重置登录：--reset-auth 新密码（留空则关闭密码）")
@@ -202,7 +202,7 @@ func secureLogFile() error {
 	return f.Chmod(0o600)
 }
 
-const defaultBind = "0.0.0.0"
+const defaultBind = "127.0.0.1"
 
 func resolveBind(bind string) string {
 	bind = strings.TrimSpace(bind)
