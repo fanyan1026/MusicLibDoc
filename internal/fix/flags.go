@@ -315,6 +315,7 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, log
 		manual["notbilingual_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["notbilingual"] = true
+		delete(rec, "notbilingual_note")
 		scan.DropIssue(rec, "bilingual_unmerged")
 		scan.DropIssue(rec, "bilingual_suspect")
 		scan.RecomputeStatus(rec)
@@ -343,6 +344,7 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 		manual["perfect_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["perfect"] = true
+		delete(rec, "perfect_note")
 		scan.SetIssues(rec, []Obj{})
 		scan.RecomputeStatus(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
@@ -353,6 +355,7 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 	delete(manual, "perfect_at")
 	rec["manual"] = manual
 	rec["perfect"] = false
+	delete(rec, "perfect_note")
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
@@ -382,6 +385,7 @@ func ApplyManual(rec Obj, manual, recManual Obj) Obj {
 		cur := FileSig(core.Str(rec["lrc_path"]))
 		if cur != "" && cur == core.Str(m["notbilingual_sig"]) {
 			rec["notbilingual"] = true
+			delete(rec, "notbilingual_note")
 			scan.DropIssue(rec, "bilingual_unmerged")
 			scan.DropIssue(rec, "bilingual_suspect")
 			scan.RecomputeStatus(rec)
@@ -397,6 +401,7 @@ func ApplyManual(rec Obj, manual, recManual Obj) Obj {
 		cur := FileSig(core.Str(rec["lrc_path"]))
 		if cur != "" && cur == core.Str(m["perfect_sig"]) {
 			rec["perfect"] = true
+			delete(rec, "perfect_note")
 			scan.SetIssues(rec, []Obj{})
 			scan.RecomputeStatus(rec)
 		} else {

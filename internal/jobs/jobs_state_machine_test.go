@@ -158,6 +158,9 @@ func TestCoverGCLeaseLifecycle(t *testing.T) {
 	scanSlotLease.mu.Lock()
 	scanSlotLease.expires = time.Now().Add(-time.Second)
 	scanSlotLease.mu.Unlock()
+	if RenewScanSlot("cover-gc", token) {
+		t.Fatal("已过期的 lease 不能靠迟到续租复活")
+	}
 	expireScanSlotLeases(time.Now())
 	if ScanJobBusy.Load() || ScanSlotLeaseValid("cover-gc", token) {
 		t.Fatal("过期 lease 应被回收并失效")

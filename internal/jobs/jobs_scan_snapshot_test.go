@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -36,6 +37,53 @@ func TestScanSnapshotShallowCopiesIndexes(t *testing.T) {
 	}
 	if snap.Orphans[0] != "/music/a.lrc" {
 		t.Fatalf("原孤立歌词 slice 修改污染了快照：%v", snap.Orphans)
+	}
+}
+
+// 浅快照与曲库写路径的并发前提：写路径在写锁内只替换顶层条目，读者拿到
+// 快照后无需持有读锁即可安全读取嵌套 Extra/Issues/Verify（-race 验证）。
+func TestScanSnapshotConcurrentTopLevelReplacement(t *testing.T) {
+	lib := benchmarkScanLibrary(128)
+	var mu sync.RWMutex
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 300; i++ {
+			mu.Lock()
+			lib.Tracks["t-000001"] = model.TrackFromObj(map[string]any{
+				"id": "t-000001", "path": fmt.Sprintf("/vol1/music/new-%d.flac", i),
+				"manual": map[string]any{"perfect": i%2 == 0},
+				"issues": []any{map[string]any{"code": "no_timeline", "detail": fmt.Sprintf("第 %d 次", i)}},
+			})
+			lib.Albums["a-00000"] = model.Album{Name: fmt.Sprintf("专辑 %d", i)}
+			lib.AlbumMeta["a-00000"] = model.Album{Name: fmt.Sprintf("元数据 %d", i)}
+			lib.Orphans = append(lib.Orphans[:0], fmt.Sprintf("/vol1/music/new-%d.lrc", i))
+			mu.Unlock()
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		mu.RLock()
+		snap := scanSnapshotFromLibrary(lib)
+		mu.RUnlock()
+		for _, tr := range snap.Tracks {
+			_ = tr.Obj()
+			_ = tr.Issues
+			if tr.Verify != nil {
+				_ = tr.Verify.Status
+			}
+		}
+		for id, al := range snap.Albums {
+			_ = id
+			_ = al.Name
+		}
+		if len(snap.Orphans) > 0 {
+			_ = snap.Orphans[0]
+		}
 	}
 }
 

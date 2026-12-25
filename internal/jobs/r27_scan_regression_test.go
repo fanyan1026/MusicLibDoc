@@ -235,6 +235,7 @@ func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 		}
 		rec["perfect"] = true
 		rec["edited_at"] = int64(10)
+		rec["flags_at"] = int64(11)
 		rec["status"] = "ok"
 		rec["issues"] = []any{}
 		ch.SetTrack(id, model.TrackFromObj(rec))
@@ -265,5 +266,8 @@ func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 		if core.Truthy(m["perfect"]) {
 			t.Fatalf("失效的 manual.perfect 不应被合并复活：%#v", m)
 		}
+	}
+	if core.NumOr(got.Obj()["flags_at"], 0) != 11 {
+		t.Fatalf("失效合并后 flags_at 时间戳丢失：%#v", got.Obj())
 	}
 }

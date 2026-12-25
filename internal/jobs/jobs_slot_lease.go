@@ -106,12 +106,17 @@ func renewScanSlotLeaseOwner(owner string, token uint64) bool {
 	if token == 0 {
 		return false
 	}
+	now := scanSlotNow()
 	scanSlotLease.mu.Lock()
 	defer scanSlotLease.mu.Unlock()
 	if scanSlotLease.token != token || scanSlotLease.jobID != owner {
 		return false
 	}
-	scanSlotLease.expires = scanSlotNow().Add(scanSlotLeaseTTL)
+	// 已被 TTL 判定过期的租约不能靠迟到的续租复活；等清理器回收并由新持有者接管。
+	if !scanSlotLease.expires.IsZero() && !now.Before(scanSlotLease.expires) {
+		return false
+	}
+	scanSlotLease.expires = now.Add(scanSlotLeaseTTL)
 	return true
 }
 

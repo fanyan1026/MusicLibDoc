@@ -13,6 +13,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -158,6 +159,71 @@ func TestCoverGCRejectsWhileJobBusy(t *testing.T) {
 	// 被拒的请求不能动别人的槽位。
 	if !jobs.ScanJobBusy.Load() {
 		t.Fatal("被拒的请求不该释放别人的槽位")
+	}
+}
+
+// 手动封面 GC 长任务在每次删除前通过 abort 回调续租；租约被回收或请求取消后
+// 立即停止删除，不会拿着过期引用快照继续删新封面。
+func TestCoverGCLeaseRenewAndAbort(t *testing.T) {
+	coverGCEnv(t)
+	token, ok := jobs.ClaimScanSlot("cover-gc")
+	if !ok {
+		t.Fatal("空闲时应能获取封面 GC lease")
+	}
+	t.Cleanup(func() { jobs.ReleaseScanSlot("cover-gc", token) })
+
+	var abortCalls int
+	var nextToken uint64
+	freed, removed, failed, statFailed, aborted := runCoverStoreGCWithLease(token, context.Background(), func(force bool, abort ...func() bool) (int64, int, int, int) {
+		if !force || len(abort) != 1 {
+			t.Fatalf("force/abort 参数不对：force=%v abort=%d", force, len(abort))
+		}
+		abortCalls++
+		if abort[0]() {
+			t.Fatal("lease 仍有效时 abort 应续租并返回 false")
+		}
+		// 模拟 GC 阻塞超过宽限期：租约被回收，新任务接管槽位。
+		jobs.ReleaseScanSlot("cover-gc", token)
+		next, ok := jobs.ClaimScanSlot("next-scan")
+		if !ok || next == 0 {
+			t.Fatal("旧 lease 回收后新任务应能接管槽位")
+		}
+		nextToken = next
+		t.Cleanup(func() { jobs.ReleaseScanSlot("next-scan", next) })
+		if !abort[0]() {
+			t.Fatal("lease 已失效时 abort 必须返回 true，让 GC 停止删除")
+		}
+		return 1, 1, 0, 0
+	})
+	if abortCalls != 1 || freed != 1 || removed != 1 || failed != 0 || statFailed != 0 {
+		t.Fatalf("返回统计不对：calls=%d freed=%d removed=%d failed=%d stat=%d", abortCalls, freed, removed, failed, statFailed)
+	}
+	if !aborted {
+		t.Fatal("lease 失效后应标记 aborted，让接口返回明确提示")
+	}
+	// 旧 GC 的迟到释放不能清掉新持有者的槽位。
+	if !jobs.ScanJobBusy.Load() || !jobs.ScanSlotLeaseValid("next-scan", nextToken) {
+		t.Fatal("旧 GC 收尾不应影响新持有者")
+	}
+}
+
+// 请求取消（客户端断开）同样中止封面 GC，不继续删文件。
+func TestCoverGCLeaseAbortOnContextCancel(t *testing.T) {
+	coverGCEnv(t)
+	token, ok := jobs.ClaimScanSlot("cover-gc")
+	if !ok {
+		t.Fatal("空闲时应能获取封面 GC lease")
+	}
+	t.Cleanup(func() { jobs.ReleaseScanSlot("cover-gc", token) })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	abortedByCancel := false
+	_, _, _, _, aborted := runCoverStoreGCWithLease(token, ctx, func(force bool, abort ...func() bool) (int64, int, int, int) {
+		abortedByCancel = abort[0]()
+		return 0, 0, 0, 0
+	})
+	if !abortedByCancel || !aborted {
+		t.Fatalf("请求取消后 abort/aborted 都应为 true：abort=%v aborted=%v", abortedByCancel, aborted)
 	}
 }
 

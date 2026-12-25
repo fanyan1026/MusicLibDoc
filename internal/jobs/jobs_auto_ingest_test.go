@@ -256,6 +256,77 @@ func TestAutoIngestPlaceOnePlacesAndRecords(t *testing.T) {
 	}
 }
 
+// 自动入库在收集/落位期间 lease 失效（例如阻塞超 TTL 被回收）：不能再继续搬文件，
+// 也不能把旧 lease 下的任务当成仍在持有槽位。
+func TestAutoIngestStopsWhenLeaseExpired(t *testing.T) {
+	resetScanSlotLeaseForTest()
+	ScanJobBusy.Store(false)
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(false)
+	})
+	token, ok := ClaimScanSlot("auto-ingest")
+	if !ok {
+		t.Fatal("空闲时应能获取自动入库 lease")
+	}
+	root := t.TempDir()
+	var items []organize.Item
+	for i := 0; i < 2; i++ {
+		src := filepath.Join(root, "inbox", fmt.Sprintf("lease-%d.wav", i))
+		if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeTestWAV(src, 1); err != nil {
+			t.Fatal(err)
+		}
+		dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+		items = append(items, organize.Item{
+			Src: src, DstDir: dstDir, Dst: filepath.Join(dstDir, fmt.Sprintf("lease-%d.wav", i)),
+			DstName: fmt.Sprintf("lease-%d.wav", i),
+		})
+	}
+	led, err := intake.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{
+		led: led, res: &organize.CollectResult{Root: root, Items: items},
+		deleteSource: false, leaseToken: token, leaseEnforced: true,
+	}
+	// 模拟 TTL 已过但清理器尚未跑：lease 判定必须立即失效，收集循环和 placeOne 都不得搬文件。
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	if r.leaseValid() {
+		t.Fatal("TTL 已过的自动入库 lease 不应继续有效")
+	}
+	r.collectLoop()
+	r.placeOne(items[0])
+	if r.placed != 0 || r.processed != 0 {
+		t.Fatalf("lease 失效后不应落位：placed=%d processed=%d", r.placed, r.processed)
+	}
+	for _, it := range items {
+		if _, err := os.Stat(it.Src); err != nil {
+			t.Fatalf("lease 失效后源文件不应被移动：%v", err)
+		}
+		if _, err := os.Stat(it.Dst); !os.IsNotExist(err) {
+			t.Fatalf("lease 失效后不应创建目标文件：%s", it.Dst)
+		}
+	}
+	// 旧持有者迟到的释放不能清掉新任务接管的槽位。
+	resetScanSlotLeaseForTest()
+	ScanJobBusy.Store(false)
+	next, ok := ClaimScanSlot("next-task")
+	if !ok {
+		t.Fatal("清理后新任务应能获取槽位")
+	}
+	ReleaseScanSlot("auto-ingest", token)
+	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next-task", next) {
+		t.Fatal("旧 auto-ingest 迟到释放不应影响新持有者")
+	}
+	ReleaseScanSlot("next-task", next)
+}
+
 // 文件落位成功但账本落盘失败：文件与补扫仍要保留，但不能计成 placed 成功，
 // 必须计入 failed 并带出原因，通知里能看出这次入库没有记账。
 func TestAutoIngestPlaceOneLedgerFailureCounted(t *testing.T) {

@@ -610,6 +610,65 @@ func TestApplyManualRestoresFlags(t *testing.T) {
 	}
 }
 
+// 失效说明字段不能在重新标记/清除标记/恢复匹配后残留：否则会同时出现
+// perfect=true 与“已失效”说明，还会让扫描合并误判整组状态失效。
+func TestFlagNotesClearedWhenRemarkedOrRestored(t *testing.T) {
+	dir := t.TempDir()
+	lrc := writeLrcFile(t, dir, "note.lrc", []byte("[00:01.00]Hello\n[00:02.00]歌词\n"))
+	sig := FileSig(lrc)
+
+	// 重新标记已处理：清除 perfect_note
+	rec := Obj{"lrc_path": lrc, "perfect_note": "歌词文件已变更，已处理标记自动失效"}
+	if ok, code, _, _ := SetFlag(rec, "perfect", true, false); !ok || code != "flag_perfect_set" {
+		t.Fatalf("重新标记已处理失败：ok=%v code=%q", ok, code)
+	}
+	if _, has := rec["perfect_note"]; has {
+		t.Fatalf("重新标记已处理后不应残留 perfect_note：%#v", rec)
+	}
+	// 清除已处理：同样清除 perfect_note
+	rec["perfect_note"] = "旧说明"
+	if ok, code, _, _ := SetFlag(rec, "perfect", false, false); !ok || code != "flag_perfect_cleared" {
+		t.Fatalf("清除已处理失败：ok=%v code=%q", ok, code)
+	}
+	if _, has := rec["perfect_note"]; has {
+		t.Fatalf("清除已处理后不应残留 perfect_note：%#v", rec)
+	}
+
+	// 重新标记非双语：清除 notbilingual_note
+	nb := Obj{"lrc_path": lrc, "notbilingual_note": "歌词文件已变更，「非双语」标记自动失效"}
+	if ok, code, _, _ := SetFlag(nb, "notbilingual", true, false); !ok || code != "flag_notbilingual_set" {
+		t.Fatalf("重新标记非双语失败：ok=%v code=%q", ok, code)
+	}
+	if _, has := nb["notbilingual_note"]; has {
+		t.Fatalf("重新标记非双语后不应残留 notbilingual_note：%#v", nb)
+	}
+	nb["notbilingual_note"] = "旧说明"
+	if ok, code, _, _ := SetFlag(nb, "notbilingual", false, false); !ok || code != "flag_notbilingual_cleared" {
+		t.Fatalf("清除非双语失败：ok=%v code=%q", ok, code)
+	}
+	if _, has := nb["notbilingual_note"]; has {
+		t.Fatalf("清除非双语后不应残留 notbilingual_note：%#v", nb)
+	}
+
+	// 指纹匹配恢复标记：同样清除旧说明
+	restored := ApplyManual(Obj{"lrc_path": lrc, "perfect_note": "旧说明"}, Obj{
+		"perfect": true, "perfect_sig": sig,
+		"notbilingual": true, "notbilingual_sig": sig,
+	}, nil)
+	if b, _ := restored["perfect"].(bool); !b {
+		t.Fatal("指纹一致时已处理标记应恢复")
+	}
+	if _, has := restored["perfect_note"]; has {
+		t.Fatalf("恢复已处理标记后不应残留 perfect_note：%#v", restored)
+	}
+	if b, _ := restored["notbilingual"].(bool); !b {
+		t.Fatal("指纹一致时非双语标记应恢复")
+	}
+	if _, has := restored["notbilingual_note"]; has {
+		t.Fatalf("恢复非双语标记后不应残留 notbilingual_note：%#v", restored)
+	}
+}
+
 func TestApplyVerdictAndCompare(t *testing.T) {
 	dir := fixTempDir(t)
 	lrc := writeLrcFile(t, dir, "v.lrc", []byte("[00:01.00]词\n"))

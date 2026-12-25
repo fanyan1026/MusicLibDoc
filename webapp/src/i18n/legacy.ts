@@ -815,6 +815,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/cover_gc_viewer_denied": "Read-only visitors cannot clean the cover cache.",
     "@api/cover_gc_busy": "A scan, fix, or organize task is running. Clean the cover cache after it finishes.",
     "@api/cover_gc_db_corrupt": "The library file is corrupt, so cleanup was skipped. Repair the library or restore a backup first.",
+    "@api/cover_gc_lease_expired": "The scan slot lease expired during cleanup, so deletion stopped early. Run cleanup again.",
     "@api/config_save_failed": "Failed to save config: {detail_text}",
     "@api/scan_busy": "A scan is already running. Wait for it to finish.",
     "@api/fix_busy": "A fix task is already running. Wait for it to finish.",

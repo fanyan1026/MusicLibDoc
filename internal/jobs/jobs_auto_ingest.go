@@ -422,6 +422,8 @@ func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailu
 }
 
 // settlePlaced 处理落位成功后的补扫登记、账本写入与旧记录作废。
+// 文件已经实际移动/覆盖，账本记录必须保留用于撤销与防重放，不能因 lease 失效
+// 回滚；下一项开始前 collectLoop/placeOne 会按 lease 检查停止继续搬运。
 func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size int64, out organize.Outcome) {
 	if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
 		if r.rescanDirs == nil {

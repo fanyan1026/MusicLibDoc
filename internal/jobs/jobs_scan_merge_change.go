@@ -130,7 +130,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		no, co := n.Obj(), c.Obj()
 		if copyFields(co, no, []string{
-			"lyric_review", "fixed_actions",
+			"lyric_review", "fixed_actions", "flags_at",
 			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
 		}) {
 			markScanDirty(dirty, id)
@@ -138,9 +138,10 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
 		// 只有扫描结果没有做失效判定、或扫描期间确实被用户/后台改过的记录，才允许把
 		// 当前状态覆盖回去，否则旧标记会把扫描的失效判定重新复活成
-		// perfect=true 但仍有 issues 的矛盾状态。
+		// perfect=true 但仍有 issues 的矛盾状态。flags_at 作为时间戳始终复制，
+		// 失效路径也不能丢，否则后续 trackTouchedSince 会误判人工改动。
 		if (!scanInvalidatedState(no, co) || trackTouchedSince(c, startedAt)) && copyFields(co, no, []string{
-			"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
+			"manual", "perfect", "instrumental", "instrumental_by",
 			"notbilingual", "verify", "compare",
 		}) {
 			markScanDirty(dirty, id)
@@ -164,18 +165,26 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 	}
 }
 
+// manualFlagActive 判断曲目是否处于某项人工标记有效状态：既看顶层布尔值，
+// 也兼容旧记录只把标记放在 manual 对象里的形态。
+func manualFlagActive(rec map[string]any, key string) bool {
+	if core.Truthy(rec[key]) {
+		return true
+	}
+	if m, ok := rec["manual"].(map[string]any); ok {
+		return core.Truthy(m[key])
+	}
+	return false
+}
+
 // scanInvalidatedState 判断扫描结果是否按歌词指纹清掉了人工标记：
-// ApplyManual 失效 perfect/notbilingual 时会写入说明字段并把对应布尔值置 false；
-// 当前仍是 true、扫描结果却不是 true，也视为失效（兼容不写说明字段的调用方）。
+// 只有当前确实为有效标记、扫描结果却不再有效时才认定失效；说明字段是失效时
+// 写的提示，不能单独作为依据（重新标记后可能残留旧说明，不能误判失效）。
 func scanInvalidatedState(no, co map[string]any) bool {
-	if core.Str(no["perfect_note"]) != "" || core.Str(no["notbilingual_note"]) != "" {
-		return true
-	}
-	if core.Truthy(co["perfect"]) && !core.Truthy(no["perfect"]) {
-		return true
-	}
-	if core.Truthy(co["notbilingual"]) && !core.Truthy(no["notbilingual"]) {
-		return true
+	for _, key := range []string{"perfect", "notbilingual"} {
+		if manualFlagActive(co, key) && !core.Truthy(no[key]) {
+			return true
+		}
 	}
 	return false
 }

@@ -4,6 +4,7 @@ package httpapi
 // 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -256,7 +257,16 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, http.StatusConflict, "cover_gc_db_corrupt", "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用", nil)
 		return
 	}
-	freed, removed, failed, statFailed := scan.CoverStoreGC(true)
+	// 手动清理可能在大库/慢存储上跑很久：删除前通过 abort 回调续租，既避免正常
+	// 长任务被 TTL 误回收，也在租约被回收或客户端断开时立即停止继续删文件。
+	freed, removed, failed, statFailed, aborted := runCoverStoreGCWithLease(token, r.Context(), coverStoreGC)
+	if aborted {
+		if r.Context().Err() != nil {
+			return
+		}
+		WriteErrC(w, http.StatusConflict, "cover_gc_lease_expired", "清理过程中扫描槽位租约已失效，已提前停止删除，请重新执行清理", nil)
+		return
+	}
 	msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, playback.HumanBytes(freed))
 	if failed > 0 {
 		msg += fmt.Sprintf("；另有 %d 个删除失败（文件被占用或缓存目录不可写），详见日志", failed)
@@ -273,6 +283,28 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 		MessageCode: code,
 		MessageParams: model.NoteParams{"removed": removed, "size": playback.HumanBytes(freed),
 			"failed": failed, "stat_failed": statFailed}})
+}
+
+// coverStoreGCRunner 是手动封面 GC 的签名，测试可替换验证租约中止路径。
+type coverStoreGCRunner func(force bool, abort ...func() bool) (freed int64, removed, failed, statFailed int)
+
+var coverStoreGC coverStoreGCRunner = scan.CoverStoreGC
+
+// runCoverStoreGCWithLease 用扫描槽位 lease 驱动封面 GC：每次删除前 abort 先续租，
+// lease 失效（或请求已取消）就返回 true 让底层立刻停止删除；返回值 aborted 表示
+// 本轮是否因租约失效/请求取消提前收手。
+func runCoverStoreGCWithLease(token uint64, ctx context.Context, gc coverStoreGCRunner) (freed int64, removed, failed, statFailed int, aborted bool) {
+	abort := func() bool {
+		if ctx != nil && ctx.Err() != nil {
+			return true
+		}
+		return !jobs.RenewScanSlot("cover-gc", token)
+	}
+	freed, removed, failed, statFailed = gc(true, abort)
+	if ctx != nil && ctx.Err() != nil {
+		return freed, removed, failed, statFailed, true
+	}
+	return freed, removed, failed, statFailed, !jobs.ScanSlotLeaseValid("cover-gc", token)
 }
 
 func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {

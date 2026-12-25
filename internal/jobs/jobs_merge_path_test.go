@@ -413,17 +413,25 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 		"id": "t1", "path": filepath.Join(dir, "song.flac"), "lrc_path": lrc,
 		"status": "warn", "issues": issues,
 	}
-	// 模拟扫描：旧 manual.perfect 的歌词指纹已经对不上，ApplyManual 会删掉标记。
-	fix.ApplyManual(nextRec, map[string]any{"perfect": true, "perfect_sig": "stale-sig"}, nil)
-	if nextRec["perfect"] == true {
-		t.Fatalf("前置条件失败：ApplyManual 应已使 perfect 失效：%#v", nextRec)
+	// 模拟扫描：旧 manual.perfect/notbilingual 的歌词指纹已经对不上，ApplyManual 会删掉标记。
+	fix.ApplyManual(nextRec, map[string]any{
+		"perfect": true, "perfect_sig": "stale-sig",
+		"notbilingual": true, "notbilingual_sig": "stale-sig",
+	}, nil)
+	if nextRec["perfect"] == true || nextRec["notbilingual"] == true {
+		t.Fatalf("前置条件失败：ApplyManual 应已使标记失效：%#v", nextRec)
 	}
 	cur := map[string]any{"tracks": map[string]any{
 		"t1": map[string]any{
 			"id": "t1", "path": filepath.Join(dir, "song.flac"), "lrc_path": lrc,
-			"edited_at": 10, "perfect": true,
-			"manual": map[string]any{"perfect": true, "perfect_sig": "stale-sig"},
-			"verify": map[string]any{"status": "warn", "sig": "stale", "at": 10},
+			"edited_at": 10, "flags_at": 11, "perfect": true, "notbilingual": true,
+			"instrumental": true, "instrumental_by": "手动标记",
+			"manual": map[string]any{
+				"perfect": true, "perfect_sig": "stale-sig",
+				"notbilingual": true, "notbilingual_sig": "stale-sig",
+			},
+			"verify":  map[string]any{"status": "warn", "sig": "stale", "at": 10},
+			"compare": map[string]any{"verdict": "doubt", "sig": "stale", "at": 10},
 		},
 	}}
 	next := map[string]any{"tracks": map[string]any{"t1": nextRec}}
@@ -432,6 +440,12 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 	got, _ := next["tracks"].(map[string]any)["t1"].(map[string]any)
 	if got["perfect"] == true || model.TrackFromObj(got).Perfect {
 		t.Fatalf("合并后失效的 perfect 不应复活：%#v", got)
+	}
+	if got["notbilingual"] == true {
+		t.Fatalf("合并后失效的 notbilingual 不应复活：%#v", got)
+	}
+	if got["instrumental"] == true {
+		t.Fatalf("失效路径不应把旧 instrumental 状态覆盖回来：%#v", got)
 	}
 	if m, ok := got["manual"].(map[string]any); ok && len(m) > 0 {
 		t.Fatalf("合并后失效的 manual 不应复活：%#v", m)
@@ -444,5 +458,45 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 	}
 	if _, has := got["verify"]; has {
 		t.Fatalf("扫描前未改动的旧 verify 不应覆盖扫描结果：%#v", got)
+	}
+	if _, has := got["compare"]; has {
+		t.Fatalf("扫描前未改动的旧 compare 不应覆盖扫描结果：%#v", got)
+	}
+	if core.NumOr(got["flags_at"], 0) != 11 {
+		t.Fatalf("失效合并也必须保留 flags_at 时间戳：%#v", got)
+	}
+}
+
+// 重新标记后即使旧说明字段有残留，只要扫描结果里标记仍有效，就不能把
+// 当前状态误判成失效而跳过整组复制。
+func TestMergeScanIgnoresResidualNoteOnActiveFlag(t *testing.T) {
+	cur := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{
+			"id": "t1", "path": "/m/t1.flac", "flags_at": 10, "perfect": true,
+			"manual": map[string]any{"perfect": true, "perfect_sig": "sig"},
+			"verify": map[string]any{"status": "ok", "at": 10},
+		},
+	}}
+	next := map[string]any{"tracks": map[string]any{
+		"t1": map[string]any{
+			"id": "t1", "path": "/m/t1.flac", "perfect": true,
+			"manual":       map[string]any{"perfect": true, "perfect_sig": "sig"},
+			"perfect_note": "历史残留说明",
+			"status":       "ok",
+		},
+	}}
+	mergeScanForTest(cur, next, 100, map[string]bool{}, nil)
+	got := next["tracks"].(map[string]any)["t1"].(map[string]any)
+	if got["perfect"] != true {
+		t.Fatalf("标记仍有效时 perfect 不应被清掉：%#v", got)
+	}
+	if m, ok := got["manual"].(map[string]any); !ok || m["perfect"] != true {
+		t.Fatalf("标记仍有效时 manual 应保留：%#v", got["manual"])
+	}
+	if _, has := got["verify"]; !has {
+		t.Fatalf("残留说明不应触发失效判定而跳过状态复制：%#v", got)
+	}
+	if core.NumOr(got["flags_at"], 0) != 10 {
+		t.Fatalf("flags_at 应保留：%#v", got)
 	}
 }

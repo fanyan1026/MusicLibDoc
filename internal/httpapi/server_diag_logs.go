@@ -61,14 +61,18 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := writeCSVRow(bw, []string{"曲目", "专辑", "状态", "问题", "详情", "歌词路径"}); err != nil {
+		store.Logf("WARN", "Diagnostic report CSV write failed: "+err.Error())
 		return
 	}
 	for _, row := range rows {
 		if err := writeCSVRow(bw, row); err != nil {
+			store.Logf("WARN", "Diagnostic report CSV write failed: "+err.Error())
 			return
 		}
 	}
-	_ = bw.Flush()
+	if err := bw.Flush(); err != nil {
+		store.Logf("WARN", "Diagnostic report CSV flush failed: "+err.Error())
+	}
 }
 
 // readTail 读文件最后 max 字节；文件更短时整份返回。
@@ -151,8 +155,8 @@ func csvCell(s string) string {
 	return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 }
 
-// writeCSVRow 逐行写出并转义；整库先拼成 [][]string 再写会多占大量内存。
-// 返回写入错误供调用方在客户端断开时及时停止。
+// writeCSVRow 按行转义写出，避免先把全部行拼成一整份 CSV 字符串；返回写入
+// 错误供调用方在客户端断开或底层写入失败时及时停止。
 func writeCSVRow(w io.Writer, fields []string) error {
 	out := make([]string, len(fields))
 	for i := range fields {
