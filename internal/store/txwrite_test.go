@@ -232,6 +232,64 @@ func TestTxWriteSweepsStaleStageInSameDir(t *testing.T) {
 	}
 }
 
+// 超龄清扫要覆盖各类写入 staging 残骸，但不能误删覆盖前备份和 CUE 恢复半成品。
+func TestTxWriteSweepsStaleWriteTempVariants(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := []string{
+		".ldtag-old.flac",
+		".ldtmp-old.flac",
+		".song.123456.mldtmp.mp3",
+		".mldpublish-123456",
+		".mldmove-abcdef",
+	}
+	kept := []string{
+		".ldtag-fresh.flac",
+		".song.mldbak-old.flac",
+		".song.mldpart-old.flac",
+		".user-hidden-file",
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	for _, name := range append(append([]string{}, stale...), kept...) {
+		full := filepath.Join(dir, name)
+		if err := os.WriteFile(full, []byte("tmp"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if name != ".ldtag-fresh.flac" {
+			if err := os.Chtimes(full, oldTime, oldTime); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// 目录即使名字像临时文件也不能被当成普通文件删掉。
+	oldDir := filepath.Join(dir, ".mldpublish-dir")
+	if err := os.Mkdir(oldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(oldDir, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := TxWrite(p, func() error { return os.WriteFile(p, []byte("new"), 0o644) }, nil); err != nil {
+		t.Fatalf("写入应成功: %v", err)
+	}
+	for _, name := range stale {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("超龄 staging 临时文件应清理：%s err=%v", name, err)
+		}
+	}
+	for _, name := range kept {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("不能误删保留文件：%s err=%v", name, err)
+		}
+	}
+	if st, err := os.Stat(oldDir); err != nil || !st.IsDir() {
+		t.Fatalf("目录不能被清扫：err=%v", err)
+	}
+}
+
 func TestStageBaseNameFitsNameBudget(t *testing.T) {
 	long := strings.Repeat("长歌", 60) + ".lrc"
 	got := stageBaseName(long)

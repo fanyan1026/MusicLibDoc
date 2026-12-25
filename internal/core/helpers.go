@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -196,16 +197,68 @@ func jsonNormalize(v interface{}) interface{} {
 	return v
 }
 
-// AbsEqual 比较两个路径是否指向同一位置：绝对化后，Windows 按大小写不敏感
-// 比较（卷文件系统默认不区分大小写），Unix 保持大小写敏感，避免 Linux 下
-// 把 /music/Skip 与 /music/skip 误判为同一路径。
+// SamePath 判断两个已清理路径是否指向同一位置。Windows 按大小写不敏感比较；
+// Unix 先精确比较，仅当仅大小写不同且两边都存在、指向同一文件（CIFS/exFAT
+// 等大小写不敏感挂载）时视为同一路径。不对任意不同名路径做 SameFile，避免把
+// 硬链接误判为同一路径条目。
+func SamePath(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	if ca == cb {
+		return true
+	}
+	if !strings.EqualFold(ca, cb) {
+		return false
+	}
+	return sameExistingFile(ca, cb)
+}
+
+func sameExistingFile(a, b string) bool {
+	ia, ea := os.Stat(a)
+	ib, eb := os.Stat(b)
+	return ea == nil && eb == nil && os.SameFile(ia, ib)
+}
+
+// AbsEqual 比较两个路径是否指向同一位置：绝对化后复用 SamePath 的平台语义。
 func AbsEqual(a, b string) bool {
 	pa, _ := filepath.Abs(a)
 	pb, _ := filepath.Abs(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(pa, pb)
+	return SamePath(pa, pb)
+}
+
+// PathHasPrefix 判断 path 是否严格位于 dir 之下（不包含相等）。Windows 按
+// 大小写不敏感比较；Unix 精确分隔前缀之外，仅当大小写变体经 SameFile 确认
+// 命中同一目录（大小写不敏感挂载）时才接受。
+func PathHasPrefix(path, dir string) bool {
+	cp, cd := filepath.Clean(path), filepath.Clean(dir)
+	if cp == cd {
+		return false
 	}
-	return pa == pb
+	sep := string(os.PathSeparator)
+	prefix := cd
+	if !strings.HasSuffix(prefix, sep) {
+		prefix += sep
+	}
+	if strings.HasPrefix(cp, prefix) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		return strings.HasPrefix(strings.ToLower(cp), strings.ToLower(prefix))
+	}
+	pp := strings.Split(cp, sep)
+	dp := strings.Split(cd, sep)
+	if len(pp) <= len(dp) {
+		return false
+	}
+	for i := range dp {
+		if !strings.EqualFold(pp[i], dp[i]) {
+			return false
+		}
+	}
+	ancestor := strings.Join(pp[:len(dp)], sep)
+	return sameExistingFile(ancestor, cd)
 }
 
 func NumOr(v interface{}, def float64) float64 {

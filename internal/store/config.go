@@ -405,6 +405,15 @@ func quarantineCorruptConfig(cfgLocked bool, path string, raw []byte) bool {
 	return false
 }
 
+// writeConfigSnapshot 用与 config.json 相同的字节刷新最后一份有效快照，
+// 供配置损坏时恢复。只允许调用方传入已经确认有效的配置字节。
+func writeConfigSnapshot(path string, b []byte) error {
+	if len(b) == 0 {
+		return nil
+	}
+	return AtomicWriteMode(path+".lastgood", string(b), 0o600)
+}
+
 func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 	cfg := defaultConfig()
 	path := cfgPath()
@@ -429,7 +438,7 @@ func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 			// 进程启动后的第一次成功读取留一份有效快照，供配置损坏时恢复。
 			// 不能每次 LoadConfig 都写：登录失败计数等路径会频繁读配置。
 			if len(b) > 0 && configSnapshotted.CompareAndSwap(false, true) {
-				if snapErr := AtomicWriteMode(path+".lastgood", string(b), 0o600); snapErr != nil {
+				if snapErr := writeConfigSnapshot(path, b); snapErr != nil {
 					Logf("WARN", "Failed to write the valid config snapshot: "+snapErr.Error())
 				}
 			}
@@ -557,12 +566,23 @@ func RestoreConfigBackup(source string) (string, error) {
 	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
+	if src != lastGood {
+		// 从手工修复的 .corrupt 恢复时同步刷新 .lastgood，避免下一次恢复
+		// 又退回更早的旧快照。失败时保持 configSnapshotted=false，让下次有效读取补写。
+		if snapErr := writeConfigSnapshot(cfgPath(), b); snapErr != nil {
+			Logf("WARN", "Failed to refresh the valid config snapshot after restore: "+snapErr.Error())
+			configSnapshotted.Store(false)
+		} else {
+			configSnapshotted.Store(true)
+		}
+	} else {
+		configSnapshotted.Store(true)
+	}
 	resetConfigCache()
 	setAllowedSymlinkTargets(core.ParseStringList(parsed["allowed_symlink_dirs"]))
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	clearConfigReadFailed()
-	configSnapshotted.Store(true)
 	Logf("INFO", "Config restored from backup: "+src)
 	return src, nil
 }

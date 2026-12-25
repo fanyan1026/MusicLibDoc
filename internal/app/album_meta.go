@@ -95,10 +95,25 @@ func (res *AlbumMetaEditResult) CollectOne(t model.Track, out AlbumMetaOneOut, p
 }
 
 func ApplyAlbumMetaEdits(req AlbumMetaEditRequest) AlbumMetaEditResult {
-	res := NewAlbumMetaEditResult(len(req.AlbumTracks))
-	for _, t := range req.AlbumTracks {
-		res.CollectOne(t, AlbumMetaOne(t, req), &res.pins)
+	return applyAlbumMetaEdits(req.AlbumTracks, func(t model.Track) AlbumMetaOneOut {
+		return AlbumMetaOne(t, req)
+	})
+}
+
+// applyAlbumMetaEdits 的正常路径把 pins 交给结果由 handler 释放；panic 时
+// 由 defer 回收已收集的 pins，避免封面 GC 因泄漏的 pin 一直跳过缓存。
+func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOneOut) (res AlbumMetaEditResult) {
+	res = NewAlbumMetaEditResult(len(tracks))
+	completed := false
+	defer func() {
+		if !completed {
+			res.ReleasePins()
+		}
+	}()
+	for _, t := range tracks {
+		res.CollectOne(t, one(t), &res.pins)
 	}
+	completed = true
 	return res
 }
 

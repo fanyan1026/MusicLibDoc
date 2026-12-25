@@ -219,11 +219,7 @@ func UnderSkipped(path string, skipped []string) bool {
 			continue
 		}
 		d := filepath.Clean(s)
-		if runtime.GOOS == "windows" {
-			p = strings.ToLower(p)
-			d = strings.ToLower(d)
-		}
-		if p == d || strings.HasPrefix(p, d+string(os.PathSeparator)) {
+		if core.SamePath(p, d) || core.PathHasPrefix(p, d) {
 			return true
 		}
 	}

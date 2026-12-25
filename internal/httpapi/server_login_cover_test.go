@@ -425,9 +425,25 @@ func TestLogoutClearsSession(t *testing.T) {
 	sessions[tok] = session{User: "admin", Expire: time.Now().Add(time.Hour), LastSeen: time.Now()}
 	sessMu.Unlock()
 
+	// 匿名调用公开的 logout 路由：幂等 200，但不应写审计记录。
+	anonReq := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
+	anonReq.RemoteAddr = "127.0.0.1:12345"
+	anon := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(anon, anonReq)
+	if anon.Code != http.StatusOK {
+		t.Fatalf("匿名登出应幂等 200，实际 %d：%s", anon.Code, anon.Body.String())
+	}
+	if audits := store.ListAudit(10); len(audits) != 0 {
+		t.Fatalf("匿名登出不应写审计：%v", audits)
+	}
+
 	rec := serveSession(t, http.MethodPost, "/api/logout", "", tok)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("登出应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	audits := store.ListAudit(10)
+	if len(audits) != 1 || audits[0].ActionCode != "logout" || audits[0].User != "admin" {
+		t.Fatalf("已登录登出应写一条操作者审计，实际 %v", audits)
 	}
 	sessMu.Lock()
 	_, still := sessions[tok]

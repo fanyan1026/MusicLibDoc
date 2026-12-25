@@ -101,3 +101,40 @@ func TestSameTrackNo(t *testing.T) {
 		}
 	}
 }
+
+// panic 路径必须释放已收集的封面 pin；正常路径仍由调用方 ReleasePins。
+func TestApplyTagEditsReleasesPinsOnPanic(t *testing.T) {
+	released := 0
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("应继续向上抛 panic")
+			}
+		}()
+		calls := 0
+		_ = applyTagEdits([]model.Track{model.TrackFromObj(map[string]any{"id": "t1"}), model.TrackFromObj(map[string]any{"id": "t2"})},
+			func(t model.Track) (model.Track, func(), *TagEditFail, bool) {
+				calls++
+				if calls == 1 {
+					return t, func() { released++ }, nil, false
+				}
+				panic("boom")
+			})
+	}()
+	if released != 1 {
+		t.Fatalf("panic 时应释放已收集的 pin，实际释放 %d 次", released)
+	}
+
+	released = 0
+	res := applyTagEdits([]model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
+		func(t model.Track) (model.Track, func(), *TagEditFail, bool) {
+			return t, func() { released++ }, nil, false
+		})
+	if released != 0 {
+		t.Fatal("正常路径返回时不应提前释放 pin")
+	}
+	res.ReleasePins()
+	if released != 1 {
+		t.Fatalf("调用方释放后 pin 应执行一次，实际 %d", released)
+	}
+}

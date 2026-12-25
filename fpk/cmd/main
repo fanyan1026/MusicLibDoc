@@ -140,7 +140,10 @@ start)
     # unlink socket 会让新进程抢端口失败、网关入口 502。
     if [ -S "$SOCK" ]; then
         if socket_alive "$SOCK"; then
-            exit 0
+            # 前面已按 PID 文件和 /proc 排查过本应用进程；仍能探活但找不到
+            # 本应用进程，说明 socket 被未追踪进程占用，不能误报启动成功。
+            echo "启动失败：socket ${SOCK} 已有进程监听，但未找到本应用进程；请先执行 stop 或排查占用该 socket 的进程" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+            exit 1
         fi
         rm -f "$SOCK"
     elif [ -e "$SOCK" ] || [ -L "$SOCK" ]; then
@@ -286,8 +289,6 @@ stop)
             exit 1
         fi
     done
-    rm -f "$PID_FILE"
-
     # 删除 socket 前再探活：进程未清干净或仍有未追踪监听时保留入口，避免网关 502。
     SOCK_VAR="${TRIM_PKGVAR}/app.sock"
     SOCK_TARGET="${TRIM_APPDEST}/app.sock"
@@ -311,6 +312,9 @@ stop)
         fi
         rm -f "$SOCK_TARGET"
     fi
+    # 只有进程和 socket 探活都通过才删除 PID 文件；失败路径保留现场便于排查，
+    # 也避免下次 start 因 PID 文件缺失叠加 socket 状态误判。
+    rm -f "$PID_FILE"
     exit 0
     ;;
 status)

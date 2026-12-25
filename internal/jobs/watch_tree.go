@@ -9,6 +9,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -200,20 +201,19 @@ func (m *watchRootMap) hasReal(real string) bool {
 	return false
 }
 
-// watchPathEqual 在 Windows 上按大小写不敏感比较，Linux 仍严格区分大小写。
+// watchPathEqual 与 core.SamePath 共用同一平台语义，兼容 Windows 及 Unix
+// 上大小写不敏感的 CIFS/exFAT 挂载。
 func watchPathEqual(a, b string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
-	}
-	return filepath.Clean(a) == filepath.Clean(b)
+	return core.SamePath(filepath.Clean(a), filepath.Clean(b))
 }
 
 // watchPathHasPrefix 与 watchPathEqual 保持同样的平台语义。
 func watchPathHasPrefix(p, prefix string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.HasPrefix(strings.ToLower(p), strings.ToLower(prefix))
+	cleanPrefix := filepath.Clean(prefix)
+	if core.SamePath(p, cleanPrefix) {
+		return true
 	}
-	return strings.HasPrefix(p, prefix)
+	return core.PathHasPrefix(p, cleanPrefix)
 }
 
 // toLogicalAll 返回真实路径对应的全部逻辑路径。允许用户同时配置同一个真实目录的

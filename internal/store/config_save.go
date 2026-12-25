@@ -148,6 +148,14 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	if err := AtomicWriteMode(path, string(b), 0o600); err != nil {
 		return nil, core.NewDetailError("config_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}
+	// 每次成功保存都刷新最后一份有效快照，避免配置损坏恢复时回退到
+	// 启动时的旧密码/旧设置。快照失败只告警，不影响本次保存本身。
+	if snapErr := writeConfigSnapshot(path, b); snapErr != nil {
+		configSnapshotted.Store(false)
+		Logf("WARN", "Failed to refresh the valid config snapshot: "+snapErr.Error())
+	} else {
+		configSnapshotted.Store(true)
+	}
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()
 	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))

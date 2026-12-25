@@ -89,6 +89,9 @@ func TestServeCoverHashMissingOrEmptyReturnsFalse(t *testing.T) {
 	if !ServeCoverHash(rec, req, testCoverHash) {
 		t.Fatal("源图存在且非空时应能发出原图")
 	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=31536000, immutable" {
+		t.Fatalf("哈希封面缓存头应为私有长缓存，实际 %q", cc)
+	}
 }
 
 // 全新安装还没有 obj/ 目录时，手动清理应视为「没有可清理的文件」，

@@ -416,7 +416,7 @@ func ServeCoverHash(w http.ResponseWriter, r *http.Request, hash string) bool {
 	}
 	// 确认文件存在后再记访问时间：否则 404 的哈希也会留下假命中。
 	touchCover(hash)
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeContent(w, r, "cover.jpg", modTime, bytes.NewReader(data))
 	return true
 }

@@ -102,7 +102,21 @@ func TestServeCoverFallbackShortCache(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	media.ServeCover(rec, httptest.NewRequest(http.MethodGet, "/api/cover", nil), src)
-	if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=60" {
-		t.Fatalf("回退原图应短缓存 60s, got %q", cc)
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=60" {
+		t.Fatalf("回退原图应短缓存 60s 且仅限私有缓存, got %q", cc)
+	}
+
+	// 已生成缩略图时应走 24 小时缓存，同样不能标成 public。
+	thumb := media.CoverThumbPath(src)
+	if err := os.MkdirAll(filepath.Dir(thumb), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(thumb, []byte("thumb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	media.ServeCover(rec, httptest.NewRequest(http.MethodGet, "/api/cover", nil), src)
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=86400" {
+		t.Fatalf("缩略图应私有缓存 24h, got %q", cc)
 	}
 }

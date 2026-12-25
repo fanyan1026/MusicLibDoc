@@ -109,3 +109,40 @@ func TestAlbumMetaResultCollect(t *testing.T) {
 		t.Fatalf("失败记账不对：%#v", res)
 	}
 }
+
+// panic 路径必须释放已收集的封面 pin；正常路径仍由调用方 ReleasePins。
+func TestApplyAlbumMetaEditsReleasesPinsOnPanic(t *testing.T) {
+	released := 0
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("应继续向上抛 panic")
+			}
+		}()
+		calls := 0
+		_ = applyAlbumMetaEdits([]model.Track{model.TrackFromObj(map[string]any{"id": "t1"}), model.TrackFromObj(map[string]any{"id": "t2"})},
+			func(t model.Track) AlbumMetaOneOut {
+				calls++
+				if calls == 1 {
+					return AlbumMetaOneOut{Rec: t, Pin: func() { released++ }}
+				}
+				panic("boom")
+			})
+	}()
+	if released != 1 {
+		t.Fatalf("panic 时应释放已收集的 pin，实际释放 %d 次", released)
+	}
+
+	released = 0
+	res := applyAlbumMetaEdits([]model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
+		func(t model.Track) AlbumMetaOneOut {
+			return AlbumMetaOneOut{Rec: t, Pin: func() { released++ }}
+		})
+	if released != 0 {
+		t.Fatal("正常路径返回时不应提前释放 pin")
+	}
+	res.ReleasePins()
+	if released != 1 {
+		t.Fatalf("调用方释放后 pin 应执行一次，实际 %d", released)
+	}
+}

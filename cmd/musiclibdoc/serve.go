@@ -177,6 +177,10 @@ func startServers(port int, bind, socketPath string) {
 // 返回进程退出码。拆成独立函数是为了让「优雅关闭」这条路径能进测试：
 // main 里的信号订阅不可注入，而这里只依赖传入的 ctx。
 func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv *http.Server, gwLn net.Listener) int {
+	// 启动后外接盘/NAS 目录才挂载到位时，周期重试保留的 CUE 恢复清单。
+	runCtx, stopRecovery := context.WithCancel(ctx)
+	defer stopRecovery()
+	cue.StartRecoveryRetry(runCtx)
 	errCh := make(chan error, 2)
 	go func() {
 		if err := srv.Serve(tcpLn); err != nil && err != http.ErrServerClosed {

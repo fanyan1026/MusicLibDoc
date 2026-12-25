@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -148,6 +149,40 @@ func TestAbsEqualCaseSensitivityPerPlatform(t *testing.T) {
 	}
 	if AbsEqual(a, filepath.Join(dir, "Music2", "Album")) {
 		t.Fatal("不同目录不应相等（/music2 不能匹配 /music）")
+	}
+}
+
+// 不同名字的硬链接虽然 inode 相同，但属于不同路径条目，不能被当作同一路径。
+func TestSamePathDoesNotTreatHardlinksAsSamePath(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "track-a.flac")
+	b := filepath.Join(dir, "track-b.flac")
+	if err := os.WriteFile(a, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(a, b); err != nil {
+		t.Skipf("当前文件系统不支持硬链接：%v", err)
+	}
+	if SamePath(a, b) || AbsEqual(a, b) {
+		t.Fatal("不同名字的硬链接不应被判为同一路径")
+	}
+	if !SamePath(a, a) || !AbsEqual(a, a) {
+		t.Fatal("同一路径必须相等")
+	}
+}
+
+// 前缀判断按路径组件，不能把同级 /lib2 当成 /lib 的子目录。
+func TestPathHasPrefixUsesComponents(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "lib")
+	if !PathHasPrefix(filepath.Join(dir, "sub", "x.flac"), dir) {
+		t.Fatal("子目录内路径应命中前缀")
+	}
+	if PathHasPrefix(dir, dir) {
+		t.Fatal("相等路径不算严格前缀")
+	}
+	if PathHasPrefix(dir+"2", dir) || PathHasPrefix(filepath.Join(root, "lib2", "x"), dir) {
+		t.Fatal("名字只共享字面前缀的目录不能命中")
 	}
 }
 

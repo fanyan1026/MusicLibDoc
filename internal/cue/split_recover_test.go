@@ -1,6 +1,7 @@
 package cue
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -237,6 +238,59 @@ func TestRecoverPendingKeepsRecordWhenTargetDirUnavailable(t *testing.T) {
 	}
 	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
 		t.Fatalf("目标目录不可达时应保留清单：%v", err)
+	}
+}
+
+// 目标目录离线时清单保留；挂载恢复后周期重试自动搬回，无需重启或再次切分。
+func TestRecoveryRetryRestoresWhenTargetBecomesAvailable(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	out := t.TempDir()
+	offlineDir := filepath.Join(out, "offline-drive")
+	dst := filepath.Join(offlineDir, "07 - 第七首.flac")
+	bak := filepath.Join(offlineDir, ".07 - 第七首.mldbak-r.flac")
+	if err := writeCueRecoveryRecord(dst, bak); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecoverPending(); err != nil {
+		t.Fatalf("目标离线时恢复不应报错：%v", err)
+	}
+	if _, err := os.Stat(cueRecoveryFile(dst)); err != nil {
+		t.Fatalf("目标离线时清单必须保留：%v", err)
+	}
+
+	// 整个目录和备份一起出现（真实挂载恢复时不会有中间空窗），再交给周期重试。
+	if err := os.MkdirAll(offlineDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bak, []byte("旧分轨"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		recoveryRetryLoop(ctx, 20*time.Millisecond)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_, dstErr := os.Stat(dst)
+		_, recErr := os.Stat(cueRecoveryFile(dst))
+		if dstErr == nil && os.IsNotExist(recErr) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("目标恢复可用后周期重试未完成恢复：dst=%v rec=%v", dstErr, recErr)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != "旧分轨" {
+		t.Fatalf("恢复内容不对：%q err=%v", got, err)
 	}
 }
 

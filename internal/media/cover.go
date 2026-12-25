@@ -378,13 +378,13 @@ func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 	if ok {
 		// 只记内存命中时间（帮助 GC 不删热图），不写 mtime，避免唤醒 NAS 机械盘。
 		touchCoverThumb(dst)
-		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
 		http.ServeContent(w, r, filepath.Base(dst), modTime, bytes.NewReader(data))
 		return true
 	}
 	// 回退原图只缓存 1 分钟：否则并发满/生成失败时浏览器会把大图缓存一天，
 	// 之后再也不会来请求缩略图。
-	w.Header().Set("Cache-Control", "public, max-age=60")
+	w.Header().Set("Cache-Control", "private, max-age=60")
 	// 专辑目录原图不是 GC 的删除对象，直接 ServeFile 流式发送，避免每个并发
 	// 请求都把最高 25MiB 的原图读进内存。只有缓存目录里的回退图需要在锁内
 	// 读入内存，防止 Windows 慢客户端长期占用 fd 让 GC 删除失败。

@@ -108,11 +108,27 @@ func NewTagEditResult(n int) TagEditResult {
 // ApplyTagEdits 对已选中的曲目逐首执行标签编辑。落库由调用方在拿到结果后统一做，
 // 这样封面 pin 能覆盖到 SaveTracks 完成。
 func ApplyTagEdits(targets []model.Track, req TagEditRequest) TagEditResult {
-	res := NewTagEditResult(len(targets))
+	return applyTagEdits(targets, func(t model.Track) (model.Track, func(), *TagEditFail, bool) {
+		return TagEditOne(t, req)
+	})
+}
+
+// applyTagEdits 把逐首编辑抽成可注入单条处理函数的内部实现，便于验证
+// panic 路径上的 pin 清理。正常返回时 pins 转移给结果由调用方释放；中途
+// panic 时由 defer 释放已收集的 pins 后继续向上抛。
+func applyTagEdits(targets []model.Track, one func(model.Track) (model.Track, func(), *TagEditFail, bool)) (res TagEditResult) {
+	res = NewTagEditResult(len(targets))
+	completed := false
+	defer func() {
+		if !completed {
+			res.ReleasePins()
+		}
+	}()
 	for _, t := range targets {
-		rec, pin, fail, skipped := TagEditOne(t, req)
+		rec, pin, fail, skipped := one(t)
 		res.CollectOne(t, rec, pin, fail, skipped, &res.pins)
 	}
+	completed = true
 	return res
 }
 

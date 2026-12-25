@@ -235,5 +235,26 @@ class RepairPermissionsTest(unittest.TestCase):
         self.assertEqual(fp.verify_fpk_package(self.path), [])
 
 
+class LifecycleScriptTest(unittest.TestCase):
+    """fpk/cmd/main 启停顺序回归：PID 文件不能在 socket 探活失败前删除。"""
+
+    def test_stop_keeps_pid_until_socket_checks_and_start_rejects_untracked_socket(self):
+        script = (
+            Path(__file__).resolve().parent.parent / "fpk" / "cmd" / "main"
+        ).read_text(encoding="utf-8")
+        start_block = script.split("start)\n", 1)[1].split("stop)\n", 1)[0]
+        stop_block = script.split("stop)\n", 1)[1].split("status)\n", 1)[0]
+
+        # start 探活到本应用的 socket 时不能直接 exit 0，必须给出未追踪占用诊断。
+        self.assertIn("未找到本应用进程", start_block)
+        sock_alive_idx = start_block.index('if socket_alive "$SOCK"; then')
+        self.assertNotIn("exit 0", start_block[sock_alive_idx:sock_alive_idx + 160])
+
+        # stop 只有通过全部 socket 探活后才能删除 PID 文件。
+        last_socket_err = stop_block.rfind("停止失败：socket $SOCK_TARGET")
+        self.assertGreater(last_socket_err, 0)
+        self.assertGreater(stop_block.rfind('rm -f "$PID_FILE"'), last_socket_err)
+
+
 if __name__ == "__main__":
     unittest.main()

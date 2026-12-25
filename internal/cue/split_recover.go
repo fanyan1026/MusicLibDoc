@@ -6,6 +6,7 @@ package cue
 // 正式名，避免用户看到整轨缺失又找不到可恢复的文件。
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -28,11 +29,29 @@ const (
 	cueRecoveryRollback   = "rollback"
 	// 超龄的写入临时文件直接清掉；刚创建的可能属于正在进行的写入。
 	cueRecoveryTempMaxAge = time.Hour
+	// 目标目录离线时低频重试，挂载恢复后无需重启应用或再次切分。
+	cueRecoveryRetryInterval = 5 * time.Minute
 )
 
 // cueRecoveryMu 串行化 CUE 切分与恢复扫描：避免一个切分刚写入 pending 清单、
 // 还没把正式文件改名为备份时，另一个切分的 RecoverPending 把清单当过期删掉。
 var cueRecoveryMu sync.Mutex
+
+// cueRetryWarned 记录每个保留清单上次已告警的错误签名（仅在 cueRecoveryMu
+// 内访问），避免目标长时间离线时周期重试每 5 分钟重复刷同一条 WARN。
+var cueRetryWarned = map[string]string{}
+
+func logCueRetryOnce(path, sig, msg string) {
+	if cueRetryWarned[path] == sig {
+		return
+	}
+	cueRetryWarned[path] = sig
+	store.Logf("WARN", msg)
+}
+
+func clearCueRetryWarn(path string) {
+	delete(cueRetryWarned, path)
+}
 
 type cueRecoveryRecord struct {
 	Dst     string `json:"dst"`
@@ -322,6 +341,7 @@ func restoreCueBackup(dst, bak string, bakInfo os.FileInfo, bakErr error) error 
 }
 
 func quarantineCueRecord(dir, path, reason string) {
+	clearCueRetryWarn(path)
 	target := fmt.Sprintf("%s.bad-%d", path, time.Now().UnixNano())
 	if err := os.Rename(path, target); err != nil {
 		store.Logf("WARN", "隔离非法 CUE 恢复清单失败: "+path+" : "+err.Error())
@@ -345,7 +365,7 @@ func cleanupStaleCueTemp(dir, path string, e os.DirEntry, now time.Time) {
 func processCueRecordFile(dir, path string) {
 	raw, err := os.ReadFile(path) // #nosec G304 -- 读取应用自己的恢复清单目录
 	if err != nil {
-		store.Logf("WARN", "读取 CUE 恢复清单失败（保留）: "+path+" : "+err.Error())
+		logCueRetryOnce(path, "read:"+err.Error(), "读取 CUE 恢复清单失败（保留）: "+path+" : "+err.Error())
 		return
 	}
 	var rec cueRecoveryRecord
@@ -363,16 +383,17 @@ func processCueRecordFile(dir, path string) {
 	}
 	if err := recoverOneCueRecord(rec); err != nil {
 		// 外接盘离线/权限不足等暂不可达：保留清单稍后重试，但不能阻塞其它目录切分。
-		store.Logf("WARN", fmt.Sprintf(
+		logCueRetryOnce(path, err.Error(), fmt.Sprintf(
 			"CUE 恢复清单暂未处理（保留，不阻塞切分）：清单=%s；正式文件=%s；旧备份=%s；中间文件=%s；原因=%v；"+
 				"若确认保留正式文件，可删除旧备份和清单；若需恢复旧备份，先移走正式文件后重启应用",
 			path, rec.Dst, rec.Bak, rec.Tmp, err))
 		return
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		store.Logf("WARN", "清理 CUE 恢复清单失败: "+path+" : "+err.Error())
+		logCueRetryOnce(path, "remove:"+err.Error(), "清理 CUE 恢复清单失败: "+path+" : "+err.Error())
 		return
 	}
+	clearCueRetryWarn(path)
 	syncDir(dir)
 }
 
@@ -383,6 +404,30 @@ func RecoverPending() error {
 	cueRecoveryMu.Lock()
 	defer cueRecoveryMu.Unlock()
 	return recoverPendingLocked()
+}
+
+// StartRecoveryRetry 在服务生命周期内周期重试未收尾的 CUE 恢复清单。
+// 目标目录离线时清单原样保留，挂载恢复后自动搬回，无需重启应用。
+func StartRecoveryRetry(ctx context.Context) {
+	go recoveryRetryLoop(ctx, cueRecoveryRetryInterval)
+}
+
+func recoveryRetryLoop(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = cueRecoveryRetryInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := RecoverPending(); err != nil {
+				store.Logf("WARN", "周期重试恢复 CUE 恢复清单失败: "+err.Error())
+			}
+		}
+	}
 }
 
 func recoverPendingLocked() error {

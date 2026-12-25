@@ -287,7 +287,24 @@ func IsWriteTempName(name string) bool {
 		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-")
 }
 
-// sweepStaleTxInDir 只清理一个目录里的超龄留底文件，不递归。
+// isSweepableTxTempName 判断能否按超龄残骸直接删除。只覆盖写入事务
+// staging 文件；.mldbak-*（覆盖前唯一旧文件备份）和 .mldpart-*（CUE 恢复
+// 清单管理的半成品）必须留给各自恢复逻辑，不能按年龄盲删。
+func isSweepableTxTempName(name string) bool {
+	if IsTxStageName(name) {
+		return true
+	}
+	if !strings.HasPrefix(name, ".") {
+		return false
+	}
+	if strings.HasPrefix(name, ".ldtag-") || strings.HasPrefix(name, ".ldtmp-") ||
+		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-") {
+		return true
+	}
+	return strings.Contains(name, ".mldtmp")
+}
+
+// sweepStaleTxInDir 只清理一个目录里的超龄临时文件，不递归。
 func sweepStaleTxInDir(dir string) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -295,7 +312,7 @@ func sweepStaleTxInDir(dir string) {
 	}
 	cutoff := time.Now().Add(-TxSweepMaxAge)
 	for _, ent := range ents {
-		if ent.IsDir() || !txStageName.MatchString(ent.Name()) {
+		if ent.IsDir() || !isSweepableTxTempName(ent.Name()) {
 			continue
 		}
 		info, err := ent.Info()
