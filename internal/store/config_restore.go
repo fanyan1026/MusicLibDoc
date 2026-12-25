@@ -76,21 +76,13 @@ func RestoreConfigBackup(source string) (string, error) {
 	if len(parsed) == 0 {
 		return "", core.NewAppError("config_restore_empty", "恢复源是空配置，已拒绝覆盖", nil)
 	}
-	if err := AtomicWriteMode(cfgPath(), string(b), 0o600); err != nil {
+	snapshotOK, err := commitConfigPair(cfgPath(), b, b)
+	if err != nil {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	if src != lastGood {
-		// 从手工修复的 .corrupt 恢复时同步刷新 .lastgood，避免下一次恢复
-		// 又退回更早的旧快照。失败时保持 configSnapshotted=false，让下次有效读取补写。
-		if snapErr := writeConfigSnapshot(cfgPath(), b); snapErr != nil {
-			Logf("WARN", "Failed to refresh the valid config snapshot after restore: "+snapErr.Error())
-			configSnapshotted.Store(false)
-		} else {
-			configSnapshotted.Store(true)
-		}
-	} else {
-		configSnapshotted.Store(true)
-	}
+	// 恢复同样走事务对：从手工修复的 .corrupt 恢复时刷新 .lastgood，
+	// 避免下一次恢复又退回更早的旧快照；失败时事务文件留待下次读盘重放。
+	configSnapshotted.Store(snapshotOK)
 	resetConfigCache()
 	setAllowedSymlinkTargets(core.ParseStringList(parsed["allowed_symlink_dirs"]))
 	configCorrupt.Store(false)

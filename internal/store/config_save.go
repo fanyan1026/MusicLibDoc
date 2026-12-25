@@ -145,17 +145,18 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	// 目录写权限不再在保存配置时遍历全库探测（大库会把磁盘挨个叫醒）。
 	// 只对本次新增（含改动后变成的新路径）的目录做一次单点写检查。
 	prevCfg := cachedConfigOrLoadLocked()
-	if err := AtomicWriteMode(path, string(b), 0o600); err != nil {
+	if err := configWriteBlockedError(); err != nil {
+		// 读取 prevCfg 时才暴露的损坏/读失败（例如遗留坏事务文件）必须在这里挡住，
+		// 不能在保护状态下继续覆盖配置。
+		return nil, err
+	}
+	// config.json 与 .lastgood 通过事务日志成对落盘，避免两次 rename 之间
+	// 崩溃留下新 config + 旧快照。快照失败时保留事务文件，下次读盘补写重放。
+	snapshotOK, err := commitConfigPair(path, b, b)
+	if err != nil {
 		return nil, core.NewDetailError("config_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}
-	// 每次成功保存都刷新最后一份有效快照，避免配置损坏恢复时回退到
-	// 启动时的旧密码/旧设置。快照失败只告警，不影响本次保存本身。
-	if snapErr := writeConfigSnapshot(path, b); snapErr != nil {
-		configSnapshotted.Store(false)
-		Logf("WARN", "Failed to refresh the valid config snapshot: "+snapErr.Error())
-	} else {
-		configSnapshotted.Store(true)
-	}
+	configSnapshotted.Store(snapshotOK)
 	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
 	resetConfigCache()
 	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))

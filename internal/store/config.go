@@ -417,6 +417,11 @@ func writeConfigSnapshot(path string, b []byte) error {
 func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 	cfg := defaultConfig()
 	path := cfgPath()
+	if err := replayConfigTxnIfPresent(cfgLocked); err != nil {
+		setConfigReadFailed(err)
+		Logf("ERROR", "Failed to replay config transaction: "+err.Error())
+		return cfg, false
+	}
 	b, err := os.ReadFile(path) // #nosec G304 -- configFile 是固定私有数据目录下的配置文件
 	if err == nil {
 		clearConfigReadFailed()
