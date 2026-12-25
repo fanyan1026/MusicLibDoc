@@ -42,11 +42,14 @@ func (s *cueSlots) acquire() bool {
 }
 
 // release 释放 cue 互斥与扫描槽位（幂等靠 ReleaseQueuedSlots 内部的 CAS）。
+// 带任务时统一走 ReleaseQueuedSlots：若扫描租约已被回收、新 cue 任务已接管，
+// 迟到的旧 worker 不能在释放前先把新任务的 cueSlot.running 清掉。
 func (s *cueSlots) release(j *Job) {
-	s.running.Store(false)
 	if j != nil {
 		j.ReleaseQueuedSlots()
+		return
 	}
+	s.running.Store(false)
 }
 
 var cueSlot cueSlots

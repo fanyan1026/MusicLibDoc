@@ -134,6 +134,97 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 	}
 }
 
+// 租约到期除了 ScanJobBusy，还要回收 Fix/Download/Cue/Lossless/Auto 的独占槽位；
+// 旧 worker 迟到释放不能清掉新持有者的辅助槽位。
+func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
+	oldScan := ScanJobBusy.Load()
+	oldFix := FixJobBusy.Load()
+	ScanJobBusy.Store(true)
+	FixJobBusy.Store(true)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldScan)
+		FixJobBusy.Store(oldFix)
+	})
+
+	old := &Job{ID: "stuck-fix", Status: string(JobRunning)}
+	old.HoldsScanSlot.Store(true)
+	old.HoldsFixSlot.Store(true)
+	old.claimScanSlotLease()
+	if old.scanSlotLeaseToken() == 0 {
+		t.Fatal("fix 任务应登记扫描租约")
+	}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	expireScanSlotLeases(time.Now())
+	if ScanJobBusy.Load() || FixJobBusy.Load() {
+		t.Fatalf("租约到期应回收扫描与修复槽位：scan=%v fix=%v", ScanJobBusy.Load(), FixJobBusy.Load())
+	}
+	if old.GetStatus() != string(JobError) {
+		t.Fatalf("租约过期后卡死任务应落 error 终态，实际 %s", old.GetStatus())
+	}
+
+	// 新修复任务接管后，旧 worker 迟到释放不得清掉新持有者的槽位。
+	ScanJobBusy.Store(true)
+	FixJobBusy.Store(true)
+	next := &Job{ID: "next-fix", Status: string(JobRunning)}
+	next.HoldsScanSlot.Store(true)
+	next.HoldsFixSlot.Store(true)
+	next.claimScanSlotLease()
+	old.ReleaseQueuedSlots()
+	if !ScanJobBusy.Load() || !FixJobBusy.Load() {
+		t.Fatal("旧修复任务迟到释放清掉了新持有者的槽位")
+	}
+	next.ReleaseQueuedSlots()
+	if ScanJobBusy.Load() || FixJobBusy.Load() {
+		t.Fatal("新修复任务正常释放后槽位应空闲")
+	}
+}
+
+// CUE 任务迟到收尾通过 cueSlot.release(j) 走 ReleaseQueuedSlots，
+// 不能在 lease 失效时直接清掉新 CUE 任务的 running 标志。
+func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
+	oldScan := ScanJobBusy.Load()
+	oldCue := cueSlot.running.Load()
+	ScanJobBusy.Store(true)
+	cueSlot.running.Store(true)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldScan)
+		cueSlot.running.Store(oldCue)
+	})
+
+	old := &Job{ID: "stuck-cue", Status: string(JobRunning)}
+	old.HoldsScanSlot.Store(true)
+	old.HoldsCueSlot.Store(true)
+	old.claimScanSlotLease()
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	expireScanSlotLeases(time.Now())
+	if ScanJobBusy.Load() || cueSlot.running.Load() {
+		t.Fatal("租约到期应回收扫描与 CUE 槽位")
+	}
+
+	ScanJobBusy.Store(true)
+	cueSlot.running.Store(true)
+	next := &Job{ID: "next-cue", Status: string(JobRunning)}
+	next.HoldsScanSlot.Store(true)
+	next.HoldsCueSlot.Store(true)
+	next.claimScanSlotLease()
+	cueSlot.release(old)
+	if !ScanJobBusy.Load() || !cueSlot.running.Load() {
+		t.Fatal("旧 CUE 任务迟到释放清掉了新持有者的槽位")
+	}
+	next.ReleaseQueuedSlots()
+	if ScanJobBusy.Load() || cueSlot.running.Load() {
+		t.Fatal("新 CUE 任务正常释放后槽位应空闲")
+	}
+}
+
 // 非任务路径（封面 GC）同样走带 TTL 的 lease：过期能回收，旧 token 不能
 // 续租或清掉后来者。
 func TestCoverGCLeaseLifecycle(t *testing.T) {

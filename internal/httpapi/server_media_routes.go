@@ -141,6 +141,14 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 	t := track.Obj()
 	albumID = track.AlbumID
 	trackPath := track.Path
+	// 空路径或库外路径不能进入 ACL 校验：aclAllows 对空路径直接放行，
+	// 历史脏数据/手改记录可能凭 cover_hash 把封面发给无目录权限的用户。
+	if trackPath == "" {
+		return albumID, false, false
+	}
+	if dirs := core.ParseStringList(store.LoadConfig()["music_dirs"]); !safeInside(trackPath, dirs) {
+		return albumID, false, false
+	}
 	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
 	if h := scan.CoverHashOfTrack(t); h != "" {
 		if !aclAllows(r, trackPath) {

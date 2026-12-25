@@ -267,10 +267,18 @@ func (j *Job) ReleaseQueuedSlots() {
 	if !j.slotsReleased.CompareAndSwap(false, true) {
 		return
 	}
+	ownsSlots := true
 	if j.HoldsScanSlot.Load() || j.Kind == "scan" {
 		if j.releaseScanSlotLease() {
 			ScanJobBusy.Store(false)
+		} else {
+			// 扫描租约已被回收或已归新持有者：说明本任务已被 fencing 掉，
+			// 不能再用迟到的收尾去清掉新任务的辅助槽位。
+			ownsSlots = false
 		}
+	}
+	if !ownsSlots {
+		return
 	}
 	if j.HoldsAutoSlot.Load() {
 		AutoJobBusy.Store(false)

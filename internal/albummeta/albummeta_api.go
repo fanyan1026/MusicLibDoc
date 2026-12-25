@@ -210,21 +210,19 @@ func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
 	return AlbumDetailNetease(cfg, albumID)
 }
 
-// LoadAlbumMeta 返回库里的专辑规范名；兼容旧库 db["albums"] 与 Go 早期 db["album_meta"]。
+// LoadAlbumMeta 返回库里的专辑规范名；兼容旧库 albums 与 Go 早期 db["album_meta"]。
+// SQLite 加载出的两张表都可能非 nil（空表也会返回空 map），这里按内容合并：
+// 先铺旧表，再用新表覆盖同 id，避免新表只有一条记录时丢掉旧表其余条目。
 func LoadAlbumMeta() Obj {
-	var m Obj
+	m := Obj{}
 	store.DbRead(func(lib *model.Library) {
-		if lib.Albums != nil {
-			m = albumObjMap(lib.Albums)
-			return
+		for id, a := range lib.AlbumMeta {
+			m[id] = a.Obj()
 		}
-		if lib.AlbumMeta != nil {
-			m = albumObjMap(lib.AlbumMeta)
+		for id, a := range lib.Albums {
+			m[id] = a.Obj()
 		}
 	})
-	if m == nil {
-		m = Obj{}
-	}
 	return m
 }
 
@@ -546,35 +544,40 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 	// 只合并本次解析成功的 albumID：锁外读到的整表快照可能已经过期，
 	// 直接整表写回会吞掉并发的手工保存 / 自动匹配结果。
 	if err := store.DbChange(func(lib *model.Library, ch *store.Change) {
-		cur := lib.Albums
-		legacy := lib.AlbumMeta
-		migrate := len(cur) == 0 && len(legacy) > 0
+		cur := albumObjMap(lib.Albums)
+		legacy := albumObjMap(lib.AlbumMeta)
+		// 旧表可能和新表同时有数据（例如用户先手动保存过一张专辑）：
+		// 先铺旧表，再用新表覆盖同 id，避免只迁新表而把旧表其余专辑丢掉。
 		next := make(Obj, len(cur)+len(legacy))
-		for k, v := range albumObjMap(cur) {
+		for k, v := range legacy {
 			next[k] = v
 		}
-		if migrate {
-			for k, v := range albumObjMap(legacy) {
-				next[k] = v
-			}
+		for k, v := range cur {
+			next[k] = v
 		}
 		MergeResolvedAlbumChanges(next, changed, items)
-		if migrate {
-			for k, v := range next {
-				if rec, ok := v.(Obj); ok {
-					ch.SetAlbum(k, model.AlbumFromObj(rec))
-				}
-			}
-		} else {
-			for k := range changed {
-				if rec, ok := next[k].(Obj); ok {
-					ch.SetAlbum(k, model.AlbumFromObj(rec))
-				}
+		for k := range changed {
+			if rec, ok := next[k].(Obj); ok {
+				ch.SetAlbum(k, model.AlbumFromObj(rec))
 			}
 		}
-		// 旧版把匹配结果存在 album_meta 键下；新键接管后旧表必须一起清掉，
+		// 新表没有、旧表才有的条目一并迁入新表；同 id 时不覆盖较新的新表记录。
+		for k, v := range legacy {
+			if _, exists := cur[k]; exists {
+				continue
+			}
+			if _, updated := changed[k]; updated {
+				continue
+			}
+			if rec, ok := v.(Obj); ok {
+				ch.SetAlbum(k, model.AlbumFromObj(rec))
+			}
+		}
+		// 旧版把匹配结果存在 album_meta 表下；新表接管后旧表必须一起清掉，
 		// 否则别处按旧键回读会拿到过期结果（与 DeleteAlbumMeta 保持一致）。
-		ch.DropTable("album_meta")
+		if len(legacy) > 0 {
+			ch.DropTable("album_meta")
+		}
 	}); err != nil {
 		for aid := range changed {
 			delete(items, aid)

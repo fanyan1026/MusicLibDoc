@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -76,5 +78,26 @@ func TestTrackCoverServesPathInsideAlbumDir(t *testing.T) {
 	rec := serveAdmin(t, http.MethodGet, "/api/track/cover?track_id="+id, "")
 	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
 		t.Fatalf("专辑目录内的封面应正常下发，实际 %d（%d 字节）", rec.Code, rec.Body.Len())
+	}
+}
+
+// 空 trackPath 不能绕过 ACL：即使 cover_hash 缓存文件存在也不应下发。
+func TestTrackCoverRejectsEmptyTrackPathWithCoverHash(t *testing.T) {
+	httpapiEnv(t)
+	hash := strings.Repeat("a", 64)
+	orig := media.CoverStorePath(hash)
+	if err := os.MkdirAll(filepath.Dir(orig), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	writePNG(t, orig)
+	id := "empty-path"
+	rec := map[string]any{"id": id, "name": "歌", "path": "", "album_id": "al-empty",
+		"album_dir": "", "cover_hash": hash}
+	if err := saveHTTPTestTracks([]map[string]any{rec}, nil); err != nil {
+		t.Fatalf("造曲库失败：%v", err)
+	}
+	resp := serveAdmin(t, http.MethodGet, "/api/track/cover?track_id="+id, "")
+	if resp.Code == http.StatusOK {
+		t.Fatalf("空路径曲目不应凭 cover_hash 下发封面，实际 %d", resp.Code)
 	}
 }

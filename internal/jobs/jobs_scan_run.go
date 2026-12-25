@@ -410,19 +410,18 @@ func (r *scanRun) buildDB() {
 		}
 	}
 	r.res.Stats["removed"] = removed
-	// 专辑规范名沿用老库键 albums；Go 早期版本写过 album_meta，
-	// dbSnapshot 现在会一并带出，albums 为空时用旧键兜底，避免升级后
-	// 第一次扫描就把专辑规范名 / 平台匹配信息写成空 map。
-	var meta map[string]model.Album
+	// 专辑规范名沿用老库键 albums；Go 早期版本写过 album_meta，这里把两张表合并，
+	// 同 id 以 albums 为准，避免升级后旧表里的其余专辑元数据被忽略。
+	albums := make(map[string]model.Album)
 	if r.snap != nil {
-		meta = r.snap.Albums
-		if len(meta) == 0 && len(r.snap.AlbumMeta) > 0 {
-			meta = r.snap.AlbumMeta
+		// 旧版 album_meta 与 albums 可能同时存在：先铺旧表，再用新表覆盖同 id，
+		// 不能在新表非空时直接忽略旧表里的其余条目。
+		for k, v := range r.snap.AlbumMeta {
+			albums[k] = v
 		}
-	}
-	albums := make(map[string]model.Album, len(meta))
-	for k, v := range meta {
-		albums[k] = v
+		for k, v := range r.snap.Albums {
+			albums[k] = v
+		}
 	}
 	if len(r.tracks) == 0 {
 		r.j.LogC("warn", "这次扫描没有发现音频文件：请确认音乐目录路径、排除规则与目录读取权限", "scan_no_audio")

@@ -26,23 +26,22 @@ func withoutScanMark(rec map[string]any) map[string]any {
 	return c
 }
 
-func changeScanAlbums(cur, next *model.Library, ch *store.Change) {
-	for id, rec := range next.Albums {
-		old, existed := cur.Albums[id]
-		if !existed || !reflect.DeepEqual(old, rec) {
-			ch.SetAlbum(id, rec)
+// changeScanAlbums 只负责把旧库 album_meta 中尚未迁移到 albums 的条目补进新表。
+// 扫描结果里的 Albums 只是启动时的只读快照；专辑匹配、标签编辑等接口会在扫描期间
+// 通过实时写库修改 albums。若在提交时拿快照覆盖或按快照删键，就会冲掉并发手工修改、
+// 复原已取消匹配的条目，或删掉扫描期间新写入的专辑元数据。
+func changeScanAlbums(cur, _ *model.Library, ch *store.Change) {
+	if cur == nil || ch == nil || len(cur.AlbumMeta) == 0 {
+		return
+	}
+	for id, rec := range cur.AlbumMeta {
+		if _, exists := cur.Albums[id]; exists {
+			continue // 新表已有记录，保留较新的那份，不用旧表覆盖
 		}
+		ch.SetAlbum(id, rec)
 	}
-	for id := range cur.Albums {
-		if _, still := next.Albums[id]; !still {
-			ch.DelAlbum(id)
-		}
-	}
-	// 新库只保留 albums 表：旧库若还留着 album_meta，整表清掉（合并阶段已把
-	// 其中的旧专辑元数据搬进 albums）。
-	if cur.AlbumMeta != nil {
-		ch.DropTable("album_meta")
-	}
+	// 旧版把专辑元数据放在 album_meta 键下；迁入 albums 后清掉旧表，避免双写/回读旧值。
+	ch.DropTable("album_meta")
 }
 
 // scanLibMeta 汇总整库的顶层非表字段（stats / orphans / 未知键）。

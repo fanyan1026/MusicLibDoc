@@ -170,18 +170,16 @@ func (a *autoRun) preserveRecords(scanCfg map[string]any, prevTracks, next []mod
 	return next
 }
 func (a *autoRun) fillAlbums(lib *model.Library, snapAlbums *model.Library) {
-	var m map[string]model.Album
+	// snapAlbums 是只读快照：扫描结果只拷贝一份供后续阶段读取，不会写回活库；
+	// 旧表 album_meta 与新表 albums 同 id 时以新表为准。
+	next := map[string]model.Album{}
 	if snapAlbums != nil {
-		m = snapAlbums.Albums
-		if len(m) == 0 && len(snapAlbums.AlbumMeta) > 0 {
-			m = snapAlbums.AlbumMeta
+		for k, v := range snapAlbums.AlbumMeta {
+			next[k] = v
 		}
-	}
-	// snapAlbums 现在是和其他步骤共用的只读快照：合并阶段会往 next 的 albums
-	// 里回填当前库记录，直接把它交出去等于顺手改快照。浅拷贝一份再写。
-	next := make(map[string]model.Album, len(m))
-	for k, v := range m {
-		next[k] = v
+		for k, v := range snapAlbums.Albums {
+			next[k] = v
+		}
 	}
 	lib.Albums = next
 }

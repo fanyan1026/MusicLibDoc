@@ -3,6 +3,7 @@ package albummeta
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -47,5 +48,29 @@ func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	}
 	if _, ok := LoadAlbumMeta()["aid-old"]; ok {
 		t.Fatal("旧格式 album_meta 的匹配未清除")
+	}
+}
+
+// 新表 albums 非空时，旧表 album_meta 里的其余条目也不能被忽略；同 id 以新表为准。
+func TestLoadAlbumMetaMergesLegacyAndNewTables(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.SetAlbumMeta("legacy-only", model.AlbumFromObj(map[string]any{"name": "旧专辑", "id": "old"}))
+		ch.SetAlbumMeta("both", model.AlbumFromObj(map[string]any{"name": "旧版"}))
+		ch.SetAlbum("new-only", model.AlbumFromObj(map[string]any{"name": "新专辑"}))
+		ch.SetAlbum("both", model.AlbumFromObj(map[string]any{"name": "新版"}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadAlbumMeta()
+	if _, ok := got["legacy-only"]; !ok {
+		t.Fatal("新表非空时旧表独有条目应能读到")
+	}
+	if _, ok := got["new-only"]; !ok {
+		t.Fatal("新表条目丢失")
+	}
+	if core.Str(got["both"].(Obj)["name"]) != "新版" {
+		t.Fatalf("同 id 应保留新表较新记录，实际 %v", got["both"])
 	}
 }

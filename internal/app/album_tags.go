@@ -190,7 +190,9 @@ func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(),
 		return model.Track{}, nil, fail, false
 	}
 	if req.DryRun {
-		return model.Track{}, nil, nil, false
+		// 预检不写文件，但返回原记录而不是零值 Track：CollectOne 会用它计算
+		// TagsChanged/ArtistChanged 并追加到 Recs，零值记录会污染结果语义。
+		return t, nil, nil, false
 	}
 	rec = model.TrackFromObj(core.CopyObj(t.Obj()))
 	if len(req.Cover) > 0 {
