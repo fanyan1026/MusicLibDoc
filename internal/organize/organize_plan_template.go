@@ -96,8 +96,13 @@ func SafeName(s string) string {
 	s = regexp.MustCompile(`\s+`).ReplaceAllString(s, " ")
 	s = strings.TrimSpace(s)
 	s = strings.Trim(s, ".")
+	// 去掉首尾点号后可能重新露出空格（"名字 ." → "名字 "），必须再收一次；
+	// 否则 Windows/SMB 会把尾随空格静默裁掉，算出的目标路径与实际落盘不一致。
+	s = strings.TrimSpace(s)
 	// 目录层限长：Linux 单层 255 字节，中文一个字 3 字节，按字节截而不是按字数。
 	s = truncateBytes(s, 180)
+	// 截断点可能正好落在空格/点号上，同样不能留下尾随空格或点号。
+	s = strings.TrimRight(s, ". ")
 	if s == "" {
 		return "_"
 	}

@@ -169,7 +169,14 @@ func Read(path string) (*Meta, error) {
 }
 
 // Validate 只验证文件能被标签库重新解析，用于写入 staging 后的回读检查。
-func Validate(path string) error {
+// 第三方库遇到畸形容器（如 FLAC 帧头参数为 0）可能触发除零等 panic，
+// 这里必须兜成普通错误，不能让一次坏文件回读拖垮整个服务进程。
+func Validate(path string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("标签库校验文件时异常：%v", r)
+		}
+	}()
 	f, err := os.Open(path) // #nosec G304 -- path 为本次写入的 staging 文件
 	if err != nil {
 		return err

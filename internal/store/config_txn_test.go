@@ -295,6 +295,40 @@ func TestRestoreConfigBackupCommitsPairWithoutJournal(t *testing.T) {
 	}
 }
 
+// 事务已把 config.json 提交成功，但快照补写仍失败（例如 .lastgood 路径不可写）：
+// 此时读取当前配置是安全的，不能因为快照问题把整套配置判成读失败而锁死保存。
+func TestConfigTxnCommittedConfigReadableWhenSnapshotStillFails(t *testing.T) {
+	setupConfigTxnTest(t)
+	seedOldConfigForTxn(t)
+	lastGood := ConfigFile() + ".lastgood"
+	if err := os.Remove(lastGood); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(lastGood, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadConfig()
+	cfg["username"] = "bob"
+	cfg["access_token_hash"] = "hash2"
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("保存失败：%v", err)
+	}
+	if _, err := os.Stat(ConfigFile() + ".txn"); err != nil {
+		t.Fatalf("测试前置：应保留事务日志：%v", err)
+	}
+	resetConfigCache()
+	got := LoadConfig()
+	if ConfigReadFailed() {
+		t.Fatal("config.json 已匹配已提交事务时不应进入读失败状态")
+	}
+	if core.CfgStr(got, "username") != "bob" {
+		t.Fatalf("应读到已提交的新配置 bob，实际 %q", core.CfgStr(got, "username"))
+	}
+	if _, err := os.Stat(ConfigFile() + ".txn"); err != nil {
+		t.Fatalf("快照未补写成功前事务日志应保留：%v", err)
+	}
+}
+
 func TestSaveConfigKeepsJournalUntilSnapshotReplayed(t *testing.T) {
 	setupConfigTxnTest(t)
 	seedOldConfigForTxn(t)

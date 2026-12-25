@@ -205,8 +205,14 @@ func (c *collectRun) readDirNames(dir string) []string {
 
 // probe 是规划器的「目标是否已有同名文件」判定：先看批内去重表，再 stat；
 // 已有文件时带出它的音质分，供覆盖策略比较。
+// batchSeenKey 让批内重名判断按大小写不敏感口径比较：SMB/CIFS/Windows
+// 上 "Song.flac" 与 "song.flac" 是同一个文件，只按字面比较会漏判重复。
+func batchSeenKey(p string) string {
+	return strings.ToLower(filepath.Clean(p))
+}
+
 func (c *collectRun) probe(dst string) (bool, int) {
-	if c.seen[dst] {
+	if c.seen[batchSeenKey(dst)] {
 		// 同批重名：目标还不存在，但已被这一批的另一首占了。
 		return true, 0
 	}
@@ -289,7 +295,7 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 	it.ReusedDir = alt
 	// 换目录之后的目标要重新查一遍：可能已存在同名文件，
 	// 也可能被本批别的文件先占了。
-	if c.seen[it.Dst] {
+	if c.seen[batchSeenKey(it.Dst)] {
 		it.Conflict = "dup"
 		it.Reason = "同一批里有两首文件算出同一个目标"
 		return
@@ -302,11 +308,12 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 // applyBatchConflict 判批内重名。必须在 PlanFile 之后判：probe 只能说「存在」，
 // 分不清是磁盘上真有还是这一批先算出来的。
 func (c *collectRun) applyBatchConflict(it *Item) {
-	if c.seen[it.Dst] && (it.Conflict == "exists" || it.Conflict == "") {
+	key := batchSeenKey(it.Dst)
+	if c.seen[key] && (it.Conflict == "exists" || it.Conflict == "") {
 		it.Conflict = "dup"
 		it.Reason = "同一批里有两首文件算出同一个目标"
 	}
-	c.seen[it.Dst] = true
+	c.seen[key] = true
 }
 
 // dirHint 同专辑但目录名不同时给提示：库里叫「十一月的萧邦」，模板算出

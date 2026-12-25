@@ -1,11 +1,24 @@
 package fix
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
+
+func TestWrapSourceKeptErrorKeepsSentinel(t *testing.T) {
+	err := wrapSourceKeptError(errors.New("remove boom"))
+	if !errors.Is(err, storage.ErrSourceKept) {
+		t.Fatalf("应保留 ErrSourceKept 包装，实际 %v", err)
+	}
+	if !strings.Contains(err.Error(), "删除原歌词文件失败") {
+		t.Fatalf("应保留面向用户的说明，实际 %v", err)
+	}
+}
 
 func TestMoveFileVerifiedRefusesExistingTarget(t *testing.T) {
 	dir := t.TempDir()

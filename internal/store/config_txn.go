@@ -115,6 +115,25 @@ func removeConfigTxn(txnPath string) error {
 	return nil
 }
 
+// configMatchesCommittedTxn 判断事务日志有效且 config.json 已经是日志里的配置字节。
+// 用于区分「配置本身尚未提交」（必须 fail-closed）与「配置已提交、只是快照补写/清理
+// 失败」（仍可安全读取当前配置）。
+func configMatchesCommittedTxn(path string) bool {
+	raw, err := os.ReadFile(path + ".txn") // #nosec G304 -- 固定私有数据目录下的事务文件
+	if err != nil {
+		return false
+	}
+	tx, err := decodeConfigTxn(raw)
+	if err != nil {
+		return false
+	}
+	cur, err := os.ReadFile(path) // #nosec G304 -- 固定私有数据目录下的配置文件
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(sha256Hex(cur), tx.ConfigSHA256)
+}
+
 // replayConfigTxnIfPresent 在首次读盘/启动时处理遗留事务。
 // 校验失败或重放失败均返回错误，由调用方进入只读保护状态，不能用半套配置覆盖。
 func replayConfigTxnIfPresent(cfgLocked bool) error {

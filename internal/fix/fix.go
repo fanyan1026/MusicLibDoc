@@ -133,14 +133,18 @@ func requireMusicPath(paths ...string) error {
 
 // moveFileVerified 把歌词移到目标路径：同盘 no-replace 改名；跨盘退化为
 // 复制、SHA-256 校验后删除源文件。目标已存在时绝不覆盖。
+// wrapSourceKeptError 把「目标已发布但源没删掉」保留哨兵包装后返回给用户。
+func wrapSourceKeptError(err error) error {
+	return fmt.Errorf("%w：歌词已复制到目标位置，但删除原歌词文件失败（%v）；请手动删除原歌词文件后重试", storage.ErrSourceKept, err)
+}
+
 func moveFileVerified(src, dst string) error {
 	err := storage.MoveNoReplace(src, dst)
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, storage.ErrSourceKept):
-		// 目标已经发布并校验，只是源没删掉：不能报成「目标已存在」。
-		return fmt.Errorf("歌词已复制到目标位置，但删除原歌词文件失败（%v）；请手动删除原歌词文件后重试", err)
+		return wrapSourceKeptError(err)
 	case errors.Is(err, fs.ErrExist):
 		// 上次跨设备移动可能已把同一份内容发布到目标、只是没删掉源：重试时
 		// 确认目标与源逐字节一致后删掉源即算完成，不再误报「目标已存在」。

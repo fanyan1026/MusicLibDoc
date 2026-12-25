@@ -10,6 +10,17 @@ import (
 	"testing"
 )
 
+// 去掉尾部点号或截断后，不能留下会被 SMB/Windows 静默裁掉的尾随空格/点号。
+func TestSafeNameTrimsTrailingSpaceAndDots(t *testing.T) {
+	if got := safeName("歌名 ."); got != "歌名" {
+		t.Fatalf("safeName(%q)=%q，期望 歌名", "歌名 .", got)
+	}
+	long := strings.Repeat("a", safeNameMaxBytes) + " .x"
+	if got := safeName(long); strings.HasSuffix(got, " ") || strings.HasSuffix(got, ".") {
+		t.Fatalf("截断后仍带尾随空格/点号：%q", got)
+	}
+}
+
 func TestSafeNameByteBounded(t *testing.T) {
 	long := strings.Repeat("超长的中文歌名", 40) // 7 × 40 = 280 个汉字 = 840 字节
 	got := safeName(long)

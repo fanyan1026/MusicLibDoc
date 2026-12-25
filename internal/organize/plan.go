@@ -239,7 +239,13 @@ func (b *planBuilder) buildPath() {
 	vars := pathVars(b)
 	layers := RenderPath(b.r.Template, vars)
 	if len(layers) == 0 {
-		layers = []string{pathVarSafe(b.artist), pathVarSafe(b.album), pathVarSafe(b.title)}
+		// 兜底层同样走 SafeName：缺标签时的艺人/专辑/标题可能带非法字符、
+		// 保留设备名或超长，直接拼目录会在落位阶段失败。
+		layers = []string{
+			SafeName(pathVarSafe(b.artist)),
+			SafeName(pathVarSafe(b.album)),
+			pathVarSafe(b.title),
+		}
 	}
 	// 最后一层是文件名；前面都是目录。
 	dirs := layers[:len(layers)-1]

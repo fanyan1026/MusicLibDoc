@@ -199,6 +199,9 @@ func safeName(s string) string {
 	}
 	s = strings.TrimSpace(b.String())
 	s = strings.Trim(s, ".")
+	// 去掉首尾点后可能重新露出空格（"歌名 ." → "歌名 "），要再收一次；
+	// 截断点也可能落在空格/点上，同样清理，避免尾随空格被 SMB/Windows 裁掉。
+	s = strings.TrimSpace(s)
 	// 按 UTF-8 字节截断，不能按 rune 数：120 个汉字是 360 字节，再拼上
 	// 「01 - 」前缀和「.flac」后缀就超过文件系统 255 字节上限（ENAMETOOLONG）。
 	if len(s) > safeNameMaxBytes {
@@ -206,8 +209,9 @@ func safeName(s string) string {
 		for cut > 0 && !utf8.RuneStart(s[cut]) {
 			cut--
 		}
-		s = strings.TrimSpace(s[:cut])
+		s = s[:cut]
 	}
+	s = strings.TrimRight(s, ". ")
 	return s
 }
 

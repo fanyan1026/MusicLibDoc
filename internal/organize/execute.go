@@ -18,8 +18,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -39,45 +37,21 @@ const (
 // 进程内按「目标路径」串行化：check-then-act（先 stat 判定目标不存在、
 // 再复制提交）在并发下双双判「不存在」，后到者会覆盖先到者且没有备份。
 // 手动入库和整理任务共用 ExecuteItem，所以锁放在这里。
-// dstLockEntry 带引用计数：目标路径锁在没人等待/持有后从 map 删除，
-// 不会随着长期运行处理过的不同目标路径无限增长。
-type dstLockEntry struct {
-	mu   sync.Mutex
-	refs int
-}
+// 统一复用 store.LockPath：它会解析软链并归一 Windows 大小写，
+// 与标签写入/歌词修复使用同一套锁键，避免经软链的两个目标路径各拿一把锁。
 
 // errOverwriteExchangeUndoFailed 表示并发目标交换后无法原子换回：此时目标位置
 // 已是新文件、被挤出的文件仍在 r.part，必须保留两处路径交人工确认，不能删 part。
 var errOverwriteExchangeUndoFailed = errors.New("覆盖发布交换未能回退")
 
 var (
-	dstLockMu sync.Mutex
-	dstLocks  = map[string]*dstLockEntry{}
 	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产直接用平台原语。
 	overwritePublish func(src, dst, backup string) error = publishOverwrite
 	overwriteRestore                                     = restoreOverwrite
 )
 
 func lockDstPath(dst string) func() {
-	key := strings.ToLower(filepath.Clean(dst))
-	dstLockMu.Lock()
-	ent := dstLocks[key]
-	if ent == nil {
-		ent = &dstLockEntry{}
-		dstLocks[key] = ent
-	}
-	ent.refs++
-	dstLockMu.Unlock()
-	ent.mu.Lock()
-	return func() {
-		ent.mu.Unlock()
-		dstLockMu.Lock()
-		ent.refs--
-		if ent.refs == 0 && dstLocks[key] == ent {
-			delete(dstLocks, key)
-		}
-		dstLockMu.Unlock()
-	}
+	return store.LockPath(dst)
 }
 
 // ExecOptions 控制落位行为。

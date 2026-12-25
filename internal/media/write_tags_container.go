@@ -167,7 +167,9 @@ func (b flacBlocks) replaceCover(cover []byte) flacBlocks {
 		kept = append(kept, blk)
 	}
 	if len(kept) == 0 {
-		kept = b
+		// 原本只有可替换封面块时，kept 为空；不能把旧块找回来再插新图，
+		// 否则会保留旧 front cover 并多出一张新 front cover（两份正面封面）。
+		return flacBlocks{{6, BuildPicture(cover)}}
 	}
 	pic := flacBlock{6, BuildPicture(cover)}
 	return append(kept[:1], append(flacBlocks{pic}, kept[1:]...)...)
