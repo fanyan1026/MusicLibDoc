@@ -12,11 +12,10 @@ import (
 func DecodePayload(enc byte, payload []byte) string {
 	switch enc {
 	case 0:
-		out, ok := core.DecodeWith(payload, "gb18030")
-		if !ok {
-			return string(payload)
-		}
-		return strings.Trim(out, "\x00")
+		// ID3v2 规范写的是 ISO-8859-1，但大量中文老标签实际用 GB18030 /
+		// UTF-8；固定按 GB18030 解会把西欧重音字符解成乱码。与 ID3v1 共用
+		// 同一套启发式：合法 UTF-8 优先，再按高字节密度选 GB18030，最后 Latin-1。
+		return strings.Trim(decodeID3v1Text(payload), "\x00")
 	case 1:
 		little := true
 		if len(payload) >= 2 {

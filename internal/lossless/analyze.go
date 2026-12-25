@@ -158,6 +158,13 @@ type SegmentVerdict struct {
 //     整轨被砍。沈虫虫《可能的夏天》是 2/3 段有 21.2k 墙 → 仍判 fake；
 //     王力宏《感情是舞台》只有 1 段过 22dB → 降 suspect，不再靠压线定罪。
 func DecideSegments(segs []SegmentVerdict) Verdict {
+	return decideSegments(segs, len(segs))
+}
+
+// decideSegments 是带「预期抽段数」的合成入口：Probe 抽了 expected 段，
+// 其中可能有少数段解码失败（segs 比 expected 少）。fake 的 quorum 只能因
+// 短文件（expected < fakeQuorum）而缩小，绝不能因为部分段解码失败缩水。
+func decideSegments(segs []SegmentVerdict, expected int) Verdict {
 	if len(segs) == 0 {
 		return Verdict{Level: LevelUnknown, CutoffHz: -1}
 	}
@@ -197,9 +204,11 @@ func DecideSegments(segs []SegmentVerdict) Verdict {
 		}
 		// 段数不够时不能要求凑够 fakeQuorum：短文件只抽得出一两段，
 		// 「两段一致」在物理上不可得，硬要求会把它们全降成 suspect。
+		// 注意用「预期抽段数」而不是成功段数：预期 3 段只解出 1 段是解码
+		// 不完整，不能被误当成短文件而降低 quorum。
 		quorum := fakeQuorum
-		if len(loud) < quorum {
-			quorum = len(loud)
+		if expected > 0 && expected < quorum {
+			quorum = expected
 		}
 		if n < quorum {
 			v.Level = LevelSuspect

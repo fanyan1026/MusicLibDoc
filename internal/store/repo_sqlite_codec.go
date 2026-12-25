@@ -95,15 +95,20 @@ func scanTrackRow(rows *sql.Rows) (string, map[string]any, error) {
 		return "", nil, err
 	}
 	rec := map[string]any{}
-	if raw, ok := vals[len(vals)-1].(string); ok && raw != "" && raw != "{}" {
-		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
-			return "", nil, err
-		}
-	}
 	tkey := ""
 	for i, col := range trackColumns {
 		if col.name == "tkey" {
 			tkey, _ = vals[i].(string)
+			break
+		}
+	}
+	if raw, ok := vals[len(vals)-1].(string); ok && raw != "" && raw != "{}" {
+		if err := json.Unmarshal([]byte(raw), &rec); err != nil {
+			return tkey, nil, err
+		}
+	}
+	for i, col := range trackColumns {
+		if col.name == "tkey" {
 			continue
 		}
 		if vals[i] == nil || col.name == "extra_json" || col.name == "lossless_level" || col.name == "search_norm" {

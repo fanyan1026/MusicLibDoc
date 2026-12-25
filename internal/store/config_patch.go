@@ -229,6 +229,11 @@ func patchOrganizeCategories(raw, o Obj) {
 		}
 		cats = append(cats, c)
 	}
+	// 非空输入若一条都没通过校验，保留旧配置而不是写空表：否则一次
+	// 带非法目录/斜杠的保存会把用户所有分类规则清掉。空列表仍允许清空。
+	if len(list) > 0 && len(cats) == 0 {
+		return
+	}
 	o["categories"] = cats
 }
 
@@ -273,7 +278,11 @@ func patchRegionTables(src, reg Obj) {
 			}
 			m[code] = dir
 		}
-		reg["map"] = ReplaceObj(m)
+		// 输入非空但全被过滤时保留旧表，避免畸形补丁清空全部映射；
+		// 真正的空表（用户删光所有行，常配合 map_explicit）仍整表替换为空。
+		if len(raw) == 0 || len(m) > 0 {
+			reg["map"] = ReplaceObj(m)
+		}
 	}
 	// 表是否被用户明确保存过：首屏要展示内置码，用户清空某一行后则必须保持为空。
 	if b, has := src["map_explicit"].(bool); has {
@@ -295,8 +304,11 @@ func patchRegionTables(src, reg Obj) {
 			}
 			dirs[cat] = dir
 		}
-		// 和 map 一样整表替换：删掉类别行后，目录映射也要跟着消失。
-		reg["dirs"] = ReplaceObj(dirs)
+		// 和 map 一样整表替换：删掉类别行后，目录映射也要跟着消失；
+		// 但非空输入全非法时保留旧表，不清空。
+		if len(raw) == 0 || len(dirs) > 0 {
+			reg["dirs"] = ReplaceObj(dirs)
+		}
 	}
 	patchRegionManual(src, reg)
 }

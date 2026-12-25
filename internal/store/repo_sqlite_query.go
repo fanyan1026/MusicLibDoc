@@ -87,12 +87,14 @@ func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
 		if !sr.ready.Load() {
 			// 首次分页可能要建表/迁移：DDL 不能在 dbMu 读锁下跑，否则这段
 			// 建表时间会把所有写请求一起挡住。与 DbRead 的懒加载同一套写法：
-			// 先放掉读锁、拿写锁把 schema 建好，再回到读锁里查询。
+			// 先放掉读锁、拿写锁把 schema 建好（必要时先迁移旧 JSON），再回到读锁里查询。
 			dbMu.RUnlock()
 			dbMu.Lock()
-			_ = sr.open() // 失败由下面的 queryTrackPage 原样上报
-			_ = sr.Close()
+			prepErr := sr.prepareQueryReady()
 			dbMu.Unlock()
+			if prepErr != nil {
+				return TrackPageResult{}, prepErr
+			}
 			dbMu.RLock()
 		}
 		res, err := sr.queryTrackPage(q)

@@ -114,6 +114,52 @@ func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
 	return tables == 6
 }
 
+// emptyWithPendingJSONLocked 判断当前已打开的 SQLite 是否为空库且旧 tracks.json
+// 尚未迁移（调用方已持有 opMu/r.db）。只在三条数据表都为空时返回 true，
+// 已迁移过但改名失败的情况 rows>0 不受影响。
+func (r *sqliteRepo) emptyWithPendingJSONLocked() bool {
+	if _, err := os.Stat(r.jsonPath); err != nil {
+		return false
+	}
+	var docs int
+	if err := r.db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM tracks) +
+		(SELECT COUNT(*) FROM albums) +
+		(SELECT COUNT(*) FROM album_meta)`).Scan(&docs); err != nil {
+		return false
+	}
+	return docs == 0
+}
+
+// prepareQueryReady 为分页查询做首次就绪：SQLite 不存在时先从 JSON 迁移，
+// 不再只建一个空 schema；已经存在但为空且 JSON 仍在时同样补迁移。
+// 调用方不能持有 opMu；返回前连接一律关闭，后续 queryTrackPage 自行打开。
+func (r *sqliteRepo) prepareQueryReady() error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	if r.ready.Load() {
+		if _, err := os.Stat(r.path); err == nil {
+			return nil
+		}
+	}
+	if _, err := os.Stat(r.path); os.IsNotExist(err) {
+		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
+			_, merr := r.migrateFromJSON()
+			return merr
+		}
+	}
+	if err := r.openLocked(); err != nil {
+		return err
+	}
+	if r.emptyWithPendingJSONLocked() {
+		_ = r.closeLocked()
+		r.ready.Store(false)
+		_, merr := r.migrateFromJSON()
+		return merr
+	}
+	return r.closeLocked()
+}
+
 func (r *sqliteRepo) Close() error {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
@@ -159,6 +205,13 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 			// 造出第二份曲库并往那边写，必须按读取失败返回，让上层重试/报错。
 			return nil, fmt.Errorf("%w: 无法确认库文件状态：%v", ErrRepoReadFail, serr)
 		}
+	}
+	// 库文件存在但一条记录都没有、旧 tracks.json 仍在：说明先前只建了空库
+	// 却没执行迁移，此时读空库会让旧曲库在界面上「消失」。先补一次迁移。
+	if r.emptyWithPendingJSONLocked() {
+		_ = r.closeLocked()
+		r.ready.Store(false)
+		return r.migrateFromJSON()
 	}
 	// 用完即关：曲库操作频率很低（启动读一次、保存时写一次），
 	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。

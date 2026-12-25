@@ -173,7 +173,7 @@ func trackTagUpdates(sh *Sheet, t Track) map[string]string {
 	if v := strings.TrimSpace(sh.Album); v != "" {
 		u["album"] = v
 	}
-	if v := strings.TrimSpace(sh.Date); v != "" {
+	if v := cueYear(sh.Date); v != "" {
 		u["year"] = v
 	}
 	if v := strings.TrimSpace(sh.Genre); v != "" {
@@ -184,6 +184,26 @@ func trackTagUpdates(sh *Sheet, t Track) map[string]string {
 		u["tracktotal"] = strconv.Itoa(n)
 	}
 	return u
+}
+
+// cueYear 从 CUE 的 REM DATE 里取四位年份：日期常写 2004-05-06 或 2004/05/06，
+// 而写标签只接受整数年份，原样传过去会让整首歌补标签/改名失败。
+// 找不到完整四位数字时返回空串，调用方直接不写 year 字段。
+func cueYear(v string) string {
+	digits := make([]byte, 0, 4)
+	for _, r := range strings.TrimSpace(v) {
+		if r >= '0' && r <= '9' {
+			digits = append(digits, byte(r))
+			if len(digits) == 4 {
+				return string(digits)
+			}
+			continue
+		}
+		if len(digits) > 0 {
+			return ""
+		}
+	}
+	return ""
 }
 
 // filterTagUpdates 按目标格式的能力表裁剪标签更新表：格式不支持写入的字段

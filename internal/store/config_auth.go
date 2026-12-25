@@ -72,7 +72,17 @@ func verifyPassword(stored, pw string) bool {
 		return false
 	}
 	parts := strings.Split(stored, "$")
-	if len(parts) == 4 && parts[0] == "pbkdf2-hmac-sha256" {
+	shaPrefix := parts[0]
+	// 任何已知哈希前缀（包括被截断、格式残缺的）都必须 fail-closed，
+	// 绝不能落到下面的明文比较分支。
+	if shaPrefix != "pbkdf2-hmac-sha256" && shaPrefix != "iter-sha256" && shaPrefix != "pbkdf2-sha256" {
+		// 老格式：明文
+		return subtle.ConstantTimeCompare([]byte(stored), []byte(pw)) == 1
+	}
+	if len(parts) != 4 {
+		return false
+	}
+	if shaPrefix == "pbkdf2-hmac-sha256" {
 		iters, err := strconv.Atoi(parts[1])
 		if err != nil || iters <= 0 || iters > 2000000 {
 			return false
@@ -92,10 +102,6 @@ func verifyPassword(stored, pw string) bool {
 		return subtle.ConstantTimeCompare(got, want) == 1
 	}
 	// 兼容旧前缀 iter-sha256 / pbkdf2-sha256（算法相同，只是名字误导）。
-	if len(parts) != 4 || (parts[0] != "iter-sha256" && parts[0] != "pbkdf2-sha256") {
-		// 老格式：明文
-		return subtle.ConstantTimeCompare([]byte(stored), []byte(pw)) == 1
-	}
 	iters, err := strconv.Atoi(parts[1])
 	if err != nil || iters <= 0 || iters > 1000000 {
 		return false

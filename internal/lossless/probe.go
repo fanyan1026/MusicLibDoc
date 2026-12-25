@@ -179,7 +179,7 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	if err != nil {
 		return v, err
 	}
-	v = DecideSegments(segs)
+	v = decideSegments(segs, len(starts))
 	v.NyquistHz = float64(effRate) / 2
 	v.ContainerChannels = p.Channels
 	v.ContainerBits = p.Bits
@@ -216,6 +216,17 @@ func analyzeSegments(ffmpegPath, file string, starts []float64, nativeRate, outR
 	}
 	if len(segs) == 0 {
 		return nil, fmt.Errorf("所有采样段都没解出来：%v", lastErr)
+	}
+	// 正常文件应当有 fakeQuorum 段可作证；抽了多段却只解出一段时，
+	// 不能把成功段数当成预期抽段数去缩 quorum，否则这一段就会被当成
+	// 「短文件只有一段」而仓促定论，直接返回错误交由上层记本次检测失败。
+	minOK := len(starts)
+	if minOK > fakeQuorum {
+		minOK = fakeQuorum
+	}
+	if len(segs) < minOK {
+		return nil, fmt.Errorf("采样段解码不完整：成功 %d/%d 段（至少需要 %d 段）：%v",
+			len(segs), len(starts), minOK, lastErr)
 	}
 	return segs, nil
 }

@@ -419,7 +419,10 @@ func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 	for rows.Next() {
 		tkey, rec, sErr := scanTrackRow(rows)
 		if sErr != nil {
-			return nil, fmt.Errorf("%w: 曲目记录解析失败(%s): %v", ErrRepoCorrupt, tkey, sErr)
+			// 单行扩展 JSON 损坏只跳过这一行并留日志，不能把整库判成损坏：
+			// 否则一条记录就会让整个曲库进入写保护/被改名留档。
+			Logf("WARN", fmt.Sprintf("跳过损坏的曲目记录(%s): %v", tkey, sErr))
+			continue
 		}
 		tbl[tkey] = model.TrackFromObj(rec)
 	}
@@ -443,7 +446,8 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 		}
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
-			return nil, fmt.Errorf("%w: %s 记录解析失败(%s): %v", ErrRepoCorrupt, table, k, err)
+			Logf("WARN", fmt.Sprintf("跳过损坏的 %s 记录(%s): %v", table, k, err))
+			continue
 		}
 		tbl[k] = model.AlbumFromObj(rec)
 	}
