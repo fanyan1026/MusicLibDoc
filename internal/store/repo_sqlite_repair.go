@@ -126,15 +126,15 @@ func backupSQLiteFile(path string) (string, error) {
 func deleteInvalidSQLiteRows(ctx context.Context, conn *sql.Conn) (int, error) {
 	total := 0
 	for _, spec := range []struct {
-		table, keyCol, query string
-		bad                  func(sql.NullString) bool
+		table, query string
+		bad          func(sql.NullString) bool
 	}{
-		{"tracks", "tkey", `SELECT CAST(tkey AS TEXT), CAST(extra_json AS TEXT) FROM tracks`, badTrackExtraJSON},
-		{"albums", "k", `SELECT CAST(k AS TEXT), CAST(json AS TEXT) FROM albums`, badJSONObject},
-		{"album_meta", "k", `SELECT CAST(k AS TEXT), CAST(json AS TEXT) FROM album_meta`, badJSONObject},
-		{"meta", "k", `SELECT CAST(k AS TEXT), CAST(v AS TEXT) FROM meta`, badJSONValue},
+		{"tracks", `SELECT rowid, CAST(tkey AS TEXT), CAST(extra_json AS TEXT) FROM tracks`, badTrackExtraJSON},
+		{"albums", `SELECT rowid, CAST(k AS TEXT), CAST(json AS TEXT) FROM albums`, badJSONObject},
+		{"album_meta", `SELECT rowid, CAST(k AS TEXT), CAST(json AS TEXT) FROM album_meta`, badJSONObject},
+		{"meta", `SELECT rowid, CAST(k AS TEXT), CAST(v AS TEXT) FROM meta`, badJSONValue},
 	} {
-		n, err := purgeBadRows(ctx, conn, spec.table, spec.keyCol, spec.query, spec.bad)
+		n, err := purgeBadRows(ctx, conn, spec.table, spec.query, spec.bad)
 		if err != nil {
 			return total, fmt.Errorf("%s: %w", spec.table, err)
 		}
@@ -143,24 +143,22 @@ func deleteInvalidSQLiteRows(ctx context.Context, conn *sql.Conn) (int, error) {
 	return total, nil
 }
 
-func purgeBadRows(ctx context.Context, conn *sql.Conn, table, keyCol, query string, bad func(sql.NullString) bool) (int, error) {
+func purgeBadRows(ctx context.Context, conn *sql.Conn, table, query string, bad func(sql.NullString) bool) (int, error) {
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return 0, err
 	}
-	var keys []string
+	var rowIDs []int64
 	for rows.Next() {
+		var rowID int64
 		var key sql.NullString
 		var raw sql.NullString
-		if err := rows.Scan(&key, &raw); err != nil {
+		if err := rows.Scan(&rowID, &key, &raw); err != nil {
 			_ = rows.Close()
 			return 0, err
 		}
 		if !key.Valid || bad(raw) {
-			if key.Valid {
-				keys = append(keys, key.String)
-			}
-			// tkey/k 为 NULL 的坏行无法按主键定位删除，留待后续版本处理。
+			rowIDs = append(rowIDs, rowID)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -171,9 +169,9 @@ func purgeBadRows(ctx context.Context, conn *sql.Conn, table, keyCol, query stri
 		return 0, err
 	}
 	deleted := 0
-	for _, key := range keys {
-		// 表名与主键列名只来自本函数固定表清单，值走占位符。
-		if _, err := conn.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+keyCol+"=?", key); err != nil { // #nosec G202 -- 表名与主键列只来自本函数固定表清单，值全部走占位符
+	for _, rowID := range rowIDs {
+		// 表名只来自本函数固定表清单（普通 rowid 表，可清理 NULL 主键坏行），值走占位符。
+		if _, err := conn.ExecContext(ctx, "DELETE FROM "+table+" WHERE rowid=?", rowID); err != nil { // #nosec G202 -- 表名只来自本函数固定表清单，值全部走占位符
 			return deleted, err
 		}
 		deleted++

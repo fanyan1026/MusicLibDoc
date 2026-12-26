@@ -366,6 +366,7 @@ func writeCoverFileAtomicNoLock(path string, data []byte) error {
 		return err
 	}
 	removed = true
+	forgetCoverValidation(path)
 	return nil
 }
 
@@ -417,24 +418,6 @@ func regenerateCoverHashThumb(hash, orig, thumb string) {
 			_ = finishCoverThumb(orig, thumb, CoverStoreThumbWidth)
 		}
 	}()
-}
-
-// readCoverForServe 在调用方持有的 coverStoreMu 读锁内把缓存封面读进内存，
-// 返回内容与修改时间。缩略图很小（≤500px）；内容寻址原图超过 1MiB 时通常只
-// 存预览，且写入前最多 CoverEmbedMax。专辑目录原图由 ServeCover 流式发送，
-// 不经过这里。读完即释放锁，让慢客户端不阻塞 GC；不持有 fd 也避免了 Windows
-// 删除语义带来的“被占用”假失败。
-func readCoverForServe(path string) ([]byte, time.Time, bool) {
-	waitCoverFileDelete(path)
-	st, err := os.Stat(path)
-	if err != nil || st.Size() == 0 {
-		return nil, time.Time{}, false
-	}
-	data, err := os.ReadFile(path) // #nosec G304 -- path 是封面缓存/专辑目录下的路径，已由上层校验在库内
-	if err != nil || len(data) == 0 {
-		return nil, time.Time{}, false
-	}
-	return data, st.ModTime(), true
 }
 
 // CoverRoot 是封面缓存根目录（data/covers）。

@@ -107,8 +107,13 @@ func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResul
 		}
 		if errors.Is(err, organize.ErrRevertPartial) {
 			msg := err.Error() + "；可重试撤销，或核对后忽略这条记录"
+			params := model.NoteParams{"detail": err.Error()}
+			if errors.Is(err, organize.ErrRevertConflict) {
+				msg = err.Error() + "；请核对两份文件后手动处理或忽略这条记录"
+				params["conflict"] = true
+			}
 			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: msg,
-				Params: model.NoteParams{"detail": err.Error()}}
+				Params: params}
 		}
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}

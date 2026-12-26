@@ -812,7 +812,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/intake_undo_failed": "Undo failed: {detail_text}",
     "@api/manual_write_busy": "A scan, organize, or another write task is running. Please try again after it finishes.",
     "@api/revert_needs_confirm": "Automatic undo stopped for safety: the file in the library no longer matches this intake record or the record is missing file details.",
-    "@api/intake_revert_partial": "Undo was only partially completed, so the intake record was kept: {detail_text}. Retry undo, or verify and ignore this record.",
+    "@api/intake_revert_partial": "Undo was only partially completed, so the intake record was kept: {detail_text}. Retry undo only if the cause is transient; otherwise verify the files, handle any conflict manually, or ignore this record.",
     "@api/intake_path_locked": "This is an uncertain crash-recovery record; it cannot be undone or moved. Verify it, then confirm or ignore it.",
     "@api/intake_move_ledger_failed": "The file was moved, but the intake ledger could not be saved: {detail_text}. Refresh the list to verify",
     "@api/intake_ledger_update_failed": "Failed to update the ledger: {detail_text}",
@@ -3405,8 +3405,10 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "确认强制恢复曲库": "Force-recover library",
     "大小未知": "Size unknown",
     "确认撤销": "Confirm undo",
-    "标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描":
-      "Tags were written, but the write slot timed out and the library index was not updated. Run precheck again or rescan.",
+    "已写入 {changed} 首，但写入占用超时，曲库索引未同步，请重新预检或扫描{detail}":
+      "Wrote {changed} tracks, but the write slot timed out and the library index was not synced. Run precheck again or rescan.{detail}",
+    "写入占用超时，曲库索引未同步，请重新预检或扫描{detail}":
+      "The write slot timed out and the library index was not synced. Run precheck again or rescan.{detail}",
     "@api/manual_write_lease_expired": "The manual write slot timed out and was reclaimed, so the operation was stopped. Check the file state and try again.",
   },
 };

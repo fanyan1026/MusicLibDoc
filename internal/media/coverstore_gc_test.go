@@ -278,16 +278,12 @@ func TestServeCoverConcurrentWithGC(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := filepath.Join(srcDir, "cover.jpg")
-	if err := os.WriteFile(src, []byte("src-bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeValidTestCover(t, src, 320, 240)
 	thumb := CoverThumbPath(src)
 	if err := os.MkdirAll(filepath.Dir(thumb), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(thumb, []byte("thumb-bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeValidTestCover(t, thumb, 120, 80)
 	old := time.Now().Add(-24 * time.Hour)
 	if err := os.Chtimes(thumb, old, old); err != nil {
 		t.Fatal(err)
@@ -319,16 +315,12 @@ func TestAutoGCKeepsRecentlyServedThumb(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := filepath.Join(srcDir, "cover.jpg")
-	if err := os.WriteFile(src, []byte("src-bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeValidTestCover(t, src, 120, 100)
 	thumb := CoverThumbPath(src)
 	if err := os.MkdirAll(filepath.Dir(thumb), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(thumb, []byte("thumb-bytes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeValidTestCover(t, thumb, 120, 100)
 	old := time.Now().Add(-31 * 24 * time.Hour)
 	if err := os.Chtimes(thumb, old, old); err != nil {
 		t.Fatal(err)

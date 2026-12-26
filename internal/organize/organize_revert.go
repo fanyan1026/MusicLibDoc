@@ -33,6 +33,10 @@ var ErrRevertLegacyNoFingerprint = errors.New("旧账本缺少文件指纹，可
 // 未能删除），不能当作完全成功把账本结案。
 var ErrRevertPartial = errors.New("撤销未完全完成")
 
+// ErrRevertConflict 表示原位置已有同名但内容/状态不一致的文件，保留两份交人工
+// 核对；它同时命中 ErrRevertPartial，但不应提示用户“可重试撤销”。
+var ErrRevertConflict = fmt.Errorf("%w：核对发现内容冲突", ErrRevertPartial)
+
 func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64) error {
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, false)
 }
@@ -129,10 +133,10 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive fun
 	}
 	dstNow, err := os.Stat(dst)
 	if err != nil {
-		return true, fmt.Errorf("%w：库里的文件状态无法确认：%v", ErrRevertPartial, err)
+		return true, fmt.Errorf("无法确认库里的文件状态：%w", err)
 	}
 	if !sameSourceSnapshot(dstBefore, dstNow) {
-		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
+		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertConflict)
 	}
 	// 用 Lstat 检查原位置，避免账本被污染成「src 是指向 dst 的软链」时把
 	// 同一个文件当成已恢复，随后删掉 dst 只留下悬空软链。
@@ -141,21 +145,24 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive fun
 		return false, nil
 	}
 	if err != nil {
-		return true, fmt.Errorf("%w：无法确认原位置文件状态：%v", ErrRevertPartial, err)
+		return true, fmt.Errorf("无法确认原位置文件状态：%w", err)
 	}
 	if !srcInfo.Mode().IsRegular() {
-		return true, fmt.Errorf("%w：原位置已有同名非文件，请核对后忽略或手动处理", ErrRevertPartial)
+		return true, fmt.Errorf("%w：原位置已有同名非文件，请核对后忽略或手动处理", ErrRevertConflict)
 	}
 	sameContent, err := sameRevertContentChecked(src, dst, alive)
 	if err != nil {
 		return true, err
 	}
 	if !sameContent {
-		return true, fmt.Errorf("%w：原位置已有内容不同的同名文件，已保留两份，请核对后忽略或手动处理", ErrRevertPartial)
+		return true, fmt.Errorf("%w：原位置已有内容不同的同名文件，已保留两份，请核对后忽略或手动处理", ErrRevertConflict)
 	}
 	same, err := sourceStillOriginal(dst, dstBefore)
-	if err != nil || !same {
-		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
+	if err != nil {
+		return true, fmt.Errorf("核对期间无法确认库内文件状态：%w", err)
+	}
+	if !same {
+		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertConflict)
 	}
 	if !leaseAlive(alive) {
 		return true, ErrLeaseExpired
@@ -169,24 +176,28 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive fun
 }
 
 // sameRevertContentChecked 按块比较两个文件，并在每块前检查租约；
-// 避免撤消退化为把整首音频读进内存。
+// 避免撤消退化为把整首音频读进内存。大小不同或内容不同返回 (false,nil)，
+// 权限/IO 错误必须返回 error，不能被当成“内容冲突”。
 func sameRevertContentChecked(a, b string, alive func() bool) (bool, error) {
 	fa, err := os.Open(a) // #nosec G304 -- a/b 均通过 SafeInside 白名单校验
 	if err != nil {
-		return false, nil
+		return false, fmt.Errorf("打开待核对文件失败：%w", err)
 	}
 	defer fa.Close()
 	fb, err := os.Open(b) // #nosec G304 -- 同上
 	if err != nil {
-		return false, nil
+		return false, fmt.Errorf("打开库内文件失败：%w", err)
 	}
 	defer fb.Close()
 	sa, err := fa.Stat()
 	if err != nil {
-		return false, nil
+		return false, fmt.Errorf("读取待核对文件信息失败：%w", err)
 	}
 	sb, err := fb.Stat()
-	if err != nil || sa.Size() != sb.Size() {
+	if err != nil {
+		return false, fmt.Errorf("读取库内文件信息失败：%w", err)
+	}
+	if sa.Size() != sb.Size() {
 		return false, nil
 	}
 	bufA := make([]byte, 64<<10)
@@ -197,14 +208,33 @@ func sameRevertContentChecked(a, b string, alive func() bool) (bool, error) {
 		}
 		na, ea := io.ReadFull(fa, bufA)
 		nb, eb := io.ReadFull(fb, bufB)
+		doneA, err := revertReadDone(ea)
+		if err != nil {
+			return false, fmt.Errorf("读取待核对文件失败：%w", err)
+		}
+		doneB, err := revertReadDone(eb)
+		if err != nil {
+			return false, fmt.Errorf("读取库内文件失败：%w", err)
+		}
 		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
 			return false, nil
 		}
-		if ea != nil || eb != nil {
-			doneA := errors.Is(ea, io.EOF) || errors.Is(ea, io.ErrUnexpectedEOF)
-			doneB := errors.Is(eb, io.EOF) || errors.Is(eb, io.ErrUnexpectedEOF)
+		if doneA || doneB {
 			return doneA && doneB, nil
 		}
+	}
+}
+
+// revertReadDone 把 io.ReadFull 的返回值归一为「是否到了文件尾」；非 EOF
+// 读取错误原样返回，交给调用方按 I/O 错误处理。
+func revertReadDone(err error) (bool, error) {
+	switch {
+	case err == nil:
+		return false, nil
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return true, nil
+	default:
+		return false, err
 	}
 }
 

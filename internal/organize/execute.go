@@ -152,7 +152,13 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if !r.checkSourceStable() || !r.checkLease() || !r.commit() {
 		return r.out
 	}
+	if !r.leaseAliveAfterCommit("音频已落位，但手动写入占用超时已回收，随行文件未复制且源文件未删除") {
+		return r.out
+	}
 	r.placeSidecars()
+	if !r.leaseAliveAfterCommit("音频已落位，但手动写入占用超时已回收，源文件未删除") {
+		return r.out
+	}
 	r.deleteSource()
 	return r.out
 }
@@ -503,20 +509,13 @@ func (r *execRun) backupOld() bool {
 	return true
 }
 
-// placeSidecars 随行文件跟主文件一起走。失败不改变落位结论：音频已经在库里
-// 了，歌词或封面少一份只是瑕疵，写进 note 让人知道，不谎报失败。
-func (r *execRun) placeSidecars() {
-	placed, lyricSettled, notes := placeSidecars(r.it)
-	r.out.Sidecars = placed
-	for _, n := range notes {
-		r.out.AddNote(n.Code, n.Text, n.Params)
-	}
-	r.lyricSettled = lyricSettled
-}
-
 // deleteSource 落在 DeleteSource 模式的收尾：删音频源与它的歌词源。
 func (r *execRun) deleteSource() {
 	if !r.opt.DeleteSource {
+		return
+	}
+	if !leaseAlive(r.opt.Alive) {
+		r.noteLeaseAfterCommit("音频已落位，但手动写入占用超时已回收，源文件未删除")
 		return
 	}
 	audioRemoved := false
@@ -544,6 +543,10 @@ func (r *execRun) deleteSource() {
 		}
 	}
 	if r.it.Lyric != "" && r.lyricSettled {
+		if !leaseAlive(r.opt.Alive) {
+			r.noteLeaseAfterCommit("音频已落位，但手动写入占用超时已回收，源歌词未删除")
+			return
+		}
 		r.deleteSourceLyric(audioRemoved)
 	}
 }

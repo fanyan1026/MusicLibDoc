@@ -204,6 +204,14 @@ func EnsureInitialAuth() (string, bool) {
 		return "", false
 	}
 	if _, has := AuthOf(cfg); has {
+		// 旧版管理员配置可能没有 music_dirs_user_set：缺标记时补写 false，
+		// 让启动后的 AdoptAuthorizedPaths 能按设计回填授权目录；已有标记不覆盖。
+		if _, ok := cfg["music_dirs_user_set"]; !ok {
+			cfg["music_dirs_user_set"] = false
+			if err := SaveConfig(cfg); err != nil {
+				Logf("WARN", "Failed to persist the default music directory marker: "+err.Error())
+			}
+		}
 		if MustChangePassword(cfg) {
 			if pw := InitialPassword(); pw != "" {
 				return pw, false

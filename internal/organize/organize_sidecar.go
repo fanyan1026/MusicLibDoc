@@ -16,47 +16,113 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
-// placeSidecars 把歌词与封面复制到目标目录。已存在的不覆盖。
-// lyricSettled 表示歌词目标确实有文件（刚复制过去或库里本来就有同名歌词），
-// 只有这时删源歌词才是安全的。
-func placeSidecars(it Item) (placed []string, lyricSettled bool, notes []NotePart) {
+// placeSidecars 随行文件跟主文件一起走。失败不改变落位结论：音频已经在库里
+// 了，歌词或封面少一份只是瑕疵，写进 note 让人知道，不谎报失败。
+func (r *execRun) placeSidecars() {
+	placed, lyricSettled, notes := placeSidecarsAlive(r.it, r.opt.Alive)
+	r.out.Sidecars = placed
+	for _, n := range notes {
+		r.out.AddNote(n.Code, n.Text, n.Params)
+	}
+	r.lyricSettled = lyricSettled
+}
+
+// leaseAliveAfterCommit 在提交成功后复核租约：此时文件已落位，不能再改判
+// failed/unknown，只跳过随行文件与删源等后续破坏性步骤，并在结果中留说明。
+func (r *execRun) leaseAliveAfterCommit(msg string) bool {
+	if leaseAlive(r.opt.Alive) {
+		return true
+	}
+	r.noteLeaseAfterCommit(msg)
+	return false
+}
+
+func (r *execRun) noteLeaseAfterCommit(msg string) {
+	for _, n := range r.out.Notes {
+		if n.Code == "manual_write_lease_expired" {
+			return
+		}
+	}
+	r.out.AddNote("manual_write_lease_expired", msg, nil)
+}
+
+// placeSidecarsAlive 把歌词与封面复制到目标目录。已存在的不覆盖。
+// 在随行文件搬运前后检查租约；租约失效时停止后续复制，
+// 不把尚未完成写入的文件标记为已就绪。
+func placeSidecarsAlive(it Item, alive func() bool) (placed []string, lyricSettled bool, notes []NotePart) {
 	lyricDst, coverDst := SidecarTargets(it.Dst, it.Lyric, it.Cover)
 	if lyricDst != "" {
-		if _, err := os.Stat(lyricDst); err == nil {
-			// 「库里已有同名歌词」不能直接当成功：那份可能是旧的、甚至空占位。
-			// 只有内容确实等价时，删源歌词才算安全；不同就保留源文件并写进备注。
-			if sameFileContent(it.Lyric, lyricDst) {
-				notes = append(notes, NotePart{
-					Text: "库里已有同名歌词且内容一致，未覆盖",
-					Code: "organize_lyric_same",
-				})
-				lyricSettled = true
-			} else {
-				notes = append(notes, NotePart{
-					Text: "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）",
-					Code: "organize_lyric_differs",
-				})
-			}
-		} else if err := copySidecar(it.Lyric, lyricDst); err != nil {
-			notes = append(notes, sidecarCopyNote("lyric", "歌词没复制过去", err, it.Lyric, lyricDst))
-		} else {
-			placed = append(placed, lyricDst)
-			lyricSettled = true
+		if !leaseAlive(alive) {
+			return placed, lyricSettled, appendSidecarLeaseNote(notes)
+		}
+		p, settled, n := placeLyricAlive(it.Lyric, lyricDst, alive)
+		placed = append(placed, p...)
+		lyricSettled = settled
+		notes = append(notes, n...)
+		if hasLeaseExpiredNote(n) || !leaseAlive(alive) {
+			return placed, lyricSettled, appendSidecarLeaseNote(notes)
 		}
 	}
 	if coverDst != "" {
-		if _, err := os.Stat(coverDst); err == nil {
-			notes = append(notes, NotePart{
-				Text: "专辑目录已有封面，未覆盖",
-				Code: "organize_cover_exists",
-			})
-		} else if err := copySidecar(it.Cover, coverDst); err != nil {
-			notes = append(notes, sidecarCopyNote("cover", "封面没复制过去", err, it.Cover, coverDst))
-		} else {
-			placed = append(placed, coverDst)
+		if !leaseAlive(alive) {
+			return placed, lyricSettled, appendSidecarLeaseNote(notes)
 		}
+		p, n := placeCoverAlive(it.Cover, coverDst, alive)
+		placed = append(placed, p...)
+		notes = append(notes, n...)
 	}
 	return placed, lyricSettled, notes
+}
+
+func placeLyricAlive(src, dst string, alive func() bool) (placed []string, lyricSettled bool, notes []NotePart) {
+	if _, err := os.Stat(dst); err == nil {
+		// 「库里已有同名歌词」不能直接当成功：那份可能是旧的、甚至空占位。
+		// 只有内容确实等价时，删源歌词才算安全；不同就保留源文件并写进备注。
+		if sameFileContent(src, dst) {
+			return nil, true, []NotePart{{Text: "库里已有同名歌词且内容一致，未覆盖", Code: "organize_lyric_same"}}
+		}
+		return nil, false, []NotePart{{Text: "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）", Code: "organize_lyric_differs"}}
+	}
+	if err := copySidecarAlive(src, dst, alive); err != nil {
+		if errors.Is(err, ErrLeaseExpired) {
+			return nil, false, []NotePart{sidecarLeaseNote()}
+		}
+		return nil, false, []NotePart{sidecarCopyNote("lyric", "歌词没复制过去", err, src, dst)}
+	}
+	return []string{dst}, true, nil
+}
+
+func placeCoverAlive(src, dst string, alive func() bool) (placed []string, notes []NotePart) {
+	if _, err := os.Stat(dst); err == nil {
+		return nil, []NotePart{{Text: "专辑目录已有封面，未覆盖", Code: "organize_cover_exists"}}
+	}
+	if err := copySidecarAlive(src, dst, alive); err != nil {
+		if errors.Is(err, ErrLeaseExpired) {
+			return nil, []NotePart{sidecarLeaseNote()}
+		}
+		return nil, []NotePart{sidecarCopyNote("cover", "封面没复制过去", err, src, dst)}
+	}
+	return []string{dst}, nil
+}
+
+func sidecarLeaseNote() NotePart {
+	return NotePart{Text: "音频已落位，但手动写入占用超时已回收，随行文件未继续复制", Code: "manual_write_lease_expired"}
+}
+
+func hasLeaseExpiredNote(notes []NotePart) bool {
+	for _, n := range notes {
+		if n.Code == "manual_write_lease_expired" {
+			return true
+		}
+	}
+	return false
+}
+
+func appendSidecarLeaseNote(notes []NotePart) []NotePart {
+	if hasLeaseExpiredNote(notes) {
+		return notes
+	}
+	return append(notes, sidecarLeaseNote())
 }
 
 // sidecarCopyNote 区分「源文件读不了 / 不存在」与「目标目录写不了」：两者修法完全不同。
@@ -124,6 +190,14 @@ var errSidecarSourceNotRegular = errors.New("不是普通文件（疑似软链�
 
 // copySidecar 复制小文件：先写隐藏半成品，再以不覆盖目标的方式发布，避免中断留下半个封面。
 func copySidecar(src, dst string) error {
+	return copySidecarAlive(src, dst, nil)
+}
+
+// copySidecarAlive 在复制前后检查租约；失效时清理半成品且不发布目标。
+func copySidecarAlive(src, dst string, alive func() bool) error {
+	if !leaseAlive(alive) {
+		return ErrLeaseExpired
+	}
 	st, err := os.Lstat(src)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -138,9 +212,13 @@ func copySidecar(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if err := copyFileWithMode(src, part, st.Mode()); err != nil {
+	if err := copyFileWithModeCheckedAlive(src, part, st.Mode(), st, alive); err != nil {
 		_ = os.Remove(part)
 		return err
+	}
+	if !leaseAlive(alive) {
+		_ = os.Remove(part)
+		return ErrLeaseExpired
 	}
 	if err := publishNoReplace(part, dst); err != nil {
 		_ = os.Remove(part)

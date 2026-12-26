@@ -102,3 +102,82 @@ func TestAdoptAuthorizedPathsKeepsExplicitUserSet(t *testing.T) {
 		t.Fatalf("用户显式清空标记为 true 后不应回填，实际 %d", n)
 	}
 }
+
+func TestEnsureInitialAuthBackfillsMarkerForOldAdmin(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/vol1/music")
+	InitPathsForTest()
+	cfg := defaultConfig()
+	SetPassword(cfg, "oldpass1")
+	delete(cfg, "music_dirs_user_set")
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	resetConfigCache()
+	if _, created := EnsureInitialAuth(); created {
+		t.Fatal("已有管理员时不应新建凭据")
+	}
+	resetConfigCache()
+	if configHasUserSetMusicDirs() {
+		t.Fatal("旧管理员缺少 marker 时应补写 false，而不是按已设置处理")
+	}
+	if n := AdoptAuthorizedPaths(); n != 1 {
+		t.Fatalf("旧管理员空目录应回填 1 个授权目录，实际 %d", n)
+	}
+	got := MusicDirs(LoadConfig())
+	if len(got) != 1 || got[0] != "/vol1/music" {
+		t.Fatalf("回填后的音乐目录=%v", got)
+	}
+}
+
+func TestEnsureInitialAuthBackfillKeepsOldAdminCustomDirs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/vol1/music")
+	InitPathsForTest()
+	cfg := defaultConfig()
+	SetPassword(cfg, "oldpass1")
+	cfg["music_dirs"] = []interface{}{"/vol1/custom"}
+	delete(cfg, "music_dirs_user_set")
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	resetConfigCache()
+	if _, created := EnsureInitialAuth(); created {
+		t.Fatal("已有管理员时不应新建凭据")
+	}
+	resetConfigCache()
+	if n := AdoptAuthorizedPaths(); n != 0 {
+		t.Fatalf("已有自定义目录不应被授权目录覆盖，实际 %d", n)
+	}
+	got := MusicDirs(LoadConfig())
+	if len(got) != 1 || got[0] != "/vol1/custom" {
+		t.Fatalf("应保留旧管理员自定义目录：%v", got)
+	}
+}
+
+func TestEnsureInitialAuthKeepsExistingTrueMarker(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/vol1/music")
+	InitPathsForTest()
+	cfg := defaultConfig()
+	SetPassword(cfg, "oldpass1")
+	cfg["music_dirs"] = []interface{}{}
+	cfg["music_dirs_user_set"] = true
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	resetConfigCache()
+	if _, created := EnsureInitialAuth(); created {
+		t.Fatal("已有管理员时不应新建凭据")
+	}
+	resetConfigCache()
+	if !configHasUserSetMusicDirs() {
+		t.Fatal("已有 true 标记不应被覆盖")
+	}
+	if n := AdoptAuthorizedPaths(); n != 0 {
+		t.Fatalf("已有 true 标记不应回填，实际 %d", n)
+	}
+}

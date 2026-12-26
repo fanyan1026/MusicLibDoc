@@ -4,7 +4,7 @@ import { apiUrl, post } from "../../api/client";
 import { AlbumCover, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Track } from "../../api/types";
-import { n, s, type Row } from "./common";
+import { n, partialTagMessage, s, type Row } from "./common";
 import { t as __t } from "../../i18n";
 
 export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir: string; onClose: () => void; onSaved: () => void }) {
@@ -33,9 +33,11 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
       const failed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
       const changed = n(res.changed);
       if (res.partial) {
-        const msg = __t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描");
+        // 保留弹窗与失败原因，同时刷新列表：返回的 changed 可能已有部分曲目落盘。
+        const msg = partialTagMessage(changed, failed);
         setPreview(msg);
-        useUi.getState().toastErr(msg);
+        useUi.getState().toastErr(__t(msg));
+        if (changed > 0) onSaved();
         return;
       }
       if (dry) {

@@ -11,6 +11,7 @@ import { Badge, Modal, useJob } from "../components";
 import { useUi } from "../stores/ui";
 import type { Album, Job, Track } from "../api/types";
 import { t as __t } from "../i18n";
+import { partialTagMessage } from "./album/common";
 
 type Row = Record<string, unknown>;
 const s = (v: unknown) => (v == null ? "" : String(v));
@@ -224,7 +225,7 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
       const failed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
       const changed = n(res.changed);
       if (res.partial) {
-        useUi.getState().toastErr(__t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描"));
+        useUi.getState().toastErr(__t(partialTagMessage(changed, failed)));
         onDone();
         return;
       }

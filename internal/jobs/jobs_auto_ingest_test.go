@@ -751,3 +751,17 @@ func TestAutoIngestFiltersHandledSourcesBeforeLimit(t *testing.T) {
 		t.Fatalf("已处理源应在 limit 前被过滤，只规划新文件 %s，实际 res=%+v", fresh, r.res)
 	}
 }
+
+func TestAutoIngestPlacedNoteKeepsLeaseWarningInLedger(t *testing.T) {
+	plain := organize.Outcome{Status: organize.ExecPlaced}
+	note, parts := autoIngestPlacedNote(plain)
+	if note != "自动入库" || len(parts) != 1 || parts[0].Code != "intake_note_auto" {
+		t.Fatalf("普通落位备注应保持原样：note=%q parts=%+v", note, parts)
+	}
+	out := organize.Outcome{Status: organize.ExecPlaced}
+	out.AddNote("manual_write_lease_expired", "音频已落位，但写入占用超时已回收，源文件未删除", nil)
+	note, parts = autoIngestPlacedNote(out)
+	if !strings.Contains(note, "源文件未删除") || len(parts) != 2 || parts[1].Code != "manual_write_lease_expired" {
+		t.Fatalf("落位后的租约提示应写入账本：note=%q parts=%+v", note, parts)
+	}
+}

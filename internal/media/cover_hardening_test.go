@@ -1,8 +1,11 @@
 package media_test
 
 import (
+	"bytes"
 	"encoding/hex"
-	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -90,14 +94,11 @@ func TestServeCoverFallbackShortCache(t *testing.T) {
 	store.InitPathsForTest()
 	src := filepath.Join(dir, "small.png")
 	// 尺寸 <= 240px，FinishCoverThumb 会跳过，直接发原图。
-	pngData := []byte{
-		0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
-		0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
-		0x00, 0x00, 0x00, 0x78, 0x00, 0x00, 0x00, 0x64, // 120x100
-		0x08, 0x02, 0x00, 0x00, 0x00,
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 120, 100))); err != nil {
+		t.Fatal(err)
 	}
-	// IHDR CRC 对不对不影响这里：DecodeConfig 失败同样走回退原图路径。
-	if err := os.WriteFile(src, pngData, 0o644); err != nil {
+	if err := os.WriteFile(src, pngBuf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -106,12 +107,16 @@ func TestServeCoverFallbackShortCache(t *testing.T) {
 		t.Fatalf("回退原图应短缓存 60s 且仅限私有缓存, got %q", cc)
 	}
 
-	// 已生成缩略图时应走 24 小时缓存，同样不能标成 public。
+	// 已生成合法缩略图时应走 24 小时缓存，同样不能标成 public。
 	thumb := media.CoverThumbPath(src)
 	if err := os.MkdirAll(filepath.Dir(thumb), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(thumb, []byte("thumb"), 0o600); err != nil {
+	var thumbBuf bytes.Buffer
+	if err := jpeg.Encode(&thumbBuf, image.NewRGBA(image.Rect(0, 0, 120, 80)), &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(thumb, thumbBuf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()

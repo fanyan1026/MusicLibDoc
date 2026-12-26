@@ -395,7 +395,7 @@ var organizeExecuteItem = organize.ExecuteItem
 
 func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journaled bool) string {
 	out := organizeExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it),
+		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid,
 	})
 	if out.Status == organize.ExecPlaced {
 		// 随行文件列表在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），

@@ -399,7 +399,7 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	}
 	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
 	out := organize.ExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it),
+		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it), Alive: r.leaseValid,
 	})
 	r.settlePlacement(it, failSig, st.Size(), st.ModTime().UnixNano(), out)
 }
@@ -440,6 +440,7 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 	}
 	// 已经成功落位，旧的失败记录不再有意义。
 	autoIngestNotifiedFailures.Delete(it.Src)
+	note, noteParts := autoIngestPlacedNote(out)
 	entry := intake.Entry{
 		Source:    intake.SourceAuto,
 		Src:       it.Src,
@@ -448,8 +449,8 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		MTime:     mtime,
 		Status:    intake.StatusPlaced,
 		Sidecars:  out.Sidecars,
-		Note:      "自动入库",
-		NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
+		Note:      note,
+		NoteParts: noteParts,
 	}
 	// 覆盖入库的旧记录作废与新增记录在同一次落盘里原子完成；失败时
 	// AddManyWithSupersede 保留内存 unknown + 旧记录 superseded 的互斥视图。
@@ -464,6 +465,24 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s placed with warnings: %s", filepath.Base(it.Src), out.Note))
 	}
 	r.placed++
+}
+
+// autoIngestPlacedNote 把落位成功后的执行说明一并存入账本，避免租约回收后
+// 跳过随行文件/删源的提示只留在日志里，撤销/明细页看不到。
+func autoIngestPlacedNote(out organize.Outcome) (string, []intake.NotePart) {
+	parts := []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}}
+	note := "自动入库"
+	if len(out.Notes) > 0 {
+		if out.Note != "" {
+			note = "自动入库；" + out.Note
+		}
+		for _, n := range out.Notes {
+			parts = append(parts, intake.NotePart{Text: n.Text, Code: n.Code, Params: n.Params})
+		}
+	} else if out.Note != "" {
+		note = "自动入库；" + out.Note
+	}
+	return note, parts
 }
 
 // recordUnresolved 把自动入库「目标可能已是新文件但结果不明」的条目登记为

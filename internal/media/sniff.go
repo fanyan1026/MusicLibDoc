@@ -18,10 +18,63 @@ func SniffContainer(path string) string {
 		return ""
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		return ""
+	}
+	return sniffContainerFile(f, st.Size())
+}
+
+// sniffContainerFile 读取文件头识别容器；部分 MP3/FLAC 会在音频数据前带
+// 一到两层 ID3v2 标签（含大封面），不能只看前 16 字节就一律判成 mp3。
+// 最多跳过 2 层 ID3v2 标签；头部非法、越界或超过标签体上限时保留旧口径。
+func sniffContainerFile(f *os.File, size int64) string {
+	if size <= 0 {
+		return ""
+	}
 	head := make([]byte, 16)
-	n, _ := f.Read(head)
-	head = head[:n]
-	return sniffContainerBytes(head)
+	off := int64(0)
+	skipID3 := false
+	for depth := 0; depth < 2; depth++ {
+		n, err := f.ReadAt(head, off)
+		if err != nil && n == 0 {
+			break
+		}
+		head = head[:n]
+		if len(head) < 3 || string(head[:3]) != "ID3" {
+			break
+		}
+		if off+10 > size {
+			break
+		}
+		h := make([]byte, 10)
+		if n, err := f.ReadAt(h, off); err != nil || n != len(h) {
+			break
+		}
+		need, ok := trailingID3HeaderNeed(h)
+		if !ok || need <= 0 || need-10 > maxID3TagBody {
+			break
+		}
+		next := off + need
+		if next <= off || next >= size {
+			break
+		}
+		off = next
+		skipID3 = true
+	}
+	if skipID3 {
+		rest := make([]byte, 16)
+		n, err := f.ReadAt(rest, off)
+		if err != nil && n == 0 {
+			return "mp3"
+		}
+		if container := sniffContainerBytes(rest[:n]); container != "" {
+			return container
+		}
+		return "mp3"
+	}
+	n, _ := f.ReadAt(head, 0)
+	return sniffContainerBytes(head[:n])
 }
 
 func sniffContainerBytes(h []byte) string {

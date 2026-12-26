@@ -21,6 +21,7 @@ import { LyricEditor } from "./album/LyricEditor";
 import { LyricsListModal } from "./album/LyricsListModal";
 import { TagEditor } from "./album/TagEditor";
 import { LyricPreviewModal } from "./AlbumExtra";
+import { partialTagMessage, s } from "./album/common";
 import type { Job, Track } from "../api/types";
 import { trIssue } from "../i18n";
 import { t as __t } from "../i18n";
@@ -466,6 +467,7 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
       let changed = 0;
       let failed = 0;
       let failedDirs = 0;
+      let partialDirs = 0;
       const errs: string[] = [];
       // 逐目录串行请求；单个目录失败不能丢掉前面已经成功的写入，也不能
       // 直接跳出导致后面目录完全不执行。失败目录单独计数并刷新列表。
@@ -478,13 +480,15 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
           if (errs.length < 3) errs.push(`${d}：${(e as Error).message}`);
           continue;
         }
-        changed += Number(res.changed) || 0;
+        const dirChanged = Number(res.changed) || 0;
+        const dirFailed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
+        changed += dirChanged;
+        failed += dirFailed.length;
         if (res.partial) {
-          failedDirs++;
-          if (errs.length < 3) errs.push(__t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描"));
+          partialDirs++;
+          if (errs.length < 3) errs.push(`${d}：${__t(partialTagMessage(dirChanged, dirFailed))}`);
           continue;
         }
-        failed += Number(res.failed) || 0;
         const items = (res.error_items as Array<Record<string, unknown>>) || [];
         items.forEach((x) => {
           const msg = String(x.error || x.reason || "");
@@ -492,17 +496,18 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
         });
       }
       const dirTail = failedDirs ? `，${failedDirs} 个目录请求失败` : "";
+      const partialTail = partialDirs ? `，${partialDirs} 个目录索引未同步` : "";
       const tail = errs.length ? `（${errs.join("；")}）` : "";
       if (dry) {
-        if (failed > 0 || failedDirs > 0) setPreview(`将改 ${changed} 首，${failed} 首预计失败${dirTail}${tail}`);
+        if (failed > 0 || failedDirs > 0 || partialDirs > 0) setPreview(`将改 ${changed} 首，${failed} 首预计失败${dirTail}${partialTail}${tail}`);
         else if (changed > 0) setPreview(`将改 ${changed} 首的标签（${dirs.length} 个目录）`);
         else setPreview("字段没有变化：所选曲目已经是这些值");
         return;
       }
-      if (failed > 0 || failedDirs > 0) {
-        setPreview(`已写入 ${changed} 首，${failed} 首失败${dirTail}${tail}`);
-        useUi.getState().toastErr(`批量改标签：${changed} 首成功，${failed} 首失败${dirTail}`);
-        if (changed > 0 || failedDirs > 0) onSaved();
+      if (failed > 0 || failedDirs > 0 || partialDirs > 0) {
+        setPreview(`已写入 ${changed} 首，${failed} 首失败${dirTail}${partialTail}${tail}`);
+        useUi.getState().toastErr(`批量改标签：${changed} 首成功，${failed} 首失败${dirTail}${partialTail}`);
+        if (changed > 0 || failedDirs > 0 || partialDirs > 0) onSaved();
         return;
       }
       if (changed === 0) {

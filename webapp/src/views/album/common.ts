@@ -19,3 +19,15 @@ export function pickList(summary: Record<string, unknown> | undefined, keys: str
   }
   return [];
 }
+
+/**
+ * 标签写入超时返回 partial 时的统一提示：实际已写数量 + 失败明细。
+ * 返回中文原文，渲染时由 __t 统一翻译，避免在 state 里预翻译造成双重 __t。
+ */
+export function partialTagMessage(changed: number, failed: string[]): string {
+  const detail = failed.length ? `；失败：${failed.join("；")}` : "";
+  if (changed > 0) {
+    return `已写入 ${changed} 首，但写入占用超时，曲库索引未同步，请重新预检或扫描${detail}`;
+  }
+  return `写入占用超时，曲库索引未同步，请重新预检或扫描${detail}`;
+}

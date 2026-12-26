@@ -2,7 +2,7 @@ package media
 
 import (
 	"bytes"
-	"encoding/binary"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/gif"
@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -94,15 +96,147 @@ func TestCoverImageBytesValidAcceptAllEmbeddedFormats(t *testing.T) {
 	if !coverImageBytesValid(gifBuf.Bytes()) {
 		t.Fatal("合法 GIF 封面不应被判为损坏")
 	}
-	webp := make([]byte, 24)
-	copy(webp[:4], "RIFF")
-	copy(webp[8:12], "WEBP")
-	binary.LittleEndian.PutUint32(webp[4:8], uint32(len(webp)-8))
-	if !coverImageBytesValid(webp) {
-		t.Fatal("RIFF 长度一致的 WebP 封面不应被判为损坏")
+	if !coverImageBytesValid(validTestWebP(t)) {
+		t.Fatal("合法 WebP 封面不应被判为损坏")
 	}
 	if coverImageBytesValid([]byte("not-an-image")) {
 		t.Fatal("非图片数据仍应判为损坏")
+	}
+}
+
+// 1x1 VP8L WebP；测试不依赖模块缓存或外部图片文件。
+func validTestWebP(t *testing.T) []byte {
+	t.Helper()
+	data, err := base64.StdEncoding.DecodeString("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// 合法 JPEG 头 + EOI，但 20000×20000 的解压炸弹必须在 DecodeConfig 后被挡住。
+func hugePixelJPEG() []byte {
+	return []byte{
+		0xFF, 0xD8,
+		0xFF, 0xC0, 0x00, 0x11, 0x08, 0x4E, 0x20, 0x4E, 0x20, 0x03,
+		0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+		0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00,
+		0x00,
+		0xFF, 0xD9,
+	}
+}
+
+func TestCoverValidationRejectsHugePixelHeader(t *testing.T) {
+	huge := hugePixelJPEG()
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(huge))
+	if err != nil || cfg.Width != 20000 || cfg.Height != 20000 {
+		t.Fatalf("测试夹具应能解析出 20000x20000：cfg=%+v err=%v", cfg, err)
+	}
+	if _, _, err := NormalizeCoverForEmbedding(huge); err == nil || !strings.Contains(err.Error(), "超过解码像素上限") {
+		t.Fatalf("绑定内嵌封面应因像素超限失败：%v", err)
+	}
+	if _, ok := NormalizeEmbeddedCoverForCache(huge); ok {
+		t.Fatal("缓存归一化不应放行超大像素封面")
+	}
+	if coverImageBytesValid(huge) {
+		t.Fatal("读时校验不应放行超大像素封面")
+	}
+}
+
+func TestServeCoverRejectsAndRebuildsCorruptCacheThumb(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	srcDir := t.TempDir()
+	src := filepath.Join(srcDir, "cover.jpg")
+	writeValidTestCover(t, src, 640, 480)
+	thumb := CoverThumbPath(src)
+	if err := os.MkdirAll(filepath.Dir(thumb), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(thumb, []byte("corrupt-thumb"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if !ServeCover(rec, httptest.NewRequest(http.MethodGet, "/api/cover", nil), src) {
+		t.Fatal("坏缩略图应被删除并由有效源图重建")
+	}
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("重建后应返回有效响应：code=%d len=%d", rec.Code, rec.Body.Len())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=86400" {
+		t.Fatalf("重建后的缩略图应私有缓存 24h，实际 %q", cc)
+	}
+	got, err := os.ReadFile(thumb)
+	if err != nil || !coverImageBytesValid(got) {
+		t.Fatalf("缩略图应被重建为合法 JPEG：err=%v len=%d", err, len(got))
+	}
+}
+
+func TestServeCoverRejectsCorruptAlbumSource(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	srcDir := t.TempDir()
+	src := filepath.Join(srcDir, "cover.jpg")
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
+		t.Fatal(err)
+	}
+	corrupt := buf.Bytes()[:buf.Len()-2] // 截断 EOI
+	if err := os.WriteFile(src, corrupt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if ServeCover(rec, httptest.NewRequest(http.MethodGet, "/api/cover", nil), src) {
+		t.Fatal("损坏的专辑原图不应返回 true")
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("拒绝损坏原图时不应提前写响应体：%q", rec.Body.String())
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("专辑目录原图不属于缓存，不应被删除：%v", err)
+	}
+}
+
+func TestServeCoverDeletesCorruptCacheFallback(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := os.MkdirAll(CoverRoot(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(CoverRoot(), "embedded-corrupt.jpg")
+	if err := os.WriteFile(src, []byte("not-a-jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	if ServeCover(rec, httptest.NewRequest(http.MethodGet, "/api/cover", nil), src) {
+		t.Fatal("缓存目录内的损坏回退图不应被返回")
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("缓存目录内的损坏回退图应被删除：%v", err)
+	}
+}
+
+func TestReadValidCoverFileRejectsOversizedCache(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := os.MkdirAll(CoverRoot(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(CoverRoot(), "oversized.jpg")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(coverValidateMaxBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	if _, _, ok := readValidCoverFile(p); ok {
+		t.Fatal("超过校验上限的缓存文件必须 fail-closed")
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("超过校验上限的缓存文件应被删除：%v", err)
 	}
 }
 

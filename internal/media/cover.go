@@ -128,31 +128,12 @@ func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
 	if len(cover) > CoverEmbedMax {
 		return nil, "", fmt.Errorf("封面超过内嵌上限 %d 字节", CoverEmbedMax)
 	}
-	mime := EmbeddedCoverMIME(cover)
-	if mime == "" {
-		return nil, "", fmt.Errorf("不支持的封面格式")
-	}
-	// 魔数只能证明文件头对，截断的 JPEG/PNG/GIF/WebP 也能过这一关；写进标签后
-	// 播放器会读到半张图。这里先做尾部完整性校验，再进入尺寸/转码流程。
-	if !coverBytesComplete(cover, mime) {
-		return nil, "", fmt.Errorf("封面数据不完整（%s 尾部校验失败）", mime)
+	mime, _, err := validateCoverData(cover, CoverEmbedMax)
+	if err != nil {
+		return nil, "", err
 	}
 	if mime == "image/jpeg" || mime == "image/png" {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
-		if err != nil {
-			return nil, "", fmt.Errorf("封面头部解析失败：%w", err)
-		}
-		if !coverPixelsOK(cfg) {
-			return nil, "", fmt.Errorf("封面尺寸 %dx%d 超过解码像素上限 %d", cfg.Width, cfg.Height, CoverMaxPixels)
-		}
 		return cover, mime, nil
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
-	if err != nil {
-		return nil, "", fmt.Errorf("封面头部解析失败：%w", err)
-	}
-	if !coverPixelsOK(cfg) {
-		return nil, "", fmt.Errorf("封面尺寸 %dx%d 超过解码像素上限 %d", cfg.Width, cfg.Height, CoverMaxPixels)
 	}
 	// 整图解码与重编码都会按像素占用大块内存，统一走 coverDecodeSem；
 	// 这里必须等待空位，不能“满了就跳过”，否则本次写入会失败或丢掉封面。
@@ -173,15 +154,15 @@ func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
 }
 
 // NormalizeEmbeddedCoverForCache 把扫描读到的内嵌封面规范成读时校验一定能通过
-// 的缓存字节：JPEG/PNG/GIF/WebP 保留原始字节（只做尾部完整性校验），BMP/TIFF
-// 等可解码格式转成 JPEG；无法识别或已损坏的数据返回 false，由扫描直接跳过，
+// 的缓存字节：JPEG/PNG/GIF/WebP 保留原始字节（复用统一校验，含尾部与像素上限），
+// BMP/TIFF 等可解码格式转成 JPEG；无法识别或已损坏的数据返回 false，由扫描直接跳过，
 // 不再先落盘再被 ServeCoverHash 删除形成 404 重扫循环。
 func NormalizeEmbeddedCoverForCache(cover []byte) ([]byte, bool) {
 	if len(cover) == 0 || len(cover) > CoverEmbedMax {
 		return nil, false
 	}
 	if mime := EmbeddedCoverMIME(cover); mime != "" {
-		if !coverBytesComplete(cover, mime) {
+		if _, _, err := validateCoverData(cover, CoverEmbedMax); err != nil {
 			return nil, false
 		}
 		return cover, true
@@ -425,7 +406,8 @@ func ThumbnailJPEGWidth(data []byte, width int) []byte {
 // （文件消失/读不出/生图失败且无可回退），调用方应继续走 hash、内嵌封面等兜底。
 func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 	dst := CoverThumbPath(src)
-	if st, err := os.Stat(dst); err != nil || st.Size() == 0 {
+	data, modTime, ok := readValidCoverFile(dst)
+	if !ok {
 		e := coverGenLock(dst)
 		// 闭包 + defer 保证即使 FinishCoverThumb 里出现 panic（畸形图、越界等），
 		// 锁也会被释放，否则同一封面的后续请求会永久卡住。
@@ -433,17 +415,13 @@ func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 		func() {
 			e.mu.Lock()
 			defer coverGenUnlock(e)
-			if st, err := os.Stat(dst); err == nil && st.Size() > 0 {
+			if _, _, good := readValidCoverFile(dst); good {
 				return
 			}
 			_ = FinishCoverThumb(src, dst)
 		}()
+		data, modTime, ok = readValidCoverFile(dst)
 	}
-	// 锁内把小封面读进内存即释放：慢客户端不占读锁阻塞 GC；不持有 fd 也避免
-	// Windows 上 GC 并发删除时出现“文件被占用”的假性失败。
-	coverStoreMu.RLock()
-	data, modTime, ok := readCoverForServe(dst)
-	coverStoreMu.RUnlock()
 	if ok {
 		// 只记内存命中时间（帮助 GC 不删热图），不写 mtime，避免唤醒 NAS 机械盘。
 		touchCoverThumb(dst)
@@ -454,32 +432,32 @@ func ServeCover(w http.ResponseWriter, r *http.Request, src string) bool {
 	// 回退原图只缓存 1 分钟：否则并发满/生成失败时浏览器会把大图缓存一天，
 	// 之后再也不会来请求缩略图。
 	w.Header().Set("Cache-Control", "private, max-age=60")
-	// 专辑目录原图不是 GC 的删除对象，直接 ServeFile 流式发送，避免每个并发
+	// 专辑目录原图不是 GC 的删除对象，直接流式发送，避免每个并发
 	// 请求都把最高 25MiB 的原图读进内存。只有缓存目录里的回退图需要在锁内
 	// 读入内存，防止 Windows 慢客户端长期占用 fd 让 GC 删除失败。
 	if rel, err := filepath.Rel(CoverRoot(), src); err == nil && rel != ".." &&
 		!strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
-		coverStoreMu.RLock()
-		data, modTime, ok = readCoverForServe(src)
-		coverStoreMu.RUnlock()
+		data, modTime, ok = readValidCoverFile(src)
 		if ok {
 			http.ServeContent(w, r, filepath.Base(src), modTime, bytes.NewReader(data))
 			return true
 		}
-		// 缓存目录里的回退图也读不出来（刚被 GC 删掉）：交给调用方走 hash/内嵌兜底，
+		// 缓存目录里的回退图损坏或读不出（刚被 GC 删掉）：交给调用方走 hash/内嵌兜底，
 		// 这里再 ServeFile 一次只会得到 404。
 		return false
 	}
 	// 专辑目录原图用「先打开再发送」：Stat 之后、ServeFile 之前文件被删时，
 	// ServeFile 会写出 404 却仍返回 true，调用方无法回退到 cover_hash。
 	// 打开成功后 fd 仍然有效（POSIX 删除不影响已打开的句柄），能真正发送出内容。
+	// 发送前做流式读前校验（大小/头部/尾部/DecodeConfig/像素上限），坏图返回
+	// false 让调用方继续走兜底，而不是把截断图当正常封面下发。
 	f, err := os.Open(src) // #nosec G304 -- src 来自扫描结果的封面路径
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || st.IsDir() || st.Size() == 0 {
+	if err != nil || !validateCoverFileForServe(f, st) {
 		return false
 	}
 	http.ServeContent(w, r, filepath.Base(src), st.ModTime(), f)

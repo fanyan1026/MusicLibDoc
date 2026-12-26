@@ -83,6 +83,60 @@ func TestRepairSQLiteBadRowsRejectsMissingDatabase(t *testing.T) {
 	}
 }
 
+func TestRepairSQLiteRemovesNullPrimaryKeyRows(t *testing.T) {
+	repo := seedPageTestRepo(t)
+	db, err := sql.Open("sqlite", repo.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := []string{
+		`INSERT INTO tracks(tkey,extra_json) VALUES(NULL,'{}')`,
+		`INSERT INTO albums(k,json) VALUES(NULL,'{}')`,
+		`INSERT INTO album_meta(k,json) VALUES(NULL,'{}')`,
+		`INSERT INTO meta(k,v) VALUES(NULL,'{}')`,
+	}
+	for _, q := range stmts {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("seed null pk row %q: %v", q, err)
+		}
+	}
+	_ = db.Close()
+	_, removed, err := repairSQLiteBadRows(repo.path)
+	if err != nil {
+		t.Fatalf("修复失败：%v", err)
+	}
+	if removed != 4 {
+		t.Fatalf("应删除 4 条 NULL 主键坏行，实际 %d", removed)
+	}
+	check, err := sql.Open("sqlite", repo.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer check.Close()
+	for _, q := range []string{
+		`SELECT COUNT(*) FROM tracks WHERE tkey IS NULL`,
+		`SELECT COUNT(*) FROM albums WHERE k IS NULL`,
+		`SELECT COUNT(*) FROM album_meta WHERE k IS NULL`,
+		`SELECT COUNT(*) FROM meta WHERE k IS NULL`,
+	} {
+		var n int
+		if err := check.QueryRow(q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatalf("NULL 主键坏行未清理：%s -> %d", q, n)
+		}
+	}
+	repaired := &sqliteRepo{path: repo.path, jsonPath: repo.jsonPath}
+	got, err := repaired.Load()
+	if err != nil {
+		t.Fatalf("修复后加载失败：%v", err)
+	}
+	if len(got.Tracks) != 5 || repaired.loadSkipped != 0 {
+		t.Fatalf("修复后应加载 5 首且无跳过：tracks=%d skipped=%d", len(got.Tracks), repaired.loadSkipped)
+	}
+}
+
 func TestRepairLibraryDBMissingFile(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)

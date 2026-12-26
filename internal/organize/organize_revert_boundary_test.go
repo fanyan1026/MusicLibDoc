@@ -159,13 +159,46 @@ func TestRevertItemPartialKeepsBothWhenContentsDiffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0)
-	if !errors.Is(err, ErrRevertPartial) {
-		t.Fatalf("内容不同应返回 ErrRevertPartial，实际 %v", err)
+	if !errors.Is(err, ErrRevertPartial) || !errors.Is(err, ErrRevertConflict) {
+		t.Fatalf("内容不同应返回 ErrRevertPartial + ErrRevertConflict，实际 %v", err)
 	}
 	if _, err := os.Stat(src); err != nil {
 		t.Fatalf("原位置文件应保留：%v", err)
 	}
 	if _, err := os.Stat(dst); err != nil {
 		t.Fatalf("库内文件应保留交人工核对：%v", err)
+	}
+}
+
+// 打开失败属于 I/O 错误，必须返回 error 而不是 (false,nil) 被误报为内容冲突。
+func TestSameRevertContentCheckedReturnsErrorOnOpenFailure(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.bin")
+	existing := filepath.Join(dir, "existing.bin")
+	if err := os.WriteFile(existing, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	same, err := sameRevertContentChecked(missing, existing, nil)
+	if same || err == nil {
+		t.Fatalf("打开失败应返回 error，实际 same=%v err=%v", same, err)
+	}
+	if errors.Is(err, ErrRevertPartial) {
+		t.Fatalf("I/O 错误不能被包装成 ErrRevertPartial：%v", err)
+	}
+}
+
+func TestSameRevertContentCheckedDistinguishesContentFromIO(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.bin")
+	b := filepath.Join(dir, "b.bin")
+	if err := os.WriteFile(a, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, []byte("abd"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	same, err := sameRevertContentChecked(a, b, nil)
+	if same || err != nil {
+		t.Fatalf("内容不同应返回 (false,nil)，实际 same=%v err=%v", same, err)
 	}
 }
