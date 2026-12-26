@@ -78,37 +78,7 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 		if !ok {
 			return
 		}
-		var text string
-		for cpos := body; cpos+8 <= next; {
-			ct, cbody, cnext, cok := MP4BoxAt(data, cpos, next)
-			if !cok {
-				break
-			}
-			if ct == "data" && cbody+8 <= cnext {
-				dtyp := binary.BigEndian.Uint32(data[cbody:cbody+4]) & 0x00FFFFFF
-				payload := data[cbody+8 : cnext]
-				switch typ {
-				case "covr":
-					if dtyp == 13 || dtyp == 14 || len(info.Cover) == 0 {
-						if len(payload) > len(info.Cover) {
-							info.Cover = append([]byte(nil), payload...)
-						}
-					}
-				case "trkn":
-					// trkn: 2 字节保留 + 2 字节曲目号 + 2 字节总数 + 2 字节保留。
-					if len(payload) >= 4 {
-						if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
-							info.Track = fmt.Sprintf("%d", n)
-						}
-					}
-				default:
-					if text == "" && len(payload) > 0 {
-						text = M4AText(dtyp, payload)
-					}
-				}
-			}
-			cpos = cnext
-		}
+		text := m4aILSTItemText(data, body, next, typ, info)
 		switch typ {
 		case "\xa9nam":
 			// 与 albumartist 一致只接受非空值：历史文件可能同时有
@@ -139,6 +109,43 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 		}
 		pos = next
 	}
+}
+
+// m4aILSTItemText 解析单个 ilst 条目的子盒：封面取最大图、trkn 取曲目号，
+// 其余条目返回 data 文本（空占位返回空串）。副作用只写 info.Cover / info.Track。
+func m4aILSTItemText(data []byte, body, next int, typ string, info *AudioInfo) string {
+	var text string
+	for cpos := body; cpos+8 <= next; {
+		ct, cbody, cnext, cok := MP4BoxAt(data, cpos, next)
+		if !cok {
+			break
+		}
+		if ct == "data" && cbody+8 <= cnext {
+			dtyp := binary.BigEndian.Uint32(data[cbody:cbody+4]) & 0x00FFFFFF
+			payload := data[cbody+8 : cnext]
+			switch typ {
+			case "covr":
+				if dtyp == 13 || dtyp == 14 || len(info.Cover) == 0 {
+					if len(payload) > len(info.Cover) {
+						info.Cover = append([]byte(nil), payload...)
+					}
+				}
+			case "trkn":
+				// trkn: 2 字节保留 + 2 字节曲目号 + 2 字节总数 + 2 字节保留。
+				if len(payload) >= 4 {
+					if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
+						info.Track = fmt.Sprintf("%d", n)
+					}
+				}
+			default:
+				if text == "" && len(payload) > 0 {
+					text = M4AText(dtyp, payload)
+				}
+			}
+		}
+		cpos = cnext
+	}
+	return text
 }
 
 func ParseM4AMVHD(data []byte, start, end int, info *AudioInfo) {

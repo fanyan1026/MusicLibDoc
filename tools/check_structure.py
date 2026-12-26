@@ -10,7 +10,8 @@
   - max_web_lines     前端 webapp/src 下单个 .ts/.tsx 文件行数上限（同一套白名单）
 
 当前超限项登记在 tools/structure_whitelist.json，逐条带原因。
-默认只提示，不阻塞；发版前用 --strict 复核。
+默认只提示，不阻塞；CI 与发版前用 --strict 复核。
+预算上限只来自本脚本常量，不读取白名单里的 limits 覆盖，避免改 JSON 调高门槛。
 白名单只能缩，不能加：严格模式下新增超限（不在白名单里）失败；
 白名单里已经不超限的条目会提示可以删除；
 白名单里已有条目也不许继续变长：实际行数超过登记值 10% 即失败，
@@ -142,7 +143,6 @@ def write_whitelist(limit):
     """把当前超限项写成白名单（只用于基线，之后只能删条目）。"""
     cur = collect(limit)
     data = {
-        "limits": dict(LIMITS),
         "files": {k: {"lines": n, "why": "历史巨型文件，待按职责拆分"} for k, n in sorted(cur["files"])},
         "funcs": {k: {"lines": n, "why": "历史巨型函数，待按步骤拆分"} for k, n in sorted(cur["funcs"])},
         "pkgs": {k: {"files": n, "why": "历史大包，待评估子包拆分"} for k, n in sorted(cur["pkgs"])},
@@ -197,7 +197,7 @@ def main():
     allow = {"files": {}, "funcs": {}, "pkgs": {}}
     if os.path.exists(WHITELIST):
         data = json.load(open(WHITELIST, encoding="utf-8"))
-        limit.update(data.get("limits", {}))
+        # 白名单只登记历史超限条目；预算上限以脚本常量为准，不允许通过 JSON 调高。
         for key in ("files", "funcs", "pkgs"):
             allow[key] = data.get(key, {})
 

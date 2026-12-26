@@ -34,7 +34,12 @@ jobs:
           npm --prefix webapp ci
           npm --prefix webapp test
           npm --prefix webapp run build
-          git diff --exit-code -- cmd/musiclibdoc/web/dist
+          stray=$(git status --porcelain --untracked-files=all -- cmd/musiclibdoc/web/dist)
+          if [ -n "$stray" ]; then
+            echo "$stray"
+            echo "web/dist 与源码重建结果不一致，请重新构建并提交产物。"
+            exit 1
+          fi
       - name: Version consistency
         env:
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}

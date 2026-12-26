@@ -1,1 +1,6 @@
+# 仓库所有文件默认由 owner 评审；其中门禁与基线文件尤其不能跳过人工评审：
+# tools/coverage_baseline.json 低调基线会放松覆盖率门禁，必须确认不是用它掩盖倒退。
 * @fanyan1026
+/tools/coverage_baseline.json @fanyan1026
+/tools/structure_whitelist.json @fanyan1026
+/.github/workflows/ @fanyan1026

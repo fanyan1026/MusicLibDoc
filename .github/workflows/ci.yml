@@ -67,7 +67,7 @@ jobs:
           go test -count=1 -shuffle=on -coverprofile=coverage.out $pkgs
 
       - name: Coverage guard
-        # 覆盖率恢复阻断：低于基线/新包不足下限会失败；结构行数预算仍只提示。
+        # 覆盖率恢复阻断：低于基线/新包不足下限会失败。
         run: python tools/check_coverage.py coverage.out --targets --strict
 
       - name: Race detector
@@ -90,10 +90,14 @@ jobs:
         # 新增裸 URL、系统绝对路径、监听端口或手写环境变量名时直接拦住。
         run: python tools/check_hardcode.py
 
-      - name: Structure budget (advisory)
-        # 项目自定预算（不是语言规范）：单文件 600 / 单函数 60 / 单包 40 / 前端 800。
-        # 只提示，不阻塞；超限先评审职责，不要为了过线硬拆。
-        run: python tools/check_structure.py
+      - name: Structure budget (strict)
+        # 项目自定预算（单文件 600 / 单函数 60 / 单包 40 / 前端 800）在 CI 阻塞；
+        # 预算上限固定在脚本常量里，白名单只登记历史超限条目且只减不增。
+        run: python tools/check_structure.py --strict
+
+      - name: FPK permission self-test
+        # 打包脚本的 Unix 权限位/校验逻辑回归测试；不依赖 fnpack，可在 CI 直接跑。
+        run: python tools/test_fpk_permissions.py
 
       - name: i18n guard
         # 词典重复 key、组件中文缺少词典兜底都阻塞；英文值残留中文仍只提示。
@@ -172,10 +176,17 @@ jobs:
 
       - name: Web dist must be committed
         # go:embed 只认仓库里的 web/dist：源码改了却没重建产物时，二进制里嵌的是
-        # 旧前端，go build 仍然通过。重建后产物必须与提交内容一致。
-        run: git diff --exit-code -- cmd/musiclibdoc/web/dist
+        # 旧前端，go build 仍然通过。用 git status 同时盯住已跟踪文件的修改、删除
+        # 以及构建新产生但没入库的未跟踪资产（git diff 看不到 untracked）。
+        run: |
+          stray=$(git status --porcelain --untracked-files=all -- cmd/musiclibdoc/web/dist)
+          if [ -n "$stray" ]; then
+            echo "$stray"
+            echo "web/dist 与源码重建结果不一致，请重新构建并提交产物。"
+            exit 1
+          fi
 
-      - name: Root lint
-        # 根 package.json 只留着 ESLint 自查配置本身；webapp 没有接 ESLint，
-        # 由 tsc、check_i18n、check_dead_exports 把关。
+      - name: ESLint config self-check
+        # 仅校验根 package.json 的 ESLint 配置本身（eslint.config.mjs）；webapp 没有接
+        # ESLint，前端由 tsc -b、npm test、check_i18n、check_dead_exports 把关。
         run: npm ci && npm run lint

@@ -126,27 +126,7 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 		}
 		switch btype {
 		case 0:
-			if len(body) >= 34 {
-				rate := uint32(body[10])<<12 | uint32(body[11])<<4 | uint32(body[12])>>4
-				channels := int((body[12]>>1)&0x07) + 1
-				bits := int((body[12]&0x01)<<4|body[13]>>4) + 1
-				total := uint64(body[13]&0x0F)<<32 | uint64(body[14])<<24 | uint64(body[15])<<16 | uint64(body[16])<<8 | uint64(body[17])
-				info.Rate, info.Channels, info.Bits = int(rate), channels, bits
-				if rate > 0 {
-					info.Duration = float64(total) / float64(rate)
-				}
-				md5sum := body[18:34]
-				zero := true
-				for _, b := range md5sum {
-					if b != 0 {
-						zero = false
-						break
-					}
-				}
-				if !zero {
-					info.StreamMD5 = hex.EncodeToString(md5sum)
-				}
-			}
+			fillFLACStreamInfo(info, body)
 		case 4:
 			info.Comments = ParseVorbis(body)
 		case 6:
@@ -161,6 +141,32 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 	}
 	applyVorbisComments(info, info.Comments)
 	return info, nil
+}
+
+// fillFLACStreamInfo 解析 STREAMINFO 块：采样参数、时长与原始 PCM MD5。
+func fillFLACStreamInfo(info *AudioInfo, body []byte) {
+	if len(body) < 34 {
+		return
+	}
+	rate := uint32(body[10])<<12 | uint32(body[11])<<4 | uint32(body[12])>>4
+	channels := int((body[12]>>1)&0x07) + 1
+	bits := int((body[12]&0x01)<<4|body[13]>>4) + 1
+	total := uint64(body[13]&0x0F)<<32 | uint64(body[14])<<24 | uint64(body[15])<<16 | uint64(body[16])<<8 | uint64(body[17])
+	info.Rate, info.Channels, info.Bits = int(rate), channels, bits
+	if rate > 0 {
+		info.Duration = float64(total) / float64(rate)
+	}
+	md5sum := body[18:34]
+	zero := true
+	for _, b := range md5sum {
+		if b != 0 {
+			zero = false
+			break
+		}
+	}
+	if !zero {
+		info.StreamMD5 = hex.EncodeToString(md5sum)
+	}
 }
 
 // sortLyrics 按歌词类型优先级排序（同步歌词优先、纯文本靠后）。

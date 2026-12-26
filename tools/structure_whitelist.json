@@ -1,9 +1,4 @@
 {
-  "limits": {
-    "max_file_lines": 600,
-    "max_func_lines": 60,
-    "max_pkg_files": 40
-  },
   "files": {
     "webapp/src/i18n/legacy.ts": {
       "lines": 3699,
@@ -93,10 +88,6 @@
     },
     "internal/media/tags.go:ReadAudio": {
       "lines": 61,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
-    "internal/media/tags_flac.go:ReadFLAC": {
-      "lines": 67,
       "why": "历史巨型函数，待按步骤拆分"
     },
     "internal/media/tags_id3_read.go:ReadMP3": {
