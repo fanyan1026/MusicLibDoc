@@ -48,6 +48,7 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 		BadRoots:     in.discovery.badRoots,
 		Stopped:      stopped,
 		SkippedDirs:  skippedPaths(in.discovery.skipped),
+		Incomplete:   stopped || len(in.discovery.badRoots) > 0 || hasUnreadableSkipped(in.discovery.skipped),
 		AliasCarried: in.AliasCarried,
 		Stats:        scanStats(in.Tracks, in.discovery, orphans, w.full),
 		coverSession: in.Covers,
@@ -170,6 +171,15 @@ func skippedPaths(skipped []skippedDir) []string {
 		paths = append(paths, sk.path)
 	}
 	return paths
+}
+
+func hasUnreadableSkipped(skipped []skippedDir) bool {
+	for _, sk := range skipped {
+		if !sk.benign {
+			return true
+		}
+	}
+	return false
 }
 
 // scanStats 汇总本次扫描的计数。这些数字直接进前端「扫描完成」摘要。

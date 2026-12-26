@@ -101,27 +101,33 @@ func UpdateTracksChange(fn func(tracks map[string]model.Track, ch *Change)) erro
 	})
 }
 
-func validateReplaceInput(lib *model.Library, allowCorruptRecovery bool) error {
+func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete bool) error {
 	if lib == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
 	if lib.Tracks == nil {
 		return fmt.Errorf("新曲库 tracks 字段结构异常，拒绝替换")
 	}
-	if dbCorrupt.Load() && !allowCorruptRecovery {
-		return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
+	if dbCorrupt.Load() {
+		if !allowCorruptRecovery {
+			return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
+		}
+		if !scanComplete {
+			return fmt.Errorf("本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试")
+		}
 	}
 	return nil
 }
 
 // replaceDBWithMergeChange 是整库替换/合并的内部实现：合并回调直接往 ch 里
 // 登记变更行，不克隆整库、不做 diffDB，SQLite 只写变化行；损坏保护下的完整
-// 扫描恢复走 saveDBUnlocked 整库替换。回调可以读 cur 与改写 next，但禁止修改
-// cur 里的任何 map。业务层请走 ReplaceDBWithTrackModels / DbChange。
-func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery bool) error {
+// 扫描恢复走 saveDBUnlocked 整库替换，且要求本次扫描完整（scanComplete）。
+// 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map。
+// 业务层请走 ReplaceDBWithTrackModels / DbChange。
+func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
-	if err := validateReplaceInput(next, allowCorruptRecovery); err != nil {
+	if err := validateReplaceInput(next, allowCorruptRecovery, scanComplete); err != nil {
 		return err
 	}
 	cur := currentDB
@@ -135,6 +141,9 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
 	if dbCorrupt.Load() && allowCorruptRecovery {
+		if !scanComplete {
+			return fmt.Errorf("本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试")
+		}
 		// 损坏库在内存里按空库启动，空结果无法区分「目录真的空了」与「目录离线/
 		// 未授权/全被排除」。此时解除保护并写空库会覆盖/丢弃原数据，必须先让用户
 		// 检查目录后再重试；原损坏备份保持不动。

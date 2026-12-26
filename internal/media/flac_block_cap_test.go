@@ -84,3 +84,31 @@ func TestReadFlacBlocksAcceptsNormalFile(t *testing.T) {
 		t.Fatalf("音频起始偏移算错：%d", audioStart)
 	}
 }
+
+func TestReadFLACRejectsZeroLengthBlockFlood(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "bomb.flac")
+	buf := []byte("fLaC")
+	for i := 0; i < 5000; i++ {
+		buf = append(buf, 0x00, 0x00, 0x00, 0x00)
+	}
+	if err := os.WriteFile(p, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFLAC(p); err == nil {
+		t.Fatal("ReadFLAC 必须拒绝超过块数上限的零长度块洪水")
+	}
+}
+
+func TestReadFLACRejectsTruncatedMetadata(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "trunc.flac")
+	// STREAMINFO 声明 34 字节正文，但文件在正文中间截断。
+	buf := []byte("fLaC")
+	buf = append(buf, 0x00, 0x00, 0x00, 34)
+	buf = append(buf, make([]byte, 10)...)
+	if err := os.WriteFile(p, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFLAC(p); err == nil {
+		t.Fatal("截断的元数据必须返回错误，不能静默当成正常结束")
+	}
+}

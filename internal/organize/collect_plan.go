@@ -27,7 +27,10 @@ type collectRun struct {
 	// dirEntries 缓存每个目录下的子目录名：500 首通常只落在十几个艺人目录里。
 	dirEntries map[string][]string
 	// seen 记录本批已经规划出的目标路径，用来判批内重名。
-	seen     map[string]bool
+	seen map[string]bool
+	// caseFold 表示目标库所在文件系统大小写不敏感，批内重名键按折叠口径比较；
+	// 大小写敏感文件系统上 Song.flac 与 song.flac 是两个目标，不能误判重复。
+	caseFold bool
 	reuseDir bool
 	allowed  func(string) bool
 }
@@ -79,7 +82,7 @@ func Collect(cfg Config, limit int) (*CollectResult, error) {
 
 	c := &collectRun{
 		dirEntries: map[string][]string{}, seen: map[string]bool{}, allowed: cfg.Allowed,
-		inboxReal: inboxReal, rootReal: rootReal,
+		inboxReal: inboxReal, rootReal: rootReal, caseFold: caseInsensitiveFS(rootReal),
 	}
 	c.res = &CollectResult{
 		Inbox: inbox, Root: root, Template: tpl, Overwrite: overwrite, Limit: limit,
@@ -205,14 +208,23 @@ func (c *collectRun) readDirNames(dir string) []string {
 
 // probe 是规划器的「目标是否已有同名文件」判定：先看批内去重表，再 stat；
 // 已有文件时带出它的音质分，供覆盖策略比较。
-// batchSeenKey 让批内重名判断按大小写不敏感口径比较：SMB/CIFS/Windows
-// 上 "Song.flac" 与 "song.flac" 是同一个文件，只按字面比较会漏判重复。
-func batchSeenKey(p string) string {
-	return strings.ToLower(filepath.Clean(p))
+// batchSeenKey 构造批内重名判断键：只有目标文件系统大小写不敏感
+// （Windows/SMB/大小写不敏感的挂载）时才折叠大小写，避免把同一个目标
+// 算出的两种大小写写法漏判；大小写敏感文件系统按精确路径比较。
+func batchSeenKey(p string, caseFold bool) string {
+	clean := filepath.Clean(p)
+	if caseFold {
+		return strings.ToLower(clean)
+	}
+	return clean
+}
+
+func (c *collectRun) seenKey(p string) string {
+	return batchSeenKey(p, c.caseFold)
 }
 
 func (c *collectRun) probe(dst string) (bool, int) {
-	if c.seen[batchSeenKey(dst)] {
+	if c.seen[c.seenKey(dst)] {
 		// 同批重名：目标还不存在，但已被这一批的另一首占了。
 		return true, 0
 	}
@@ -295,7 +307,7 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 	it.ReusedDir = alt
 	// 换目录之后的目标要重新查一遍：可能已存在同名文件，
 	// 也可能被本批别的文件先占了。
-	if c.seen[batchSeenKey(it.Dst)] {
+	if c.seen[c.seenKey(it.Dst)] {
 		it.Conflict = "dup"
 		it.Reason = "同一批里有两首文件算出同一个目标"
 		return
@@ -308,7 +320,7 @@ func (c *collectRun) reuseAlbumDir(it *Item) {
 // applyBatchConflict 判批内重名。必须在 PlanFile 之后判：probe 只能说「存在」，
 // 分不清是磁盘上真有还是这一批先算出来的。
 func (c *collectRun) applyBatchConflict(it *Item) {
-	key := batchSeenKey(it.Dst)
+	key := c.seenKey(it.Dst)
 	if c.seen[key] && (it.Conflict == "exists" || it.Conflict == "") {
 		it.Conflict = "dup"
 		it.Reason = "同一批里有两首文件算出同一个目标"

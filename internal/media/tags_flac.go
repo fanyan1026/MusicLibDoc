@@ -104,17 +104,25 @@ func ReadFLAC(path string) (*AudioInfo, error) {
 		return nil, errors.New("不是有效的 FLAC 文件")
 	}
 	info := &AudioInfo{Path: path, Format: "flac", Size: st.Size(), MTime: st.ModTime().Unix()}
+	total, blocks := 4, 0
 	for {
 		h := make([]byte, 4)
 		if _, err := io.ReadFull(f, h); err != nil {
-			break
+			return nil, errors.New("FLAC 元数据块损坏")
 		}
 		last := h[0]&0x80 != 0
 		btype := h[0] & 0x7F
 		length := int(h[1])<<16 | int(h[2])<<8 | int(h[3])
+		// 与写侧 readFlacBlocks 使用同一组上限：损坏文件可以接成千上万个零长度块，
+		// 不设限会让读取端按块数放大内存；截断/读块失败必须报错，不能当成正常结束。
+		total += 4 + length
+		blocks++
+		if total > maxFlacMetaBytes || blocks > maxFlacBlocks {
+			return nil, errors.New("FLAC 元数据块过多/过大，疑似文件损坏")
+		}
 		body := make([]byte, length)
 		if _, err := io.ReadFull(f, body); err != nil {
-			break
+			return nil, errors.New("FLAC 元数据块损坏")
 		}
 		switch btype {
 		case 0:

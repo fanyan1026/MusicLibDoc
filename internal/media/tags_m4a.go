@@ -111,9 +111,15 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 		}
 		switch typ {
 		case "\xa9nam":
-			info.Title = text
+			// 与 albumartist 一致只接受非空值：历史文件可能同时有
+			// moov/meta 和 udta/meta 两份标签，后一份的空占位不能清掉前一份的真实标签。
+			if text != "" {
+				info.Title = text
+			}
 		case "\xa9ART":
-			info.Artist = text
+			if text != "" {
+				info.Artist = text
+			}
 		case "aART":
 			// 与 title/artist 一致取最后一份非空值：历史文件可能同时有
 			// moov/meta 和 udta/meta 两份标签，后写的 udta 才是新值。
@@ -123,7 +129,9 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 				info.AlbumArtist = text
 			}
 		case "\xa9alb":
-			info.Album = text
+			if text != "" {
+				info.Album = text
+			}
 		case "\xa9lyr":
 			if strings.TrimSpace(text) != "" {
 				info.Lyrics = append(info.Lyrics, InlineLyric{"LYRICS", text})

@@ -116,9 +116,14 @@ func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
 
 // emptyWithPendingJSONLocked 判断当前已打开的 SQLite 是否为空库且旧 tracks.json
 // 尚未迁移（调用方已持有 opMu/r.db）。只在三条数据表都为空时返回 true，
-// 已迁移过但改名失败的情况 rows>0 不受影响。
+// 已迁移过但改名失败的情况 rows>0 不受影响；迁移标记存在时即使曲库后来被
+// 用户主动清空，也不再拿残留的 tracks.json 复活旧曲库。
 func (r *sqliteRepo) emptyWithPendingJSONLocked() bool {
 	if _, err := os.Stat(r.jsonPath); err != nil {
+		return false
+	}
+	var marker int
+	if err := r.db.QueryRow(`SELECT 1 FROM meta WHERE k=?`, metaKeyMigratedFromJSON).Scan(&marker); err == nil {
 		return false
 	}
 	var docs int
@@ -269,6 +274,8 @@ func (r *sqliteRepo) loadLibraryMetaRows(lib *model.Library) error {
 			lib.Updated = int64(core.NumOr(val, 0))
 		case "rev":
 			lib.Rev = int64(core.NumOr(val, 0))
+		case metaKeyMigratedFromJSON:
+			// 内部迁移标记只供 SQLite 仓库判断，不暴露进曲库 Extra。
 		default:
 			lib.Extra[k] = val
 		}
@@ -297,7 +304,7 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
 	defer r.closeLocked()
-	if err := r.saveAll(db); err != nil {
+	if err := r.saveAllWithMeta(db, map[string]string{metaKeyMigratedFromJSON: "1"}); err != nil {
 		_ = r.closeLocked()
 		r.ready.Store(false)
 		r.removeFailedMigrationFiles()
@@ -451,8 +458,17 @@ func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
 	return tx.Commit()
 }
 
+// 内部 meta 键：JSON 已迁移到 SQLite 的持久标记。即使曲库后来被清空、
+// 且旧的 tracks.json 因改名失败留在原地，也不再自动补迁移把旧曲库导回来。
+const metaKeyMigratedFromJSON = "migrated_from_json"
+
 // saveAll 用于全库替换（扫描结果整体落库）：清空后一次写完，仍然是一个事务。
 func (r *sqliteRepo) saveAll(lib *model.Library) error {
+	return r.saveAllWithMeta(lib, nil)
+}
+
+// saveAllWithMeta 与 saveAll 相同，并在同一事务内额外写入/保留内部 meta 标记。
+func (r *sqliteRepo) saveAllWithMeta(lib *model.Library, extraMeta map[string]string) error {
 	if lib == nil {
 		return fmt.Errorf("新曲库为空，拒绝保存")
 	}
@@ -461,6 +477,10 @@ func (r *sqliteRepo) saveAll(lib *model.Library) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	keptMarker := ""
+	if _, override := extraMeta[metaKeyMigratedFromJSON]; !override {
+		_ = tx.QueryRow(`SELECT v FROM meta WHERE k=?`, metaKeyMigratedFromJSON).Scan(&keptMarker)
+	}
 	if _, err := tx.Exec(`DELETE FROM tracks`); err != nil {
 		return err
 	}
@@ -495,6 +515,16 @@ func (r *sqliteRepo) saveAll(lib *model.Library) error {
 			return merr
 		}
 		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
+			return err
+		}
+	}
+	if keptMarker != "" {
+		if _, err := tx.Exec(sqlUpsertMeta, metaKeyMigratedFromJSON, keptMarker); err != nil {
+			return err
+		}
+	}
+	for k, v := range extraMeta {
+		if _, err := tx.Exec(sqlUpsertMeta, k, v); err != nil {
 			return err
 		}
 	}

@@ -113,3 +113,26 @@ func TestWriteTextWithBackupKeepsOLD(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 备份是覆盖的前置条件：.bak 写不出来时必须中止，不能把用户歌词改成新内容却没有留底。
+func TestWriteTextWithBackupAbortsWhenBackupFails(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	const oldText = "[00:01.00]用户手改过的"
+	if err := os.WriteFile(p, []byte(oldText), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p+".bak", 0o755); err != nil {
+		t.Fatalf("构造备份写入失败场景失败: %v", err)
+	}
+	if err := WriteTextWithBackup(p, "[00:01.00]机器写入的\n"); err == nil {
+		t.Fatal("备份写入失败时应拒绝覆盖正文")
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != oldText {
+		t.Fatalf("备份失败后正文不应被改写，实际 %q", string(got))
+	}
+}

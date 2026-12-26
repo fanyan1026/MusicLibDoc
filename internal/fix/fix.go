@@ -69,17 +69,16 @@ func WriteTextVerified(path, text string) error {
 func WriteTextWithBackup(path, text string, logf ...LogFunc) error {
 	old, rerr := os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
 	needBackup := rerr == nil && len(old) > 0 && strings.TrimSpace(string(old)) != strings.TrimSpace(text)
-	if err := WriteTextVerified(path, text); err != nil {
-		// 写入失败时不动已有 .bak：否则旧备份被这次失败的旧内容覆盖，回退选择变少。
-		return err
-	}
 	if needBackup {
-		// 写入成功后再落备份，内容取写入前的完整旧字节（不受换行归一化影响）。
+		// 必须先落盘旧正文再覆盖目标：两步之间崩溃/被杀时 .bak 已是覆盖前的旧内容，
+		// 否则会出现「正文已是新内容、.bak 还是上一代」的丢底窗口。备份失败则中止
+		// 覆盖，不在没有留底的情况下改写用户歌词。
 		if berr := store.AtomicWrite(path+".bak", string(old)); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
 			pickLogf(logf)("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
+			return core.NewDetailError("lrc_write_io", berr, model.NoteParams{"path": filepath.Base(path) + ".bak", "detail": berr.Error()})
 		}
 	}
-	return nil
+	return WriteTextVerified(path, text)
 }
 
 func WriteTextLocked(path, text string, logf ...LogFunc) error {

@@ -445,6 +445,12 @@ func (r *scanRun) dropScanSnapshot() {
 	r.prevTracks = nil
 }
 
+// scanCompleteForRecovery 判断一次完整扫描能否作为损坏曲库的恢复来源：
+// 被中断、有坏根或存在读取失败/断链跳过路径的结果都不算完整。
+func scanCompleteForRecovery(res scan.ScanResult) bool {
+	return !res.Stopped && !res.Incomplete && len(res.BadRoots) == 0
+}
+
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
 func (r *scanRun) commitDB() bool {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
@@ -461,26 +467,32 @@ func (r *scanRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	replace := store.ReplaceDBWithTrackModelsMerging
-	if r.full {
-		// 只有用户显式点击完整扫描可以解除损坏保护；全自动即使 full 也不走此入口。
-		replace = store.ReplaceDBWithTrackModelsMergingForFullScan
-	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
 	r.res.FlushEmbeddedCovers()
 	// 合并必须在写锁内面对实时曲库：r.prevTracks 是扫描启动时的旧快照，
 	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。
 	// 此前在锁外拿 r.prevTracks 合并（再叠加收尾提前清空快照）会把并发修改丢掉。
 	scanTracks := r.tracks
-	if err := replace(r.db, scanTracks, r.res.ChangedIDs, func(cur, _ *model.Library) []model.Track {
+	mergeTracks := func(cur, _ *model.Library) []model.Track {
 		return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, r.started, mergeFiles, r.res.ChangedIDs)
-	}, func(cur, next *model.Library, ch *store.Change) {
+	}
+	mergeMeta := func(cur, next *model.Library, ch *store.Change) {
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
-	}); err != nil {
-		r.j.LogP("error", "写入曲库失败："+err.Error(),
-			"scan_save_failed", model.NoteParams{"detail": err.Error()})
-		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+err.Error(), core.DetailParams(err))
+	}
+	var saveErr error
+	if r.full {
+		// 只有用户显式点击完整扫描、且本次没有任何坏根/读取失败/被中断时，
+		// 才允许解除损坏保护并整库恢复；残缺扫描即使扫到了曲目也必须拒绝覆盖。
+		complete := scanCompleteForRecovery(r.res)
+		saveErr = store.ReplaceDBWithTrackModelsMergingForFullScan(complete, r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta)
+	} else {
+		saveErr = store.ReplaceDBWithTrackModelsMerging(r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta)
+	}
+	if saveErr != nil {
+		r.j.LogP("error", "写入曲库失败："+saveErr.Error(),
+			"scan_save_failed", model.NoteParams{"detail": saveErr.Error()})
+		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+saveErr.Error(), core.DetailParams(saveErr))
 		r.j.SetStatus("error")
 		return false
 	}

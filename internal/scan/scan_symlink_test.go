@@ -134,6 +134,9 @@ func TestIterFilesBrokenSymlinkGoesToSkipped(t *testing.T) {
 	if len(skipped) != 1 || filepath.Clean(skipped[0].path) != filepath.Clean(link) {
 		t.Fatalf("断链必须记进 SkippedDirs（否则其下旧记录会被当删除），实际 %+v", skipped)
 	}
+	if skipped[0].benign {
+		t.Fatal("断链是读取失败，不能标成 benign（否则会误判扫描完整）")
+	}
 }
 
 // 指向文件的软链不入库：只保留「软链目录」这一种受支持形态，避免库内文件软链
@@ -163,6 +166,9 @@ func TestIterFilesSkipsFileSymlink(t *testing.T) {
 	}
 	if len(skipped) != 1 || filepath.Clean(skipped[0].path) != filepath.Clean(link) {
 		t.Fatalf("文件软链必须记进 skipped（合并时据此保留旧记录），实际 %+v", skipped)
+	}
+	if !skipped[0].benign {
+		t.Fatal("文件软链是设计上不入库的跳过，不应把扫描判成不完整")
 	}
 }
 

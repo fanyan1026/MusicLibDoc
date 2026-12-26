@@ -90,6 +90,48 @@ func TestMigratesJSONOnceAndKeepsBackup(t *testing.T) {
 	}
 }
 
+// 迁移成功后即使旧 tracks.json 因改名失败残留，用户主动清空曲库后重启
+// 也不能把它当成「漏迁移」再导入一遍旧曲库。
+func TestClearedLibraryDoesNotReviveResidualJSON(t *testing.T) {
+	withRepo(t, "")
+	writeJSONFile(t, dbFile, `{"updated":1,"tracks":{"old":{"id":"old","path":"/m/old.flac"}}}`)
+	if _, err := activeRepo().Load(); err != nil {
+		t.Fatalf("首次迁移失败: %v", err)
+	}
+	matches, _ := filepath.Glob(dbFile + ".migrated-*")
+	if len(matches) != 1 {
+		t.Fatalf("缺少迁移留档: %v", matches)
+	}
+	oldJSON, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟迁移后改名旧 JSON 失败、tracks.json 仍留在原路径。
+	if err := os.WriteFile(dbFile, oldJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ResetRepo()
+	got, err := activeRepo().Load()
+	if err != nil || len(got.Tracks) != 1 {
+		t.Fatalf("读取已迁移曲库失败: err=%v tracks=%v", err, got.Tracks)
+	}
+	empty := model.LibraryFromObj(map[string]any{"tracks": map[string]any{}})
+	if err := activeRepo().Save(nil, empty); err != nil {
+		t.Fatalf("清空曲库失败: %v", err)
+	}
+	ResetRepo()
+	after, err := activeRepo().Load()
+	if err != nil {
+		t.Fatalf("清空后加载失败: %v", err)
+	}
+	if len(after.Tracks) != 0 {
+		t.Fatalf("残留的 tracks.json 复活了已清空曲库: %v", after.Tracks)
+	}
+	if _, serr := os.Stat(dbFile); serr != nil {
+		t.Fatalf("残留 tracks.json 不应被消费/移除: %v", serr)
+	}
+}
+
 func TestSaveWritesOnlyChangedRows(t *testing.T) {
 	withRepo(t, "")
 	wait := model.LibraryFromObj(map[string]any{

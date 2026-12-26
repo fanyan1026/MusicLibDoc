@@ -117,6 +117,9 @@ func TestScanSubdirDeniedDoesNotBlockWholeLibrary(t *testing.T) {
 	if got := res.Stats["skipped"]; got != 1 {
 		t.Fatalf("skipped 计数期望 1，实际 %v", got)
 	}
+	if !res.Incomplete {
+		t.Fatal("有子目录读取失败被跳过时，扫描结果必须标记为不完整")
+	}
 }
 
 // 不可访问目录涉及旧曲库比例再高也不拦截：直接跳过 + 日志列出路径。

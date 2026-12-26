@@ -57,7 +57,7 @@ func TestReplaceDBWithMergeRequiresExplicitFullScanRecovery(t *testing.T) {
 	if !dbCorrupt.Load() || len(currentDB.Tracks) != 0 {
 		t.Fatal("被拒绝的普通替换改动了损坏状态或当前曲库")
 	}
-	if err := ReplaceDBWithTrackModelsForFullScan(&model.Library{}, tracks, nil, nil); err != nil {
+	if err := ReplaceDBWithTrackModelsForFullScan(true, &model.Library{}, tracks, nil, nil); err != nil {
 		t.Fatalf("显式完整扫描恢复失败：%v", err)
 	}
 	if dbCorrupt.Load() || len(currentDB.Tracks) != 1 {
@@ -78,7 +78,7 @@ func TestCorruptRecoveryRejectsEmptyScan(t *testing.T) {
 	withStoreTestState(t)
 	currentDB = emptyLibrary()
 	dbCorrupt.Store(true)
-	err := ReplaceDBWithTrackModelsForFullScan(&model.Library{}, nil, nil, nil)
+	err := ReplaceDBWithTrackModelsForFullScan(true, &model.Library{}, nil, nil, nil)
 	if err == nil {
 		t.Fatal("损坏保护下空扫描必须拒绝恢复")
 	}
@@ -91,5 +91,28 @@ func TestCorruptRecoveryRejectsEmptyScan(t *testing.T) {
 	ResetRepo()
 	if _, statErr := os.Stat(sqlitePathOf(dbFile)); !os.IsNotExist(statErr) {
 		t.Fatalf("空扫描被拒绝后不应创建/覆写曲库文件：%v", statErr)
+	}
+}
+
+// 目录读取失败/被跳过的残缺扫描即使扫到了曲目，也不能解除损坏保护覆盖曲库。
+func TestCorruptRecoveryRejectsIncompleteScan(t *testing.T) {
+	withStoreTestState(t)
+	currentDB = emptyLibrary()
+	dbCorrupt.Store(true)
+	t.Cleanup(func() { dbCorrupt.Store(false) })
+	tracks := []model.Track{{ID: "t1", Path: "/lib/t1.flac"}}
+	err := ReplaceDBWithTrackModelsForFullScan(false, &model.Library{}, tracks, nil, nil)
+	if err == nil {
+		t.Fatal("不完整的全量扫描不得解除损坏保护")
+	}
+	if !dbCorrupt.Load() {
+		t.Fatal("被拒绝后必须保持损坏保护")
+	}
+	if len(currentDB.Tracks) != 0 {
+		t.Fatal("被拒绝后不应替换内存曲库")
+	}
+	ResetRepo()
+	if _, statErr := os.Stat(sqlitePathOf(dbFile)); !os.IsNotExist(statErr) {
+		t.Fatalf("被拒绝后不应创建/覆写曲库文件：%v", statErr)
 	}
 }

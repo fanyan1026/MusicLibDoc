@@ -287,6 +287,25 @@ func TestScanRunGuardResultBlocksWrite(t *testing.T) {
 	}
 }
 
+func TestScanCompleteForRecovery(t *testing.T) {
+	if !scanCompleteForRecovery(scan.ScanResult{}) {
+		t.Fatal("无坏根/未中断/无读取失败的扫描应判为完整")
+	}
+	cases := []struct {
+		name string
+		res  scan.ScanResult
+	}{
+		{"stopped", scan.ScanResult{Stopped: true}},
+		{"incomplete", scan.ScanResult{Incomplete: true}},
+		{"bad_roots", scan.ScanResult{BadRoots: []string{"/m/offline"}}},
+	}
+	for _, tc := range cases {
+		if scanCompleteForRecovery(tc.res) {
+			t.Fatalf("%s 结果不得用于损坏曲库恢复", tc.name)
+		}
+	}
+}
+
 // 写库前用户点了取消：commitDB 必须放弃提交，曲库保持不变。
 func TestScanRunCommitDBCancelled(t *testing.T) {
 	runBodyEnv(t)

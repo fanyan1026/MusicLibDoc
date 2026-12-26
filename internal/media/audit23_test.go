@@ -130,3 +130,30 @@ func TestReadM4ADuplicateMetaPrefersLaterAlbumArtist(t *testing.T) {
 		t.Fatalf("读到 albumartist=%q，期望后一份 udta 里的新值", info.AlbumArtist)
 	}
 }
+
+// 后出现的空标签只是占位，不能覆盖前一份非空 title/artist/album。
+func TestReadM4ADuplicateMetaEmptyLaterDoesNotClearFields(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dup-empty.m4a")
+	directIlst := BuildM4ABox("ilst",
+		BuildM4ATextItem("\xa9nam", "真实标题"),
+		BuildM4ATextItem("\xa9ART", "真实歌手"),
+		BuildM4ATextItem("\xa9alb", "真实专辑"))
+	direct := BuildM4ABox("meta", make([]byte, 4), BuildM4ABox("hdlr", make([]byte, 8)), directIlst)
+	udtaIlst := BuildM4ABox("ilst",
+		BuildM4ATextItem("\xa9nam", ""),
+		BuildM4ATextItem("\xa9ART", ""),
+		BuildM4ATextItem("\xa9alb", ""))
+	udta := BuildM4ABox("udta", BuildM4ABox("meta", make([]byte, 4), BuildM4ABox("hdlr", make([]byte, 8)), udtaIlst))
+	data := append(BuildM4ABox("ftyp", []byte("M4A ")), BuildM4ABox("moov", direct, udta)...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := ReadM4A(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Title != "真实标题" || info.Artist != "真实歌手" || info.Album != "真实专辑" {
+		t.Fatalf("后一份空标签不应清空真实标签：title=%q artist=%q album=%q", info.Title, info.Artist, info.Album)
+	}
+}

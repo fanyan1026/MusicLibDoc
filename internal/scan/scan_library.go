@@ -141,6 +141,9 @@ var errDuplicateDirSkipped = errors.New("duplicate directory real path: preserve
 type skippedDir struct {
 	path string
 	err  string
+	// benign 表示设计上主动排除、不算读取失败的跳过（如文件软链不入库、
+	// 重复目录别名只扫一次）；这类跳过不把 ScanResult 判成不完整。
+	benign bool
 }
 
 func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
@@ -154,7 +157,8 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 				return err
 			}
 			// 子目录/文件读不了：记下并跳过，不让一个坏目录拖垮整棵树。
-			skipped = append(skipped, skippedDir{path: p, err: err.Error()})
+			benign := errors.Is(err, errFileSymlinkSkipped) || errors.Is(err, errDuplicateDirSkipped)
+			skipped = append(skipped, skippedDir{path: p, err: err.Error(), benign: benign})
 			if info != nil && info.IsDir() {
 				return filepath.SkipDir
 			}
@@ -456,6 +460,10 @@ type ScanResult struct {
 	// SkippedDirs 是遍历中因权限/IO 读不了而被跳过的子目录（或文件）。
 	// 这些路径下的旧记录在本次结果里「恰好不存在」，调用方绝不能据此删记录。
 	SkippedDirs []string
+	// Incomplete 表示本次扫描不完整：被中断、有坏根，或存在读取失败/断链被跳过的
+	// 路径（不含文件软链、重复目录别名这类设计上主动排除的 benign 跳过）。
+	// 损坏保护下的整库恢复必须要求 !Incomplete。
+	Incomplete bool
 	// AliasCarried 记录本次从旧别名路径迁移过来的曲目：键是主路径的新曲目 ID，
 	// 值是旧库里软链别名路径下的旧 ID。它们不是新入库的文件，入库账本等
 	// 「按新增统计」的逻辑要排除这些 ID。
