@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -43,6 +44,13 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeAlbumMetaEdit(w, body, s.repo())
 	if !ok {
 		return
+	}
+	if !req.dryRun {
+		token, ok := s.beginManualWrite(w, r)
+		if !ok {
+			return
+		}
+		defer jobs.ReleaseScanSlot("manual-write", token)
 	}
 	appReq := toAppAlbumMeta(req)
 	res := app.ApplyAlbumMetaEdits(appReq)

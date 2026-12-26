@@ -82,8 +82,11 @@ type Item struct {
 	// blocked：路径仍然是确定的。
 	Blocked bool
 	Notes   []string
-	Quality int
-	Reason  string // 冲突的可读原因
+	// ReadErrorCode 区分读取标签失败原因：format_mismatch / read_failed；空表示读取成功。
+	ReadErrorCode string
+	ReadError     string
+	Quality       int
+	Reason        string // 冲突的可读原因
 	// conflictCode 是冲突的子原因码，供执行阶段稳定识别；不要用 Reason 文案做判断。
 	conflictCode string
 	Title        string

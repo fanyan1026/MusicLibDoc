@@ -172,6 +172,25 @@ func TestScanStartGatesAndStart(t *testing.T) {
 	waitJobFinished(t, id)
 }
 
+// 强制恢复只允许搭配完整扫描；不完整扫描的 force_recovery 必须 400。
+func TestScanStartForceRecoveryRequiresFull(t *testing.T) {
+	httpapiEnv(t)
+	stubLibrary(t)
+
+	if rec := serveAdmin(t, http.MethodPost, "/api/scan", `{"full":false,"force_recovery":true}`); rec.Code != http.StatusBadRequest ||
+		decodeErrCode(t, rec) != "force_recovery_requires_full" {
+		t.Fatalf("非完整扫描带 force_recovery 应 400，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if rec := serveAdmin(t, http.MethodPost, "/api/scan", `{"full":true,"force_recovery":"yes"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("force_recovery 非布尔值应 400，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	rec := serveAdmin(t, http.MethodPost, "/api/scan", `{"full":true,"force_recovery":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("完整扫描带 force_recovery 应能启动，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	waitJobFinished(t, core.Str(decodeBody(t, rec)["id"]))
+}
+
 // 修复入口：槽位被占 409；勾选的曲目不在库里要立刻失败，不能回退成全库修复。
 func TestFixRoutesRejectWithoutScope(t *testing.T) {
 	httpapiEnv(t)

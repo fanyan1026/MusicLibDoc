@@ -22,6 +22,8 @@ func (s *Server) beginManualWrite(w http.ResponseWriter, r *http.Request) (uint6
 	deadline := time.Now().Add(manualWriteSlotWait)
 	for {
 		if token, ok := jobs.ClaimScanSlot("manual-write"); ok {
+			// 写标签等长请求可能超过 45 分钟 TTL；持续续租，释放时停止心跳。
+			jobs.StartScanSlotHeartbeat("manual-write", token)
 			return token, true
 		}
 		remaining := time.Until(deadline)

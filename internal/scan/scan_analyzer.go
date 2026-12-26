@@ -131,7 +131,9 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old Obj, aliasFrom stri
 	if AudioReadFailed(rec) && old != nil {
 		// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
 		// 有旧记录就沿用它，避免把有效标题/歌手/专辑/标签/时长/封面覆盖成假值；
-		// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。
+		// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。本次的读取失败
+		// 问题必须带到旧记录上，否则用户在体检里看不到文件已经读不了。
+		readIssues := readFailureIssues(rec)
 		oldMtime := rec["mtime"]
 		rec = core.CloneObj(old)
 		rec["path"] = j.path
@@ -141,6 +143,9 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old Obj, aliasFrom stri
 		// 旧封面必须仍在磁盘上且是非空普通文件；否则清掉引用，
 		// 让前端回退到重新探测/内嵌封面，而不是指向一个 404 路径。
 		dropInvalidCoverRef(rec)
+		for _, is := range readIssues {
+			AddIssue(rec, core.Str(is["code"]), core.Str(is["level"]), core.Str(is["detail"]), core.Str(is["fix"]), GetExtra(is))
+		}
 	}
 	// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
 	ClearAudioReadError(rec)
@@ -159,6 +164,18 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old Obj, aliasFrom stri
 		inheritAliasState(rec, old)
 	}
 	return rec, aliasFrom
+}
+
+// readFailureIssues 提取本次读取失败产生的问题，供沿用旧记录时补回。
+func readFailureIssues(rec Obj) []Obj {
+	var out []Obj
+	for _, is := range IssueList(rec) {
+		switch core.Str(is["code"]) {
+		case "audio_read_failed", "ext_format_mismatch":
+			out = append(out, is)
+		}
+	}
+	return out
 }
 
 // inheritOldTrackState 搬运旧记录里与解析结果无关的人工/核对状态。

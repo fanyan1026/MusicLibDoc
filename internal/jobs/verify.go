@@ -71,13 +71,25 @@ func VerifyLyricLines(text string) []string {
 		}
 		out = append(out, t)
 	}
+	// 只有前面已经有不少于 3 行正文时才把结尾致谢/客套行当噪声去掉；
+	// 短歌的末行“谢谢”本身就是歌词，截掉会把 3 行歌缩成 2 行短样本。
 	cut := len(out)
 	for cut > 0 && vThanksRe.MatchString(out[cut-1]) {
 		cut--
 	}
-	if cut == 0 && !sawMeta {
-		// 整首只有“谢谢/感谢”等词：保留歌词，不当作纯音乐占位清空。
-		return out
+	if cut < len(out) {
+		if cut == 0 {
+			// 有制作名单/纯音乐占位，且只剩结尾致谢：当作占位而非真歌词。
+			if sawMeta {
+				return out[:0]
+			}
+			// 整首只有“谢谢/感谢”等词且没有占位说明：保留歌词，不当作纯音乐占位清空。
+			return out
+		}
+		// 短歌的末行“谢谢”本身就是歌词，前面不足 3 行正文时不截断。
+		if cut < 3 {
+			return out
+		}
 	}
 	return out[:cut]
 }
@@ -179,6 +191,10 @@ const (
 	scriptHangul
 	scriptThai
 	scriptCyrillic
+	scriptArabic
+	scriptDevanagari
+	scriptHebrew
+	scriptTotal
 )
 
 func runeScript(r rune) lyricScript {
@@ -191,6 +207,12 @@ func runeScript(r rune) lyricScript {
 		return scriptThai
 	case unicode.Is(unicode.Cyrillic, r):
 		return scriptCyrillic
+	case unicode.Is(unicode.Arabic, r):
+		return scriptArabic
+	case unicode.Is(unicode.Devanagari, r):
+		return scriptDevanagari
+	case unicode.Is(unicode.Hebrew, r):
+		return scriptHebrew
 	case unicode.Is(unicode.Latin, r) || unicode.IsDigit(r):
 		return scriptLatin
 	default:
@@ -201,14 +223,14 @@ func runeScript(r rune) lyricScript {
 // dominantScript 返回归一化正文的主导文字（不分胜负时返回 scriptOther，
 // 保持原有「中英混排不过滤」的行为）。
 func dominantScript(s string) lyricScript {
-	var counts [6]int
+	var counts [scriptTotal]int
 	for _, r := range s {
 		if sc := runeScript(r); sc != scriptOther {
 			counts[sc]++
 		}
 	}
 	dom, max, tie := scriptOther, 0, false
-	for sc := scriptCJK; sc <= scriptCyrillic; sc++ {
+	for sc := scriptCJK; sc < scriptTotal; sc++ {
 		switch {
 		case counts[sc] > max:
 			dom, max, tie = sc, counts[sc], false

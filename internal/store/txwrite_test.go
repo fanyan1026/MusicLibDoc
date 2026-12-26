@@ -218,7 +218,7 @@ func TestTxWriteSweepsStaleStageInSameDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	oldTime := time.Now().Add(-2 * time.Hour)
+	oldTime := time.Now().Add(-(TxSweepMaxAge + time.Hour))
 	if err := os.Chtimes(stale, oldTime, oldTime); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestTxWriteSweepsStaleWriteTempVariants(t *testing.T) {
 		".song.mldpart-old.flac",
 		".user-hidden-file",
 	}
-	oldTime := time.Now().Add(-2 * time.Hour)
+	oldTime := time.Now().Add(-(TxSweepMaxAge + time.Hour))
 	for _, name := range append(append([]string{}, stale...), kept...) {
 		full := filepath.Join(dir, name)
 		if err := os.WriteFile(full, []byte("tmp"), 0o644); err != nil {
@@ -310,7 +310,7 @@ func TestWriteTempNameCoversTagAndProbePrefixes(t *testing.T) {
 func TestSweepStaleWriteTempsUsesLdtagCreationTime(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
-	old := now.Add(-2 * time.Hour)
+	old := now.Add(-(TxSweepMaxAge + time.Hour))
 	staleByTime := filepath.Join(dir, ".ldtag-t"+strconv.FormatInt(old.UnixNano(), 10)+"-abc.flac")
 	activeByTime := filepath.Join(dir, ".ldtag-t"+strconv.FormatInt(now.UnixNano(), 10)+"-abc.flac")
 	legacyStale := filepath.Join(dir, ".ldtag-legacy-old.flac")

@@ -31,6 +31,8 @@ type IntakeRevertResult struct {
 	OldDst        string
 	SidecarsMoved int
 	SidecarsKept  int
+	Note          string
+	NoteParts     []intake.NotePart
 }
 
 // OutcomeNotePart 是多段执行说明中的一段，note_params 保持原始 JSON 对象。
@@ -58,7 +60,10 @@ type IntakeMoveResult struct {
 	NeedScan bool
 }
 
-func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
+// RevertIntake 撤销入库；confirmLegacy 为 true 时允许用户已二次确认的旧账本
+// （缺少 size/mtime）撤销，指纹不符的记录仍然拒绝。
+func RevertIntake(id string, confirmLegacy ...bool) (IntakeRevertResult, *IntakeError) {
+	confirm := len(confirmLegacy) > 0 && confirmLegacy[0]
 	if id == "" {
 		return IntakeRevertResult{}, &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
 	}
@@ -70,7 +75,11 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	if fail != nil {
 		return IntakeRevertResult{}, fail
 	}
-	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size, e.MTime); err != nil {
+	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm); err != nil {
+		if errors.Is(err, organize.ErrRevertLegacyNoFingerprint) {
+			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
+				Params: model.NoteParams{"detail": err.Error(), "confirmable": true}}
+		}
 		if errors.Is(err, organize.ErrRevertNeedsConfirm) {
 			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
 				Params: model.NoteParams{"detail": err.Error()}}
@@ -93,7 +102,7 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_ledger_failed",
 			Msg: "文件已退回原目录，但入库账本保存失败：" + serr.Error() + "；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json"}
 	}
-	return IntakeRevertResult{OldDst: e.Dst, SidecarsMoved: len(moved), SidecarsKept: len(kept)}, nil
+	return IntakeRevertResult{OldDst: e.Dst, SidecarsMoved: len(moved), SidecarsKept: len(kept), Note: note, NoteParts: parts}, nil
 }
 
 func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
@@ -359,7 +368,7 @@ func intakeRevertNotes(src string, moved, kept, shared, leftover []string) (stri
 		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_moved", Params: model.NoteParams{"n": len(moved)}})
 	}
 	if len(kept) > 0 {
-		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（目标已有同名文件或移动失败）"
+		t := "未能退回 " + strconv.Itoa(len(kept)) + " 个（源目录已有同名文件，例如源歌词还在，库内歌词未退回；或移动失败）"
 		note += "；" + t
 		parts = append(parts, intake.NotePart{Text: t, Code: "intake_undo_sidecars_kept", Params: model.NoteParams{"n": len(kept)}})
 	}

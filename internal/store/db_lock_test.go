@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -114,5 +115,30 @@ func TestCorruptRecoveryRejectsIncompleteScan(t *testing.T) {
 	ResetRepo()
 	if _, statErr := os.Stat(sqlitePathOf(dbFile)); !os.IsNotExist(statErr) {
 		t.Fatalf("被拒绝后不应创建/覆写曲库文件：%v", statErr)
+	}
+}
+
+// 用户看过坏路径清单并二次确认后，允许强制恢复；不完整错误仍保留可识别哨兵，
+// 空曲库保护不被强制恢复绕过。
+func TestCorruptRecoveryForceBypassesIncomplete(t *testing.T) {
+	withStoreTestState(t)
+	currentDB = emptyLibrary()
+	dbCorrupt.Store(true)
+	t.Cleanup(func() { dbCorrupt.Store(false) })
+	tracks := []model.Track{{ID: "t1", Path: "/lib/t1.flac"}}
+	err := ReplaceDBWithTrackModelsForFullScan(false, &model.Library{}, tracks, nil, nil)
+	if !errors.Is(err, ErrCorruptRecoveryIncomplete) {
+		t.Fatalf("不完整拒绝应带 ErrCorruptRecoveryIncomplete 哨兵：%v", err)
+	}
+	if err := ReplaceDBWithTrackModelsForFullScan(false, &model.Library{}, tracks, nil, nil, true); err != nil {
+		t.Fatalf("强制恢复应放行不完整扫描：%v", err)
+	}
+	if dbCorrupt.Load() || len(currentDB.Tracks) != 1 {
+		t.Fatal("强制恢复成功后应解除保护并安装新曲库")
+	}
+	// 空曲库即使 force 也必须拒绝。
+	dbCorrupt.Store(true)
+	if err := ReplaceDBWithTrackModelsForFullScan(false, &model.Library{}, nil, nil, nil, true); err == nil {
+		t.Fatal("强制恢复不得绕过空曲库保护")
 	}
 }

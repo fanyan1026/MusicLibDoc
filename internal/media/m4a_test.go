@@ -94,7 +94,16 @@ func TestReadM4ATruncatedNoPanic(t *testing.T) {
 	if err := os.WriteFile(p, []byte{0, 0, 0, 1, 'm', 'o', 'o', 'v'}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := media.ReadM4A(p); err != nil {
-		t.Fatalf("截断 MP4 不应报错：%v", err)
+	if _, err := media.ReadM4A(p); err == nil {
+		t.Fatal("截断 MP4 缺少 moov 应报错，不能返回空标签")
+	}
+	// 只有 ftyp + 音频数据、没有 moov 的文件同样应与 FLAC/MP3 口径一致报错。
+	p2 := filepath.Join(t.TempDir(), "nomoov.m4a")
+	ftyp := []byte{0, 0, 0, 16, 'f', 't', 'y', 'p', 'M', '4', 'A', ' ', 0, 0, 0, 0}
+	if err := os.WriteFile(p2, ftyp, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := media.ReadM4A(p2); err == nil {
+		t.Fatal("缺少 moov 的 M4A 应报错")
 	}
 }

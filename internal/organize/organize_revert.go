@@ -23,11 +23,25 @@ import (
 // 自动撤销可能搬错歌，必须交人工确认后处理。
 var ErrRevertNeedsConfirm = errors.New("撤销需要人工确认")
 
+// ErrRevertLegacyNoFingerprint 表示旧账本缺少 size/mtime 指纹；与指纹不符不同，
+// 这类记录允许用户二次确认后撤销，界面应显示为“可确认撤销”。
+var ErrRevertLegacyNoFingerprint = errors.New("旧账本缺少文件指纹，可确认后撤销")
+
 // ErrRevertPartial 表示音频已退回原目录，但执行过程带备注（例如库内源文件
 // 未能删除），不能当作完全成功把账本结案。
 var ErrRevertPartial = errors.New("撤销未完全完成")
 
 func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64) error {
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, false)
+}
+
+// RevertItemConfirmed 与 RevertItem 相同，但允许 confirmLegacy 为 true 时对
+// 缺少 size/mtime 的旧账本放行；指纹不符（有指纹但与当前文件不一致）仍拒绝。
+func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool) error {
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, confirmLegacy)
+}
+
+func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool) error {
 	if src == "" || dst == "" {
 		return errors.New("记录缺少源或目标路径")
 	}
@@ -50,7 +64,10 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	case expectSize <= 0 && expectMTime > 0 && st.ModTime().UnixNano() != expectMTime:
 		return fmt.Errorf("%w：库里该路径的文件修改时间与入库记录不一致，已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
 	case expectSize <= 0 && expectMTime <= 0:
-		return fmt.Errorf("%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销", ErrRevertNeedsConfirm)
+		if confirmLegacy {
+			break
+		}
+		return fmt.Errorf("%w：%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销", ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
 	}
 	it := Item{
 		Src:     dst,

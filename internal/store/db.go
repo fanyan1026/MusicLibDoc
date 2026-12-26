@@ -102,7 +102,11 @@ func UpdateTracksChange(fn func(tracks map[string]model.Track, ch *Change)) erro
 	})
 }
 
-func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete bool) error {
+// ErrCorruptRecoveryIncomplete 表示损坏库恢复被拒绝，原因是本次完整扫描
+// 存在读取失败/被跳过的路径；调用方可以提示坏路径清单并由用户二次确认强制恢复。
+var ErrCorruptRecoveryIncomplete = errors.New("corrupt recovery incomplete")
+
+func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete, forceRecovery bool) error {
 	if lib == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
@@ -113,8 +117,8 @@ func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete
 		if !allowCorruptRecovery {
 			return fmt.Errorf("曲库文件损坏，请先重新执行完整扫描后再保存")
 		}
-		if !scanComplete {
-			return fmt.Errorf("本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试")
+		if !scanComplete && !forceRecovery {
+			return fmt.Errorf("%w：本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试", ErrCorruptRecoveryIncomplete)
 		}
 	}
 	return nil
@@ -125,10 +129,10 @@ func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete
 // 扫描恢复走 saveDBUnlocked 整库替换，且要求本次扫描完整（scanComplete）。
 // 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map。
 // 业务层请走 ReplaceDBWithTrackModels / DbChange。
-func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete bool) error {
+func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete, forceRecovery bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
-	if err := validateReplaceInput(next, allowCorruptRecovery, scanComplete); err != nil {
+	if err := validateReplaceInput(next, allowCorruptRecovery, scanComplete, forceRecovery); err != nil {
 		return err
 	}
 	cur := currentDB
@@ -142,8 +146,8 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。
 	if dbCorrupt.Load() && allowCorruptRecovery {
-		if !scanComplete {
-			return fmt.Errorf("本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试")
+		if !scanComplete && !forceRecovery {
+			return fmt.Errorf("%w：本次完整扫描不完整（存在读取失败的目录或断链），未解除曲库损坏保护；请检查音乐目录权限与挂载后重试", ErrCorruptRecoveryIncomplete)
 		}
 		// 损坏库在内存里按空库启动，空结果无法区分「目录真的空了」与「目录离线/
 		// 未授权/全被排除」。此时解除保护并写空库会覆盖/丢弃原数据，必须先让用户

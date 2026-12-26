@@ -69,7 +69,7 @@ func (r *jsonRepo) SaveChange(base *model.Library, ch *Change) error {
 }
 
 func (r *jsonRepo) BackupCorrupt() (string, error) {
-	corrupt := fmt.Sprintf("%s.corrupt-%d", r.path, time.Now().Unix())
+	corrupt := corruptBackupName(r.path)
 	if err := os.Rename(r.path, corrupt); err != nil {
 		return "", err
 	}

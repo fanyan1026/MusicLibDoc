@@ -6,7 +6,14 @@
  */
 import { create } from "zustand";
 import { get } from "../api/client";
-import type { CueItem, IntakePayload, OrganizePreview } from "../api/types";
+import type { CueItem, IntakeItem, IntakePayload, OrganizePreview } from "../api/types";
+
+/** 最近入库条目的去重/列表 key：优先 id，历史无 id 条目降级用 src/dst/at，避免全落到空字符串。 */
+export function intakeItemKey(it: Partial<Pick<IntakeItem, "id" | "src" | "dst" | "at">>): string {
+  if (it.id) return String(it.id);
+  const parts = [it.src, it.dst, it.at].map((v) => (v == null ? "" : String(v)));
+  return parts.some(Boolean) ? parts.join("|") : "";
+}
 
 type ToolsState = {
   pending: OrganizePreview | null;
@@ -104,8 +111,11 @@ export const useTools = create<ToolsState>((set, getState) => ({
       if (seq !== intakeSeq || scope !== getState().intakeScope) return;
       const prev = getState().intake;
       if (!prev) return;
-      const seen = new Set(prev.items.map((it) => String(it.id || "")));
-      const fresh = (data.items || []).filter((it) => !seen.has(String(it.id || "")));
+      const seen = new Set(prev.items.map((it) => intakeItemKey(it)).filter(Boolean));
+      const fresh = (data.items || []).filter((it) => {
+        const key = intakeItemKey(it);
+        return !key || !seen.has(key);
+      });
       set({
         intake: { ...prev, ...data, items: [...prev.items, ...fresh], has_more: !!data.has_more && fresh.length > 0 },
         intakeLoading: false,

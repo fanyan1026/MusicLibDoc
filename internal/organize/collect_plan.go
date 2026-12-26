@@ -6,6 +6,7 @@ package organize
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -267,8 +268,9 @@ func (c *collectRun) planOne(p string) Item {
 	it := PlanFile(info, c.res.Rule, c.probe)
 	it.Lyric, it.Cover = SidecarsFor(p)
 	if rerr != nil {
-		// 读不出标签不等于不能整理：文件名和父目录往往还在。
-		it.Notes = append(it.Notes, "读取标签失败："+rerr.Error())
+		// 读不出标签不等于不能整理：文件名和父目录往往还在。但要区分
+		// “扩展名与实际格式不符”和普通读取失败，前端体检不能都显示成缺标签。
+		c.markReadError(&it, p, rerr)
 	}
 	c.reuseAlbumDir(&it)
 	c.applyBatchConflict(&it)
@@ -276,6 +278,24 @@ func (c *collectRun) planOne(p string) Item {
 		it.DirHint = hint
 	}
 	return it
+}
+
+// markReadError 给预览条目标记读取失败类型；扩展名与实际格式不符时给出
+// 明确原因并替换“标签缺失”的阻塞文案。
+func (c *collectRun) markReadError(it *Item, path string, rerr error) {
+	it.ReadError = rerr.Error()
+	if actual, bad := media.FormatMismatch(path); bad {
+		it.ReadErrorCode = "format_mismatch"
+		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+		msg := fmt.Sprintf("疑似扩展名与实际格式不符：扩展名 %s，实际内容为 %s（%v）", ext, media.ContainerLabel(actual), rerr)
+		it.Notes = append(it.Notes, msg)
+		if it.Blocked {
+			it.Reason = msg
+		}
+		return
+	}
+	it.ReadErrorCode = "read_failed"
+	it.Notes = append(it.Notes, "读取标签失败："+rerr.Error())
 }
 
 // loadInfo 读音频标签；失败时给一个只有路径/大小/修改时间的占位信息。

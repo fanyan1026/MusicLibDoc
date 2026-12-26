@@ -2,6 +2,7 @@ package jobs
 
 // 扫描任务的启动与进度回报。
 import (
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -59,12 +60,18 @@ func (m *Manager) StartScan(full bool, title string, bi string) *Job {
 // 保护。force 只应由用户在确认大量文件被真实删除后传入；不能拿 full 代替：
 // full 表示忽略标签缓存重读，不是同意把大部分曲库记录删掉。
 func (m *Manager) StartScanWithForce(full, force bool, title string, bi string) *Job {
-	return m.startScan(full, force, title, bi, nil)
+	return m.startScan(full, force, false, title, bi, nil)
+}
+
+// StartScanWithRecovery 额外允许用户在看过坏路径清单并二次确认后，强制用
+// 不完整的全量扫描恢复损坏曲库；被中断、坏根与空曲库保护仍会拦截。
+func (m *Manager) StartScanWithRecovery(full, force, forceRecovery bool, title string, bi string) *Job {
+	return m.startScan(full, force, forceRecovery, title, bi, nil)
 }
 
 // startScanWithHook 保留包级入口，测试/旧调用走 Default。
 func startScanWithHook(full bool, title string, bi string, hook func()) *Job {
-	return Default.startScan(full, false, title, bi, hook)
+	return Default.startScan(full, false, false, title, bi, hook)
 }
 
 // tickScanProgress 把扫描进度转成任务进度：带 code 的固定句式走 TickC，
@@ -79,11 +86,12 @@ func tickScanProgress(j *Job, progress int, p scan.Progress) {
 
 // scanRun 是一次扫描任务的执行状态：配置、快照、扫描结果与中间统计。
 type scanRun struct {
-	j       *Job
-	full    bool
-	force   bool
-	bi      string
-	started int64
+	j             *Job
+	full          bool
+	force         bool
+	forceRecovery bool
+	bi            string
+	started       int64
 
 	cfg  map[string]any
 	snap *model.Library
@@ -111,7 +119,7 @@ type scanRun struct {
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
 func (m *Manager) startScanWithHook(full bool, title string, bi string, hook func()) *Job {
-	return m.startScan(full, false, title, bi, hook)
+	return m.startScan(full, false, false, title, bi, hook)
 }
 
 // startScan 抢扫描槽位并创建任务；hook 在槽位到手后、任务起跑前同步执行。
@@ -119,7 +127,7 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 // 顺序要求：先确认槽位到手（抢不到时 StartScan 返回 nil，任务根本不会跑），
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
-func (m *Manager) startScan(full, force bool, title string, bi string, hook func()) *Job {
+func (m *Manager) startScan(full, force, forceRecovery bool, title string, bi string, hook func()) *Job {
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
@@ -129,10 +137,10 @@ func (m *Manager) startScan(full, force bool, title string, bi string, hook func
 	j := m.newJobEx(core.OrDefault(title, "扫描曲库"), "scan", true, func(j *Job) {
 		// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
 		// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
-		j.Request = RequestParams{"full": full, "force": force, "bi": bi}
+		j.Request = RequestParams{"full": full, "force": force, "force_recovery": forceRecovery, "bi": bi}
 	})
 	j.claimScanSlotLease()
-	r := &scanRun{j: j, full: full, force: force, bi: bi, started: time.Now().Unix()}
+	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi, started: time.Now().Unix()}
 	return m.Submit(j, func(j *Job) {
 		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
 		// defer 还会再执行；若无条件 Store(false)，旧任务会把刚被新扫描
@@ -483,17 +491,19 @@ func (r *scanRun) commitDB() bool {
 	var saveErr error
 	if r.full {
 		// 只有用户显式点击完整扫描、且本次没有任何坏根/读取失败/被中断时，
-		// 才允许解除损坏保护并整库恢复；残缺扫描即使扫到了曲目也必须拒绝覆盖。
+		// 才允许解除损坏保护并整库恢复；残缺扫描即使扫到了曲目也必须拒绝覆盖，
+		// 除非用户看过坏路径清单并二次确认强制恢复（forceRecovery）。
 		complete := scanCompleteForRecovery(r.res)
-		saveErr = store.ReplaceDBWithTrackModelsMergingForFullScan(complete, r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta)
+		saveErr = store.ReplaceDBWithTrackModelsMergingForFullScan(complete, r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta, r.forceRecovery)
 	} else {
 		saveErr = store.ReplaceDBWithTrackModelsMerging(r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta)
 	}
 	if saveErr != nil {
-		r.j.LogP("error", "写入曲库失败："+saveErr.Error(),
-			"scan_save_failed", model.NoteParams{"detail": saveErr.Error()})
-		r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+saveErr.Error(), core.DetailParams(saveErr))
-		r.j.SetStatus("error")
+		if errors.Is(saveErr, store.ErrCorruptRecoveryIncomplete) {
+			r.reportRecoveryBlocked(saveErr)
+			return false
+		}
+		r.reportSaveError(saveErr)
 		return false
 	}
 	scan.LibraryCache.Reset()
@@ -508,6 +518,14 @@ func (r *scanRun) commitDB() bool {
 		r.j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 	}
 	return true
+}
+
+// reportSaveError 是普通写库失败的任务收尾：写日志、事件并置 error。
+func (r *scanRun) reportSaveError(saveErr error) {
+	r.j.LogP("error", "写入曲库失败："+saveErr.Error(),
+		"scan_save_failed", model.NoteParams{"detail": saveErr.Error()})
+	r.j.EmitEvent(EventStage, "scan_save_failed", "曲库写入失败："+saveErr.Error(), core.DetailParams(saveErr))
+	r.j.SetStatus("error")
 }
 
 // finishJob 写完成结论、诊断清单，并把封面 GC 丢到后台。

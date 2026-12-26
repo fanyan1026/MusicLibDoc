@@ -67,6 +67,8 @@ type OrganizePreviewItem struct {
 	DirHint       string   `json:"dir_hint"`
 	Reused        string   `json:"reused"`
 	Blocked       bool     `json:"blocked"`
+	ReadErrorCode string   `json:"read_error_code,omitempty"`
+	ReadError     string   `json:"read_error,omitempty"`
 	Lyric         string   `json:"lyric"`
 	Cover         string   `json:"cover"`
 	Warn          bool     `json:"warn"`
@@ -115,8 +117,8 @@ func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []Or
 			Track: it.Track, Disc: it.Disc, Year: it.Year,
 			Category: it.Category, Size: it.Size, Duration: it.Duration,
 			Notes: it.Notes, DirHint: it.DirHint, Reused: it.ReusedDir,
-			Blocked: it.Blocked,
-			Lyric:   lyric, Cover: cover,
+			Blocked: it.Blocked, ReadErrorCode: it.ReadErrorCode, ReadError: it.ReadError,
+			Lyric: lyric, Cover: cover,
 			Warn: it.Conflict == "" && (len(it.Notes) > 0 || it.DirHint != ""),
 		})
 	}

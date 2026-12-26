@@ -179,8 +179,14 @@ export default function PendingView() {
         <div className="rows">
           {rows.map((row, i) => {
             const src = (row.src || "").replace(/\\/g, "/");
+            const readMismatch = row.read_error_code === "format_mismatch";
+            const readFailed = row.read_error_code === "read_failed";
             const ingestBlocked = row.blocked
-              ? __t("这首缺少标签，先改标签并重新预览后再入库")
+              ? readMismatch
+                ? __t("疑似扩展名与实际格式不符，无法入库；请检查文件扩展名或换一份正确的文件")
+                : readFailed
+                  ? __t("音频读取失败，无法入库；请检查文件是否损坏或权限不足")
+                  : __t("这首缺少标签，先改标签并重新预览后再入库")
               : row.conflict
                 ? __t("这首有同名冲突，请用「开始整理」按覆盖策略处理，或改路径后再入库")
                 : "";
@@ -199,10 +205,11 @@ export default function PendingView() {
                   <span className="muted ellipsis" title={row.dst}>
                     {row.artist || __t("未知歌手")} · {row.album || __t("未识别专辑")}
                   </span>
-                  <span className="muted ellipsis">{row.dst || __t("目标路径算不出来，需要先补标签")}</span>
+                  <span className="muted ellipsis">{row.dst || (readMismatch || readFailed ? __t("目标路径算不出来，请先解决文件读取或格式问题") : __t("目标路径算不出来，需要先补标签"))}</span>
                 </div>
                 <div className="row-tags">
                   {row.conflict ? <Badge kind="bad">{__t("冲突：{conflict}", { conflict: row.conflict })}</Badge> : null}
+                  {readMismatch ? <Badge kind="bad">{__t("疑似扩展名与实际格式不符")}</Badge> : readFailed ? <Badge kind="bad">{__t("读取失败")}</Badge> : null}
                   {row.blocked ? <Badge kind="bad">{__t("不可入库")}</Badge> : null}
                   {row.warn ? <Badge kind="warn">{__t("需确认")}</Badge> : null}
                   {(row.lyric || row.cover) ? <Badge kind="info">{__t("带随行文件")}</Badge> : null}

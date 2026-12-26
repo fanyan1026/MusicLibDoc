@@ -44,7 +44,7 @@ func writeStaleSweepTemp(t *testing.T, dir, name string) string {
 	if err := os.WriteFile(full, []byte("tmp"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * time.Hour)
+	old := time.Now().Add(-(TxSweepMaxAge + time.Hour))
 	if err := os.Chtimes(full, old, old); err != nil {
 		t.Fatal(err)
 	}

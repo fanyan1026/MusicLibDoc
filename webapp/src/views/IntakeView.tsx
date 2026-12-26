@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { post } from "../api/client";
 import { Badge, Empty, Modal } from "../components";
-import { useTools } from "../stores/tools";
+import { intakeItemKey, useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
 import type { IntakeItem, OrganizeOutcomeReply } from "../api/types";
@@ -41,6 +41,34 @@ export default function IntakeView() {
       await loadIntake();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // 撤销：旧账本（无 size/mtime）先显示“可确认撤销”，用户二次确认后带 confirm
+  // 重发；返回的备注（例如源歌词还在导致库内 .lrc 未退回）必须直接展示给用户。
+  const revert = async (it: IntakeItem, confirmed = false) => {
+    const key = String(it.id || "");
+    if (!key) return;
+    setBusy(key);
+    try {
+      const r = await post<OrganizeOutcomeReply & { sidecars_kept?: number; sidecars_moved?: number }>("/api/intake/revert", { id: it.id, confirm: confirmed });
+      const ui = useUi.getState();
+      const note = trOrganizeNote({ status: "ok", note: r.note || "已撤销", note_parts: r.note_parts });
+      if ((r.sidecars_kept ?? 0) > 0) ui.toastWarn(note || __t("已撤销"));
+      else ui.toastOk(note || __t("已撤销"));
+      await loadIntake();
+    } catch (e) {
+      const err = e as Error & { code?: string; params?: Record<string, unknown> };
+      if (!confirmed && err.code === "revert_needs_confirm" && err.params?.confirmable === true) {
+        if (!window.confirm(t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？"))) {
+          return;
+        }
+        await revert(it, true);
+        return;
+      }
+      useUi.getState().toastErr(err.message || __t("撤销失败"));
     } finally {
       setBusy("");
     }
@@ -105,7 +133,7 @@ export default function IntakeView() {
       {items.length ? (
         <div className="rows">
           {items.map((it, i) => {
-            const key = String(it.id || i);
+            const key = intakeItemKey(it) || String(i);
             // 后端只返回 review（"ok" = 已人工确认，空 = 待确认），没有 marked 字段。
             const marked = it.review === "ok";
             const pathLocked = Boolean(it.path_locked);
@@ -160,7 +188,7 @@ export default function IntakeView() {
                             disabled={!it.id || busy === key}
                             onClick={() => {
                               if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
-                              void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
+                              void revert(it);
                             }}
                           >
                             {__t("撤销")}</button>

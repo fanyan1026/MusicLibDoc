@@ -468,16 +468,24 @@ func (m *Manager) List() (running []model.JobSnapshot, queued []model.JobSnapsho
 	}
 	for _, id := range m.Order {
 		if job := m.Jobs[id]; job != nil {
+			// 只取指针与队列位置；Job 锁统一在释放 Manager 锁后再拿，避免阻塞入队/取消。
 			items = append(items, listItem{job: job, pos: queuePos[id]})
 		}
 	}
 	m.mu.Unlock()
+	fallbackPos := pos
 	for _, it := range items {
 		st := it.job.GetStatus()
 		if st == "running" || st == "cancelling" {
 			running = append(running, it.job.Snapshot())
 		} else if st == "queued" {
-			it.job.setQPos(it.pos)
+			p := it.pos
+			if p == 0 {
+				// 状态已是 queued 但已不在队列的极端过渡态：补顺序号而不是显示 0。
+				p = fallbackPos
+				fallbackPos++
+			}
+			it.job.setQPos(p)
 			queued = append(queued, it.job.Snapshot())
 		}
 	}

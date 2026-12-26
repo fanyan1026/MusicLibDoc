@@ -288,3 +288,54 @@ func TestRevertIntakeKeepsMtimeAndAdvancesLedgerAt(t *testing.T) {
 		t.Fatalf("撤销后库内目标应已移除：%v", err)
 	}
 }
+
+// 旧账本（无 size/mtime）首次撤销返回可确认的 revert_needs_confirm；
+// 用户 confirm 后允许搬回，但备注要能说明随行文件未退回等情况。
+func TestRevertIntakeLegacyNeedsConfirmThenSucceeds(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	root := filepath.Join(dir, "music")
+	inbox := filepath.Join(dir, "inbox")
+	src := filepath.Join(inbox, "song.flac")
+	dst := filepath.Join(root, "album", "song.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFLAC(t, dst)
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	org, ok := cfg["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", cfg["organize"])
+	}
+	org["root"] = root
+	org["inbox"] = inbox
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: src, Dst: dst})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := RevertIntake(e.ID); fail == nil || fail.Status != 409 || fail.Code != "revert_needs_confirm" ||
+		fail.Params["confirmable"] != true {
+		t.Fatalf("旧账本首次撤销应返回可确认的 409，实际 %+v", fail)
+	}
+	if _, err := os.Stat(dst); err != nil {
+		t.Fatalf("首次撤销被拒后文件不应移动：%v", err)
+	}
+	if _, fail := RevertIntake(e.ID, true); fail != nil {
+		t.Fatalf("旧账本确认后撤销应成功：%+v", fail)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("确认撤销后文件应退回源目录：%v", err)
+	}
+}

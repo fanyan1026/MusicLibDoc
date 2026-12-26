@@ -141,6 +141,102 @@ describe("IntakeView 改路径结果反馈", () => {
     expect(urls.some((u) => u.includes("offset=1"))).toBeTruthy();
   });
 
+  it("撤销成功但随行文件未退回时用 warning 展示备注", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.startsWith("/api/intake/recent")) {
+        return jsonResponse(200, { items: [item], total: 1, queue: 1, confirmed: 0 });
+      }
+      if (url === "/api/intake/revert" && method === "POST") {
+        return jsonResponse(200, {
+          ok: true,
+          note: "已撤销，但源歌词还在，库内歌词未退回",
+          note_parts: [
+            { note_code: "intake_undo_returned", note_params: { name: "old.flac" } },
+            { note_code: "intake_undo_sidecars_kept", note_params: { n: 1 } },
+          ],
+          sidecars_kept: 1,
+        });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<IntakeView />);
+    fireEvent.click(screen.getByRole("button", { name: t("撤销") }));
+
+    await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
+    const toast = useUi.getState().toasts[0];
+    expect(toast.kind).toBe("warn");
+    expect(toast.text).toContain("source lyrics");
+    expect(toast.text).toContain("old.flac");
+  });
+
+  it("旧账本缺少指纹时按可确认撤销二次确认并带 confirm 重发", async () => {
+    const bodies: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.startsWith("/api/intake/recent")) {
+        return jsonResponse(200, { items: [item], total: 1, queue: 1, confirmed: 0 });
+      }
+      if (url === "/api/intake/revert" && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        bodies.push(body);
+        if (body.confirm !== true) {
+          return jsonResponse(409, {
+            code: "revert_needs_confirm",
+            error: "这条入库记录缺少指纹，确认后仍可撤销",
+            params: { confirmable: true },
+          });
+        }
+        return jsonResponse(200, { ok: true, note: "已撤销" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<IntakeView />);
+    fireEvent.click(screen.getByRole("button", { name: t("撤销") }));
+
+    await waitFor(() => expect(bodies.length).toBe(2));
+    expect(bodies).toEqual([{ id: "i1", confirm: false }, { id: "i1", confirm: true }]);
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "ok")).toBe(true));
+  });
+
+  it("加载更多时历史无 id 条目按 src/dst/at 区分，不再被空 key 过滤", async () => {
+    const legacy1 = { ...item, id: undefined, src: "/music/a.flac", dst: undefined, at: 1, title: "旧一" };
+    const legacy2 = { ...item, id: undefined, src: "/music/b.flac", dst: undefined, at: 2, title: "旧二" };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/intake/recent")) {
+        if (url.includes("offset=1")) {
+          return jsonResponse(200, { items: [legacy1, legacy2], total: 2, has_more: false, queue: 2, confirmed: 0 });
+        }
+        return jsonResponse(200, { items: [legacy1], total: 2, has_more: true, queue: 2, confirmed: 0 });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    useTools.setState({
+      intake: { items: [legacy1], total: 2, has_more: true, queue: 2, confirmed: 0 },
+      intakeScope: "pending",
+      intakeError: "",
+      intakeLoading: false,
+    });
+
+    render(<IntakeView />);
+    fireEvent.click(screen.getByRole("button", { name: /Load more/ }));
+
+    await waitFor(() => expect(screen.getByText("旧二")).toBeTruthy());
+    expect(screen.getAllByText("旧一")).toHaveLength(1);
+    expect(screen.getByText("2 records · 2 pending · 0 confirmed")).toBeTruthy();
+  });
+
   it("加载更多按 id 去重并更新已显示数量", async () => {
     const second = { ...item, id: "i2", title: "夜曲" };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

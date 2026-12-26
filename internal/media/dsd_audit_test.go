@@ -80,3 +80,29 @@ func TestReadDSFIgnoresStaleFileSize(t *testing.T) {
 		t.Fatalf("fileSize 未回填时标题=%q", info.Title)
 	}
 }
+
+func TestReadDSFReportsTruncatedTrailingTag(t *testing.T) {
+	path := writeMinimalDSF(t, 0, true)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw[:len(raw)-3], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDSF(path); err == nil {
+		t.Fatal("尾部 ID3 被截断时应报错，不能返回空标签")
+	}
+}
+
+func TestReadDSFReportsBadMetadataPointer(t *testing.T) {
+	path := writeMinimalDSF(t, 500, false)
+	if _, err := ReadDSF(path); err == nil {
+		t.Fatal("metadata pointer 越界且无尾部标签时应报错")
+	}
+	// pointer 指向文件内非 ID3 内容，也应报错而不是静默空标签。
+	path2 := writeMinimalDSF(t, 90, false)
+	if _, err := ReadDSF(path2); err == nil {
+		t.Fatal("metadata pointer 指向非 ID3 内容时应报错")
+	}
+}

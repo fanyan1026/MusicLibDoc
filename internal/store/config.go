@@ -5,12 +5,10 @@ package store
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
@@ -392,7 +390,7 @@ func quarantineCorruptConfig(cfgLocked bool, path string, raw []byte) bool {
 	if rerr != nil || string(cur) != string(raw) {
 		return true
 	}
-	backup := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
+	backup := corruptBackupName(path)
 	configCorrupt.Store(true)
 	configCorruptBackup.Store("")
 	if renameErr := os.Rename(path, backup); renameErr != nil {

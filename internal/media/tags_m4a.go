@@ -292,8 +292,10 @@ func ReadM4A(path string) (*AudioInfo, error) {
 		pos = next
 	}
 	if len(moovBox) < 8 {
-		// 没有 moov 时不报错，保持旧行为：返回已知的路径/大小/时长信息。
-		return info, nil
+		if fileSize < 8 {
+			return nil, fmt.Errorf("M4A 文件过短，缺少 moov 元数据盒")
+		}
+		return nil, fmt.Errorf("M4A 缺少 moov 元数据盒，无法读取标签")
 	}
 
 	// 深度上限：盒子嵌套合法层数不到 10 层，而每层只需 8 字节即可构造，

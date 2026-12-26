@@ -137,7 +137,8 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
-	res, fail := app.RevertIntake(id)
+	confirm, _ := body["confirm"].(bool)
+	res, fail := app.RevertIntake(id, confirm)
 	if fail != nil {
 		writeIntakeError(w, fail)
 		return
@@ -145,7 +146,8 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
-	WriteJSON(w, 200, intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept})
+	WriteJSON(w, 200, intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
+		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)})
 }
 
 func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
@@ -235,9 +237,11 @@ type intakeRecentResponse struct {
 }
 
 type intakeRevertResponse struct {
-	OK            bool `json:"ok"`
-	SidecarsMoved int  `json:"sidecars_moved"`
-	SidecarsKept  int  `json:"sidecars_kept"`
+	OK            bool                 `json:"ok"`
+	SidecarsMoved int                  `json:"sidecars_moved"`
+	SidecarsKept  int                  `json:"sidecars_kept"`
+	Note          string               `json:"note,omitempty"`
+	NoteParts     []intakeNotePartView `json:"note_parts,omitempty"`
 }
 
 type intakeForgetResponse struct {

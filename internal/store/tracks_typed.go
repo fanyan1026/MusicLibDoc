@@ -22,14 +22,16 @@ func DbTracksChange(fn func(lib *model.Library, tracks []model.Track, ch *Change
 // 字段由调用方填好），merge 负责 albums/meta 等非曲目字段的变更登记。
 func ReplaceDBWithTrackModels(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
 	merge func(cur, next *model.Library, ch *Change)) error {
-	return replaceDBWithTrackModels(next, tracks, changedIDs, nil, merge, false, false)
+	return replaceDBWithTrackModels(next, tracks, changedIDs, nil, merge, false, false, false)
 }
 
 // ReplaceDBWithTrackModelsForFullScan 允许在损坏保护下用完整扫描恢复曲库；
 // scanComplete 必须由扫描侧确认本次没有坏根、被中断或读取失败的目录。
+// forceRecovery 只在用户看过坏路径清单并二次确认后传入，用来越过读取失败/
+// 跳过目录保护；空曲库保护仍由 store 拒绝。
 func ReplaceDBWithTrackModelsForFullScan(scanComplete bool, next *model.Library, tracks []model.Track, changedIDs map[string]bool,
-	merge func(cur, next *model.Library, ch *Change)) error {
-	return replaceDBWithTrackModels(next, tracks, changedIDs, nil, merge, true, scanComplete)
+	merge func(cur, next *model.Library, ch *Change), forceRecovery ...bool) error {
+	return replaceDBWithTrackModels(next, tracks, changedIDs, nil, merge, true, scanComplete, flagOpt(forceRecovery))
 }
 
 // ReplaceDBWithTrackModelsMerging 在写库锁内把扫描结果与实时曲库合并：
@@ -38,15 +40,20 @@ func ReplaceDBWithTrackModelsForFullScan(scanComplete bool, next *model.Library,
 func ReplaceDBWithTrackModelsMerging(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
 	mergeTracks func(cur, next *model.Library) []model.Track,
 	merge func(cur, next *model.Library, ch *Change)) error {
-	return replaceDBWithTrackModels(next, tracks, changedIDs, mergeTracks, merge, false, false)
+	return replaceDBWithTrackModels(next, tracks, changedIDs, mergeTracks, merge, false, false, false)
 }
 
 // ReplaceDBWithTrackModelsMergingForFullScan 是带损坏恢复的锁内合并版本；
-// 只有 scanComplete 为 true 的完整扫描才能解除损坏保护并整库恢复。
+// 只有 scanComplete 为 true 的完整扫描才能解除损坏保护并整库恢复；
+// forceRecovery 为 true 时允许经过用户确认后越过不完整扫描保护。
 func ReplaceDBWithTrackModelsMergingForFullScan(scanComplete bool, next *model.Library, tracks []model.Track, changedIDs map[string]bool,
 	mergeTracks func(cur, next *model.Library) []model.Track,
-	merge func(cur, next *model.Library, ch *Change)) error {
-	return replaceDBWithTrackModels(next, tracks, changedIDs, mergeTracks, merge, true, scanComplete)
+	merge func(cur, next *model.Library, ch *Change), forceRecovery ...bool) error {
+	return replaceDBWithTrackModels(next, tracks, changedIDs, mergeTracks, merge, true, scanComplete, flagOpt(forceRecovery))
+}
+
+func flagOpt(flags []bool) bool {
+	return len(flags) > 0 && flags[0]
 }
 
 func trackModelTable(tracks []model.Track) map[string]model.Track {
@@ -59,7 +66,7 @@ func trackModelTable(tracks []model.Track) map[string]model.Track {
 
 func replaceDBWithTrackModels(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
 	mergeTracks func(cur, next *model.Library) []model.Track,
-	merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete bool) error {
+	merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete, forceRecovery bool) error {
 	if next == nil {
 		return fmt.Errorf("新曲库为空，拒绝替换")
 	}
@@ -72,7 +79,7 @@ func replaceDBWithTrackModels(next *model.Library, tracks []model.Track, changed
 		if merge != nil {
 			merge(cur, next, ch)
 		}
-	}, allowCorruptRecovery, scanComplete)
+	}, allowCorruptRecovery, scanComplete, forceRecovery)
 }
 
 func changeTrackModels(cur, next *model.Library, changedIDs map[string]bool, ch *Change) {

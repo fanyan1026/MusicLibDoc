@@ -1,8 +1,11 @@
 package jobs
 
 import (
+	"fmt"
 	"sync"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // ScanDiag 是某次扫描任务的诊断快照。任务 summary 里的 skipped_dirs 被截断到
@@ -78,6 +81,25 @@ func LastScanDiag(jobID string) *ScanDiag {
 	d.EmptyRoots = append([]string(nil), src.EmptyRoots...)
 	d.BadRoots = append([]string(nil), src.BadRoots...)
 	return &d
+}
+
+// reportRecoveryBlocked 记录“完整扫描不完整、损坏保护未解除”：把坏路径清单
+// 写进 summary/诊断文件，并留下明确错误码，供前端展示清单与二次确认入口。
+func (r *scanRun) reportRecoveryBlocked(saveErr error) {
+	skipped := r.res.SkippedDirs
+	params := model.NoteParams{"skipped": len(skipped), "bad_roots": len(r.res.BadRoots)}
+	r.j.LogP("error", fmt.Sprintf("本次完整扫描不完整（跳过/读取失败目录 %d 个），未解除曲库损坏保护；确认坏路径清单后可强制恢复", len(skipped)),
+		"scan_recovery_blocked", params)
+	r.j.SetSummary(model.NoteParams{
+		"warning": "完整扫描不完整，曲库损坏保护未解除", "recovery_blocked": true, "force_recovery_required": true,
+		"error": saveErr.Error(), "full": r.full,
+		"skipped_count": r.skippedCount, "skipped_dirs": capSkippedDirs(skipped),
+		"skipped_dirs_total": len(skipped), "empty_roots": r.emptyRoots, "bad_roots": r.res.BadRoots,
+	})
+	r.j.SetStageC("失败", "完整扫描不完整，曲库损坏保护未解除", "scan_recovery_blocked", params)
+	SaveScanDiag(r.j.ID, r.j.Title, skipped, r.emptyRoots, r.res.BadRoots)
+	r.j.EmitEvent(EventStage, "scan_recovery_blocked", "完整扫描不完整，曲库损坏保护未解除", params)
+	r.j.SetStatus("error")
 }
 
 // ScanDiagBrief 是设置页诊断清单的一行摘要，不包含完整路径。

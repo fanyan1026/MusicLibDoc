@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -67,11 +68,49 @@ func readID3At(f *os.File, offset, fileSize int64) ([]byte, bool) {
 	return tag, true
 }
 
-// trailingID3Offset 在文件末尾反向找以 EOF 结束的 ID3 标签。用于第三方工具
-// 给 DSF 追加标签却没有回填 metadata pointer 的情况。
-func trailingID3Offset(f *os.File, fileSize int64) int64 {
+// readID3Strict 严格读取从 offset 开始的完整 ID3v2 标签：头部损坏、版本非法、
+// 长度越界或声明长度超过文件尾部都返回错误，不能静默当成“没有标签”。
+func readID3Strict(f *os.File, offset, fileSize int64) ([]byte, error) {
+	if offset < 0 || offset+10 > fileSize {
+		return nil, fmt.Errorf("ID3 标签偏移越界（%d，文件 %d 字节）", offset, fileSize)
+	}
+	head := make([]byte, 10)
+	if _, err := f.ReadAt(head, offset); err != nil {
+		return nil, err
+	}
+	if string(head[:3]) != "ID3" {
+		return nil, errors.New("偏移处不是 ID3 标签")
+	}
+	ver := head[3]
+	if ver < 2 || ver > 4 {
+		return nil, fmt.Errorf("不支持或损坏的 ID3 版本 2.%d", ver)
+	}
+	size := int64(Syncsafe(head[6:10]))
+	if size < 0 {
+		return nil, errors.New("ID3 标签长度字段损坏")
+	}
+	need := 10 + size
+	if ver >= 4 && head[5]&0x10 != 0 {
+		need += 10
+	}
+	if need > id3MaxRead {
+		return nil, fmt.Errorf("ID3 标签过大（%d 字节）", need)
+	}
+	if need > fileSize-offset {
+		return nil, fmt.Errorf("ID3 标签不完整（声明 %d 字节，剩余 %d 字节）", need, fileSize-offset)
+	}
+	tag := make([]byte, need)
+	if _, err := f.ReadAt(tag, offset); err != nil {
+		return nil, err
+	}
+	return tag, nil
+}
+
+// trailingID3OffsetStrict 在文件末尾反向找以 EOF 结束的 ID3 标签；若发现
+// 看起来是 ID3 头却声明长度超过剩余字节的截断标签，返回错误而不是静默空标签。
+func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 	if fileSize < 10 {
-		return -1
+		return -1, nil
 	}
 	const maxWindow = 4 << 20
 	start := fileSize - maxWindow
@@ -80,7 +119,7 @@ func trailingID3Offset(f *os.File, fileSize int64) int64 {
 	}
 	buf := make([]byte, fileSize-start)
 	if _, err := f.ReadAt(buf, start); err != nil {
-		return -1
+		return -1, err
 	}
 	for i := len(buf) - 10; i >= 0; i-- {
 		if !bytes.Equal(buf[i:i+3], []byte("ID3")) {
@@ -90,16 +129,23 @@ func trailingID3Offset(f *os.File, fileSize int64) int64 {
 		if ver < 2 || ver > 4 {
 			continue
 		}
-		need := 10 + Syncsafe(buf[i+6:i+10])
+		size := int64(Syncsafe(buf[i+6 : i+10]))
+		if size < 0 {
+			continue
+		}
+		need := 10 + size
 		if ver >= 4 && buf[i+5]&0x10 != 0 {
 			need += 10
 		}
 		// 只有标签恰好结束在文件末尾才采信，避免把音频数据里的 "ID3" 误判成标签。
-		if i+need == len(buf) {
-			return start + int64(i)
+		if int64(i)+need == int64(len(buf)) {
+			return start + int64(i), nil
+		}
+		if int64(i)+need > int64(len(buf)) {
+			return -1, fmt.Errorf("ID3 标签不完整（偏移 %d，声明 %d 字节，剩余 %d 字节）", start+int64(i), need, int64(len(buf))-int64(i))
 		}
 	}
-	return -1
+	return -1, nil
 }
 
 // ReadDSF 读取 Sony DSF：DSD 头 + fmt 块，ID3 标签位置由文件头 metadata pointer 指定。
@@ -144,20 +190,43 @@ func ReadDSF(path string) (*AudioInfo, error) {
 	if info.Rate > 0 && samples > 0 {
 		info.Duration = float64(samples) / float64(info.Rate)
 	}
-	var tag []byte
-	if metaPtr > 0 {
-		tag, _ = readID3At(f, metaPtr, actualSize)
+	if err := readDSFTags(f, info, metaPtr, actualSize); err != nil {
+		return nil, err
 	}
-	if len(tag) == 0 {
-		// metadata pointer 缺失/越界/指向非 ID3：从文件尾反推标签起点。
-		if off := trailingID3Offset(f, actualSize); off >= 0 {
-			tag, _ = readID3At(f, off, actualSize)
-		}
+	return info, nil
+}
+
+// readDSFTags 按文件头 metadata pointer 或文件尾 ID3 解析 DSF 标签；
+// 截断/损坏必须报错，不能静默返回空标签。
+func readDSFTags(f *os.File, info *AudioInfo, metaPtr, actualSize int64) error {
+	var tag []byte
+	var metaErr error
+	switch {
+	case metaPtr > 0 && metaPtr < actualSize:
+		tag, metaErr = readID3Strict(f, metaPtr, actualSize)
+	case metaPtr > actualSize:
+		metaErr = fmt.Errorf("metadata pointer %d 超出文件大小 %d", metaPtr, actualSize)
 	}
 	if len(tag) > 0 {
 		parseID3Tag(tag, info)
+		return nil
 	}
-	return info, nil
+	off, terr := trailingID3OffsetStrict(f, actualSize)
+	if terr != nil {
+		return fmt.Errorf("DSF 尾部 ID3 标签解析失败：%w", terr)
+	}
+	if off < 0 {
+		if metaErr != nil {
+			return fmt.Errorf("DSF 元数据解析失败：%w", metaErr)
+		}
+		return nil
+	}
+	tag, err := readID3Strict(f, off, actualSize)
+	if err != nil {
+		return fmt.Errorf("DSF 尾部 ID3 标签解析失败：%w", err)
+	}
+	parseID3Tag(tag, info)
+	return nil
 }
 
 func parseDFFProp(body []byte, info *AudioInfo) {

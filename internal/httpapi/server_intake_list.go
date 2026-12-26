@@ -42,6 +42,7 @@ type intakeItemView struct {
 	Src            string               `json:"src"`
 	Dst            string               `json:"dst"`
 	Size           int64                `json:"size"`
+	SizeUnknown    bool                 `json:"size_unknown,omitempty"`
 	Path           string               `json:"path"`
 	Status         string               `json:"status"`
 	Note           string               `json:"note"`
@@ -142,7 +143,9 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 	hints := append([]string{e.Src, e.Dst}, e.Sidecars...)
 	o := intakeItemView{
 		ID: e.ID, At: e.At, Source: e.Source,
-		Src: viewerPath(r, e.Src), Dst: viewerPath(r, e.Dst), Size: e.Size,
+		Src: viewerPath(r, e.Src), Dst: viewerPath(r, e.Dst),
+		// Size=-1 是「未知大小」的旧账本哨兵，不能当字节数暴露给导出/前端。
+		Size: max(e.Size, 0), SizeUnknown: e.Size < 0,
 		// path 是前端「改标签 / 改路径」用的当前文件路径。接口早期只给 dst，
 		// 工作台按 path 禁用按钮，导致最近入库的「改标签」永远点不动。
 		Path:   viewerPath(r, e.Dst),

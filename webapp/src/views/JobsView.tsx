@@ -5,7 +5,7 @@
  * 审计是「谁在什么时候改了什么」，只读展示。
  */
 import { useEffect, useRef, useState } from "react";
-import { get, post } from "../api/client";
+import { apiUrl, get, post } from "../api/client";
 import { Badge, Empty, useAsync } from "../components";
 import { useStatus, liveJob, isScanJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
@@ -90,6 +90,12 @@ export default function JobsView() {
     failed_total?: unknown;
     failed_detail?: unknown;
     drop_blocked?: boolean;
+    recovery_blocked?: boolean;
+    force_recovery_required?: boolean;
+    skipped_dirs?: string[];
+    skipped_dirs_total?: number;
+    skipped_count?: number;
+    bad_roots?: string[];
     found?: number;
     previous?: number;
   } | undefined;
@@ -110,6 +116,11 @@ export default function JobsView() {
           : 0;
   const resuming = status === "cancelled";
   const dropBlocked = kind === "scan" && status === "done" && summary?.drop_blocked === true;
+  const recoveryBlocked = kind === "scan" && summary?.force_recovery_required === true;
+  // 坏路径清单：summary 自带前 200 条 + 总数，完整清单用 /api/scan/skipped 下载。
+  const skippedDirs = Array.isArray(summary?.skipped_dirs) ? summary.skipped_dirs : [];
+  const badRoots = Array.isArray(summary?.bad_roots) ? summary.bad_roots : [];
+  const skippedTotal = typeof summary?.skipped_dirs_total === "number" ? summary.skipped_dirs_total : skippedDirs.length;
   const resumeLabel = autoJob
     ? __t(resuming ? "继续整理" : "重新整理")
     : __t(resuming ? "继续扫描" : "重新扫描");
@@ -132,6 +143,31 @@ export default function JobsView() {
     try {
       await post("/api/scan", { bi: "std", full: job.full === true, force: true });
       useUi.getState().toastOk(__t("已开始扫描并强制应用结果"));
+      void useStatus.getState().refresh();
+      jobs.reload();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forceRecover = async () => {
+    if (!job) return;
+    if (
+      !window.confirm(
+        t(
+          "确认强制恢复曲库？本次完整扫描不完整（跳过/读取失败目录 {n} 个），强制恢复会用这次扫到的曲目重建损坏的曲库；被跳过目录里的旧记录可能丢失（不会删除磁盘音频文件）。",
+          { n: skippedTotal },
+        ),
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await post("/api/scan", { bi: "std", full: true, force: false, force_recovery: true });
+      useUi.getState().toastOk(__t("已开始强制恢复曲库"));
       void useStatus.getState().refresh();
       jobs.reload();
     } catch (e) {
@@ -238,7 +274,7 @@ export default function JobsView() {
                 ) : resumable && dropBlocked ? (
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void forceApplyDrop()}>
                     {__t("仍要应用本次结果")}</button>
-                ) : resumable ? (
+                ) : resumable && recoveryBlocked ? null : resumable ? (
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeOrRestart()}>
                     {resumeLabel}</button>
                 ) : retryable && failedCount > 0 ? (
@@ -256,6 +292,47 @@ export default function JobsView() {
           <div className="progress">
             <div className="bar" style={{ width: `${jobPercent(job)}%` }} />
           </div>
+          {recoveryBlocked ? (
+            <div className="error">
+              <p>
+                {__t("完整扫描不完整（跳过/读取失败目录 {n} 个），曲库损坏保护未解除。请先核对下面的坏路径清单，再决定是否强制恢复曲库。", {
+                  n: skippedTotal,
+                })}
+              </p>
+              {badRoots.length ? (
+                <details>
+                  <summary>{__t("不可访问的音乐目录（{n} 个）", { n: badRoots.length })}</summary>
+                  <ul className="hints">
+                    {badRoots.map((p, i) => (
+                      <li key={i} className="mono">{p}</li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              <details>
+                <summary>{__t("查看坏路径清单（{n} 个）", { n: skippedTotal })}</summary>
+                {skippedDirs.length ? (
+                  <ul className="hints">
+                    {skippedDirs.map((p, i) => (
+                      <li key={i} className="mono">{p}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="muted">{__t("本次没有记录具体坏路径，可能只有读取失败的曲目。")}</p>
+                )}
+                {job.id ? (
+                  <a href={apiUrl(`/api/scan/skipped?job_id=${encodeURIComponent(job.id)}`)} target="_blank" rel="noreferrer">
+                    {__t("下载完整坏路径清单")}
+                  </a>
+                ) : null}
+              </details>
+              {authLoaded && !viewer ? (
+                <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void forceRecover()}>
+                  {__t("确认强制恢复曲库")}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {dropBlocked ? (
             <p className="error">
               {__t("本次扫描仅找到 {found} 首（原有 {previous} 首），降幅超过 50%，曲库未改动。若确认是真实删除文件，请点「仍要应用本次结果」。", {

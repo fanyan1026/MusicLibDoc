@@ -37,7 +37,19 @@ var (
 	scanSlotJanitorOnce  sync.Once
 	scanSlotSweepEvery   = 30 * time.Second
 	scanSlotNowForTest   func() time.Time
+	// scanSlotHeartbeatEvery 是非任务持有者（手动写入）的续租间隔；只影响
+	// StartScanSlotHeartbeat，测试可调短。
+	scanSlotHeartbeatEvery = time.Minute
+	scanSlotHeartbeats     = struct {
+		sync.Mutex
+		m map[uint64]*slotHeartbeat
+	}{m: map[uint64]*slotHeartbeat{}}
 )
+
+type slotHeartbeat struct {
+	stop chan struct{}
+	done chan struct{}
+}
 
 func scanSlotNow() time.Time {
 	if scanSlotNowForTest != nil {
@@ -267,6 +279,7 @@ func expireScanSlotLeases(now time.Time) {
 	clearAuxSlot(aux)
 	ScanJobBusy.Store(false)
 	scanSlotLease.mu.Unlock()
+	stopScanSlotHeartbeat(token)
 	if job != nil {
 		if queuedTimeout {
 			job.markScanQueueTimeout()
@@ -457,6 +470,63 @@ func (j *Job) renewScanSlotLease() {
 	renewScanSlotLeaseOwner(j.ID, token)
 }
 
+// StartScanSlotHeartbeat 为手动写入等长请求启动租约续租心跳：只要 handler
+// 仍在运行，45 分钟 TTL 就不会到期被 janitor 静默清槽；ReleaseScanSlot 会
+// 停止心跳。token 失效（被回收/接管）时心跳自动退出。
+func StartScanSlotHeartbeat(owner string, token uint64) {
+	if token == 0 {
+		return
+	}
+	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{})}
+	stopScanSlotHeartbeat(token)
+	scanSlotHeartbeats.Lock()
+	scanSlotHeartbeats.m[token] = hb
+	scanSlotHeartbeats.Unlock()
+	go func() {
+		defer close(hb.done)
+		ticker := time.NewTicker(scanSlotHeartbeatEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hb.stop:
+				return
+			case <-ticker.C:
+				if !RenewScanSlot(owner, token) {
+					return
+				}
+			}
+		}
+	}()
+}
+
+func stopScanSlotHeartbeat(token uint64) {
+	scanSlotHeartbeats.Lock()
+	hb := scanSlotHeartbeats.m[token]
+	delete(scanSlotHeartbeats.m, token)
+	scanSlotHeartbeats.Unlock()
+	if hb == nil {
+		return
+	}
+	close(hb.stop)
+	<-hb.done
+}
+
+func stopAllScanSlotHeartbeats() {
+	scanSlotHeartbeats.Lock()
+	all := make([]*slotHeartbeat, 0, len(scanSlotHeartbeats.m))
+	for token, hb := range scanSlotHeartbeats.m {
+		all = append(all, hb)
+		delete(scanSlotHeartbeats.m, token)
+	}
+	scanSlotHeartbeats.Unlock()
+	for _, hb := range all {
+		close(hb.stop)
+	}
+	for _, hb := range all {
+		<-hb.done
+	}
+}
+
 // ClaimScanSlot 是给非任务路径（如封面缓存 GC）使用的统一槽位获取入口：
 // CAS 占位并登记带 TTL 的 lease，失败返回 false。
 func ClaimScanSlot(owner string) (uint64, bool) {
@@ -468,6 +538,7 @@ func ClaimScanSlot(owner string) (uint64, bool) {
 
 // ReleaseScanSlot 只在 owner/token 仍有效时释放槽位，迟到释放不会清掉新持有者。
 func ReleaseScanSlot(owner string, token uint64) {
+	stopScanSlotHeartbeat(token)
 	if releaseScanSlotLeaseOwner(owner, token) {
 		ScanJobBusy.Store(false)
 	}
@@ -484,6 +555,7 @@ func ScanSlotLeaseValid(owner string, token uint64) bool {
 }
 
 func resetScanSlotLeaseForTest() {
+	stopAllScanSlotHeartbeats()
 	scanSlotLease.mu.Lock()
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""

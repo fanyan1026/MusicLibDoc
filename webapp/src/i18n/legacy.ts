@@ -552,7 +552,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@organize/intake_note_repathed": "Path changed: {name}",
     "@organize/intake_undo_returned": "Undone; the file was returned to {name}.",
     "@organize/intake_undo_sidecars_moved": "Returned {n} sidecar file(s).",
-    "@organize/intake_undo_sidecars_kept": "{n} sidecar file(s) could not be returned (a same-name file exists at the target or the move failed).",
+    "@organize/intake_undo_sidecars_kept": "{n} sidecar file(s) could not be returned (for example, a same-name file such as the source lyrics still exists, so the library lyrics were kept; or the move failed).",
     "@organize/intake_undo_sidecars_leftover": "{n} sidecar file(s) were copied back, but the source copy in the library could not be deleted (please remove it manually).",
     "@organize/intake_undo_cover_shared": "{n} shared album cover(s) kept in the library.",
     "目标已存在，按覆盖策略跳过": "Target already exists; skipped by the overwrite policy.",
@@ -3380,6 +3380,29 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
       "The preview lists only the first {shown} tracks; Organize still processes all {total} tracks in the inbox.",
     "输出位置": "Output location",
     "默认输出到 cue 同目录": "Defaults to the cue folder",
+    "@issue/audio_read_failed": "Audio read failed",
+    "@issue/ext_format_mismatch": "File extension does not match actual format",
+    "@joblog/scan_recovery_blocked": "This full scan is incomplete ({skipped} skipped/unreadable directories, {bad_roots} inaccessible music roots); corrupt-library protection was not lifted. Review the bad-path list, then force recovery if you accept the result.",
+    "@api/force_recovery_requires_full": "Force recovery can only be used with a full scan.",
+    "疑似扩展名与实际格式不符，无法入库；请检查文件扩展名或换一份正确的文件":
+      "The file extension does not match its actual format, so it cannot be imported; check the extension or use a valid file.",
+    "音频读取失败，无法入库；请检查文件是否损坏或权限不足":
+      "The audio file could not be read, so it cannot be imported; check whether it is corrupt or lacks read permission.",
+    "目标路径算不出来，请先解决文件读取或格式问题":
+      "The target path cannot be computed; resolve the file read or format problem first.",
+    "疑似扩展名与实际格式不符": "Extension does not match actual format",
+    "这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？":
+      "This intake record is from an older ledger without file size and modification time, so it cannot be verified automatically. Move the file back to its original location anyway?",
+    "确认强制恢复曲库？本次完整扫描不完整（跳过/读取失败目录 {n} 个），强制恢复会用这次扫到的曲目重建损坏的曲库；被跳过目录里的旧记录可能丢失（不会删除磁盘音频文件）。":
+      "Force-recover the library? This full scan was incomplete ({n} skipped/unreadable directories). Forcing recovery will rebuild the corrupt library from the tracks found in this scan; old records under skipped directories may be lost (audio files on disk are not deleted).",
+    "已开始强制恢复曲库": "Force recovery of the library has started",
+    "完整扫描不完整（跳过/读取失败目录 {n} 个），曲库损坏保护未解除。请先核对下面的坏路径清单，再决定是否强制恢复曲库。":
+      "The full scan was incomplete ({n} skipped/unreadable directories), so corrupt-library protection was not lifted. Review the bad-path list below before deciding whether to force-recover the library.",
+    "不可访问的音乐目录（{n} 个）": "Inaccessible music directories ({n})",
+    "查看坏路径清单（{n} 个）": "View bad-path list ({n})",
+    "本次没有记录具体坏路径，可能只有读取失败的曲目。": "No specific bad paths were recorded this time; only individual tracks may have failed to read.",
+    "下载完整坏路径清单": "Download full bad-path list",
+    "确认强制恢复曲库": "Force-recover library",
   },
 };
 

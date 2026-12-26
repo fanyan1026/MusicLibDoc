@@ -291,9 +291,15 @@ func TestVerifyHelpers(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("歌词行=%v", lines)
 	}
-	// 致谢行只过滤结尾客套，不能清空整首真实歌词，也不能误删正文中间的重复句。
-	if got := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]谢谢收听"); len(got) != 1 || got[0] != "第一句" {
-		t.Fatalf("结尾致谢应被过滤：%v", got)
+	// 致谢行只在前面已有至少 3 行正文时才过滤；短歌末尾的“谢谢”是真实歌词。
+	if got := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]谢谢收听"); len(got) != 2 || got[1] != "谢谢收听" {
+		t.Fatalf("不足 3 行正文时结尾致谢应保留：%v", got)
+	}
+	if got := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]第二句\n[00:05.00]谢谢收听"); len(got) != 3 {
+		t.Fatalf("2 行正文后的谢谢不应截掉：%v", got)
+	}
+	if got := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]第二句\n[00:05.00]第三句\n[00:07.00]谢谢收听"); len(got) != 3 || got[2] != "第三句" {
+		t.Fatalf("3 行正文后的结尾致谢应被过滤：%v", got)
 	}
 	if got := VerifyLyricLines("[00:01.00]谢谢"); len(got) != 1 || got[0] != "谢谢" {
 		t.Fatalf("整首只有致谢词时应保留：%v", got)
@@ -372,6 +378,21 @@ func TestVerifyNonCJKScripts(t *testing.T) {
 	platJa := localJa + "\n[00:01.00]Nice weather today\n[00:03.00]Hope it is sunny tomorrow too"
 	if got := LyricSimilarityPy(localJa, platJa); got < 0.99 {
 		t.Fatalf("日文歌词相似度=%v", got)
+	}
+	localAr := "[00:01.00]هذه كلمات الأغنية الأولى\n[00:03.00]وهذه كلمات الأغنية الثانية"
+	platAr := localAr + "\n[00:01.00]This is the English translation of the first line\n[00:03.00]This is the English translation of the second line"
+	if got := LyricSimilarityPy(localAr, platAr); got < 0.99 {
+		t.Fatalf("阿拉伯文歌词相似度=%v", got)
+	}
+	localHi := "[00:01.00]यह पहली पंक्ति के बोल है\n[00:03.00]यह दूसरी पंक्ति के बोल है"
+	platHi := localHi + "\n[00:01.00]This is the English translation of the first line\n[00:03.00]This is the English translation of the second line"
+	if got := LyricSimilarityPy(localHi, platHi); got < 0.99 {
+		t.Fatalf("天城文歌词相似度=%v", got)
+	}
+	localHe := "[00:01.00]אלו מילות השיר הראשונות\n[00:03.00]אלו מילות השיר השניות"
+	platHe := localHe + "\n[00:01.00]This is the English translation of the first line\n[00:03.00]This is the English translation of the second line"
+	if got := LyricSimilarityPy(localHe, platHe); got < 0.99 {
+		t.Fatalf("希伯来文歌词相似度=%v", got)
 	}
 	if got := verifyNormBody("Привет, мир! 123"); got != "приветмир123" {
 		t.Fatalf("verifyNormBody 非拉丁字母=%q", got)

@@ -297,12 +297,14 @@ export type Config = {
 
 export type IntakeItem = {
   id?: string;
+  at?: number | string;
   track_id?: string;
   album?: string;
   album_key?: string;
   title?: string;
   artist?: string;
   path?: string;
+  src?: string;
   dst?: string;
   status?: string;
   /** 人工确认标记："" 或缺失 = 待确认，"ok" = 已确认。 */
@@ -312,6 +314,8 @@ export type IntakeItem = {
   path_locked?: boolean;
   note?: string;
   note_parts?: Array<{ text?: string; code?: string }>;
+  size?: number;
+  size_unknown?: boolean;
   [k: string]: unknown;
 };
 
@@ -389,6 +393,8 @@ export type OrganizeRow = {
   dir_hint?: string;
   reused?: string;
   blocked?: boolean;
+  read_error_code?: "format_mismatch" | "read_failed" | string;
+  read_error?: string;
   lyric?: string;
   cover?: string;
   warn?: boolean;

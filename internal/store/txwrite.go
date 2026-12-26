@@ -260,9 +260,10 @@ func randHex(n int) string {
 	return hex.EncodeToString(b)
 }
 
-// TxSweepMaxAge 是留底文件的「超龄」门槛。正常写入事务窗口是秒级，
-// 一小时还留在磁盘上的必然是进程中途被杀、来不及删的残留。
-const TxSweepMaxAge = time.Hour
+// TxSweepMaxAge 是留底文件的「超龄」门槛。正常写入事务窗口是秒级，进程中途
+// 被杀后残留的留底若很快被清扫，同一目录并发写入会在留底阶段失败；放宽到
+// 6 小时，既避免长时间占用目录，也把误伤在途写入的窗口压到很低。
+const TxSweepMaxAge = 6 * time.Hour
 
 // txStageName 精确匹配留底文件名：.原文件名.mltx-<12 位小写十六进制>。
 // 不能只判「以点开头且含 .mltx-」，否则像 .mltx-backup 这种同名前缀的

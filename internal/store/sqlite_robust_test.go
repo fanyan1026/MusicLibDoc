@@ -64,6 +64,34 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	}
 }
 
+func TestBackupCorruptBackToBackUnique(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tracks.sqlite")
+	r := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
+	if err := os.WriteFile(path, []byte("bad-1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bak1, err := r.BackupCorrupt()
+	if err != nil {
+		t.Fatalf("首次损坏留档失败：%v", err)
+	}
+	if err := os.WriteFile(path, []byte("bad-2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bak2, err := r.BackupCorrupt()
+	if err != nil {
+		t.Fatalf("同秒二次损坏留档失败：%v", err)
+	}
+	if bak1 == bak2 {
+		t.Fatalf("两次留档名不能相同：%s", bak1)
+	}
+	for _, bak := range []string{bak1, bak2} {
+		if _, err := os.Stat(bak); err != nil {
+			t.Fatalf("留档文件不存在 %s：%v", bak, err)
+		}
+	}
+}
+
 // 回归：外部删除/截断库文件后，ready 缓存不能让后续写入跳过建表。
 func TestSqliteExternalDeleteRebuildsSchema(t *testing.T) {
 	dir := t.TempDir()

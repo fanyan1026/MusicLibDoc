@@ -171,6 +171,7 @@ func (c *inspectCtx) loadAudio() {
 	if c.readErr != nil {
 		// 仍然生成记录，避免整个库里少一首
 		c.audio = &media.AudioInfo{Path: c.path, Format: strings.TrimPrefix(fileExt(c.path), ".")}
+		c.markReadIssue()
 	}
 	c.title = strings.TrimSpace(c.audio.Title)
 	c.artist = strings.TrimSpace(c.audio.Artist)
@@ -202,6 +203,18 @@ func (c *inspectCtx) loadAudio() {
 	if c.album == "" {
 		c.album = c.dirAlbum
 	}
+}
+
+// markReadIssue 在读音频失败时区分「扩展名与实际格式不符」与普通读取失败，
+// 让曲库体检显示明确原因而不是一片标签缺失。
+func (c *inspectCtx) markReadIssue() {
+	if actual, bad := media.FormatMismatch(c.path); bad {
+		ext := strings.TrimPrefix(strings.ToLower(fileExt(c.path)), ".")
+		detail := fmt.Sprintf("疑似扩展名与实际格式不符：扩展名 %s，实际内容为 %s（%v）", ext, media.ContainerLabel(actual), c.readErr)
+		c.push("ext_format_mismatch", "high", detail, "report", nil)
+		return
+	}
+	c.push("audio_read_failed", "high", "音频读取失败："+c.readErr.Error(), "report", nil)
 }
 
 // trackNoFromStem 从文件名里认曲号：先认「01 - 」「01.」，再认开头纯数字。

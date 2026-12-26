@@ -561,11 +561,11 @@ func (r *sqliteRepo) BackupCorrupt() (string, error) {
 	// 迁移阶段损坏的是 JSON，SQLite 还没建起来，改名的应是 JSON 原文件。
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {
 		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
-			bak := fmt.Sprintf("%s.corrupt-%d", r.jsonPath, time.Now().Unix())
+			bak := corruptBackupName(r.jsonPath)
 			return bak, os.Rename(r.jsonPath, bak)
 		}
 	}
-	bak := fmt.Sprintf("%s.corrupt-%d", r.path, time.Now().Unix())
+	bak := corruptBackupName(r.path)
 	moved, err := moveCorruptSidecars(r.path, bak)
 	if err != nil {
 		return "", err
