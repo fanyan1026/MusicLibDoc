@@ -140,4 +140,38 @@ describe("IntakeView 改路径结果反馈", () => {
     const urls = fetchMock.mock.calls.map(([u]) => String(u));
     expect(urls.some((u) => u.includes("offset=1"))).toBeTruthy();
   });
+
+  it("加载更多按 id 去重并更新已显示数量", async () => {
+    const second = { ...item, id: "i2", title: "夜曲" };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/intake/recent")) {
+        if (url.includes("offset=1")) {
+          return jsonResponse(200, {
+            items: [item, second],
+            total: 3,
+            has_more: true,
+            queue: 2,
+            confirmed: 0,
+          });
+        }
+        return jsonResponse(200, { items: [item], total: 3, has_more: true, queue: 2, confirmed: 0 });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    useTools.setState({
+      intake: { items: [item], total: 3, has_more: true, queue: 2, confirmed: 0 },
+      intakeScope: "pending",
+      intakeError: "",
+      intakeLoading: false,
+    });
+
+    render(<IntakeView />);
+    fireEvent.click(screen.getByRole("button", { name: /Load more/ }));
+
+    await waitFor(() => expect(screen.getByText("夜曲")).toBeTruthy());
+    expect(screen.getAllByText("晨曲")).toHaveLength(1);
+    expect(screen.getByText(/Showing 2 of 3/)).toBeTruthy();
+  });
 });

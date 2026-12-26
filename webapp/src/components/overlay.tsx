@@ -210,9 +210,9 @@ export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label
       {pos
         ? createPortal(
             <div className="menu" role="menu" style={{ top: pos.top, left: pos.left }}>
-              {items.map((it) => (
+              {items.map((it, i) => (
                 <button
-                  key={it.label}
+                  key={`${i}-${it.label}`}
                   role="menuitem"
                   className={`menu-item ${it.danger ? "danger" : ""}`}
                   disabled={it.disabled}
