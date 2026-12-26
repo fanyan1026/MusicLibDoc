@@ -68,6 +68,29 @@ func TestOrganizeTagBatchStopsWhenRequestCanceled(t *testing.T) {
 	}
 }
 
+func TestOrganizeTagBatchAliveAborts(t *testing.T) {
+	inbox := t.TempDir()
+	var srcs []string
+	for _, name := range []string{"01.mp3", "02.mp3"} {
+		p := filepath.Join(inbox, name)
+		if err := os.WriteFile(p, []byte("not really audio"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		srcs = append(srcs, p)
+	}
+	calls := 0
+	res, fail := ApplyOrganizeTagBatch(context.Background(), inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}, func() bool {
+		calls++
+		return calls <= len(srcs) // 校验阶段放行，进入写盘阶段前租约失效
+	})
+	if fail != nil {
+		t.Fatalf("租约失效不是校验错误：%#v", fail)
+	}
+	if !res.Canceled || res.Updated != 0 || res.Skipped != len(srcs) || calls != len(srcs)+1 {
+		t.Fatalf("租约失效后应中止并统计未处理数：%#v calls=%d", res, calls)
+	}
+}
+
 func TestOrganizeTagBatchWithInbox(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()

@@ -479,6 +479,11 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
           continue;
         }
         changed += Number(res.changed) || 0;
+        if (res.partial) {
+          failedDirs++;
+          if (errs.length < 3) errs.push(__t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描"));
+          continue;
+        }
         failed += Number(res.failed) || 0;
         const items = (res.error_items as Array<Record<string, unknown>>) || [];
         items.forEach((x) => {

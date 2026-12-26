@@ -141,8 +141,22 @@ describe("IntakeView 改路径结果反馈", () => {
     expect(urls.some((u) => u.includes("offset=1"))).toBeTruthy();
   });
 
-  it("未知大小的入库条目显示大小未知，不显示成 0 字节", () => {
+  it("未知大小的入库条目显示大小未知与确认撤销，且只确认一次", async () => {
     const unknown = { ...item, size: 0, size_unknown: true };
+    const bodies: unknown[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/intake/recent")) {
+        return jsonResponse(200, { items: [unknown], total: 1, queue: 1, confirmed: 0 });
+      }
+      if (url === "/api/intake/revert") {
+        bodies.push(JSON.parse(String(init?.body)));
+        return jsonResponse(200, { ok: true, note: "已撤销" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     useTools.setState({
       intake: { items: [unknown], total: 1, queue: 1, confirmed: 0 },
       intakeScope: "pending",
@@ -152,6 +166,10 @@ describe("IntakeView 改路径结果反馈", () => {
     render(<IntakeView />);
     expect(screen.getByText("Size unknown")).toBeTruthy();
     expect(screen.queryByText("0 B")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm undo" }));
+    await waitFor(() => expect(bodies.length).toBe(1));
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(bodies[0]).toEqual({ id: "i1", confirm: true });
   });
 
   it("撤销成功但随行文件未退回时用 warning 展示备注", async () => {

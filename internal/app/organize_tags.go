@@ -123,14 +123,23 @@ func OrganizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
 	return norm, nil
 }
 
-func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb OrganizeTagBatch) (OrganizeTagBatchResult, *TagEditFail) {
+// ApplyOrganizeTagBatch 更新一组待整理文件的标签。alive 为可选的租约/取消
+// 检查回调（手动写入槽位心跳超时后返回 false），失效时中止循环并如实返回
+// 已写入与未处理数量，不能继续写盘最后报成功。
+func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb OrganizeTagBatch, alive ...func() bool) (OrganizeTagBatchResult, *TagEditFail) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	isAlive := func() bool {
+		if len(alive) == 0 || alive[0] == nil {
+			return true
+		}
+		return alive[0]()
 	}
 	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
 	clean := make([]string, 0, len(srcs))
 	for _, src := range srcs {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !isAlive() {
 			res.Canceled = true
 			res.Skipped = len(srcs)
 			return res, nil
@@ -144,7 +153,7 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		return OrganizeTagBatchResult{}, &TagEditFail{Code: "organize_files_empty", Msg: "没有可修改的文件", Status: 400}
 	}
 	for _, src := range clean {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !isAlive() {
 			res.Canceled = true
 			break
 		}

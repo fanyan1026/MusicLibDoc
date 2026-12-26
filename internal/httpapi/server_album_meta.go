@@ -30,6 +30,18 @@ type albumMetaEditResponse struct {
 	Failed     []string                 `json:"failed"`
 	ErrorItems []app.TagEditFailureItem `json:"error_items"`
 	DryRun     bool                     `json:"dry_run"`
+	// Partial 表示音频标签已写盘，但租约失效导致曲库索引未保存。
+	Partial bool   `json:"partial,omitempty"`
+	Aborted string `json:"aborted,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
+}
+
+// writeAlbumMetaPartial 在标签已写盘但租约失效、索引未保存时返回显式部分完成。
+func writeAlbumMetaPartial(w http.ResponseWriter, res app.AlbumMetaEditResult) {
+	WriteJSON(w, 200, albumMetaEditResponse{
+		OK: false, Partial: true, Aborted: "manual_write_lease_expired",
+		Changed: len(res.Recs), Failed: res.Failed, ErrorItems: res.FailedItems, Skipped: res.Skipped,
+	})
 }
 
 func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
@@ -57,11 +69,12 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	if !req.dryRun && !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res := app.ApplyAlbumMetaEdits(appReq)
+	res := app.ApplyAlbumMetaEdits(appReq, manualWriteAlive(req.dryRun, token))
 	defer res.ReleasePins()
 	// 预检（dry_run）只算出会改哪些曲目与失败原因，不写音频、不写曲库、不迁元数据。
 	if !req.dryRun {
-		if !manualWriteLeaseOK(w, token) {
+		if res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token) {
+			writeAlbumMetaPartial(w, res)
 			return
 		}
 		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票

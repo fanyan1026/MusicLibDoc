@@ -43,7 +43,10 @@ type AlbumMetaEditResult struct {
 	TagsChanged     bool
 	OvAlbumChanged  bool
 	OvArtistChanged bool
-	pins            TagPins
+	// Canceled 表示租约/写入许可在逐首写盘前失效，循环提前中止。
+	Canceled bool
+	Skipped  int
+	pins     TagPins
 }
 
 // ReleasePins 释放编辑期间的封面路径 pin；由 handler 在保存完成后 defer 调用。
@@ -94,23 +97,31 @@ func (res *AlbumMetaEditResult) CollectOne(t model.Track, out AlbumMetaOneOut, p
 	res.Bases = append(res.Bases, t)
 }
 
-func ApplyAlbumMetaEdits(req AlbumMetaEditRequest) AlbumMetaEditResult {
+// ApplyAlbumMetaEdits 逐首写入专辑/单曲覆盖；alive 为可选的租约/取消检查
+// 回调，每首写盘前检查，失效时中止并返回已写入与未处理数量。
+func ApplyAlbumMetaEdits(req AlbumMetaEditRequest, alive ...func() bool) AlbumMetaEditResult {
 	return applyAlbumMetaEdits(req.AlbumTracks, func(t model.Track) AlbumMetaOneOut {
 		return AlbumMetaOne(t, req)
-	})
+	}, alive...)
 }
 
 // applyAlbumMetaEdits 的正常路径把 pins 交给结果由 handler 释放；panic 时
 // 由 defer 回收已收集的 pins，避免封面 GC 因泄漏的 pin 一直跳过缓存。
-func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOneOut) (res AlbumMetaEditResult) {
+func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOneOut, alive ...func() bool) (res AlbumMetaEditResult) {
 	res = NewAlbumMetaEditResult(len(tracks))
+	isAlive := func() bool { return len(alive) == 0 || alive[0] == nil || alive[0]() }
 	completed := false
 	defer func() {
 		if !completed {
 			res.ReleasePins()
 		}
 	}()
-	for _, t := range tracks {
+	for i, t := range tracks {
+		if !isAlive() {
+			res.Canceled = true
+			res.Skipped = len(tracks) - i
+			break
+		}
 		res.CollectOne(t, one(t), &res.pins)
 	}
 	completed = true

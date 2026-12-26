@@ -344,7 +344,9 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 	if !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb)
+	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, func() bool {
+		return jobs.ScanSlotLeaseValid("manual-write", token)
+	})
 	if fail != nil {
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return

@@ -218,6 +218,7 @@ func persistFirstSetup(wantUser, pass string, dirs []interface{}) error {
 		store.SetPassword(cfg2, pass)
 		if len(dirs) > 0 {
 			cfg2["music_dirs"] = dirs
+			store.MarkMusicDirsUserSet(cfg2)
 		}
 		return nil
 	})

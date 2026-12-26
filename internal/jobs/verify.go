@@ -184,17 +184,22 @@ func shortSampleSimilarity(a, b string, sampleLines int) float64 {
 	if sampleLines < 2 {
 		return math.Min(sim, 0.5)
 	}
-	if shortSampleMatchedBigrams(a, b) < 2 {
+	matched, total := shortSampleBigramStats(a, b)
+	need := 2
+	if total/2 > need {
+		need = total / 2
+	}
+	if matched < need {
 		return math.Min(sim, 0.5)
 	}
 	return sim
 }
 
-func shortSampleMatchedBigrams(a, b string) int {
+func shortSampleBigramStats(a, b string) (int, int) {
 	na := verifyNormBody(verifyCleanBody(a))
 	nb := verifyNormBody(verifyCleanBody(b))
 	if na == "" || nb == "" {
-		return 0
+		return 0, 0
 	}
 	if dom := dominantScript(na); dom != scriptOther {
 		if sa, sb := scriptOnly(na, dom), scriptOnly(nb, dom); sb != "" {
@@ -208,7 +213,7 @@ func shortSampleMatchedBigrams(a, b string) int {
 			n++
 		}
 	}
-	return n
+	return n, len(ba)
 }
 
 // verifyCleanBody 去掉制作名单、纯音乐占位与广告行后再参与相似度比较；

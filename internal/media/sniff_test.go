@@ -38,3 +38,15 @@ func TestFormatMismatchDetectsWrongExtension(t *testing.T) {
 		t.Fatal("无法识别容器时不应判定扩展名不符")
 	}
 }
+
+func TestSniffAIFFFormMagic(t *testing.T) {
+	for _, form := range []string{"AIFF", "AIFC"} {
+		head := append([]byte("FORM\x00\x00\x00\x04"), []byte(form)...)
+		if got := sniffContainerBytes(head); got != "aiff" {
+			t.Fatalf("FORM/%s 应识别为 aiff，实际 %q", form, got)
+		}
+	}
+	if got := sniffContainerBytes([]byte("RIFF\x00\x00\x00\x04AIFF")); got == "aiff" {
+		t.Fatal("RIFF/AIFF 是错误魔数，不应识别为 aiff")
+	}
+}

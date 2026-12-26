@@ -49,6 +49,19 @@ type tagEditResponse struct {
 	Failed     []string                 `json:"failed"`
 	ErrorItems []app.TagEditFailureItem `json:"error_items"`
 	DryRun     bool                     `json:"dry_run"`
+	// Partial 表示音频标签已写盘，但租约失效导致曲库索引未保存。
+	Partial bool   `json:"partial,omitempty"`
+	Aborted string `json:"aborted,omitempty"`
+	Skipped int    `json:"skipped,omitempty"`
+}
+
+// writeTagEditPartial 在标签已写盘但租约失效、索引未保存时返回显式部分完成。
+func writeTagEditPartial(w http.ResponseWriter, dir string, res app.TagEditResult) {
+	WriteJSON(w, 200, tagEditResponse{
+		OK: false, Partial: true, Aborted: "manual_write_lease_expired",
+		Dir: dir, Count: res.Total, Changed: res.Changed, Failed: res.Failed,
+		ErrorItems: res.FailedItems, Skipped: res.Skipped,
+	})
 }
 
 type albumTagPreviewAlbum struct {
@@ -107,7 +120,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	if !req.dryRun && !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res := app.ApplyTagEdits(targets, toAppTagEdit(req))
+	res := app.ApplyTagEdits(targets, toAppTagEdit(req), manualWriteAlive(req.dryRun, token))
 	defer res.ReleasePins()
 	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
 	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致；逐首拿
@@ -116,7 +129,8 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
 	recs := res.Recs
 	var reid map[string]map[string]bool
-	if !req.dryRun && !manualWriteLeaseOK(w, token) {
+	if !req.dryRun && (res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token)) {
+		writeTagEditPartial(w, req.dir, res)
 		return
 	}
 	if res.TagsChanged {

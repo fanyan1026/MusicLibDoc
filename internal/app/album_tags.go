@@ -68,7 +68,10 @@ type TagEditResult struct {
 	Total         int
 	TagsChanged   bool
 	ArtistChanged bool
-	pins          TagPins
+	// Canceled 表示租约/写入许可在逐首写盘前失效，循环提前中止。
+	Canceled bool
+	Skipped  int
+	pins     TagPins
 }
 
 // ReleasePins 释放编辑期间持有的路径 pin；调用方只在 SaveTracks 完成（或
@@ -106,25 +109,32 @@ func NewTagEditResult(n int) TagEditResult {
 }
 
 // ApplyTagEdits 对已选中的曲目逐首执行标签编辑。落库由调用方在拿到结果后统一做，
-// 这样封面 pin 能覆盖到 SaveTracks 完成。
-func ApplyTagEdits(targets []model.Track, req TagEditRequest) TagEditResult {
+// 这样封面 pin 能覆盖到 SaveTracks 完成。alive 为可选的租约/取消检查回调，
+// 每首写盘前检查，失效时中止循环并返回已写入与未处理数量。
+func ApplyTagEdits(targets []model.Track, req TagEditRequest, alive ...func() bool) TagEditResult {
 	return applyTagEdits(targets, func(t model.Track) (model.Track, func(), *TagEditFail, bool) {
 		return TagEditOne(t, req)
-	})
+	}, alive...)
 }
 
 // applyTagEdits 把逐首编辑抽成可注入单条处理函数的内部实现，便于验证
 // panic 路径上的 pin 清理。正常返回时 pins 转移给结果由调用方释放；中途
 // panic 时由 defer 释放已收集的 pins 后继续向上抛。
-func applyTagEdits(targets []model.Track, one func(model.Track) (model.Track, func(), *TagEditFail, bool)) (res TagEditResult) {
+func applyTagEdits(targets []model.Track, one func(model.Track) (model.Track, func(), *TagEditFail, bool), alive ...func() bool) (res TagEditResult) {
 	res = NewTagEditResult(len(targets))
+	isAlive := func() bool { return len(alive) == 0 || alive[0] == nil || alive[0]() }
 	completed := false
 	defer func() {
 		if !completed {
 			res.ReleasePins()
 		}
 	}()
-	for _, t := range targets {
+	for i, t := range targets {
+		if !isAlive() {
+			res.Canceled = true
+			res.Skipped = len(targets) - i
+			break
+		}
 		rec, pin, fail, skipped := one(t)
 		res.CollectOne(t, rec, pin, fail, skipped, &res.pins)
 	}

@@ -226,6 +226,9 @@ func EnsureInitialAuth() (string, bool) {
 	pw := randomInitialPassword()
 	cfg["username"] = "admin"
 	cfg["must_change_password"] = true
+	// 首次启动落盘的默认配置显式标记“用户尚未设置音乐目录”，
+	// 否则 AdoptAuthorizedPaths 会把默认的 music_dirs: [] 误当作用户已清空。
+	cfg["music_dirs_user_set"] = false
 	SetPassword(cfg, pw)
 	ClearSetupCode(cfg)
 	if err := SaveConfig(cfg); err != nil {

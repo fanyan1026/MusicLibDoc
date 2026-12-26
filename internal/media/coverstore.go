@@ -376,41 +376,22 @@ func PreviewJPEG(data []byte) []byte {
 
 // ServeCoverHash 直接按内容哈希返回缩略图（首次访问懒生成），命中后长缓存。
 // 不再重建曲库视图、不逐首 DbWrite。
-// 返回 false 表示缓存文件不存在/为空（被 GC 或人工误删、恢复备份缺 data/covers），
-// 调用方应继续尝试音频内嵌封面或专辑目录封面，而不是直接给用户 404。
+// 返回 false 表示缓存文件不存在/为空/损坏（已删除损坏缓存），调用方应继续
+// 尝试音频内嵌封面或专辑目录封面，而不是直接给用户 404。
 func ServeCoverHash(w http.ResponseWriter, r *http.Request, hash string) bool {
 	if !IsCoverHash(hash) {
 		return false
 	}
 	orig := CoverStorePath(hash)
 	thumb := CoverStoreThumbPath(hash)
-	// 缩略图生成在 store 读锁之外完成（finishCoverThumb 内部会拿写缓存锁），
-	// 否则 RWMutex 在有等待写者时递归读锁可能卡住。
-	if st, err := os.Stat(thumb); err != nil || st.Size() == 0 {
-		e := coverGenLock("hash:" + hash)
-		// 闭包 + defer：即使 finishCoverThumb 因畸形图 panic，锁也会释放；
-		// 否则这把锁会永久留在 coverGenKey 里，该哈希的后续请求全部卡死
-		// （与 ServeCover 用同一套保护）。
-		func() {
-			e.mu.Lock()
-			defer coverGenUnlock(e)
-			if st, err := os.Stat(thumb); err == nil && st.Size() > 0 {
-				return
-			}
-			if st, err := os.Stat(orig); err == nil && st.Size() > 0 {
-				_ = finishCoverThumb(orig, thumb, CoverStoreThumbWidth)
-			}
-		}()
-	}
-	// 锁内把小封面读进内存即释放：慢客户端不再占着读锁阻塞 GC 拿写锁；
-	// 读进内存而非持有 fd，避免 Windows 上 GC 并发删除时出现“文件被占用”
-	// 的假性失败（那种失败会被记成删除失败并打 WARN）。
-	coverStoreMu.RLock()
-	data, modTime, ok := readCoverForServe(thumb)
+	data, modTime, ok := readValidCoverFile(thumb)
 	if !ok {
-		data, modTime, ok = readCoverForServe(orig)
+		regenerateCoverHashThumb(hash, orig, thumb)
+		data, modTime, ok = readValidCoverFile(thumb)
+		if !ok {
+			data, modTime, ok = readValidCoverFile(orig)
+		}
 	}
-	coverStoreMu.RUnlock()
 	if !ok {
 		return false
 	}
@@ -419,6 +400,23 @@ func ServeCoverHash(w http.ResponseWriter, r *http.Request, hash string) bool {
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeContent(w, r, "cover.jpg", modTime, bytes.NewReader(data))
 	return true
+}
+
+// regenerateCoverHashThumb 在哈希级生成锁内用原图重建缩略图；缩略图生成在
+// store 读锁之外完成（finishCoverThumb 内部会拿写缓存锁）。闭包 + defer：
+// 即使 finishCoverThumb 因畸形图 panic，锁也会释放，避免该哈希后续请求永久卡死。
+func regenerateCoverHashThumb(hash, orig, thumb string) {
+	e := coverGenLock("hash:" + hash)
+	func() {
+		e.mu.Lock()
+		defer coverGenUnlock(e)
+		if st, err := os.Stat(thumb); err == nil && st.Size() > 0 {
+			return
+		}
+		if st, err := os.Stat(orig); err == nil && st.Size() > 0 {
+			_ = finishCoverThumb(orig, thumb, CoverStoreThumbWidth)
+		}
+	}()
 }
 
 // readCoverForServe 在调用方持有的 coverStoreMu 读锁内把缓存封面读进内存，

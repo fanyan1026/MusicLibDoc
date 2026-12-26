@@ -23,6 +23,14 @@ func TestAuthorizedPathsEmpty(t *testing.T) {
 	}
 }
 
+func TestAuthorizedPathsSkipsHomeRoots(t *testing.T) {
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/:/vol1:/vol1/1000:/vol1/1000/:/home/alice:/Users/alice:/vol2/music")
+	got := AuthorizedPaths()
+	if len(got) != 1 || got[0] != "/vol2/music" {
+		t.Fatalf("根目录与用户主目录都应跳过，只保留 /vol2/music，实际 %v", got)
+	}
+}
+
 func TestAdoptAuthorizedPathsFillsMissingDirs(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)
@@ -52,5 +60,45 @@ func TestAdoptAuthorizedPathsKeepsUserClearedDirs(t *testing.T) {
 	}
 	if got := MusicDirs(LoadConfig()); len(got) != 0 {
 		t.Fatalf("用户清空的 music_dirs 被回填：%v", got)
+	}
+}
+
+// 真实启动顺序：EnsureInitialAuth 先把默认配置（含 music_dirs: []）落盘，
+// 随后 AdoptAuthorizedPaths 仍应回填 fnOS 授权目录，不能被默认配置误挡。
+func TestAdoptAuthorizedPathsAfterEnsureInitialAuth(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/vol1/music")
+	InitPathsForTest()
+	if _, created := EnsureInitialAuth(); !created {
+		t.Fatal("全新数据目录应创建初始管理员")
+	}
+	resetConfigCache()
+	if configHasUserSetMusicDirs() {
+		t.Fatal("初始默认配置不应被当成用户已设置音乐目录")
+	}
+	if n := AdoptAuthorizedPaths(); n != 1 {
+		t.Fatalf("EnsureInitialAuth 之后首次启动仍应回填 1 个目录，实际 %d", n)
+	}
+	if configHasUserSetMusicDirs() {
+		t.Fatal("自动回填不应标记成用户显式设置")
+	}
+	got := MusicDirs(LoadConfig())
+	if len(got) != 1 || got[0] != "/vol1/music" {
+		t.Fatalf("回填后的音乐目录=%v", got)
+	}
+}
+
+func TestAdoptAuthorizedPathsKeepsExplicitUserSet(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/vol1/music")
+	InitPathsForTest()
+	if err := os.WriteFile(ConfigFile(), []byte(`{"music_dirs":[],"music_dirs_user_set":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resetConfigCache()
+	if n := AdoptAuthorizedPaths(); n != 0 {
+		t.Fatalf("用户显式清空标记为 true 后不应回填，实际 %d", n)
 	}
 }

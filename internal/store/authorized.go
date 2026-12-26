@@ -72,17 +72,23 @@ func allDigits(s string) bool {
 	return s != ""
 }
 
-// AdoptAuthorizedPaths 在配置里还没有音乐目录时，用系统授权路径填充，
+// MarkMusicDirsUserSet 标记音乐目录已由用户显式设置（包括主动清空）；
+// AdoptAuthorizedPaths 看到该标记后不再用系统授权路径回填。
+func MarkMusicDirsUserSet(cfg Obj) {
+	cfg["music_dirs_user_set"] = true
+}
+
+// AdoptAuthorizedPaths 在用户没有显式设置过音乐目录时，用系统授权路径填充，
 // 让「系统设置 → 应用 → 访问权限」授权的目录不需要用户再到应用里手填一遍。
-// 已有配置时一律不动，避免覆盖用户自己的目录选择。
+// 已有用户目录选择时一律不动，避免覆盖用户自己的目录选择。
 func AdoptAuthorizedPaths() int {
 	paths := AuthorizedPaths()
 	if len(paths) == 0 {
 		return 0
 	}
-	// config.json 里已经有 music_dirs 键（包括用户主动清空后的 []）就说明
-	// 用户目录选择已经落过盘，不能再被授权路径回填。
-	if configDeclaresMusicDirs() {
+	// 仅当用户没有显式保存过 music_dirs 时才回填。不能只看 music_dirs 键：
+	// EnsureInitialAuth 首次启动落盘的默认配置也会包含 music_dirs: []。
+	if configHasUserSetMusicDirs() {
 		return 0
 	}
 	dirs := make([]interface{}, 0, len(paths))
@@ -95,7 +101,11 @@ func AdoptAuthorizedPaths() int {
 		if len(MusicDirs(cfg)) > 0 {
 			return nil
 		}
+		if set, _ := cfg["music_dirs_user_set"].(bool); set {
+			return nil
+		}
 		cfg["music_dirs"] = dirs
+		cfg["music_dirs_user_set"] = false
 		added = len(paths)
 		return nil
 	}); err != nil {
@@ -109,8 +119,10 @@ func AdoptAuthorizedPaths() int {
 	return added
 }
 
-// configDeclaresMusicDirs 检查磁盘上的 config.json 是否已经显式包含 music_dirs 键。
-func configDeclaresMusicDirs() bool {
+// configHasUserSetMusicDirs 检查磁盘配置是否标记过用户显式设置音乐目录。
+// 旧版配置没有 music_dirs_user_set 键：只要已有 music_dirs 键就按用户已设置
+// 保守处理，避免升级后把用户主动清空的目录重新填回来。
+func configHasUserSetMusicDirs() bool {
 	b, err := os.ReadFile(cfgPath()) // #nosec G304 -- cfgPath 是固定私有数据目录下的配置文件
 	if err != nil {
 		return false
@@ -118,6 +130,12 @@ func configDeclaresMusicDirs() bool {
 	var raw map[string]json.RawMessage
 	if json.Unmarshal(b, &raw) != nil {
 		return false
+	}
+	if marker, ok := raw["music_dirs_user_set"]; ok {
+		var set bool
+		if json.Unmarshal(marker, &set) == nil {
+			return set
+		}
 	}
 	_, ok := raw["music_dirs"]
 	return ok

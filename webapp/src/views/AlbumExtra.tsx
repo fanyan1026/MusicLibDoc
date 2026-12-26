@@ -223,6 +223,11 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
       });
       const failed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
       const changed = n(res.changed);
+      if (res.partial) {
+        useUi.getState().toastErr(__t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描"));
+        onDone();
+        return;
+      }
       if (failed.length) {
         useUi.getState().toastErr(`部分写入失败：${failed.join("；")}`);
         onDone();

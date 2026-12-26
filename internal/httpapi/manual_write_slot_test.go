@@ -72,3 +72,22 @@ func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 	}
 	jobs.ReleaseScanSlot("probe", again)
 }
+
+func TestManualWriteAliveFollowsLease(t *testing.T) {
+	jobs.ScanJobBusy.Store(false)
+	if manualWriteAlive(true, 0) != nil {
+		t.Fatal("dry_run 不应创建预检租约回调")
+	}
+	token, ok := jobs.ClaimScanSlot("manual-write")
+	if !ok {
+		t.Fatal("应能抢到空槽位")
+	}
+	alive := manualWriteAlive(false, token)
+	if alive == nil || !alive() {
+		t.Fatal("持有租约期间回调应为 true")
+	}
+	jobs.ReleaseScanSlot("manual-write", token)
+	if alive() {
+		t.Fatal("租约释放后回调应为 false")
+	}
+}

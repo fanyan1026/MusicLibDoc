@@ -106,54 +106,98 @@ func readID3Strict(f *os.File, offset, fileSize int64) ([]byte, error) {
 	return tag, nil
 }
 
-// trailingID3OffsetStrict 在文件末尾反向找以 EOF 结束的 ID3 标签；若发现
-// 看起来是 ID3 头却声明长度超过剩余字节的截断标签，返回错误而不是静默空标签。
+const (
+	trailingID3Chunk   = 64 << 10
+	trailingID3Overlap = 10
+)
+
+// trailingID3HeaderNeed 校验 10 字节 ID3v2 头并返回标签总长度（含头/尾）。
+// 校验保留位与 syncsafe 高位，避免随机音频数据里的 "ID3" 被误判。
+func trailingID3HeaderNeed(h []byte) (int64, bool) {
+	if len(h) < 10 || !bytes.Equal(h[:3], []byte("ID3")) {
+		return 0, false
+	}
+	ver := h[3]
+	if ver < 2 || ver > 4 || h[4] != 0 {
+		return 0, false
+	}
+	flags := h[5]
+	if (ver == 2 && flags&0x3F != 0) || (ver == 3 && flags&0x1F != 0) || (ver == 4 && flags&0x0F != 0) {
+		return 0, false
+	}
+	for _, b := range h[6:10] {
+		if b&0x80 != 0 {
+			return 0, false
+		}
+	}
+	need := 10 + int64(Syncsafe(h[6:10]))
+	if ver >= 4 && flags&0x10 != 0 {
+		need += 10
+	}
+	return need, true
+}
+
+// trailingID3ScanChunk 在单个 64KB 缓冲区里从后往前找以 EOF 结束的 ID3 标签。
+// 合法头但声明长度超过剩余字节时返回截断错误，保持与旧版严格口径一致。
+func trailingID3ScanChunk(buf []byte, start, fileSize int64) (int64, error) {
+	if len(buf) < 10 {
+		return -1, nil
+	}
+	limit := len(buf) - 10
+	for limit >= 0 {
+		idx := bytes.LastIndex(buf[:limit+3], []byte("ID3"))
+		if idx < 0 {
+			return -1, nil
+		}
+		if need, ok := trailingID3HeaderNeed(buf[idx : idx+10]); ok {
+			abs := start + int64(idx)
+			if abs+need == fileSize {
+				return abs, nil
+			}
+			if abs+need > fileSize {
+				return -1, fmt.Errorf("ID3 标签不完整（偏移 %d，声明 %d 字节，剩余 %d 字节）", abs, need, fileSize-abs)
+			}
+		}
+		if idx == 0 {
+			return -1, nil
+		}
+		limit = idx - 1
+	}
+	return -1, nil
+}
+
+// trailingID3OffsetStrict 在文件末尾 32MB 内按 64KB 分块反向扫描，块间保留
+// 10 字节重叠覆盖跨块标签头；命中即停，只接受恰好结束于 EOF 的标签。
 func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 	if fileSize < 10 {
 		return -1, nil
 	}
-	const maxWindow = 4 << 20
-	start := fileSize - maxWindow
-	if start < 0 {
-		start = 0
+	windowStart := fileSize - int64(id3MaxRead)
+	if windowStart < 0 {
+		windowStart = 0
 	}
-	buf := make([]byte, fileSize-start)
-	if _, err := f.ReadAt(buf, start); err != nil {
-		return -1, err
-	}
-	for i := len(buf) - 10; i >= 0; i-- {
-		if !bytes.Equal(buf[i:i+3], []byte("ID3")) {
-			continue
+	buf := make([]byte, trailingID3Chunk+trailingID3Overlap)
+	end := fileSize
+	for {
+		start := end - trailingID3Chunk
+		if start < windowStart {
+			start = windowStart
 		}
-		ver := buf[i+3]
-		if ver < 2 || ver > 4 || buf[i+4] != 0 {
-			continue
+		n := int(end - start)
+		if n <= 0 {
+			break
 		}
-		// 合法的 ID3v2 头：flags 低位保留位必须为 0，size 四个字节都是 7-bit。
-		// 随机音频数据里偶尔会出现 "ID3" + 版本号，只有把头校验补全才能避免
-		// 把未打标签的 DSF 误判成「截断标签」。
-		flags := buf[i+5]
-		if (ver == 2 && flags&0x3F != 0) || (ver == 3 && flags&0x1F != 0) || (ver == 4 && flags&0x0F != 0) {
-			continue
+		if _, err := f.ReadAt(buf[:n], start); err != nil {
+			return -1, err
 		}
-		if buf[i+6]&0x80 != 0 || buf[i+7]&0x80 != 0 || buf[i+8]&0x80 != 0 || buf[i+9]&0x80 != 0 {
-			continue
+		off, err := trailingID3ScanChunk(buf[:n], start, fileSize)
+		if err != nil || off >= 0 {
+			return off, err
 		}
-		size := int64(Syncsafe(buf[i+6 : i+10]))
-		if size < 0 {
-			continue
+		if start == windowStart {
+			break
 		}
-		need := 10 + size
-		if ver >= 4 && flags&0x10 != 0 {
-			need += 10
-		}
-		// 只有标签恰好结束在文件末尾才采信，避免把音频数据里的 "ID3" 误判成标签。
-		if int64(i)+need == int64(len(buf)) {
-			return start + int64(i), nil
-		}
-		if int64(i)+need > int64(len(buf)) {
-			return -1, fmt.Errorf("ID3 标签不完整（偏移 %d，声明 %d 字节，剩余 %d 字节）", start+int64(i), need, int64(len(buf))-int64(i))
-		}
+		end = start + trailingID3Overlap
 	}
 	return -1, nil
 }

@@ -129,3 +129,60 @@ func TestReadDSFReportsBadMetadataPointer(t *testing.T) {
 		t.Fatal("metadata pointer 指向非 ID3 内容时应报错")
 	}
 }
+
+func id3v23PaddedTag(title string, total int) []byte {
+	if total < len(id3v23TIT2(title))+10 {
+		panic("total too small")
+	}
+	out := make([]byte, total)
+	copy(out, id3v23TIT2(title))
+	body := total - 10
+	out[6] = byte((body >> 21) & 0x7F)
+	out[7] = byte((body >> 14) & 0x7F)
+	out[8] = byte((body >> 7) & 0x7F)
+	out[9] = byte(body & 0x7F)
+	return out
+}
+
+func writeDSFWithTrailingTag(t *testing.T, tag []byte) string {
+	t.Helper()
+	path := writeMinimalDSF(t, 0, false)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw, tag...)
+	binary.LittleEndian.PutUint64(raw[12:20], uint64(len(raw)))
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReadDSFTrailingTagLargerThan4MB(t *testing.T) {
+	tag := id3v23PaddedTag("Big Cover Title", (5<<20)+123)
+	path := writeDSFWithTrailingTag(t, tag)
+	info, err := ReadDSF(path)
+	if err != nil {
+		t.Fatalf("超过 4MB 的尾部标签不应读取失败：%v", err)
+	}
+	if info.Title != "Big Cover Title" {
+		t.Fatalf("超过 4MB 的尾部标签标题=%q", info.Title)
+	}
+}
+
+func TestReadDSFTrailingTagCrossesChunkBoundary(t *testing.T) {
+	// 基础 DSF 92 字节 + 65541 字节标签：标签头起点在末块起点前 5 字节，跨块。
+	tag := id3v23PaddedTag("Chunk Boundary Title", trailingID3Chunk+5)
+	if len(tag) != trailingID3Chunk+5 {
+		t.Fatalf("测试标签长度=%d", len(tag))
+	}
+	path := writeDSFWithTrailingTag(t, tag)
+	info, err := ReadDSF(path)
+	if err != nil {
+		t.Fatalf("跨块标签头应被重叠窗口命中：%v", err)
+	}
+	if info.Title != "Chunk Boundary Title" {
+		t.Fatalf("跨块标签标题=%q", info.Title)
+	}
+}

@@ -81,13 +81,11 @@ func TestServeCoverHashMissingOrEmptyReturnsFalse(t *testing.T) {
 		t.Fatalf("返回 false 时不应写响应体，实际 %q", rec.Body.String())
 	}
 
-	// 非空源图（即使缩略生成失败）仍应发出原图。
-	if err := os.WriteFile(CoverStorePath(testCoverHash), []byte("not-a-real-jpeg"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// 有效源图（即使缩略生成失败）仍应发出原图。
+	writeValidTestCover(t, CoverStorePath(testCoverHash), 8, 8)
 	rec = httptest.NewRecorder()
 	if !ServeCoverHash(rec, req, testCoverHash) {
-		t.Fatal("源图存在且非空时应能发出原图")
+		t.Fatal("有效源图应能发出")
 	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "private, max-age=31536000, immutable" {
 		t.Fatalf("哈希封面缓存头应为私有长缓存，实际 %q", cc)

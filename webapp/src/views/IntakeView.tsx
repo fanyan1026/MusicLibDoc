@@ -189,10 +189,10 @@ export default function IntakeView() {
                             disabled={!it.id || busy === key}
                             onClick={() => {
                               if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
-                              void revert(it);
+                              void revert(it, Boolean(it.size_unknown));
                             }}
                           >
-                            {__t("撤销")}</button>
+                            {__t(it.size_unknown ? "确认撤销" : "撤销")}</button>
                         </>
                       ) : null}
                       {/* 忽略：把记录从待确认列表里划掉，不搬文件 */}

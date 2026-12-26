@@ -367,6 +367,9 @@ func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []stri
 		if v, ok := patch["artist_aliases"]; ok {
 			aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
 		}
+		if v, ok := patch["music_dirs"]; ok && !SameStringList(v, cfg["music_dirs"]) {
+			store.MarkMusicDirsUserSet(cfg)
+		}
 		store.MergeObj(cfg, patch)
 		return nil
 	})

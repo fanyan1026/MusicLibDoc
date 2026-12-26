@@ -3404,6 +3404,9 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "下载完整坏路径清单": "Download full bad-path list",
     "确认强制恢复曲库": "Force-recover library",
     "大小未知": "Size unknown",
+    "确认撤销": "Confirm undo",
+    "标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描":
+      "Tags were written, but the write slot timed out and the library index was not updated. Run precheck again or rescan.",
     "@api/manual_write_lease_expired": "The manual write slot timed out and was reclaimed, so the operation was stopped. Check the file state and try again.",
   },
 };

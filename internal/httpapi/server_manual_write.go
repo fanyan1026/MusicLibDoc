@@ -54,3 +54,11 @@ func manualWriteLeaseOK(w http.ResponseWriter, token uint64) bool {
 	WriteErrC(w, http.StatusConflict, "manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
 	return false
 }
+
+// manualWriteAlive 返回逐首写入使用的租约检查回调；dry_run 不占槽位返回 nil。
+func manualWriteAlive(dryRun bool, token uint64) func() bool {
+	if dryRun {
+		return nil
+	}
+	return func() bool { return jobs.ScanSlotLeaseValid("manual-write", token) }
+}

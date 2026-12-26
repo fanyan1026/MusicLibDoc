@@ -73,7 +73,7 @@ func configForClient(cfg map[string]any) map[string]any {
 	cp["listen_port"] = shownPort
 	cp["listen_port_saved"] = savedPort
 	cp["listen_port_restart_required"] = restartRequired
-	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
+	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash", "music_dirs_user_set"} {
 		delete(cp, k)
 	}
 	if n, ok := cp["notify"].(map[string]any); ok {

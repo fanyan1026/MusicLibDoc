@@ -146,3 +146,19 @@ func TestApplyAlbumMetaEditsReleasesPinsOnPanic(t *testing.T) {
 		t.Fatalf("调用方释放后 pin 应执行一次，实际 %d", released)
 	}
 }
+
+func TestApplyAlbumMetaEditsStopsWhenLeaseLost(t *testing.T) {
+	tracks := model.TracksFromObj([]map[string]any{{"id": "t1"}, {"id": "t2"}, {"id": "t3"}})
+	calls, aliveCalls := 0, 0
+	res := applyAlbumMetaEdits(tracks, func(t model.Track) AlbumMetaOneOut {
+		calls++
+		return AlbumMetaOneOut{Rec: t}
+	}, func() bool {
+		aliveCalls++
+		return aliveCalls <= 2
+	})
+	if !res.Canceled || len(res.Recs) != 2 || res.Skipped != 1 || calls != 2 || aliveCalls != 3 {
+		t.Fatalf("租约失效后应停止写盘：canceled=%v recs=%d skipped=%d calls=%d aliveCalls=%d",
+			res.Canceled, len(res.Recs), res.Skipped, calls, aliveCalls)
+	}
+}

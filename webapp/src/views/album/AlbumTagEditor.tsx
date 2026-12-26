@@ -25,6 +25,12 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
       const res = await post<Row>("/api/album/meta/edit", { album_id: album.id, dir: album.dir, ...form, dry_run: dry });
       const failed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
       const changed = n(res.changed);
+      if (res.partial) {
+        const msg = __t("标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描");
+        setPreview(msg);
+        useUi.getState().toastErr(msg);
+        return;
+      }
       if (dry) {
         if (failed.length) setPreview(`预检：${failed.join("；")}`);
         else if (changed) setPreview(`将改动 ${changed} 首`);

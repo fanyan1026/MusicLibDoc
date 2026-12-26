@@ -32,7 +32,7 @@ func sniffContainerBytes(h []byte) string {
 		return "mp4"
 	case len(h) >= 12 && string(h[:4]) == "RIFF" && string(h[8:12]) == "WAVE":
 		return "wav"
-	case len(h) >= 12 && string(h[:4]) == "RIFF" && string(h[8:12]) == "AIFF":
+	case len(h) >= 12 && string(h[:4]) == "FORM" && (string(h[8:12]) == "AIFF" || string(h[8:12]) == "AIFC"):
 		return "aiff"
 	case len(h) >= 4 && string(h[:4]) == "OggS":
 		return "ogg"

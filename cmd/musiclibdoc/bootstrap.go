@@ -145,6 +145,7 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 		}
 	}
 	cfg["music_dirs"] = toAnySlice(dirs)
+	store.MarkMusicDirsUserSet(cfg)
 	if _, ok := cfg["providers"]; !ok {
 		// 首次写配置时平台清单来自注册表，新增平台不用再回来补这里。
 		names := provider.Names()
