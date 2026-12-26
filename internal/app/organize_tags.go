@@ -4,6 +4,7 @@ package app
 // 只处理「待整理」目录内的文件；入库账本里的曲目刷新索引仍由调用方负责。
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -24,10 +25,11 @@ type OrganizeTagBatch struct {
 }
 
 type OrganizeTagBatchResult struct {
-	Updated int
-	Failed  int
-	Errors  []string
-	Items   []OrganizeTagBatchErrorItem
+	Updated  int
+	Failed   int
+	Errors   []string
+	Items    []OrganizeTagBatchErrorItem
+	Canceled bool
 }
 
 // OrganizeTagBatchErrorItem 是批量写标签失败明细，params 保持旧 JSON 对象协议。
@@ -120,9 +122,17 @@ func OrganizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
 	return norm, nil
 }
 
-func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (OrganizeTagBatchResult, *TagEditFail) {
+func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb OrganizeTagBatch) (OrganizeTagBatchResult, *TagEditFail) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
 	clean := make([]string, 0, len(srcs))
 	for _, src := range srcs {
+		if ctx.Err() != nil {
+			res.Canceled = true
+			return res, nil
+		}
 		if fail := organizeTagBatchOne(inbox, src); fail != nil {
 			return OrganizeTagBatchResult{}, fail
 		}
@@ -131,8 +141,11 @@ func ApplyOrganizeTagBatch(inbox string, srcs []string, tb OrganizeTagBatch) (Or
 	if len(clean) == 0 {
 		return OrganizeTagBatchResult{}, &TagEditFail{Code: "organize_files_empty", Msg: "没有可修改的文件", Status: 400}
 	}
-	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
 	for _, src := range clean {
+		if ctx.Err() != nil {
+			res.Canceled = true
+			break
+		}
 		var err error
 		if len(tb.Cover) > 0 {
 			err = media.WriteAudioTagsWithCover(src, tb.Updates, tb.Cover, nil, false)

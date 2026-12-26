@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,6 +82,32 @@ func TestCueWalkItemsReturnsWalkError(t *testing.T) {
 	}
 }
 
+func TestCueWalkErrActionKeepsRootErrorAndSkipsDescendants(t *testing.T) {
+	root := t.TempDir()
+	sub := filepath.Join(root, "bad")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ents, err := os.ReadDir(root)
+	if err != nil || len(ents) == 0 {
+		t.Fatalf("准备子目录失败：%v", err)
+	}
+	perm := fs.ErrPermission
+	if got := cueWalkErrAction(root, root, nil, perm); !errors.Is(got, perm) {
+		t.Fatalf("根目录失败必须返回原错误：%v", got)
+	}
+	if got := cueWalkErrAction(root, sub, ents[0], perm); got != fs.SkipDir {
+		t.Fatalf("子目录失败应跳过子树，实际 %v", got)
+	}
+	file := filepath.Join(root, "a.cue")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := cueWalkErrAction(root, file, nil, perm); got != nil {
+		t.Fatalf("子文件失败应忽略，实际 %v", got)
+	}
+}
+
 func TestOrganizeTagsRejectedWhileOrganizeRunning(t *testing.T) {
 	m := jobs.NewManager()
 	_ = m.NewJob("整理入库", "organize")
@@ -91,6 +119,18 @@ func TestOrganizeTagsRejectedWhileOrganizeRunning(t *testing.T) {
 	}
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "organize_busy") {
 		t.Fatalf("应返回 409 organize_busy：code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 全自动整理（kind=auto）同样会搬 inbox 文件，改标签也必须被挡住。
+	autoMgr := jobs.NewManager()
+	_ = autoMgr.NewJob("全自动整理", "auto")
+	autoSrv := NewServerWithManager(autoMgr)
+	recAuto := httptest.NewRecorder()
+	if !autoSrv.rejectOrganizeBusy(recAuto) {
+		t.Fatal("存在进行中的全自动整理任务时应拒绝修改标签")
+	}
+	if recAuto.Code != http.StatusConflict || !strings.Contains(recAuto.Body.String(), "organize_busy") {
+		t.Fatalf("应返回 409 organize_busy：code=%d body=%s", recAuto.Code, recAuto.Body.String())
 	}
 
 	idle := NewServerWithManager(jobs.NewManager())

@@ -225,6 +225,77 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	}
 }
 
+// 排队任务没有 Tick/Log 心跳：等待超过 45 分钟不能因租约到期被判失败。
+func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	j := Default.NewJob("排队扫描", "scan")
+	j.claimScanSlotLease()
+	if j.scanSlotLeaseToken() == 0 {
+		t.Fatal("排队任务应登记扫描租约")
+	}
+	Default.Queue = []*Job{j}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(time.Now())
+	if j.GetStatus() != string(JobQueued) {
+		t.Fatalf("排队等待不应被判失败，实际状态 %q", j.GetStatus())
+	}
+	if !j.scanSlotLeaseValid() || !ScanJobBusy.Load() {
+		t.Fatal("排队等待应续租且槽位保持占用")
+	}
+	if len(Default.Queue) != 1 || Default.Queue[0].ID != j.ID {
+		t.Fatalf("排队任务不应被摘除：%#v", Default.Queue)
+	}
+}
+
+// 排队任务异常被回收时，终态任务必须从 Queue 摘掉，不能虚增后续任务 queue_pos。
+func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	j := Default.NewJob("等待扫描", "scan")
+	j.mu.Lock()
+	j.cancel = true // 模拟已请求取消但尚未出队的异常窗口，避免被排队续租救回
+	j.mu.Unlock()
+	j.claimScanSlotLease()
+	next := Default.NewJob("后续扫描", "scan")
+	Default.Queue = []*Job{j, next}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(time.Now())
+	if j.GetStatus() != string(JobError) {
+		t.Fatalf("异常排队任务租约到期应落 error，实际 %q", j.GetStatus())
+	}
+	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
+		t.Fatalf("终态任务必须从队列摘除：%#v", Default.Queue)
+	}
+	if ScanJobBusy.Load() {
+		t.Fatal("租约到期应释放扫描槽位")
+	}
+	_, queued := Default.List()
+	if len(queued) != 1 || queued[0].ID != next.ID || queued[0].QueuePos == nil || *queued[0].QueuePos != 1 {
+		t.Fatalf("后续任务 queue_pos 应从 1 开始：%#v", queued)
+	}
+}
+
 // 非任务路径（封面 GC）同样走带 TTL 的 lease：过期能回收，旧 token 不能
 // 续租或清掉后来者。
 func TestCoverGCLeaseLifecycle(t *testing.T) {

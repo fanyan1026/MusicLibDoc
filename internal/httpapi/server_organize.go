@@ -70,6 +70,7 @@ type organizeTagsResponse struct {
 
 type organizeTagsBatchResponse struct {
 	OK         bool                            `json:"ok"`
+	Canceled   bool                            `json:"canceled,omitempty"`
 	Updated    int                             `json:"updated"`
 	Failed     int                             `json:"failed"`
 	Errors     []string                        `json:"errors"`
@@ -233,8 +234,8 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 // rejectOrganizeBusy 在整理任务执行期间挡住改标签：整理会移动/改名文件，
 // 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
 func (s *Server) rejectOrganizeBusy(w http.ResponseWriter) bool {
-	if s.manager().ActiveByKind("organize") != nil {
-		WriteErrC(w, http.StatusConflict, "organize_busy", "整理任务进行中，请等它结束后再修改标签", nil)
+	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
+		WriteErrC(w, http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再修改标签", nil)
 		return true
 	}
 	return false
@@ -332,13 +333,13 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
-	res, fail := app.ApplyOrganizeTagBatch(inbox, srcs, tb)
+	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb)
 	if fail != nil {
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
 	WriteJSON(w, 200, organizeTagsBatchResponse{
-		OK: res.Failed == 0, Updated: res.Updated, Failed: res.Failed,
+		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
 		Errors: res.Errors, ErrorItems: res.Items,
 	})
 }

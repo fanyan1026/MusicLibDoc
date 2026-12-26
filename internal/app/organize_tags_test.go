@@ -1,6 +1,9 @@
 package app
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,7 +23,7 @@ func TestOrganizeTagBatchValidation(t *testing.T) {
 	if _, fail := OrganizeTagBatchCover("data:image/jpeg;base64,"); fail == nil || fail.Code != "cover_empty" {
 		t.Fatalf("空封面应失败：%#v", fail)
 	}
-	if _, fail := ApplyOrganizeTagBatch("", nil, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}); fail == nil || fail.Code != "organize_files_empty" {
+	if _, fail := ApplyOrganizeTagBatch(context.Background(), "", nil, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}); fail == nil || fail.Code != "organize_files_empty" {
 		t.Fatalf("空文件列表应失败：%#v", fail)
 	}
 	if fail := organizeTagBatchOne("/vol/inbox", "/vol/out/a.flac"); fail == nil || fail.Code != "batch_outside_unsorted" {
@@ -35,6 +38,33 @@ func TestOrganizeTagBatchCover(t *testing.T) {
 	raw := "data:image/jpeg;base64," + strings.Repeat("A", 16)
 	if _, fail := OrganizeTagBatchCover(raw); fail == nil {
 		t.Fatal("伪造图片应失败")
+	}
+}
+
+func TestOrganizeTagBatchStopsWhenRequestCanceled(t *testing.T) {
+	inbox := t.TempDir()
+	var srcs []string
+	for _, name := range []string{"01.mp3", "02.mp3"} {
+		p := filepath.Join(inbox, name)
+		if err := os.WriteFile(p, []byte("not really audio"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		srcs = append(srcs, p)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, fail := ApplyOrganizeTagBatch(ctx, inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}})
+	if fail != nil {
+		t.Fatalf("取消不是校验错误：%#v", fail)
+	}
+	if !res.Canceled || res.Updated != 0 || res.Failed != 0 {
+		t.Fatalf("请求取消后不应继续写盘：%#v", res)
+	}
+	for _, p := range srcs {
+		raw, err := os.ReadFile(p)
+		if err != nil || string(raw) != "not really audio" {
+			t.Fatalf("取消后文件不应被改动：%s %q %v", p, raw, err)
+		}
 	}
 }
 

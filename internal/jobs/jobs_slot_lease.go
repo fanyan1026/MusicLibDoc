@@ -215,13 +215,30 @@ func releaseScanSlotLeaseOwner(owner string, token uint64) bool {
 // expireScanSlotLeases 回收已经超过 TTL 的 lease。清理 registry、释放辅助独占槽位
 // 与清 ScanJobBusy 在同一把 lease 锁内完成：必须先清辅助槽位再放开 ScanJobBusy，
 // 新持有者才不会在中间窗口抢到辅助槽位后又被旧清理误清。
+// 排队中的任务没有 Tick/Log 心跳，等待时长不能计入 45 分钟租约：只要任务还在
+// 队列里且未取消，扫盘时直接续租，避免正常排队被误判 scan_lease_expired。
 func expireScanSlotLeases(now time.Time) {
 	scanSlotLease.mu.Lock()
-	if scanSlotLease.token == 0 || scanSlotLease.expires.IsZero() || now.Before(scanSlotLease.expires) {
+	if scanSlotLease.token == 0 || scanSlotLease.expires.IsZero() {
 		scanSlotLease.mu.Unlock()
 		return
 	}
 	job := scanSlotLease.job
+	owner := scanSlotLease.jobID
+	token := scanSlotLease.token
+	scanSlotLease.mu.Unlock()
+
+	if job != nil && job.queuedForLeaseRenewal() {
+		renewQueuedScanSlotLeaseOwner(owner, token, now)
+		return
+	}
+
+	scanSlotLease.mu.Lock()
+	if scanSlotLease.token != token || scanSlotLease.jobID != owner ||
+		scanSlotLease.expires.IsZero() || now.Before(scanSlotLease.expires) {
+		scanSlotLease.mu.Unlock()
+		return
+	}
 	aux := scanSlotLease.auxSlot
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
@@ -234,13 +251,41 @@ func expireScanSlotLeases(now time.Time) {
 	}
 }
 
+// queuedForLeaseRenewal 判断任务是否仍在排队等待执行（已取消/已终态不再续租）。
+func (j *Job) queuedForLeaseRenewal() bool {
+	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return JobState(j.Status) == JobQueued && !j.cancel
+}
+
+// renewQueuedScanSlotLeaseOwner 给排队中的任务续租。与普通续租不同，这里允许
+// 已到期的 lease 继续由原 owner 续上：排队任务本身没有心跳，属于正常等待。
+func renewQueuedScanSlotLeaseOwner(owner string, token uint64, now time.Time) bool {
+	if token == 0 {
+		return false
+	}
+	scanSlotLease.mu.Lock()
+	defer scanSlotLease.mu.Unlock()
+	if scanSlotLease.token != token || scanSlotLease.jobID != owner {
+		return false
+	}
+	scanSlotLease.expires = now.Add(scanSlotLeaseTTL)
+	return true
+}
+
 // markScanLeaseExpired 在租约已被回收后把仍停在 queued/running/cancelling 的任务
 // 落到明确终态并释放闭包，避免前端一直看到“取消中”且历史任务钉住大快照。
+// 排队任务若在异常窗口被回收，还必须从队列摘掉，不能把终态任务留在 Queue 里
+// 虚增后续任务的 queue_pos。
 func (j *Job) markScanLeaseExpired() {
 	if j == nil {
 		return
 	}
 	j.mu.Lock()
+	wasQueued := j.Status == string(JobQueued)
 	switched := false
 	if !JobState(j.Status).terminal() {
 		if j.abortMsg == "" {
@@ -254,6 +299,16 @@ func (j *Job) markScanLeaseExpired() {
 	}
 	stop := j.stop
 	j.mu.Unlock()
+	if wasQueued {
+		owner := j.owner
+		if owner == nil {
+			owner = Default
+		}
+		if owner != nil {
+			owner.DropQueued(j.ID)
+		}
+		j.ReleaseQueuedSlots()
+	}
 	if switched {
 		JobLogf(j.ID, "WARN", "扫描槽位租约已过期，任务已自动终止")
 	}

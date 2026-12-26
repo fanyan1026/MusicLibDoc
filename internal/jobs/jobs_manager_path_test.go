@@ -166,7 +166,7 @@ func TestManagerFinishDoesNotResurrectCancelledQueuedJob(t *testing.T) {
 	}
 }
 
-// 运行中的任务被取消：立刻中断它的 ctx，但状态保持到真正收尾时才变成 cancelled。
+// 运行中的任务被取消：立刻进入 cancelling 并中断它的 ctx，最终结果等 worker 收尾。
 func TestRequestCancelRunningJob(t *testing.T) {
 	newTestManager(t)
 	// 用 scan 类型：download/auto 收尾会派生通知 goroutine，会读到别的用例改写的全局配置。
@@ -179,8 +179,8 @@ func TestRequestCancelRunningJob(t *testing.T) {
 	if !j.RequestCancel() {
 		t.Fatal("运行中的任务应可取消")
 	}
-	if j.GetStatus() != "running" {
-		t.Fatalf("运行中取消不能直接改状态（要等 goroutine 退出），实际 %q", j.GetStatus())
+	if j.GetStatus() != "cancelling" {
+		t.Fatalf("运行中取消应立即进入 cancelling，实际 %q", j.GetStatus())
 	}
 	select {
 	case <-ctx.Done():

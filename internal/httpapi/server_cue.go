@@ -121,13 +121,18 @@ func cueOutBase(inbox, dir string) string {
 
 // cueWalkItems 遍历目录收集 cue 条目，深度超过三层就不再下钻。
 // acl 非空时跳过当前用户无权读取的 CUE；软链文件不跟随，避免枚举库外目标。
-// 目录打不开时返回错误，不能吞掉后让接口返回 200 空列表。
+// 根目录打不开时返回错误，不能吞掉后让接口返回 200 空列表；更深层子目录
+// 无权读取时只跳过该子树，不能因为一个坏子目录让整个 CUE 列表 500。
 func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]cueItemView, error) {
 	items := make([]cueItemView, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
 		if err != nil {
-			return err
+			action := cueWalkErrAction(walkRoot, p, d, err)
+			if action == nil || action == fs.SkipDir {
+				Logf("WARN", "CUE scan: skip unreadable path "+p+"："+err.Error())
+			}
+			return action
 		}
 		lp := cueLogicalPath(p, walkRoot, logicalRoot)
 		if d.IsDir() {
@@ -153,6 +158,21 @@ func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]
 		return items, err
 	}
 	return items, nil
+}
+
+// cueWalkErrAction 区分根目录失败与子项失败：根目录失败必须向上返回错误，
+// 子目录失败跳过整棵子树，子文件失败忽略该项，保留其余 CUE 条目。
+func cueWalkErrAction(walkRoot, p string, d fs.DirEntry, err error) error {
+	if err == nil {
+		return nil
+	}
+	if p == walkRoot {
+		return err
+	}
+	if d != nil && d.IsDir() {
+		return fs.SkipDir
+	}
+	return nil
 }
 
 // cueLogicalPath 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。

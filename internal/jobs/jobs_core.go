@@ -241,6 +241,10 @@ func (j *Job) RequestCancel() bool {
 	if wasQueued {
 		j.transitionLocked(JobCancelled, "cancel_queued")
 		j.Run = nil // 排队任务不会走 Exec/finish，取消时立刻摘掉闭包，避免钉住大对象
+	} else if j.Status == string(JobRunning) {
+		// 运行中的任务立即进入 cancelling，前端和后续监控都能看到取消已受理；
+		// 真正落 cancelled 仍等 worker 收尾（finish）。
+		j.transitionLocked(JobCancelling, "cancel_running")
 	}
 	j.mu.Unlock()
 	if wasQueued {
