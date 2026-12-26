@@ -96,7 +96,7 @@ jobs:
         run: python tools/check_structure.py
 
       - name: i18n guard
-        # 词典重复 key 阻塞；英文值残留中文、组件中文没有词典兜底告警。
+        # 词典重复 key、组件中文缺少词典兜底都阻塞；英文值残留中文仍只提示。
         run: python tools/check_i18n.py
 
       - name: Dead exports guard

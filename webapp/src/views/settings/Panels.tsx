@@ -391,7 +391,15 @@ export function UpdatePanel({ version }: { version: string }) {
       .catch(() => {});
   }, [authLoaded, viewer]);
 
-  const url = s(info?.project_url) || s(info?.url);
+  const rawUrl = s(info?.project_url) || s(info?.url);
+  const url = (() => {
+    try {
+      const u = new URL(rawUrl);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+    } catch {
+      return "";
+    }
+  })();
   const message = s(info?.message) || "已上架飞牛应用中心，请前往应用中心检查更新；源码与问题反馈见项目地址。";
 
   return (

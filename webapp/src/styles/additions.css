@@ -702,3 +702,18 @@
 /* hidden 属性必须压过组件样式：窄屏 `.pane-actions .btn { display: flex }` 的特异性高于
    UA 的 [hidden]，曾把只读访客本应隐藏的保存/操作按钮重新显示出来并可点。 */
 [hidden] { display: none !important; }
+
+/* CUE 分割的输出位置输入框：跟随 cue 行，窄屏也能完整显示。 */
+.cue-out-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.cue-out-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  font-size: 12px;
+}

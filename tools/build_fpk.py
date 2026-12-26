@@ -255,10 +255,14 @@ def set_exec(path):
     Linux/macOS 上 fnpack 会保留该权限；Windows 的 os.chmod 无法设置 Unix 执行位，
     由打包后的 repair_fpk_permissions 统一修正并同步重签。
     """
+    set_mode(path, 0o755)
+
+
+def set_mode(path, mode):
     try:
-        os.chmod(path, 0o755)
+        os.chmod(path, mode)
     except OSError as e:
-        raise SystemExit("设置可执行权限失败：%s（%s）" % (path, e))
+        raise SystemExit("设置文件权限失败：%s（%s）" % (path, e))
 
 
 def prepare_fnpack_source(arch, binary, manifest_source, workdir):
@@ -281,7 +285,9 @@ def prepare_fnpack_source(arch, binary, manifest_source, workdir):
     # 商店/详情图标
     for icon in ("ICON.PNG", "ICON_256.PNG"):
         shutil.copy2(os.path.join(OVERLAY, icon), os.path.join(workdir, icon))
-    # cmd / config / wizard：只复制正式脚本，排除隐藏文件与编辑器临时文件
+    # cmd / config / wizard：只复制正式脚本，排除隐藏文件与编辑器临时文件。
+    # 只有 cmd/ 是安装器要执行的脚本；config/ 与 wizard/ 是声明和向导 JSON，保持 0644，
+    # 与 fpk_permissions.py 的校验口径一致。
     for sub in ("cmd", "config", "wizard"):
         sdir = os.path.join(OVERLAY, sub)
         for name in sorted(os.listdir(sdir)):
@@ -292,7 +298,10 @@ def prepare_fnpack_source(arch, binary, manifest_source, workdir):
                 continue
             dest = os.path.join(workdir, sub, name)
             shutil.copy2(fp, dest)
-            set_exec(dest)
+            if sub == "cmd":
+                set_exec(dest)
+            else:
+                set_mode(dest, 0o644)
     # manifest：fnpack 自己算 checksum（去掉旧占位行），platform 按架构改写
     man = re.sub(r"(?m)^checksum\s*=.*\n?", "", manifest_source)
     man = re.sub(r"(?m)^platform\s*=.*$", "platform              = " + platform, man)

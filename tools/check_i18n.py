@@ -6,7 +6,7 @@
   2. 英文 value 里还残留中文（翻了一半的条目，英文界面会中英混排）；
   3. 组件里 `__t("中文…")` 的字面量在词典里既没有原文 key，也没有能全量匹配的
      `{var}` 模板（`t()` 的模板匹配是整句锚定的，`${x}` 会被当作数据代入，
-     所以「固定中文后缀塞进模板变量」这种写法这里报出来，仅告警不阻塞）；
+     所以「固定中文后缀塞进模板变量」这种写法这里报出来并阻塞）；
   4. 后端审计动作码（internal/auditmeta/actions.go）与词典里的 `@audit/<code>`
      双向一一对应：缺词条英文界面会露中文，多词条是没人引用的死配置；
   5. 后端错误码（WriteErrC / WriteErrE 的 code 实参）与词典里的 `@api/<code>`
@@ -197,7 +197,7 @@ def main():
     for c in sorted(api_keys - referenced):
         problems.append("词典里的 @api/%s 在 Go 与前端里都没有引用（死词条）" % c)
 
-    # 3. 组件里的中文有没有词典兜底（仅告警）
+    # 3. 组件里的中文有没有词典兜底（缺失阻塞）
     keys = set(keys_all)
     keys_norm = {norm(k) for k in keys}
     miss = []
@@ -212,26 +212,25 @@ def main():
                         continue
                     miss.append("%s:%d: %s" % (path.relative_to(ROOT), no, raw[:60]))
 
-    if problems:
+    if problems or miss:
         print("前端文案门禁失败：")
         for p in problems[:60]:
             print("  " + p)
+        if miss:
+            print("以下组件中文没有词典兜底（英文界面会露中文）：")
+            for m in miss[:40]:
+                print("  " + m)
+            if len(miss) > 40:
+                print("  ……另有 %d 条" % (len(miss) - 40))
     else:
-        print("前端文案门禁通过：词典无重复 key")
+        print("前端文案门禁通过：词典无重复 key，组件中文均有兜底")
 
     if half:
         print("英文值里仍含中文（示例路径属有意保留，译文没写完是真问题）：")
         for k in half[:20]:
             print("  " + k)
 
-    if miss:
-        print("以下中文没有词典兜底（模板变量里的固定中文最常见，英文界面会露中文）：")
-        for m in miss[:40]:
-            print("  " + m)
-        if len(miss) > 40:
-            print("  ……另有 %d 条" % (len(miss) - 40))
-
-    return 1 if problems else 0
+    return 1 if (problems or miss) else 0
 
 
 if __name__ == "__main__":

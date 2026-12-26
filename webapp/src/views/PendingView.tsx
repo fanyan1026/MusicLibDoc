@@ -4,7 +4,7 @@
  * 预览只算目标路径不动文件；真正落位走 /api/organize/one（单条）与 /api/organize/run（整批），
  * 两者都由服务端再校验一遍目标在库内、源存在，前端改路径不能绕过。
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { post } from "../api/client";
 import { Badge, Empty, Modal } from "../components";
 import { useTools } from "../stores/tools";
@@ -18,6 +18,8 @@ export default function PendingView() {
   const viewer = useAuth((s) => s.viewer);
   const { pending, pendingError, pendingLoading, folder, setFolder, loadPending } = useTools();
   const [busy, setBusy] = useState(false);
+  const [ingesting, setIngesting] = useState<Set<string>>(new Set());
+  const ingestLock = useRef<Set<string>>(new Set());
   const [editing, setEditing] = useState<OrganizeRow | null>(null);
   const [dst, setDst] = useState("");
   const [tagRow, setTagRow] = useState<OrganizeRow | null>(null);
@@ -36,6 +38,9 @@ export default function PendingView() {
   }, [pending, folder]);
 
   const summary = pending?.summary || {};
+  const previewShown = summary.total ?? pending?.items?.length ?? 0;
+  const inboxTotal = summary.inbox_total ?? previewShown;
+  const truncated = !!summary.truncated && inboxTotal > previewShown;
   // Windows 路径统一用正斜杠做选择键，避免复选框与提交集合用两种写法对不上。
   const pickKey = (src?: string) => (src || "").replace(/\\/g, "/");
   const selectedSrcs = rows.filter((r) => pickKey(r.src) && selected.has(pickKey(r.src))).map((r) => r.src || "");
@@ -69,6 +74,10 @@ export default function PendingView() {
 
   const ingest = async (row: OrganizeRow, target?: string) => {
     if (!row.src || !(target || row.dst)) return;
+    const key = pickKey(row.src);
+    if (ingestLock.current.has(key)) return;
+    ingestLock.current.add(key);
+    setIngesting(new Set(ingestLock.current));
     try {
       const r = await post<OrganizeOutcomeReply>("/api/organize/one", {
         src: row.src,
@@ -91,6 +100,9 @@ export default function PendingView() {
       void loadPending();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
+    } finally {
+      ingestLock.current.delete(key);
+      setIngesting(new Set(ingestLock.current));
     }
   };
 
@@ -100,13 +112,20 @@ export default function PendingView() {
         <div>
           <h2>{__t("待整理项")}</h2>
           <p className="muted">
-            {__t(pendingError
-              ? pendingError
-              : pending
-                ? `共 ${summary.total ?? rows.length} 首 · 可直接入库 ${summary.ready ?? 0} · 冲突 ${summary.conflicts ?? 0} · 需确认 ${summary.uncertain ?? 0}`
-                : pendingLoading
-                  ? "正在读取待整理目录…"
-                  : "还没有预览结果")}
+            {__t(
+              pendingError
+                ? pendingError
+                : pending
+                  ? truncated
+                    ? __t(
+                        "待整理目录共 {total} 首，当前仅预览前 {shown} 首 · 可直接入库 {ready} · 冲突 {conflicts} · 需确认 {uncertain}",
+                        { total: inboxTotal, shown: previewShown, ready: summary.ready ?? 0, conflicts: summary.conflicts ?? 0, uncertain: summary.uncertain ?? 0 },
+                      )
+                    : `共 ${inboxTotal} 首 · 可直接入库 ${summary.ready ?? 0} · 冲突 ${summary.conflicts ?? 0} · 需确认 ${summary.uncertain ?? 0}`
+                  : pendingLoading
+                    ? "正在读取待整理目录…"
+                    : "还没有预览结果",
+            )}
           </p>
         </div>
         <div className="pane-actions">
@@ -136,6 +155,12 @@ export default function PendingView() {
           <button className="btn tiny" onClick={() => setFolder("")}>
             {__t("显示全部")}</button>
         </div>
+      ) : null}
+
+      {truncated ? (
+        <p className="muted">
+          {__t("预览只列出前 {shown} 首，点「开始整理」仍会处理待整理目录里的全部 {total} 首。", { shown: previewShown, total: inboxTotal })}
+        </p>
       ) : null}
 
       {pending?.warnings?.length ? (
@@ -202,7 +227,7 @@ export default function PendingView() {
                         {__t("改路径")}</button>
                       <button
                         className="btn tiny primary"
-                        disabled={!row.src || !row.dst || !!ingestBlocked}
+                        disabled={!row.src || !row.dst || !!ingestBlocked || ingesting.has(src)}
                         title={ingestBlocked || undefined}
                         onClick={() => void ingest(row)}
                       >
@@ -227,6 +252,7 @@ export default function PendingView() {
                 {__t("取消")}</button>
               <button
                 className="btn primary"
+                disabled={!!editing && ingesting.has(pickKey(editing.src))}
                 onClick={() => {
                   void ingest(editing, dst);
                   setEditing(null);

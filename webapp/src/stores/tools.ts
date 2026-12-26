@@ -25,6 +25,7 @@ type ToolsState = {
   intakeError: string;
   intakeLoading: boolean;
   loadIntake: (scope?: "pending" | "confirmed") => Promise<void>;
+  loadMoreIntake: () => Promise<void>;
 
   /** 待整理页当前选中的源目录（空 = 全部）。 */
   folder: string;
@@ -89,6 +90,30 @@ export const useTools = create<ToolsState>((set, getState) => ({
     } catch (e) {
       if (seq !== intakeSeq || useScope !== getState().intakeScope) return;
       set({ intake: null, intakeError: (e as Error).message, intakeLoading: false });
+    }
+  },
+
+  loadMoreIntake: async () => {
+    const cur = getState().intake;
+    const scope = getState().intakeScope;
+    if (!cur || !cur.has_more || getState().intakeLoading) return;
+    const seq = intakeSeq;
+    set({ intakeLoading: true });
+    try {
+      const data = await get<IntakePayload>(`/api/intake/recent?scope=${scope}&limit=200&offset=${cur.items.length}`);
+      if (seq !== intakeSeq || scope !== getState().intakeScope) return;
+      const prev = getState().intake;
+      if (!prev) return;
+      const seen = new Set(prev.items.map((it) => String(it.id || "")));
+      const fresh = (data.items || []).filter((it) => !seen.has(String(it.id || "")));
+      set({
+        intake: { ...prev, ...data, items: [...prev.items, ...fresh], has_more: !!data.has_more && fresh.length > 0 },
+        intakeLoading: false,
+      });
+    } catch (e) {
+      if (seq !== intakeSeq || scope !== getState().intakeScope) return;
+      set({ intakeLoading: false });
+      throw e;
     }
   },
 

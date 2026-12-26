@@ -279,8 +279,12 @@ func (l *Ledger) recoverPendingJournal() error {
 	recovered := l.collectRecoveredPending(order)
 	if len(recovered) > 0 {
 		sort.SliceStable(recovered, func(i, j int) bool { return recovered[i].At > recovered[j].At })
+		pinned := make(map[string]struct{}, len(recovered))
+		for _, e := range recovered {
+			pinned[e.ID] = struct{}{}
+		}
 		l.entries = append(recovered, l.entries...)
-		if err := l.saveLocked(); err != nil {
+		if err := l.saveLockedPinned(pinned); err != nil {
 			return err
 		}
 	}

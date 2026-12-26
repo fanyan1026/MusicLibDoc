@@ -257,7 +257,8 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	for rows.Next() {
 		_, rec, serr := scanTrackRow(rows)
 		if serr != nil {
-			return res, serr
+			// 坏行口径与 Load/loadTrackRows 保持一致：跳过该行，不让整页 500。
+			continue
 		}
 		res.Tracks = append(res.Tracks, model.TrackFromObj(rec))
 	}

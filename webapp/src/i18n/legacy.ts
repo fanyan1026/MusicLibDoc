@@ -3345,6 +3345,14 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "仍要应用本次结果": "Apply this result anyway",
     "本次扫描仅找到 {found} 首（原有 {previous} 首），降幅超过 50%，曲库未改动。若确认是真实删除文件，请点「仍要应用本次结果」。":
       "This scan found only {found} tracks (previously {previous}), a drop of more than 50%; the library was not changed. If files were genuinely deleted, click \"Apply this result anyway\".",
+    "已显示 {shown} / 共 {total} 条": "Showing {shown} of {total}",
+    "加载更多（还有 {n} 条）": "Load more ({n} remaining)",
+    "待整理目录共 {total} 首，当前仅预览前 {shown} 首 · 可直接入库 {ready} · 冲突 {conflicts} · 需确认 {uncertain}":
+      "{total} tracks in the inbox; previewing the first {shown} · ready {ready} · conflicts {conflicts} · confirm {uncertain}",
+    "预览只列出前 {shown} 首，点「开始整理」仍会处理待整理目录里的全部 {total} 首。":
+      "The preview lists only the first {shown} tracks; Organize still processes all {total} tracks in the inbox.",
+    "输出位置": "Output location",
+    "默认输出到 cue 同目录": "Defaults to the cue folder",
   },
 };
 

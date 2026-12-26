@@ -59,15 +59,34 @@ class ApiFailure extends Error {
   }
 }
 
+/** 登录页请求统一 45 秒超时：fetch 挂起时不能把提交按钮一直锁在忙状态。 */
+const LOGIN_TIMEOUT_MS = 45000;
+
+async function withLoginTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), LOGIN_TIMEOUT_MS);
+  try {
+    return await run(ctrl.signal);
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new Error(t("请求超时"));
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function postJson(path: string, body?: unknown): Promise<Record<string, unknown>> {
-  const r = await fetch(BASE + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+  return withLoginTimeout(async (signal) => {
+    const r = await fetch(BASE + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+    const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!r.ok) throw new ApiFailure(j.error ? j : { error: `HTTP ${r.status}` }, `HTTP ${r.status}`);
+    return j;
   });
-  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!r.ok) throw new ApiFailure(j.error ? j : { error: `HTTP ${r.status}` }, `HTTP ${r.status}`);
-  return j;
 }
 
 function apiError(e: unknown, fallbackKey: string): string {
@@ -122,8 +141,10 @@ export default function Login() {
     let live = true;
     (async () => {
       try {
-        const r = await fetch(BASE + "api/health", { cache: "no-store" });
-        const j = (await r.json()) as Health;
+        const j = await withLoginTimeout(async (signal) => {
+          const r = await fetch(BASE + "api/health", { cache: "no-store", signal });
+          return (await r.json()) as Health;
+        });
         if (!live) return;
         if (j.version) setVersion(String(j.version));
         if (j.config_read_failed) {

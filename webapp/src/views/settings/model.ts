@@ -119,6 +119,7 @@ export function toDraft(cfg: Config): Draft {
     write_instrumental_lrc: flagOf(cfg.write_instrumental_lrc, DEFAULTS.write_instrumental_lrc),
     verify_skip_instrumental: flagOf(cfg.verify_skip_instrumental, DEFAULTS.verify_skip_instrumental),
     providers: {
+      ...Object.fromEntries(Object.entries(cfg.providers || {}).map(([k, v]) => [k, !!v])),
       kugou: !!cfg.providers?.kugou,
       kuwo: !!cfg.providers?.kuwo,
       qq: !!cfg.providers?.qq,

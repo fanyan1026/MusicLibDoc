@@ -198,6 +198,66 @@ func TestPendingJournalDoneMarkerReplays(t *testing.T) {
 	}
 }
 
+func TestPendingJournalRecoverySurvivesFullLedgerTrim(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := make([]Entry, 0, maxEntries)
+	for i := 0; i < maxEntries; i++ {
+		fill = append(fill, Entry{
+			ID:     "old-" + string(rune('a'+i%26)) + "-" + itoaTest(i),
+			Source: SourceInbox, Src: filepath.Join(dir, "inbox", "old.flac"),
+			Dst: filepath.Join(dir, "lib", "old.flac"), Status: StatusPlaced,
+		})
+	}
+	if _, err := led.AddMany(fill); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "lib", "recovered.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.BeginPending(Entry{
+		Source: SourceInbox, Src: filepath.Join(dir, "inbox", "recovered.flac"), Dst: dst, Size: 3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reopened.FindByID(e.ID)
+	if !ok {
+		t.Fatal("满账本裁剪后仍应保留崩溃恢复的待核对记录")
+	}
+	if got.Status != StatusUnknown {
+		t.Fatalf("恢复记录状态应为 unknown，实际 %q", got.Status)
+	}
+	if len(reopened.entries) != maxEntries {
+		t.Fatalf("账本应仍限制在 %d 条，实际 %d", maxEntries, len(reopened.entries))
+	}
+}
+
+func itoaTest(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
 func hasNoteCode(parts []NotePart, code string) bool {
 	for _, p := range parts {
 		if p.Code == code {

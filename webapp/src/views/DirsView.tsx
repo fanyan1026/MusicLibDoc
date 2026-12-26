@@ -79,6 +79,7 @@ export default function DirsView() {
   useEffect(() => {
     setPage(0);
     setSel(new Set());
+    setKnown({});
   }, [dir, q]);
 
   useEffect(() => {
@@ -95,13 +96,6 @@ export default function DirsView() {
           setLoadErr("");
           setItems(list);
           setTotal(Number(res.total) || 0);
-          setKnown((prev) => {
-            const next = { ...prev };
-            list.forEach((t) => {
-              next[t.id] = t;
-            });
-            return next;
-          });
         })
         .catch((e) => {
           if (!alive) return;
@@ -129,17 +123,30 @@ export default function DirsView() {
   }, [total, pages, page]);
 
   const toggle = (id: string) => {
+    const checked = sel.has(id);
     setSel((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+    if (checked) {
+      setKnown((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    } else {
+      const track = items.find((t) => t.id === id);
+      if (track) setKnown((prev) => ({ ...prev, [id]: track }));
+    }
   };
 
   const selectAll = async (on: boolean) => {
     if (!on) {
       setSel(new Set());
+      setKnown({});
       return;
     }
     if (!total) return;
@@ -150,14 +157,8 @@ export default function DirsView() {
       if (q.trim()) qs.set("q", q.trim());
       const res = await get<{ tracks?: Track[] }>(`/api/tracks/page?${qs.toString()}`);
       const list = res.tracks || [];
-      setKnown((prev) => {
-        const next = { ...prev };
-        list.forEach((t) => {
-          const old = next[t.id];
-          if (!old || (!old.path && t.path)) next[t.id] = t;
-        });
-        return next;
-      });
+      // known 只保留已勾选曲目，不再把所有翻过的页永久攒在内存里。
+      setKnown(Object.fromEntries(list.map((t) => [t.id, t])));
       setSel(new Set(list.map((t) => t.id)));
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -166,7 +167,7 @@ export default function DirsView() {
     }
   };
 
-  /** 批量动作：下载歌词按曲目所属专辑去重后走 /api/download，其余直接按 ids。 */
+  /** 批量动作：把当前勾选的曲目 ID 交给后端任务。 */
   const run = async (label: string, path: string, body: Record<string, unknown>) => {
     const ids = Array.from(sel);
     if (!ids.length) {
@@ -175,23 +176,8 @@ export default function DirsView() {
     }
     setBusy(label);
     try {
-      if (path === "/api/download") {
-        const albumIds: string[] = [];
-        ids.forEach((id) => {
-          const t = known[id];
-          const al = t && t.album_id;
-          if (al && !albumIds.includes(al)) albumIds.push(al);
-        });
-        if (!albumIds.length) {
-          useUi.getState().toastErr("这些曲目没有所属专辑信息，无法按专辑下载歌词");
-          return;
-        }
-        await post<Job>(path, { ...body, album_ids: albumIds });
-        useUi.getState().toastOk(`${label}：已提交 ${albumIds.length} 张专辑`);
-      } else {
-        await post<Job>(path, { ...body, ids });
-        useUi.getState().toastOk(`${label}：已提交 ${ids.length} 首`);
-      }
+      await post<Job>(path, { ...body, ids });
+      useUi.getState().toastOk(`${label}：已提交 ${ids.length} 首`);
       void useStatus.getState().refresh();
     } catch (e) {
       useUi.getState().toastErr(`${label}失败：${(e as Error).message}`);

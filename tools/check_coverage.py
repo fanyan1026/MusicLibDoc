@@ -116,7 +116,8 @@ def read_profile(path: Path, module: str) -> dict:
         except ValueError:
             print(f"无法解析覆盖率行：{raw}", file=sys.stderr)
             raise SystemExit(1)
-        if any(part in loc for part in EXCLUDED_PARTS):
+        # 按路径段匹配，不能对整行做子串匹配：路径里含 tmp 字样的正常文件会被误排除。
+        if any(part in loc.replace("\\", "/").split("/") for part in EXCLUDED_PARTS):
             continue
         pkg = package_of(loc.rsplit(":", 1)[0], module)
         covered, total = packages.get(pkg, (0, 0))

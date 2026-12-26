@@ -16,13 +16,22 @@ import { t, t as __t, trOrganizeNote } from "../i18n";
 
 export default function IntakeView() {
   const viewer = useAuth((s) => s.viewer);
-  const { intake, intakeScope, intakeError, intakeLoading, loadIntake } = useTools();
+  const { intake, intakeScope, intakeError, intakeLoading, loadIntake, loadMoreIntake } = useTools();
   const [moving, setMoving] = useState<IntakeItem | null>(null);
   const [tagging, setTagging] = useState<IntakeItem | null>(null);
   const [dst, setDst] = useState("");
   const [busy, setBusy] = useState("");
 
   const items = intake?.items || [];
+  const total = intake?.total ?? items.length;
+
+  const more = async () => {
+    try {
+      await loadMoreIntake();
+    } catch (e) {
+      useUi.getState().toastErr((e as Error).message);
+    }
+  };
 
   const act = async (key: string, path: string, body: Record<string, unknown>, ok: string) => {
     setBusy(key);
@@ -74,7 +83,13 @@ export default function IntakeView() {
         <div>
           <h2>{__t(intakeScope === "confirmed" ? "已确认入库" : "最近入库")}</h2>
           <p className="muted">
-            {__t(intakeError ? intakeError : `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`)}
+            {intakeError
+              ? __t(intakeError)
+              : total > items.length
+                ? `${__t("已显示 {shown} / 共 {total} 条", { shown: items.length, total })} · ${__t(
+                    `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`,
+                  )}`
+                : __t(`${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`)}
           </p>
         </div>
         <div className="pane-actions">
@@ -152,6 +167,13 @@ export default function IntakeView() {
               </div>
             );
           })}
+          {intake?.has_more ? (
+            <div className="pane-actions">
+              <button className="btn tiny" disabled={intakeLoading} onClick={() => void more()}>
+                {__t("加载更多（还有 {n} 条）", { n: Math.max(0, total - items.length) })}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

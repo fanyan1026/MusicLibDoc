@@ -11,7 +11,10 @@ export function AlbumCover({ src, alt, className }: { src?: string; alt?: string
     setBad(false);
   }, [src]);
   if (!src || bad) return <span className={`cover-placeholder ${className || ""}`}>♪</span>;
-  return <img className={className} src={mediaUrl(src)} alt={alt || ""} loading="lazy" onError={() => setBad(true)} />;
+  const url = mediaUrl(src);
+  // 封面前端只接受站内路径或 http(s)，拒绝 javascript: 等异常协议；外部图不带 Referer。
+  if (!/^(?:\/|https?:\/\/)/i.test(url)) return <span className={`cover-placeholder ${className || ""}`}>♪</span>;
+  return <img className={className} src={url} alt={alt || ""} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {

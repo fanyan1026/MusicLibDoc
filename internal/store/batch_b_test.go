@@ -79,7 +79,8 @@ func TestLoadSkipsSingleCorruptRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	loaded, err := (&sqliteRepo{path: repo.path, jsonPath: repo.jsonPath}).Load()
+	pageRepo := &sqliteRepo{path: repo.path, jsonPath: repo.jsonPath}
+	loaded, err := pageRepo.Load()
 	if err != nil {
 		t.Fatalf("单行坏 JSON 不应导致整库读取失败（ErrRepoCorrupt）：%v", err)
 	}
@@ -88,6 +89,13 @@ func TestLoadSkipsSingleCorruptRow(t *testing.T) {
 	}
 	if _, ok := loaded.Albums["good"]; !ok || len(loaded.Albums) != 1 {
 		t.Fatalf("好专辑应保留、坏行应跳过：%+v", loaded.Albums)
+	}
+	page, err := pageRepo.queryTrackPage(TrackPageQuery{Page: 1, PageSize: 50})
+	if err != nil {
+		t.Fatalf("分页查询遇到单个坏行不应整页失败：%v", err)
+	}
+	if len(page.Tracks) != 1 || page.Tracks[0].ID != "a" {
+		t.Fatalf("分页查询应跳过坏行并返回好曲目：%+v", page.Tracks)
 	}
 }
 
@@ -149,4 +157,3 @@ func TestVerifyPasswordTruncatedHashFailsClosed(t *testing.T) {
 		t.Fatal("正常 PBKDF2 哈希应校验通过")
 	}
 }
-

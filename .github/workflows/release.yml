@@ -22,6 +22,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: Build webapp and verify committed dist
+        # 发布前重建前端并对比仓库里的 web/dist，避免二进制嵌入旧页面。
+        run: |
+          npm --prefix webapp ci
+          npm --prefix webapp test
+          npm --prefix webapp run build
+          git diff --exit-code -- cmd/musiclibdoc/web/dist
       - name: Version consistency
         env:
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
@@ -46,10 +59,16 @@ jobs:
         with:
           name: MusicLibDoc-binaries
           path: dist/*
+      - name: Generate release notes
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 tools/release_notes.py --tag "$RELEASE_TAG" --out RELEASE_NOTES.md
       - name: Publish GitHub Release (binary files only, no FPK)
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
+          body_path: RELEASE_NOTES.md
           files: |
             dist/MusicLibDoc-linux-amd64
             dist/MusicLibDoc-linux-arm64

@@ -111,4 +111,33 @@ describe("IntakeView 改路径结果反馈", () => {
     const toast = useUi.getState().toasts.find((x) => x.kind === "ok");
     expect(toast?.text).toBe("Path changed: new.flac");
   });
+
+  it("有更多记录时显示已加载数量并可继续加载", async () => {
+    const second = { ...item, id: "i2", title: "夜曲" };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith("/api/intake/recent")) {
+        if (url.includes("offset=1")) {
+          return jsonResponse(200, { items: [second], total: 2, has_more: false, queue: 2, confirmed: 0 });
+        }
+        return jsonResponse(200, { items: [item], total: 2, has_more: true, queue: 2, confirmed: 0 });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    useTools.setState({
+      intake: { items: [item], total: 2, has_more: true, queue: 2, confirmed: 0 },
+      intakeScope: "pending",
+      intakeError: "",
+      intakeLoading: false,
+    });
+
+    render(<IntakeView />);
+    expect(screen.getByText(/Showing 1 of 2/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Load more/ }));
+
+    await waitFor(() => expect(screen.getByText("夜曲")).toBeTruthy());
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.includes("offset=1"))).toBeTruthy();
+  });
 });

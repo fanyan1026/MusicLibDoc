@@ -133,9 +133,9 @@ export type MenuItem = {
 export function ActionStrip({ items, align = "end" }: { items: MenuItem[]; align?: "start" | "end" }) {
   return (
     <div className={`act-strip${align === "start" ? " act-strip-start" : ""}`}>
-      {items.map((it) => (
+      {items.map((it, i) => (
         <button
-          key={it.label}
+          key={`${i}-${it.label}`}
           className={`btn tiny${it.danger ? " ghost" : ""}`}
           disabled={it.disabled}
           title={__t(it.hint)}

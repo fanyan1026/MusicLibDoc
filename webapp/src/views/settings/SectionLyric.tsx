@@ -5,6 +5,14 @@ import type { Draft, SectionProps } from "./model";
 
 type Props = SectionProps & { providerKeys: string[] };
 
+const PROVIDER_LABELS: Record<string, string> = {
+  kugou: "酷狗",
+  kuwo: "酷我",
+  qq: "QQ 音乐",
+  netease: "网易云音乐",
+  lrclib: "LRCLIB",
+};
+
 export function SectionLyric({ draft, set, save, saving, viewer, providerKeys }: Props) {
 
   /** 本段的字段写入：段 id 在这里定死一次，避免每个 onChange 都重写一遍。 */
@@ -20,7 +28,7 @@ export function SectionLyric({ draft, set, save, saving, viewer, providerKeys }:
               checked={!!draft.providers[k]}
               onChange={(e) => setd("providers", { ...draft.providers, [k]: e.target.checked })}
             />
-            {__t(k)}
+            {__t(PROVIDER_LABELS[k] || k)}
           </label>
         ))}
       </div>

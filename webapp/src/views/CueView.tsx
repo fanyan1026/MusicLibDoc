@@ -16,6 +16,7 @@ export default function CueView() {
   const viewer = useAuth((s) => s.viewer);
   const { cueItems, cueError, cueLoading, loadCue } = useTools();
   const [busyKey, setBusyKey] = useState("");
+  const [outDirs, setOutDirs] = useState<Record<string, string>>({});
 
   const act = async (key: string, path: string, body: Record<string, unknown>, ok: string) => {
     setBusyKey(key);
@@ -62,11 +63,24 @@ export default function CueView() {
             const bad = it.error || it.error_code;
             const mode = String(it.mode || "");
             const audio = String(it.audio || "");
+            const outDir = outDirs[key] ?? String(it.out_dir || "");
             return (
               <div key={key} className="row">
                 <div className="row-main">
                   <strong className="ellipsis">{cue.split(/[\\/]/).pop() || __t("未命名 cue")}</strong>
                   <span className="muted ellipsis">{cue}</span>
+                  {mode !== "tag" && !viewer ? (
+                    <label className="cue-out-row">
+                      <span className="muted">{__t("输出位置")}</span>
+                      <input
+                        className="input mono"
+                        value={outDir}
+                        placeholder={__t("默认输出到 cue 同目录")}
+                        disabled={busyKey === key || !!bad || !audio}
+                        onChange={(e) => setOutDirs((prev) => ({ ...prev, [key]: e.target.value }))}
+                      />
+                    </label>
+                  ) : null}
                 </div>
                 <div className="row-tags">
                   {it.tracks ? <Badge kind="info">{__t("{n} 首", { n: it.tracks })}</Badge> : null}
@@ -93,7 +107,7 @@ export default function CueView() {
                           onClick={() => {
                             if (!window.confirm(t("把 {file} 分割成单曲？原整轨会保留。", { file: cue.split(/[\\/]/).pop() || "" }))) return;
                             // 后端 /api/cue/split 同时要求 cue 与 audio，缺 audio 会 400 cue_path_missing。
-                            void act(key, "/api/cue/split", { cue, audio, out_dir: String(it.out_dir || "") }, "已开始分割，进度见任务条");
+                            void act(key, "/api/cue/split", { cue, audio, out_dir: outDir.trim() }, "已开始分割，进度见任务条");
                           }}
                         >
                           {__t("分割")}</button>

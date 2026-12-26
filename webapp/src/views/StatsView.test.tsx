@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
 import { useLibrary } from "../stores/library";
+import { useAuth } from "../stores/auth";
 import StatsView from "./StatsView";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -17,6 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   useLibrary.setState({ albums: [], stats: {}, revision: 0 });
+  useAuth.setState({ role: "unknown", viewer: true, loaded: false });
 });
 
 describe("StatsView 加载失败", () => {
@@ -46,5 +48,43 @@ describe("StatsView 加载失败", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByText(t("入库统计"))).toBeTruthy();
+  });
+
+  it("批量修复提交中重复点击只发一次请求", async () => {
+    useAuth.setState({ role: "admin", viewer: false, loaded: true });
+    const posts: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.includes("/api/library/stats")) {
+        return jsonResponse(200, {
+          total: 1,
+          issues: [{ code: "missing_lyric", label: "缺歌词", level: "major", n: 1 }],
+          by_status: { ok: 1 },
+        });
+      }
+      if (url === "/api/fix/quick" && method === "POST") {
+        posts.push(url);
+        await gate;
+        return jsonResponse(200, { ok: true });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    render(<StatsView />);
+    const btn = (await screen.findByRole("button", { name: t("按问题类型批量修复") })) as HTMLButtonElement;
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(btn.disabled).toBe(true);
+    release();
+    await waitFor(() => expect(btn.disabled).toBe(false));
+    expect(posts.length).toBe(1);
   });
 });

@@ -4,7 +4,7 @@
  * 所有聚合均由 /api/library/stats 在服务端按数据版本缓存计算，
  * 前端不再下载并遍历全量曲目；顶部部分数字仍取 /api/status 保持同一口径。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLibrary } from "../stores/library";
 import { useStatus } from "../stores/status";
 import { Empty } from "../components";
@@ -117,6 +117,8 @@ function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows
 }
 
 export default function StatsView() {
+  const [fixing, setFixing] = useState(false);
+  const fixLock = useRef(false);
   const viewer = useAuth((s) => s.viewer);
   const albums = useLibrary((s) => s.albums);
   const stats = useStatus((s) => s.stats);
@@ -236,14 +238,20 @@ export default function StatsView() {
           {!viewer ? (
             <button
               className="btn"
-              disabled={!computed.issues.length}
+              disabled={!computed.issues.length || fixing}
               onClick={async () => {
+                if (fixLock.current) return;
                 if (!window.confirm(t("对全库中命中这些问题的曲目执行自动修复？会原地写歌词与标签。"))) return;
+                fixLock.current = true;
+                setFixing(true);
                 try {
                   await post("/api/fix/quick", { codes: computed.issues.map((i) => i.code) });
                   useUi.getState().toastOk("已提交批量修复，进度见任务条");
                 } catch (e) {
                   useUi.getState().toastErr((e as Error).message);
+                } finally {
+                  fixLock.current = false;
+                  setFixing(false);
                 }
               }}
             >

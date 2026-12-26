@@ -295,6 +295,12 @@ func migrateVoidedStatuses(entries []Entry) int {
 
 // saveLocked 调用方必须已持锁。
 func (l *Ledger) saveLocked() error {
+	return l.saveLockedPinned(nil)
+}
+
+// saveLockedPinned 与 saveLocked 相同，但优先保留 pinned 里的条目。
+// 崩溃恢复出的待核对条目必须优先于历史记录，否则满账本裁剪时会被直接丢掉。
+func (l *Ledger) saveLockedPinned(pinned map[string]struct{}) error {
 	if l.dir == "" {
 		return nil
 	}
@@ -303,7 +309,7 @@ func (l *Ledger) saveLocked() error {
 	}
 	entries := l.entries
 	if len(entries) > maxEntries {
-		entries = trimEntries(entries)
+		entries = trimEntriesPinned(entries, pinned)
 	}
 	// 墓碑从裁剪前的完整条目计算，确保因 maxEntries 被丢弃的已入库源仍然
 	// 被下一轮自动入库抑制。
@@ -382,6 +388,10 @@ func (l *Ledger) HandledSources() map[string]int64 {
 // > archived；同一档内旧的先走。裁剪后仍按原来的「最新在前」顺序输出——
 // 以前按优先级分组拼回去，顺序被打乱，FindByDst 会拿到较旧的那条。
 func trimEntries(entries []Entry) []Entry {
+	return trimEntriesPinned(entries, nil)
+}
+
+func trimEntriesPinned(entries []Entry, pinned map[string]struct{}) []Entry {
 	keep := make([]bool, len(entries))
 	n := 0
 	scan := func(match func(Entry) bool) {
@@ -394,6 +404,9 @@ func trimEntries(entries []Entry) []Entry {
 				n++
 			}
 		}
+	}
+	if len(pinned) > 0 {
+		scan(func(e Entry) bool { _, ok := pinned[e.ID]; return ok })
 	}
 	scan(func(e Entry) bool { return e.Status == StatusPlaced || e.Status == StatusScanned })
 	scan(func(e Entry) bool { return e.Status != StatusArchived })

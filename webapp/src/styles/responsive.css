@@ -31,7 +31,6 @@
 /* ---------- 手机：底部横向导航 + 左栏列表改抽屉 ---------- */
 
 .tabbar,
-.sheet-toggle,
 .sheet-backdrop,
 .sheet-open {
   display: none;
@@ -79,24 +78,13 @@
     flex: 1 1 100%;
     justify-content: flex-start;
     gap: 6px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    flex-wrap: wrap;
   }
 
   .topbar-actions .btn {
     padding: 6px 10px;
     font-size: 13px;
-  }
-
-  .topbar-actions .btn {
     flex: none;
-  }
-
-  .topbar-actions {
-    flex-wrap: wrap;
-    overflow: visible;
   }
 
   .topbar-primary {
@@ -703,3 +691,10 @@
   }
 }
 
+
+/* 手机端曲目行拆成两个 tr：动作行必须继续保持块级，避免被 .table tr { display:block } 的同权重规则影响。 */
+@media (max-width: 860px) {
+  .table.tracks tr.track-actions {
+    display: block;
+  }
+}
