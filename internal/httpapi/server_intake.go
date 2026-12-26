@@ -138,6 +138,9 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	confirm, _ := body["confirm"].(bool)
+	if !manualWriteLeaseOK(w, token) {
+		return
+	}
 	res, fail := app.RevertIntake(id, confirm)
 	if fail != nil {
 		writeIntakeError(w, fail)
@@ -208,6 +211,9 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	defer jobs.ReleaseScanSlot("manual-write", token)
 	id, dst, ok := intakeMoveArgs(w, r)
 	if !ok {
+		return
+	}
+	if !manualWriteLeaseOK(w, token) {
 		return
 	}
 	res, fail := app.MoveIntake(id, dst)

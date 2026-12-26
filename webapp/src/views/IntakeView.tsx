@@ -152,6 +152,7 @@ export default function IntakeView() {
                   <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
                 </div>
                 <div className="row-tags">
+                  {it.size_unknown ? <Badge kind="info">{__t("大小未知")}</Badge> : null}
                   {recovered && !marked ? <Badge kind="warn">{__t("中断恢复待核对")}</Badge> : null}
                   {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : recovered ? null : <Badge kind="warn">{__t("待确认")}</Badge>}
                   {it.status && !(recovered && !marked) ? <Badge kind="info">{__t(it.status)}</Badge> : null}

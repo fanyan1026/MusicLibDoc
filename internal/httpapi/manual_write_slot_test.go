@@ -36,6 +36,23 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 	}
 }
 
+// 租约已被回收后，handler 的写入前校验必须拒绝继续落盘。
+func TestManualWriteLeaseCheckRejectsExpiredToken(t *testing.T) {
+	jobs.ScanJobBusy.Store(false)
+	token, ok := jobs.ClaimScanSlot("manual-write")
+	if !ok {
+		t.Fatal("应能抢到空槽位")
+	}
+	jobs.ReleaseScanSlot("manual-write", token)
+	rec := httptest.NewRecorder()
+	if manualWriteLeaseOK(rec, token) {
+		t.Fatal("已释放的 token 不应通过写入校验")
+	}
+	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "manual_write_lease_expired" {
+		t.Fatalf("应 409 manual_write_lease_expired，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+}
+
 // 槽位空闲时立即拿到；释放后下一个请求可再次拿到。
 func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 	s := NewServerWithManager(jobs.NewManager())

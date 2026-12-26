@@ -45,18 +45,25 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var token uint64
 	if !req.dryRun {
-		token, ok := s.beginManualWrite(w, r)
+		token, ok = s.beginManualWrite(w, r)
 		if !ok {
 			return
 		}
 		defer jobs.ReleaseScanSlot("manual-write", token)
 	}
 	appReq := toAppAlbumMeta(req)
+	if !req.dryRun && !manualWriteLeaseOK(w, token) {
+		return
+	}
 	res := app.ApplyAlbumMetaEdits(appReq)
 	defer res.ReleasePins()
 	// 预检（dry_run）只算出会改哪些曲目与失败原因，不写音频、不写曲库、不迁元数据。
 	if !req.dryRun {
+		if !manualWriteLeaseOK(w, token) {
+			return
+		}
 		// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
 		// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致，避免
 		// 混名卡 / 按演唱者裂卡。必须放在所有字段更新完之后：只用旧

@@ -44,3 +44,13 @@ func (s *Server) beginManualWrite(w http.ResponseWriter, r *http.Request) (uint6
 		}
 	}
 }
+
+// manualWriteLeaseOK 在真正改写文件/曲库前确认槽位租约仍归本次请求所有；
+// 超时被心跳回收或被其它任务接管后必须中止，不能继续落盘覆盖。
+func manualWriteLeaseOK(w http.ResponseWriter, token uint64) bool {
+	if jobs.ScanSlotLeaseValid("manual-write", token) {
+		return true
+	}
+	WriteErrC(w, http.StatusConflict, "manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
+	return false
+}

@@ -267,6 +267,9 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := store.LoadConfig()
+	if !manualWriteLeaseOK(w, token) {
+		return
+	}
 	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
@@ -336,6 +339,9 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 	})
 	if fail != nil {
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
+		return
+	}
+	if !manualWriteLeaseOK(w, token) {
 		return
 	}
 	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb)

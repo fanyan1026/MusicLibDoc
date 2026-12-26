@@ -3403,6 +3403,8 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "本次没有记录具体坏路径，可能只有读取失败的曲目。": "No specific bad paths were recorded this time; only individual tracks may have failed to read.",
     "下载完整坏路径清单": "Download full bad-path list",
     "确认强制恢复曲库": "Force-recover library",
+    "大小未知": "Size unknown",
+    "@api/manual_write_lease_expired": "The manual write slot timed out and was reclaimed, so the operation was stopped. Check the file state and try again.",
   },
 };
 

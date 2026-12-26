@@ -304,6 +304,16 @@ func TestVerifyHelpers(t *testing.T) {
 	if got := VerifyLyricLines("[00:01.00]谢谢"); len(got) != 1 || got[0] != "谢谢" {
 		t.Fatalf("整首只有致谢词时应保留：%v", got)
 	}
+	// 短样本：1 句时包含率再高也封顶 0.5；2 句至少命中 2 个不同 bigram 才放行。
+	if got := shortSampleSimilarity("[00:01.00]我爱你", "[00:02.00]我爱你\n[00:04.00]别的话", 1); got > 0.5 {
+		t.Fatalf("单句短样本相似度应封顶 0.5，实际 %v", got)
+	}
+	if got := shortSampleSimilarity("[00:01.00]爱你", "[00:02.00]爱你\n[00:04.00]别的话", 2); got > 0.5 {
+		t.Fatalf("命中 bigram 不足 2 条的短样本应封顶 0.5，实际 %v", got)
+	}
+	if got := shortSampleSimilarity("[00:01.00]我爱你的歌\n[00:03.00]旋律在响", "[00:01.00]我爱你的歌\n[00:03.00]旋律在响\n[00:05.00]第三句", 2); got < 0.99 {
+		t.Fatalf("两句命中多个 bigram 的短样本应保留包含率，实际 %v", got)
+	}
 	if got := VerifyLyricLines("[00:01.00]第一句\n[00:02.00]谢谢\n[00:03.00]第二句"); len(got) != 3 {
 		t.Fatalf("正文中的谢谢不应被当噪声删掉：%v", got)
 	}

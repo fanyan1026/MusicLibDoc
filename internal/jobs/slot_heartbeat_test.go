@@ -53,3 +53,39 @@ func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 		t.Fatal("释放后槽位应失效")
 	}
 }
+
+// 心跳必须有上限：handler 卡死时到达上限后主动回收槽位，不能永久占用。
+func TestStartScanSlotHeartbeatStopsAtMaxHold(t *testing.T) {
+	resetScanSlotLeaseForTest()
+	ScanJobBusy.Store(false)
+	oldEvery, oldMax := scanSlotHeartbeatEvery, scanSlotHeartbeatMax
+	scanSlotHeartbeatEvery = 5 * time.Millisecond
+	scanSlotHeartbeatMax = 40 * time.Millisecond
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(false)
+		scanSlotHeartbeatEvery, scanSlotHeartbeatMax = oldEvery, oldMax
+	})
+
+	token, ok := ClaimScanSlot("manual-write")
+	if !ok {
+		t.Fatal("应能抢到空槽位")
+	}
+	StartScanSlotHeartbeat("manual-write", token)
+	deadline := time.Now().Add(2 * time.Second)
+	for ScanJobBusy.Load() || ScanSlotLeaseValid("manual-write", token) {
+		if time.Now().After(deadline) {
+			t.Fatal("心跳到达上限后未回收槽位")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// 已回收的 token 必须失效，且新请求可以重新占用槽位。
+	if ScanSlotLeaseValid("manual-write", token) {
+		t.Fatal("超时回收后的 token 应失效")
+	}
+	next, ok := ClaimScanSlot("manual-write")
+	if !ok {
+		t.Fatal("超时回收后槽位应可再次占用")
+	}
+	ReleaseScanSlot("manual-write", next)
+}

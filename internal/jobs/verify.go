@@ -176,6 +176,41 @@ func LyricContainmentPy(a, b string) float64 {
 	return float64(inter) / float64(len(ba))
 }
 
+// shortSampleSimilarity 对不足 3 句的短样本做保守相似度：
+// 只有 1 句时封顶 0.5（避免“我爱你”一句就被包含率算成 1.0）；
+// 2 句时还要求至少命中 2 个不同 bigram，否则同样封顶。
+func shortSampleSimilarity(a, b string, sampleLines int) float64 {
+	sim := LyricContainmentPy(a, b)
+	if sampleLines < 2 {
+		return math.Min(sim, 0.5)
+	}
+	if shortSampleMatchedBigrams(a, b) < 2 {
+		return math.Min(sim, 0.5)
+	}
+	return sim
+}
+
+func shortSampleMatchedBigrams(a, b string) int {
+	na := verifyNormBody(verifyCleanBody(a))
+	nb := verifyNormBody(verifyCleanBody(b))
+	if na == "" || nb == "" {
+		return 0
+	}
+	if dom := dominantScript(na); dom != scriptOther {
+		if sa, sb := scriptOnly(na, dom), scriptOnly(nb, dom); sb != "" {
+			na, nb = sa, sb
+		}
+	}
+	ba, bb := bigrams(na), bigrams(nb)
+	n := 0
+	for k := range ba {
+		if bb[k] {
+			n++
+		}
+	}
+	return n
+}
+
 // verifyCleanBody 去掉制作名单、纯音乐占位与广告行后再参与相似度比较；
 // 纯文本老歌词与带时间轴歌词走同一口径，避免名单进入分母压低相似度。
 func verifyCleanBody(text string) string {
@@ -376,7 +411,7 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 		}
 		var sim float64
 		if shortSample {
-			sim = LyricContainmentPy(local, cb)
+			sim = shortSampleSimilarity(local, cb, sampleLines)
 		} else {
 			sim = LyricSimilarityPy(local, cb)
 		}

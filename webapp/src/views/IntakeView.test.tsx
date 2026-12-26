@@ -141,6 +141,19 @@ describe("IntakeView 改路径结果反馈", () => {
     expect(urls.some((u) => u.includes("offset=1"))).toBeTruthy();
   });
 
+  it("未知大小的入库条目显示大小未知，不显示成 0 字节", () => {
+    const unknown = { ...item, size: 0, size_unknown: true };
+    useTools.setState({
+      intake: { items: [unknown], total: 1, queue: 1, confirmed: 0 },
+      intakeScope: "pending",
+      intakeError: "",
+      intakeLoading: false,
+    });
+    render(<IntakeView />);
+    expect(screen.getByText("Size unknown")).toBeTruthy();
+    expect(screen.queryByText("0 B")).toBeNull();
+  });
+
   it("撤销成功但随行文件未退回时用 warning 展示备注", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

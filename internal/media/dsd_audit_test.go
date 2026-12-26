@@ -95,6 +95,29 @@ func TestReadDSFReportsTruncatedTrailingTag(t *testing.T) {
 	}
 }
 
+// 未打标签的 DSF 随机数据里可能出现 "ID3" + 版本号；头部校验不完整时不能
+// 误当成截断标签，否则整首文件永远读不到标签。
+func TestReadDSFIgnoresRandomID3LookingBytes(t *testing.T) {
+	path := writeMinimalDSF(t, 0, false)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 保留位非 0 / 版本修订非 0 / syncsafe 高位为 1 的伪 ID3 头都应被忽略。
+	raw = append(raw, []byte{'I', 'D', '3', 3, 0, 0, 0x80, 0, 0, 0x10}...)
+	binary.LittleEndian.PutUint64(raw[12:20], uint64(len(raw)))
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := ReadDSF(path)
+	if err != nil {
+		t.Fatalf("随机 ID3 字节不应被误判为截断标签：%v", err)
+	}
+	if info.Title != "" {
+		t.Fatalf("未打标签的 DSF 不应读出标题=%q", info.Title)
+	}
+}
+
 func TestReadDSFReportsBadMetadataPointer(t *testing.T) {
 	path := writeMinimalDSF(t, 500, false)
 	if _, err := ReadDSF(path); err == nil {

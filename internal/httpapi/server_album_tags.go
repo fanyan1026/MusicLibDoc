@@ -92,8 +92,9 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var token uint64
 	if !req.dryRun {
-		token, ok := s.beginManualWrite(w, r)
+		token, ok = s.beginManualWrite(w, r)
 		if !ok {
 			return
 		}
@@ -101,6 +102,9 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	targets, ok := selectTagEditTargetsOrFail(w, req, s.repo())
 	if !ok {
+		return
+	}
+	if !req.dryRun && !manualWriteLeaseOK(w, token) {
 		return
 	}
 	res := app.ApplyTagEdits(targets, toAppTagEdit(req))
@@ -112,6 +116,9 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
 	recs := res.Recs
 	var reid map[string]map[string]bool
+	if !req.dryRun && !manualWriteLeaseOK(w, token) {
+		return
+	}
 	if res.TagsChanged {
 		recsObj := model.TracksToObj(recs)
 		reid = recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recsObj)

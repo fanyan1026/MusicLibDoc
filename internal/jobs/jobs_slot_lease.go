@@ -40,7 +40,10 @@ var (
 	// scanSlotHeartbeatEvery 是非任务持有者（手动写入）的续租间隔；只影响
 	// StartScanSlotHeartbeat，测试可调短。
 	scanSlotHeartbeatEvery = time.Minute
-	scanSlotHeartbeats     = struct {
+	// scanSlotHeartbeatMax 是单个手动写入租约的最长续租上限：SMB 挂死时
+	// handler 不会返回，到点后主动回收槽位，避免扫描/整理永久 409。
+	scanSlotHeartbeatMax = 10 * time.Minute
+	scanSlotHeartbeats   = struct {
 		sync.Mutex
 		m map[uint64]*slotHeartbeat
 	}{m: map[uint64]*slotHeartbeat{}}
@@ -470,12 +473,17 @@ func (j *Job) renewScanSlotLease() {
 	renewScanSlotLeaseOwner(j.ID, token)
 }
 
-// StartScanSlotHeartbeat 为手动写入等长请求启动租约续租心跳：只要 handler
-// 仍在运行，45 分钟 TTL 就不会到期被 janitor 静默清槽；ReleaseScanSlot 会
-// 停止心跳。token 失效（被回收/接管）时心跳自动退出。
-func StartScanSlotHeartbeat(owner string, token uint64) {
+// StartScanSlotHeartbeat 为手动写入等长请求启动租约续租心跳：45 分钟 TTL
+// 不会在正常处理中被 janitor 静默清槽；最长续租 scanSlotHeartbeatMax（可用
+// 可变参数覆盖），超时后心跳会自动回收槽位，避免 handler 挂死永久占槽。
+// ReleaseScanSlot 会停止心跳。token 失效（被回收/接管）时心跳自动退出。
+func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration) {
 	if token == 0 {
 		return
+	}
+	limit := scanSlotHeartbeatMax
+	if len(maxHold) > 0 {
+		limit = maxHold[0]
 	}
 	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{})}
 	stopScanSlotHeartbeat(token)
@@ -484,6 +492,7 @@ func StartScanSlotHeartbeat(owner string, token uint64) {
 	scanSlotHeartbeats.Unlock()
 	go func() {
 		defer close(hb.done)
+		started := time.Now()
 		ticker := time.NewTicker(scanSlotHeartbeatEvery)
 		defer ticker.Stop()
 		for {
@@ -491,6 +500,15 @@ func StartScanSlotHeartbeat(owner string, token uint64) {
 			case <-hb.stop:
 				return
 			case <-ticker.C:
+				if limit > 0 && time.Since(started) >= limit {
+					scanSlotHeartbeats.Lock()
+					if scanSlotHeartbeats.m[token] == hb {
+						delete(scanSlotHeartbeats.m, token)
+					}
+					scanSlotHeartbeats.Unlock()
+					ReleaseScanSlot(owner, token)
+					return
+				}
 				if !RenewScanSlot(owner, token) {
 					return
 				}

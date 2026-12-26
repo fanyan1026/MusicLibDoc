@@ -45,6 +45,9 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	}
 	overwrite, _ := body["overwrite"].(bool)
 	cmdCfg, integrityCfg := organizeOneConfigFromStore(store.LoadConfig())
+	if !manualWriteLeaseOK(w, token) {
+		return
+	}
 	res, fail := app.ApplyOrganizeOne(app.OrganizeOneCommand{
 		Src: strings.TrimSpace(core.Str(body["src"])), Dst: strings.TrimSpace(core.Str(body["dst"])),
 		DeleteSource: deleteSource, Overwrite: overwrite, Config: cmdCfg,

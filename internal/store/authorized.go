@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path"
 	"strings"
@@ -79,6 +80,11 @@ func AdoptAuthorizedPaths() int {
 	if len(paths) == 0 {
 		return 0
 	}
+	// config.json 里已经有 music_dirs 键（包括用户主动清空后的 []）就说明
+	// 用户目录选择已经落过盘，不能再被授权路径回填。
+	if configDeclaresMusicDirs() {
+		return 0
+	}
 	dirs := make([]interface{}, 0, len(paths))
 	for _, p := range paths {
 		dirs = append(dirs, p)
@@ -101,4 +107,18 @@ func AdoptAuthorizedPaths() int {
 	}
 	Logf("INFO", "Using fnOS-authorized accessible paths as music directories: "+strings.Join(paths, ", "))
 	return added
+}
+
+// configDeclaresMusicDirs 检查磁盘上的 config.json 是否已经显式包含 music_dirs 键。
+func configDeclaresMusicDirs() bool {
+	b, err := os.ReadFile(cfgPath()) // #nosec G304 -- cfgPath 是固定私有数据目录下的配置文件
+	if err != nil {
+		return false
+	}
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil {
+		return false
+	}
+	_, ok := raw["music_dirs"]
+	return ok
 }

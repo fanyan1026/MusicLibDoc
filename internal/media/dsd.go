@@ -126,7 +126,17 @@ func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 			continue
 		}
 		ver := buf[i+3]
-		if ver < 2 || ver > 4 {
+		if ver < 2 || ver > 4 || buf[i+4] != 0 {
+			continue
+		}
+		// 合法的 ID3v2 头：flags 低位保留位必须为 0，size 四个字节都是 7-bit。
+		// 随机音频数据里偶尔会出现 "ID3" + 版本号，只有把头校验补全才能避免
+		// 把未打标签的 DSF 误判成「截断标签」。
+		flags := buf[i+5]
+		if (ver == 2 && flags&0x3F != 0) || (ver == 3 && flags&0x1F != 0) || (ver == 4 && flags&0x0F != 0) {
+			continue
+		}
+		if buf[i+6]&0x80 != 0 || buf[i+7]&0x80 != 0 || buf[i+8]&0x80 != 0 || buf[i+9]&0x80 != 0 {
 			continue
 		}
 		size := int64(Syncsafe(buf[i+6 : i+10]))
@@ -134,7 +144,7 @@ func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 			continue
 		}
 		need := 10 + size
-		if ver >= 4 && buf[i+5]&0x10 != 0 {
+		if ver >= 4 && flags&0x10 != 0 {
 			need += 10
 		}
 		// 只有标签恰好结束在文件末尾才采信，避免把音频数据里的 "ID3" 误判成标签。
