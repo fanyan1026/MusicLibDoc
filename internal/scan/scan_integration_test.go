@@ -104,6 +104,10 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		// 旧封面已经被用户删除：读音频失败时不能继续保留这个 404 路径。
 		"cover_embedded_path": filepath.Join(dir, "gone.jpg"),
 		"cover_hash":          "deadbeefdeadbeef",
+		// 旧记录里的另一种读失败 issue 不能和本次 audio_read_failed 并存。
+		"issues": []interface{}{map[string]interface{}{
+			"code": "ext_format_mismatch", "level": "warn", "detail": "旧扩展名不匹配",
+		}},
 	}
 	prev := Obj{"tracks": Obj{TrackID(audio): old}}
 	res := ScanLibraryIn(Obj{}, prevLib(prev), true, []string{dir}, nil, nil)
@@ -120,6 +124,19 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 	}
 	if _, ok := model.TracksToObj(res.Tracks)[0]["cover_hash"]; ok {
 		t.Fatalf("旧封面失效后仍保留了 cover_hash：%v", model.TracksToObj(res.Tracks)[0]["cover_hash"])
+	}
+	gotRead, gotMismatch := false, false
+	for _, is := range IssueList(model.TracksToObj(res.Tracks)[0]) {
+		switch core.Str(is["code"]) {
+		case "audio_read_failed":
+			gotRead = true
+		case "ext_format_mismatch":
+			gotMismatch = true
+		}
+	}
+	if !gotRead || gotMismatch {
+		t.Fatalf("应只保留本次 audio_read_failed，不能残留旧的 ext_format_mismatch：issues=%v",
+			IssueList(model.TracksToObj(res.Tracks)[0]))
 	}
 }
 

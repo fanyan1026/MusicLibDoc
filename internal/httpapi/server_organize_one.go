@@ -66,19 +66,33 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
+	resp := buildOrganizeOneResponse(*res)
+	WriteJSON(w, 200, resp)
+}
+
+// buildOrganizeOneResponse 统一映射结果字段；告警可能在非 placed 分支产生
+// （例如结果不明的待核对记录保存失败），因此不能只在 ExecPlaced 时透出。
+// 空字段不序列化，避免前端把空串当成存在告警。
+func buildOrganizeOneResponse(res app.OrganizeOneResult) organizeOneResponse {
 	resp := organizeOneResponse{
 		OutcomeReply: outcomeResponse(res.Outcome),
 		Dst:          res.Dst, Sidecars: len(res.Outcome.Sidecars),
 	}
-	if res.Outcome.Status == organize.ExecPlaced {
+	if res.LedgerWarning != "" {
 		resp.LedgerWarning = stringPointer(res.LedgerWarning)
-		resp.LedgerWarningCode = stringPointer(res.LedgerWarningCode)
-		resp.LedgerWarningParams = rawParamsJSON(res.LedgerWarningParams)
-		resp.IntegrityWarning = stringPointer(res.IntegrityWarning)
-		resp.IntegrityWarningCode = stringPointer(res.IntegrityWarningCode)
-		resp.IntegrityWarningParams = rawParamsJSON(res.IntegrityWarnParams)
 	}
-	WriteJSON(w, 200, resp)
+	if res.LedgerWarningCode != "" {
+		resp.LedgerWarningCode = stringPointer(res.LedgerWarningCode)
+	}
+	resp.LedgerWarningParams = rawParamsJSON(res.LedgerWarningParams)
+	if res.IntegrityWarning != "" {
+		resp.IntegrityWarning = stringPointer(res.IntegrityWarning)
+	}
+	if res.IntegrityWarningCode != "" {
+		resp.IntegrityWarningCode = stringPointer(res.IntegrityWarningCode)
+	}
+	resp.IntegrityWarningParams = rawParamsJSON(res.IntegrityWarnParams)
+	return resp
 }
 
 type organizeOneResponse struct {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -333,7 +334,7 @@ func syncDataDirQuiet() {
 // 避免「先 500 后 200」的双响应。提交失败清掉临时文件；正式端口文件未被覆盖，旧值仍在。
 func configCommitPort(tmp string) error {
 	portFile := filepath.Join(store.DataDir(), "port")
-	if err := os.Rename(tmp, portFile); err != nil {
+	if err := atomicfs.RenameRetry(tmp, portFile); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

@@ -197,11 +197,11 @@ start)
         if command -v setpriv >/dev/null 2>&1; then
             # setpriv 直接 exec，$! 就是服务进程 PID，避免包装进程导致 status/stop 误杀。
             nohup setpriv --reuid="$APP_USER" --regid="$APP_GROUP" --init-groups -- \
-                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                "$BIN" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
                 >> "$LOG_FILE" 2>&1 &
         else
             nohup runuser -u "$APP_USER" -- \
-                "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
+                "$BIN" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" \
                 >> "$LOG_FILE" 2>&1 &
         fi
         pid=$!
@@ -220,7 +220,7 @@ start)
         fi
     else
         echo "INFO: 以 $(id -un)($(id -u)) 身份启动（run-as: package）（$(date '+%F %T')）" >> "$LOG_FILE"
-        nohup "$BIN" --port "$PORT" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
+        nohup "$BIN" --bind "$BIND" --socket "$SOCK" --data-dir "$TRIM_PKGVAR" >> "$LOG_FILE" 2>&1 &
         pid=$!
         app_pid="$pid"
     fi

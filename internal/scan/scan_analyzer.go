@@ -143,6 +143,10 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old Obj, aliasFrom stri
 		// 旧封面必须仍在磁盘上且是非空普通文件；否则清掉引用，
 		// 让前端回退到重新探测/内嵌封面，而不是指向一个 404 路径。
 		dropInvalidCoverRef(rec)
+		// 音频/扩展名读取问题是互斥状态，旧记录里的另一种读失败 issue 不能和
+		// 本次结果并存（例如上次 ext_format_mismatch、本次 audio_read_failed）。
+		DropIssue(rec, "audio_read_failed")
+		DropIssue(rec, "ext_format_mismatch")
 		for _, is := range readIssues {
 			AddIssue(rec, core.Str(is["code"]), core.Str(is["level"]), core.Str(is["detail"]), core.Str(is["fix"]), GetExtra(is))
 		}

@@ -1,11 +1,19 @@
 package app
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/jpeg"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestAlbumMetaUpdatesAndTarget(t *testing.T) {
@@ -144,6 +152,59 @@ func TestApplyAlbumMetaEditsReleasesPinsOnPanic(t *testing.T) {
 	res.ReleasePins()
 	if released != 1 {
 		t.Fatalf("调用方释放后 pin 应执行一次，实际 %d", released)
+	}
+}
+
+func TestAlbumMetaOneCoverCacheFailureLeavesAudioUntouched(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	music := t.TempDir()
+	if err := store.UpdateConfig(func(cfg store.Obj) error {
+		cfg["music_dirs"] = []any{music}
+		return nil
+	}); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	audio := filepath.Join(music, "a.flac")
+	writeTestFLAC(t, audio)
+	before, err := os.ReadFile(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 用一个普通文件占住封面缓存目录路径，让封面缓存写入必定失败。
+	coverDir := media.CoverStoreDir()
+	if err := os.MkdirAll(filepath.Dir(coverDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(coverDir, []byte("block"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 8, 8)), &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+	track := model.TrackFromObj(map[string]any{
+		"id": "t1", "path": audio, "tag_writable": true, "title": "旧标题", "album": "旧专辑",
+	})
+	out := AlbumMetaOne(track, AlbumMetaEditRequest{
+		AlbumName: "新专辑",
+		Overrides: map[string]AlbumTrackOverride{"t1": {
+			Title: "新标题", CoverData: base64.StdEncoding.EncodeToString(buf.Bytes()),
+		}},
+	})
+	if out.Pin != nil {
+		out.Pin()
+		t.Fatal("缓存写入失败时不应返回 pin")
+	}
+	if out.Fail == nil || out.Fail.Code != "cover_cache_write_failed" {
+		t.Fatalf("应报告封面缓存写入失败：%#v", out)
+	}
+	after, err := os.ReadFile(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("封面缓存写入失败时音频文件不应被修改")
 	}
 }
 

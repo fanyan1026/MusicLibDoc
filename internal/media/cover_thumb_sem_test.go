@@ -63,6 +63,41 @@ func TestFinishCoverThumbFallsBackWhenDecodeSlotsFull(t *testing.T) {
 	}
 }
 
+// 并发源图读取槽位占满时 finishCoverThumb 应直接回退，不把 25MB 源图读进内存。
+func TestFinishCoverThumbFallsBackWhenReadSlotsFull(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "cover.jpg")
+	dst := filepath.Join(dir, "thumb.jpg")
+	if err := os.WriteFile(src, makeCoverThumbTestJPEG(t, 800, 600), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	held := 0
+	defer func() {
+		for held > 0 {
+			<-coverReadSem
+			held--
+		}
+	}()
+	for i := 0; i < cap(coverReadSem); i++ {
+		coverReadSem <- struct{}{}
+		held++
+	}
+	if finishCoverThumb(src, dst, CoverThumbWidth) {
+		t.Fatal("读取槽位已满时应回退原图")
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("回退时不应写出缩略图缓存")
+	}
+	<-coverReadSem
+	held--
+	if !finishCoverThumb(src, dst, CoverThumbWidth) {
+		t.Fatal("释放一个读取槽位后应能生成缩略图")
+	}
+	if len(coverReadSem) != cap(coverReadSem)-1 {
+		t.Fatalf("缩略图返回后读取槽位应释放，实际占用 %d", len(coverReadSem))
+	}
+}
+
 // 缩略图解码槽位必须在写缓存前释放：写缓存被锁住时，解码槽位不应继续被占着。
 func TestFinishCoverThumbReleasesDecodeSlotBeforeCacheWrite(t *testing.T) {
 	dir := t.TempDir()

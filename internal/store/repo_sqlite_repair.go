@@ -50,7 +50,7 @@ func repairSQLiteBadRows(path string) (string, int, error) {
 		return "", 0, err
 	}
 	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return "", 0, fmt.Errorf("无法锁定曲库数据库（请先停止乐谱医生服务再重试）：%w", err)
+		return "", 0, fmt.Errorf("无法锁定曲库数据库（请先停止乐库医生服务再重试）：%w", err)
 	}
 	committed := false
 	defer func() {
@@ -81,7 +81,7 @@ func sqliteCheckpointTruncate(ctx context.Context, conn *sql.Conn) error {
 		return fmt.Errorf("检查曲库 WAL 状态失败：%w", err)
 	}
 	if busy != 0 {
-		return errors.New("曲库数据库正被其他进程使用，请先停止乐谱医生服务后再运行 --repair-db")
+		return errors.New("曲库数据库正被其他进程使用，请先停止乐库医生服务后再运行 --repair-db")
 	}
 	return nil
 }

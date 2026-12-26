@@ -53,6 +53,9 @@ var (
 	coverGenKey = map[string]*coverLockEntry{}
 	// 大图解码峰值内存高（一张 4000px 图解码成 RGBA 约 64MB），限制同时解码数量。
 	coverDecodeSem = make(chan struct{}, 2)
+	// 单次源图读取最多 25MB；解码槽位在读取之后才申请，额外限制并发读取
+	// 数量，避免多个请求同时把 25MB 源图读进内存后才因解码槽位满而回退。
+	coverReadSem = make(chan struct{}, 4)
 )
 
 type coverLockEntry struct {
@@ -267,6 +270,13 @@ func FinishCoverThumb(src, dst string) bool {
 // 信号量只包住按像素占用大内存的解码与重编码（4000x4000 的 RGBA 约 64MB）。
 func finishCoverThumb(src, dst string, width int) bool {
 	if width <= 0 || len(coverDecodeSem) >= cap(coverDecodeSem) {
+		return false
+	}
+	// 源图读取闸门非阻塞：并发读取已满时本次回退原图，由后续请求补生成。
+	select {
+	case coverReadSem <- struct{}{}:
+		defer func() { <-coverReadSem }()
+	default:
 		return false
 	}
 	data, ok := readCoverThumbSource(src)

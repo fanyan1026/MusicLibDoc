@@ -146,9 +146,8 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 			TagsChanged: updates["album"] != "" || updates["album_artist"] != "",
 			OvAlbum:     ovAlbum, OvArtist: ovArtist}
 	}
-	if fail := TagWriteTags(path, updates, cover); fail != nil {
-		return AlbumMetaOneOut{Fail: fail}
-	}
+	// 先写封面缓存再写音频标签：缓存写失败时音频字节保持原样，避免出现
+	// 标签已落盘但结果被计入失败、曲库记录与磁盘不一致的半完成状态。
 	rec := model.TrackFromObj(core.CopyObj(t.Obj()))
 	var pin func()
 	if len(cover) > 0 {
@@ -157,6 +156,12 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 		if coverFail != nil {
 			return AlbumMetaOneOut{Rec: rec, Pin: pin, Fail: coverFail}
 		}
+	}
+	if fail := TagWriteTags(path, updates, cover); fail != nil {
+		if pin != nil {
+			pin()
+		}
+		return AlbumMetaOneOut{Fail: fail}
 	}
 	rec = ApplyTagEditFields(rec, updates)
 	return AlbumMetaOneOut{
