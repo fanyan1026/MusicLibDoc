@@ -166,10 +166,14 @@ func CheckDirAccessWithLog(dir string, needWrite bool, logf func(string)) error 
 	return checkDirAccess(dir, needWrite, logf)
 }
 
-var probeRenameFile = os.Rename
+var (
+	probeRenameFile = os.Rename
+	probeCreateTemp = os.CreateTemp
+	probeRemoveFile = os.Remove
+)
 
 func removeProbeTemp(name string, logf func(string)) error {
-	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := probeRemoveFile(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		// 这个文件删不掉就只能留在用户目录里；体检入口把完整路径写进日志。
 		if logf != nil {
 			logf("Failed to delete the write-probe temporary file (can be cleaned manually): " + name + " " + err.Error())
@@ -211,7 +215,7 @@ func checkDirAccess(dir string, needWrite bool, logf func(string)) error {
 	if !needWrite {
 		return nil
 	}
-	f, err := os.CreateTemp(dir, probeFilePrefix+"*")
+	f, err := probeCreateTemp(dir, probeFilePrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -228,7 +232,7 @@ func checkDirAccess(dir string, needWrite bool, logf func(string)) error {
 	// 原子写最终靠 rename 覆盖已有文件；只测「新建 + 删除」会漏掉目录允许
 	// 创建、却拒绝改名覆盖（sticky bit/ACL/SMB 只读目标）的情况。这里先建
 	// 一个探测目标，再用刚写的临时文件覆盖它，然后删除目标。
-	targetFile, terr := os.CreateTemp(dir, probeFilePrefix+"*")
+	targetFile, terr := probeCreateTemp(dir, probeFilePrefix+"*")
 	if terr != nil {
 		_ = removeProbeTemp(name, logf)
 		return terr

@@ -90,7 +90,27 @@ func applyCLIActions(o *cliOptions) bool {
 	keepMusic := applyMusicDirFlags(o.addMusic, o.setMusic, o.serve)
 	keepAdmin := applyAdminFlags(o.username, o.adminPass, o.serve)
 	keepReset := applyResetAuth(o.resetAuth, o.resetSet, o.serve)
-	return keepMusic && keepAdmin && keepReset
+	keepRepair := applyRepairDBFlag(o.repairDB, o.serve)
+	return keepMusic && keepAdmin && keepReset && keepRepair
+}
+
+// applyRepairDBFlag 处理 --repair-db：先备份当前 SQLite 曲库，再清理损坏 JSON 行。
+// 运行前需停止服务（否则写事务拿不到锁会明确拒绝）；修复后默认退出，带 --serve 再起服务。
+func applyRepairDBFlag(repair, serve bool) bool {
+	if !repair {
+		return true
+	}
+	backup, removed, err := store.RepairLibraryDB()
+	if err != nil {
+		fmt.Println("曲库修复失败：" + err.Error())
+		os.Exit(1)
+	}
+	if removed == 0 {
+		fmt.Printf("曲库检查完成：未发现损坏记录；原库已备份到 %s\n", backup)
+	} else {
+		fmt.Printf("曲库修复完成：已清理损坏记录 %d 条；原库已备份到 %s\n", removed, backup)
+	}
+	return serve
 }
 
 // applyMusicDirFlags 处理 --add-music-dir / --set-music-dirs。

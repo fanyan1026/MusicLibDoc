@@ -53,6 +53,7 @@ type intakeItemView struct {
 	Sidecars       []string             `json:"sidecars,omitempty"`
 	FileMissing    bool                 `json:"file_missing,omitempty"`
 	InLibrary      bool                 `json:"in_library,omitempty"`
+	PathLocked     bool                 `json:"path_locked,omitempty"`
 	TrackStatus    *string              `json:"track_status,omitempty"`
 	Lrc            *bool                `json:"lrc,omitempty"`
 	AutoAt         *float64             `json:"auto_at,omitempty"`
@@ -147,6 +148,9 @@ func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tra
 		Path:   viewerPath(r, e.Dst),
 		Status: e.Status, Note: maskViewerNoteText(r, e.Note, hints...), Review: e.Review,
 		JobID: e.JobID,
+		// 崩溃恢复待核对项不能确认目标文件归属：前端隐藏改标签/改路径/撤销，
+		// 只保留确认与忽略；后端入口也会再次拒绝。
+		PathLocked: !intake.IsPathActionable(e),
 	}
 	if len(e.NoteParts) > 0 {
 		o.NoteParts = maskViewerNoteParts(r, e.NoteParts, hints...)

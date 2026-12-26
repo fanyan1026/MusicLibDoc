@@ -398,12 +398,8 @@ func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journ
 		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it),
 	})
 	if out.Status == organize.ExecPlaced {
-		if journaled {
-			if jerr := r.ledgerRef.MarkPendingPlaced(entry.ID, out.Sidecars); jerr != nil {
-				r.j.LogP("warn", "整理预写日志更新失败（文件已落位，继续记账）："+jerr.Error(),
-					"organize_ledger_journal_failed", model.NoteParams{"detail": jerr.Error()})
-			}
-		}
+		// 随行文件列表在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），
+		// 不再逐首 MarkPendingPlaced 造成 NAS 上每首一次 fsync。
 		entry.Sidecars = out.Sidecars
 		r.pending = append(r.pending, pendingIntake{it: it, entry: entry, out: out})
 		if len(r.pending) >= r.ledgerBatchSize() {
@@ -457,13 +453,25 @@ func (r *organizeRun) flushLedger() {
 	}
 	entries := make([]intake.Entry, 0, len(r.pending))
 	overwrite := make([]bool, 0, len(r.pending))
+	settles := make([]intake.PendingSettle, 0, len(r.pending))
 	for _, p := range r.pending {
 		entries = append(entries, p.entry)
 		overwrite = append(overwrite, organizeOverwrite(p.it))
+		if p.entry.ID != "" {
+			settles = append(settles, intake.PendingSettle{ID: p.entry.ID, Sidecars: p.out.Sidecars})
+		}
 	}
 	if r.ledgerRef == nil {
 		r.failPendingLedger(errors.New("入库账本不可用"))
 		return
+	}
+	// 整批 settled 随行文件列表一次 write + 一次 fsync；失败只记告警，
+	// 文件已经落位，继续走账本落盘（恢复时最多少带随行文件，不影响音频撤销）。
+	if len(settles) > 0 {
+		if serr := r.ledgerRef.MarkPendingPlacedBatch(settles); serr != nil {
+			r.j.LogP("warn", "整理预写日志更新失败（文件已落位，继续记账）："+serr.Error(),
+				"organize_ledger_journal_failed", model.NoteParams{"detail": serr.Error()})
+		}
 	}
 	// 覆盖项的新记录写入与旧同目标记录作废在同一个账本事务里完成：不存在
 	// 「新记录已落盘、旧记录仍活跃」的中间窗口；失败时 AddManyWithSupersede

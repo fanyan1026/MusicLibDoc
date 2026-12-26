@@ -108,6 +108,7 @@ export default function IntakeView() {
             const key = String(it.id || i);
             // 后端只返回 review（"ok" = 已人工确认，空 = 待确认），没有 marked 字段。
             const marked = it.review === "ok";
+            const pathLocked = Boolean(it.path_locked);
             const recovered =
               it.status === "unknown" ||
               (it.note || "").startsWith("上次整理中断") ||
@@ -130,8 +131,10 @@ export default function IntakeView() {
                 <div className="row-actions">
                   {!viewer ? (
                     <>
-                      <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
-                        {__t("改标签")}</button>
+                      {!pathLocked ? (
+                        <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
+                          {__t("改标签")}</button>
+                      ) : null}
                       <button
                         className="btn tiny"
                         disabled={!it.id || busy === key}
@@ -141,24 +144,28 @@ export default function IntakeView() {
                       >
                         {__t(marked ? "取消确认" : "确认无误")}
                       </button>
-                      <button
-                        className="btn tiny"
-                        disabled={!it.id || busy === key}
-                        onClick={() => {
-                          setMoving(it);
-                          setDst(it.path || it.dst || "");
-                        }}
-                      >
-                        {__t("改路径")}</button>
-                      <button
-                        className="btn tiny"
-                        disabled={!it.id || busy === key}
-                        onClick={() => {
-                          if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
-                          void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
-                        }}
-                      >
-                        {__t("撤销")}</button>
+                      {!pathLocked ? (
+                        <>
+                          <button
+                            className="btn tiny"
+                            disabled={!it.id || busy === key}
+                            onClick={() => {
+                              setMoving(it);
+                              setDst(it.path || it.dst || "");
+                            }}
+                          >
+                            {__t("改路径")}</button>
+                          <button
+                            className="btn tiny"
+                            disabled={!it.id || busy === key}
+                            onClick={() => {
+                              if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
+                              void act(key, "/api/intake/revert", { id: it.id }, "已撤销");
+                            }}
+                          >
+                            {__t("撤销")}</button>
+                        </>
+                      ) : null}
                       {/* 忽略：把记录从待确认列表里划掉，不搬文件 */}
                       <button
                         className="btn tiny ghost"

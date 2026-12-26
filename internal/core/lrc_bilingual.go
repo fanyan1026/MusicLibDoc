@@ -47,17 +47,7 @@ var untimedTranslationRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(译文|譯�
 
 // isAdLine 判断无时间轴行是否属于平台广告/版权推广行。
 func isAdLine(text string) bool {
-	t := strings.TrimSpace(text)
-	if promoLineRe.MatchString(t) {
-		return true
-	}
-	low := strings.ToLower(t)
-	for _, w := range adWords {
-		if strings.Contains(low, strings.ToLower(w)) {
-			return true
-		}
-	}
-	return false
+	return promoAdWord(text) != ""
 }
 
 // keepUntimedLine 决定无时间轴正文是否保留：译文行优先保留；其余丢弃

@@ -116,24 +116,55 @@ func (l *Ledger) BeginPendingBatch(entries []Entry) ([]Entry, error) {
 	return out, nil
 }
 
+// PendingSettle 是一条落位成功项在预写日志里的收尾信息。
+type PendingSettle struct {
+	ID       string
+	Sidecars []string
+}
+
 // MarkPendingPlaced 在文件成功落位后补写随行文件列表，供崩溃恢复时一并撤销。
 func (l *Ledger) MarkPendingPlaced(id string, sidecars []string) error {
 	if id == "" {
 		return nil
 	}
+	return l.MarkPendingPlacedBatch([]PendingSettle{{ID: id, Sidecars: sidecars}})
+}
+
+// MarkPendingPlacedBatch 批量补写多条 settle 记录：一次 write + 一次 fsync，
+// 避免带歌词/封面的整理批次逐首 fsync 拖慢 NAS。无随行文件或不在 pending
+// 里的条目直接跳过，不写无信息的 settle 行。
+func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
+	if len(settles) == 0 {
+		return nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	pe, ok := l.pending[id]
-	if !ok {
+	records := make([]pendingRecord, 0, len(settles))
+	seen := map[string]struct{}{}
+	for _, s := range settles {
+		if s.ID == "" {
+			continue
+		}
+		if _, dup := seen[s.ID]; dup {
+			continue
+		}
+		pe, ok := l.pending[s.ID]
+		if !ok {
+			continue
+		}
+		if len(s.Sidecars) == 0 && len(pe.Entry.Sidecars) == 0 {
+			// begin 已包含空随行列表，无需再落一条无信息的 settle。
+			continue
+		}
+		seen[s.ID] = struct{}{}
+		pe.Entry.Sidecars = append([]string(nil), s.Sidecars...)
+		l.pending[s.ID] = pe
+		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: pe.Entry.Sidecars})
+	}
+	if len(records) == 0 {
 		return nil
 	}
-	if len(sidecars) == 0 && len(pe.Entry.Sidecars) == 0 {
-		// begin 已包含空随行列表，无需再落一条无信息的 settle 并多一次 fsync。
-		return nil
-	}
-	pe.Entry.Sidecars = append([]string(nil), sidecars...)
-	l.pending[id] = pe
-	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpSettle, ID: id, Sidecars: pe.Entry.Sidecars}); err != nil {
+	if err := l.appendPendingRecordsLocked(records); err != nil {
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
 	}

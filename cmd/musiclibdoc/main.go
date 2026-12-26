@@ -53,6 +53,7 @@ type cliOptions struct {
 	username  string
 	adminPass string
 	resetSet  bool
+	repairDB  bool
 	serve     bool
 	version   bool
 }
@@ -98,12 +99,19 @@ func main() {
 	// 目录写权限不再在启动时预判全库：那会把每块磁盘挨个叫醒，大库还只能
 	// 抽样 500 个目录。权限问题在任务真正读/写时暴露，并给出目录级的中文提示；
 	// 想提前排查时由用户在设置页手动点「全库体检」。
+	markListenPortSource(o.port)
 	startServers(resolvePort(o.port), resolveBind(o.bind), o.socket)
+}
+
+// markListenPortSource 把显式 --port 的覆盖语义传给 httpapi：--port 优先于
+// DataDir()/port 文件，界面不能把 port 文件旧值当作“重启后生效”。
+func markListenPortSource(port int) {
+	httpapi.SetListenPortCLIOverride(port > 0)
 }
 
 // parseCLI 解析命令行参数并做范围校验；管理员密码可从 stdin 读，避免出现在 argv。
 func parseCLI() *cliOptions {
-	port := flag.Int("port", 0, fmt.Sprintf("监听端口（默认读环境变量 %s、%s 或 %d）", envkeys.TrimServicePort, envkeys.Port, httpapi.DefaultListenPort))
+	port := flag.Int("port", 0, fmt.Sprintf("监听端口（优先于 port 文件与 %s、%s；未传时依次读 port 文件、环境变量或 %d）", envkeys.TrimServicePort, envkeys.Port, httpapi.DefaultListenPort))
 	bind := flag.String("bind", "", "监听地址（默认 127.0.0.1；如需局域网直连可传 0.0.0.0）")
 	socket := flag.String("socket", "", "飞牛统一网关的 Unix Socket 路径（例如 $TRIM_PKGVAR/app.sock）")
 	dataDir := flag.String("data-dir", "", "数据目录（默认 TRIM_PKGVAR 或可执行文件旁的 data）")
@@ -114,6 +122,7 @@ func parseCLI() *cliOptions {
 	password := flag.String("set-password", "", "安装向导：设置管理员密码（至少 8 位；仅供兼容，安装脚本请用 stdin）")
 	passwordStdin := flag.Bool("set-password-stdin", false, "安装向导：从标准输入读取管理员密码，避免明文出现在命令行")
 	version := flag.Bool("version", false, "打印版本号")
+	repairDB := flag.Bool("repair-db", false, "备份当前曲库数据库并清理损坏记录（坏行）")
 	serve := flag.Bool("serve", false, "完成管理动作后继续前台起服务")
 	flag.Parse()
 
@@ -142,6 +151,7 @@ func parseCLI() *cliOptions {
 		resetAuth: *resetAuth, addMusic: *addMusic, setMusic: *setMusic,
 		username: *username, adminPass: adminPass,
 		resetSet: hasFlag("reset-auth"),
+		repairDB: *repairDB,
 		serve:    *serve, version: *version,
 	}
 }

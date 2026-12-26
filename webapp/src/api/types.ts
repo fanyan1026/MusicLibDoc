@@ -308,6 +308,8 @@ export type IntakeItem = {
   /** 人工确认标记："" 或缺失 = 待确认，"ok" = 已确认。 */
   review?: string;
   time?: string;
+  /** 崩溃恢复待核对项：后端禁止撤销/改路径，界面只保留确认与忽略。 */
+  path_locked?: boolean;
   note?: string;
   note_parts?: Array<{ text?: string; code?: string }>;
   [k: string]: unknown;

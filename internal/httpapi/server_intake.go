@@ -153,7 +153,7 @@ func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
 	if status == 0 {
 		status = 500
 	}
-	WriteErrC(w, status, fail.Code, fail.Msg, nil)
+	WriteErrC(w, status, fail.Code, fail.Msg, fail.Params)
 }
 
 // handleIntakeForget 把一条永远撤销不了的入库记录结案（忽略）。

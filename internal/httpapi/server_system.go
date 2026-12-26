@@ -192,6 +192,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	restartRequired := configRestartRequired()
 	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
+	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
 	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
 		Config: configForClient(store.LoadConfig())})
 }
@@ -207,9 +208,22 @@ func configSaveWarnings(warns []string, portSaved bool) []string {
 
 // configRestartRequired 判断明确保存过的端口是否与当前进程实际监听端口不同。
 // 没有任何明确保存值（如 --port/PORT 启动且无 port 文件）时不提示重启。
+// portOverrideSaveWarnings 在 --port 覆盖启动时解释保存端口为何不能靠同一命令重启生效。
+func portOverrideSaveWarnings(warns []string, committed bool, portVal int) []string {
+	if committed && cliPortOverrideActive() && portVal != runningListenPortValue() {
+		return append(warns, "当前使用 --port 启动，已保存的端口需去掉 --port 后重启才会生效")
+	}
+	return warns
+}
+
 func configRestartRequired() bool {
 	running := runningListenPortValue()
 	if running <= 0 {
+		return false
+	}
+	if cliPortOverrideActive() {
+		// 当前用 --port 指定端口：按同一命令重启仍用 CLI 端口，保存的新端口
+		// 不会在这次重启生效，不能给出“重启乐库医生后生效”的错误提示。
 		return false
 	}
 	saved, ok := savedListenPort()

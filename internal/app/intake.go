@@ -24,6 +24,7 @@ type IntakeError struct {
 	Status int
 	Code   string
 	Msg    string
+	Params model.NoteParams
 }
 
 type IntakeRevertResult struct {
@@ -71,10 +72,13 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	}
 	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size, e.MTime); err != nil {
 		if errors.Is(err, organize.ErrRevertNeedsConfirm) {
-			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error()}
+			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
+				Params: model.NoteParams{"detail": err.Error()}}
 		}
 		if errors.Is(err, organize.ErrRevertPartial) {
-			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: err.Error()}
+			msg := err.Error() + "；可重试撤销，或核对后忽略这条记录"
+			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: msg,
+				Params: model.NoteParams{"detail": err.Error()}}
 		}
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}
@@ -107,6 +111,9 @@ func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
 	if !intake.IsActionable(e) {
 		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_handled", Msg: "这条记录已经处理过，不能撤销"}
 	}
+	if !intake.IsPathActionable(e) {
+		return nil, intake.Entry{}, intakePathLockedError()
+	}
 	if sameCleanPath(e.Src, e.Dst) {
 		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_no_source",
 			Msg: "这条记录是扫描补记的（源与目标相同），没有可退回的位置；如不再需要跟踪，请点「忽略」结案"}
@@ -135,6 +142,16 @@ func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 			Msg: "这条记录的库内目标路径不在音乐目录内，已拒绝撤销"}
 	}
 	return root, allowed, nil
+}
+
+// intakePathLockedError 返回崩溃恢复待核对项禁止撤销/改路径的提示：
+// 这类记录无法确认 Dst 是否本次写入，只能先核对后确认或忽略。
+func intakePathLockedError() *IntakeError {
+	return &IntakeError{
+		Status: 409,
+		Code:   "intake_path_locked",
+		Msg:    "这条记录是崩溃恢复的待核对项，无法确认目标文件是本次落位的；请核对后确认或忽略，不能撤销或改路径",
+	}
 }
 
 // intakeLibraryRoots 返回入库账本 Dst 允许落入的目录：目标音乐库根 + 所有音乐目录。
@@ -243,6 +260,9 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	}
 	if !intake.IsActionable(e) {
 		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_revoked", Msg: "这条记录已撤销或已忽略，不能再改路径"}
+	}
+	if !intake.IsPathActionable(e) {
+		return IntakeMoveResult{}, intakePathLockedError()
 	}
 	root, libraryRoots, fail := intakeMoveRoots()
 	if fail != nil {

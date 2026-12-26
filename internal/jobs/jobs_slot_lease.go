@@ -347,6 +347,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	}
 	j.mu.Lock()
 	wasQueued := j.Status == string(JobQueued)
+	owner := j.owner
 	cancelled := j.cancel
 	target := JobError
 	if cancelled {
@@ -367,7 +368,6 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	stop := j.stop
 	j.mu.Unlock()
 	if wasQueued {
-		owner := j.owner
 		if owner == nil {
 			owner = Default
 		}

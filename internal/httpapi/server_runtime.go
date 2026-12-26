@@ -28,7 +28,23 @@ const DefaultListenPort = 8899
 
 // runningListenPort 是当前进程实际监听成功的 TCP 端口，由 serve 启动成功后写入。
 // 0 表示尚未监听（测试或初始化阶段），此时展示回落到 port 文件的配置值。
-var runningListenPort atomic.Int32
+var (
+	runningListenPort atomic.Int32
+	// cliListenPortOverride 记录本次进程是否由显式 --port CLI 参数指定端口。
+	// 显式 --port 优先于 DataDir()/port 文件：同一启动命令重启后仍会采用 CLI
+	// 端口，因此不能把 port 文件里的旧值当成“已保存待重启生效”。
+	cliListenPortOverride atomic.Bool
+)
+
+// SetListenPortCLIOverride 由启动入口在解析完参数后调用，标记是否显式传入了 --port。
+func SetListenPortCLIOverride(v bool) {
+	cliListenPortOverride.Store(v)
+}
+
+// cliPortOverrideActive 返回当前是否由显式 --port CLI 参数覆盖了端口文件/环境变量。
+func cliPortOverrideActive() bool {
+	return cliListenPortOverride.Load()
+}
 
 // SetRunningListenPort 在监听成功后记录实际运行端口，供 /api/config 与首设告警
 // 区分“当前正在监听的端口”和“下次启动才会生效的 port 文件值”。
@@ -100,6 +116,11 @@ func currentListenPort() int {
 func listenPortView() (shownPort, savedPort int, restartRequired bool) {
 	savedPort, hasSaved := savedListenPort()
 	running := runningListenPortValue()
+	if running > 0 && cliPortOverrideActive() {
+		// --port 显式覆盖 port 文件：下次用同一命令重启仍采用 --port，
+		// port 文件旧值不是“待生效保存值”，不再误报重启生效。
+		return running, running, false
+	}
 	switch {
 	case running > 0 && hasSaved:
 		return running, savedPort, running != savedPort

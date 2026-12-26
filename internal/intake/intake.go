@@ -565,3 +565,12 @@ func Default() (*Ledger, error) {
 	defaultLedger, defaultDir = l, dir
 	return l, nil
 }
+
+func isUnresolvedNoteCode(code string) bool {
+	switch code {
+	case "intake_note_organize_recovered", "intake_note_organize_recovered_uncertain",
+		"intake_note_organize_unknown", "organize_commit_exists_unknown":
+		return true
+	}
+	return false
+}

@@ -238,6 +238,7 @@ func (j *Job) RequestCancel() bool {
 		j.stop()
 	}
 	wasQueued := j.Status == string(JobQueued)
+	owner := j.owner
 	if wasQueued {
 		j.transitionLocked(JobCancelled, "cancel_queued")
 		j.Run = nil // 排队任务不会走 Exec/finish，取消时立刻摘掉闭包，避免钉住大对象
@@ -250,7 +251,6 @@ func (j *Job) RequestCancel() bool {
 	if wasQueued {
 		// 取消的任务必须从队列里移除。原先只改状态，claimRunning 永远失败，
 		// 队列里的取消任务会一直积压，并把后面任务的 queue_pos 虚增。
-		owner := j.owner
 		if owner == nil {
 			owner = Default
 		}

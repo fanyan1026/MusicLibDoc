@@ -121,6 +121,9 @@ type WriteOptions struct {
 	ClearFields []ClearField
 }
 
+// readTagFile 第三方标签解析入口；测试可注入 panic 覆盖内部异常兜底分支。
+var readTagFile = mltag.ReadFrom
+
 // Read 读取一个音频文件的标签。句柄、stat 和库调用都留在本包内，
 // 上层拿到的是一份与库类型无关的 Meta。
 func Read(path string) (meta *Meta, err error) {
@@ -139,7 +142,7 @@ func Read(path string) (meta *Meta, err error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := mltag.ReadFrom(f)
+	m, err := readTagFile(f)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +191,7 @@ func Validate(path string) (err error) {
 		return err
 	}
 	defer f.Close()
-	_, err = mltag.ReadFrom(f)
+	_, err = readTagFile(f)
 	return err
 }
 

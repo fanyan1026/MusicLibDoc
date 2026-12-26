@@ -102,7 +102,7 @@ chmod +x MusicLibDoc-linux-amd64
 
 | 参数 | 说明 |
 | --- | --- |
-| `--port` | 监听端口，默认读 `TRIM_SERVICE_PORT` 或 `8899` |
+| `--port` | 监听端口，优先级：`--port` > 数据目录 `port` 文件 > `TRIM_SERVICE_PORT`/`PORT` > `8899` |
 | `--data-dir` | 数据目录，默认 `TRIM_PKGVAR` 或可执行文件旁的 `data/` |
 | `--socket` | 飞牛统一网关 Unix Socket 路径，例如 `$TRIM_PKGVAR/app.sock` |
 | `--add-music-dir` | 追加音乐目录，多个用换行或分号分隔 |
@@ -110,6 +110,7 @@ chmod +x MusicLibDoc-linux-amd64
 | `--set-username` | 设置管理员账号 |
 | `--set-password` | 设置管理员密码，至少 8 个字符 |
 | `--reset-auth` | 重置登录；留空则清除密码并重新生成首次设置码；非空时作为新密码，至少 8 个字符 |
+| `--repair-db` | 备份曲库数据库后清理损坏记录（坏行）；运行前请先停止服务，不加 `--serve` 时修复完即退出 |
 | `--version` | 打印版本号 |
 | `--serve` | 完成管理动作后继续前台起服务 |
 

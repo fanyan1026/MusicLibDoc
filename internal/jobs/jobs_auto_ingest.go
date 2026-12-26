@@ -414,7 +414,14 @@ func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailu
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
 	case organize.ExecUnknown:
-		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
+		detail := filepath.Base(it.Src) + "：" + out.Note
+		if out.TargetMayBeNew && r.led != nil {
+			if uerr := r.recordUnresolved(it, size, mtime, out); uerr != nil {
+				detail += "；待核对记录保存失败：" + uerr.Error()
+				store.Logf("WARN", "Auto import: failed to record the unresolved intake: "+uerr.Error())
+			}
+		}
+		r.recordFail(it.Src, failSig, detail, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s needs manual verification: %s", filepath.Base(it.Src), out.Note))
 	default:
 		r.skipped++
@@ -433,7 +440,7 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 	}
 	// 已经成功落位，旧的失败记录不再有意义。
 	autoIngestNotifiedFailures.Delete(it.Src)
-	newEntry, err := r.led.Add(intake.Entry{
+	entry := intake.Entry{
 		Source:    intake.SourceAuto,
 		Src:       it.Src,
 		Dst:       it.Dst,
@@ -443,26 +450,42 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		Sidecars:  out.Sidecars,
 		Note:      "自动入库",
 		NoteParts: []intake.NotePart{{Text: "自动入库", Code: "intake_note_auto"}},
-	})
-	if err != nil {
+	}
+	// 覆盖入库的旧记录作废与新增记录在同一次落盘里原子完成；失败时
+	// AddManyWithSupersede 保留内存 unknown + 旧记录 superseded 的互斥视图。
+	if _, err := r.led.AddManyWithSupersede([]intake.Entry{entry}, []bool{organizeOverwrite(it)}); err != nil {
 		// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
 		// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
 		store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
 		return
 	}
-	// 覆盖入库后作废旧账本里指向同一目标的记录，避免重复记录和错误撤销。
-	if organizeOverwrite(it) {
-		if _, verr := r.led.VoidOverwritten(it.Dst, newEntry.ID); verr != nil {
-			store.Logf("WARN", "Auto import: failed to void overwritten intake records (file already placed): "+verr.Error())
-			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但旧入库记录作废失败："+verr.Error(), true)
-			return
-		}
-	}
 	if len(out.Notes) > 0 {
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s placed with warnings: %s", filepath.Base(it.Src), out.Note))
 	}
 	r.placed++
+}
+
+// recordUnresolved 把自动入库「目标可能已是新文件但结果不明」的条目登记为
+// 待核对记录，并原子作废旧同目标记录，避免旧记录仍可撤销误搬新文件。
+func (r *autoIngestRun) recordUnresolved(it organize.Item, size, mtime int64, out organize.Outcome) error {
+	note := out.Note
+	if note == "" {
+		note = "自动入库结果不明，待人工核对"
+	}
+	entry := intake.Entry{
+		Source: intake.SourceAuto, Src: it.Src, Dst: it.Dst, Size: size, MTime: mtime,
+		Sidecars: out.Sidecars, Note: note,
+	}
+	if len(out.Notes) > 0 {
+		for _, n := range out.Notes {
+			entry.NoteParts = append(entry.NoteParts, intake.NotePart{Text: n.Text, Code: n.Code, Params: n.Params})
+		}
+	} else {
+		entry.NoteParts = []intake.NotePart{{Text: note, Code: "intake_note_organize_unknown"}}
+	}
+	_, err := r.led.RecordUnresolved(entry, true)
+	return err
 }
 
 // recordFail 记一次失败：失败数 +1；countNew 时按「同一文件同一签名只通知一次」

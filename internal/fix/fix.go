@@ -60,14 +60,26 @@ func WriteTextVerified(path, text string) error {
 	return nil
 }
 
+// readLyricRaw 读取原歌词并保留错误类型；测试可注入读失败，验证不会在无备份时覆盖。
+var readLyricRaw = func(path string) ([]byte, error) {
+	return os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
+}
+
 // WriteTextWithBackupLocked 在调用方已持有 store.LockPath(path) 时覆盖已有歌词：
 // 先留一份 .bak，再做带校验的写入。调用前必须持有该目标路径锁；未持锁请用
 // WriteTextLocked，避免新增调用方漏锁。
 // 机器输出（补抬头/繁简/双语合并/补轴/内嵌导出）覆盖用户校对过的歌词后
 // 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
-// 内容相同不留；新文件（无旧内容）也不留。
+// 内容相同不留；新文件（无旧内容）也不留；旧文件存在但读不出则中止覆盖。
 func WriteTextWithBackupLocked(path, text string, logf ...LogFunc) error {
-	old, rerr := os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
+	old, rerr := readLyricRaw(path)
+	if rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+		// 只有「文件不存在」才算新文件；存在但读不出（权限/IO）时若当作无旧文件
+		// 继续写，会在没有备份的情况下覆盖用户歌词，必须原样中止、不碰目标文件。
+		pickLogf(logf)("WARN", "Failed to read lyrics before backup: "+path+"："+rerr.Error())
+		werr := fmt.Errorf("未做任何修改：无法读取原歌词（%s）：%w", filepath.Base(path), rerr)
+		return core.NewDetailError("lrc_write_io", werr, model.NoteParams{"path": filepath.Base(path), "detail": werr.Error()})
+	}
 	needBackup := rerr == nil && len(old) > 0 && strings.TrimSpace(string(old)) != strings.TrimSpace(text)
 	if needBackup {
 		// 必须先落盘旧正文再覆盖目标：两步之间崩溃/被杀时 .bak 已是覆盖前的旧内容，
@@ -75,7 +87,8 @@ func WriteTextWithBackupLocked(path, text string, logf ...LogFunc) error {
 		// 覆盖，不在没有留底的情况下改写用户歌词。
 		if berr := store.AtomicWrite(path+".bak", string(old)); berr != nil { // #nosec G703 -- 备份路径由已校验目标派生
 			pickLogf(logf)("WARN", "Failed to write lyrics backup: "+path+".bak："+berr.Error())
-			return core.NewDetailError("lrc_write_io", berr, model.NoteParams{"path": filepath.Base(path) + ".bak", "detail": berr.Error()})
+			werr := fmt.Errorf("未做任何修改：无法创建歌词备份 %s（%w）", filepath.Base(path)+".bak", berr)
+			return core.NewDetailError("lrc_write_io", werr, model.NoteParams{"path": filepath.Base(path) + ".bak", "detail": werr.Error()})
 		}
 	}
 	return WriteTextVerified(path, text)

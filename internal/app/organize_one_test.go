@@ -5,10 +5,15 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func TestVoidOrganizeOneOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
-	led, err := intake.Open(t.TempDir())
+func TestOrganizeOneLedgerOverwriteSupersedesPreviousActiveRecords(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	led, err := intake.Default()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,13 +26,9 @@ func TestVoidOrganizeOneOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newest, err := led.Add(intake.Entry{Src: "src3", Dst: dst, Status: intake.StatusPlaced})
-	if err != nil {
-		t.Fatal(err)
-	}
-	note, code, params := voidOrganizeOneOldDst(led, dst, newest.ID)
+	note, code, params := recordOrganizeOneLedger(OrganizeOneCommand{Overwrite: true}, "src3", dst, 10, 20, organize.Outcome{Status: organize.ExecPlaced})
 	if note != "" || code != "" || params != (intake.IntegrityParams{}) {
-		t.Fatalf("作废旧记录不应报错：%s %s %v", note, code, params)
+		t.Fatalf("覆盖入库不应报错：%s %s %v", note, code, params)
 	}
 	for _, id := range []string{first.ID, second.ID} {
 		e, ok := led.FindByID(id)
@@ -35,7 +36,16 @@ func TestVoidOrganizeOneOldDstRejectsAllPreviousActiveRecords(t *testing.T) {
 			t.Fatalf("旧记录 %s 应作废，实际 %q", id, e.Status)
 		}
 	}
-	if e, _ := led.FindByID(newest.ID); e.Status != intake.StatusPlaced {
-		t.Fatalf("新记录不应被作废，实际 %q", e.Status)
+	found := false
+	for _, e := range led.List(10, "", "") {
+		if e.Src == "src3" {
+			found = true
+			if e.Status != intake.StatusPlaced {
+				t.Fatalf("新记录应保持 placed，实际 %q", e.Status)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("新记录 src3 应写入账本")
 	}
 }

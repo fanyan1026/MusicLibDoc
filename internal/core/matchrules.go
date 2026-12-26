@@ -11,15 +11,41 @@ import (
 )
 
 var (
-	adWords = []string{"网易云音乐", "本歌曲来自", "QQ音乐", "酷狗", "酷我", "虾米", "未经许可", "翻唱",
-		"关注主播", "每晚直播", "点击收听", "独家", "版权所有", "首发", "试听", "DJ版",
-		"伴奏", "纯音乐", " instrumental"}
 	matchNoiseLine = noiseRe
 	// 广告/版权整行：这类行即使带时间轴也是推广，不是歌词正文。
-	promoLineRe  = regexp.MustCompile(`(?i)^(本歌曲来自|未经许可|关注主播|每晚直播|点击收听|版权所有|请勿转载|版权归)`)
+	promoLineRe = regexp.MustCompile(`(?i)^(本歌曲来自|未经许可|关注主播|每晚直播|点击收听|版权所有|请勿转载|版权归)`)
+	// 平台开头推广行：只认行首平台名，避免误删歌词正文里提到平台名的句子。
+	promoPlatformRe = regexp.MustCompile(`(?i)^\s*[（(【\[]?\s*(网易云音乐|qq音乐|酷狗音乐?|酷我音乐?|虾米音乐?)`)
+	// 整行只有推广/版本标签（如「独家首发」「试听」「纯音乐」「DJ版」）才丢弃；
+	// 正文里出现「翻唱/伴奏/首发/试听/独家/DJ版」等普通词不再按子串误判。
+	promoExactRe = regexp.MustCompile(`(?i)^\s*[（(【\[]?\s*(?:(?:(?:独家|新歌|原创)\s*)?(?:首发|首播|试听|预告)(?:\s*版)?|(?:伴奏|纯音乐|dj\s*版|instrumental)(?:\s*版)?)\s*[)）】\]]?\s*[。.!！]?$`)
 	lrcTagRe     = regexp.MustCompile(`^\[[^\]]*\]`)
 	lrcTimeTagRe = regexp.MustCompile(`^\d{1,3}:\d{2}(?:[.:]\d{1,3})?$`)
 )
+
+// promoAdWord 返回无时间轴行命中的推广词；不是推广行返回空串。
+// 仅匹配明确的整行推广文案、行首平台名或整行版本标签，不做普通词子串匹配。
+func promoAdWord(line string) string {
+	t := strings.TrimSpace(line)
+	if t == "" {
+		return ""
+	}
+	if w := promoLineRe.FindString(t); w != "" {
+		return w
+	}
+	if m := promoPlatformRe.FindStringSubmatch(t); len(m) > 1 {
+		return m[1]
+	}
+	if m := promoExactRe.FindStringSubmatch(t); len(m) > 0 {
+		for i := 1; i < len(m); i++ {
+			if strings.TrimSpace(m[i]) != "" {
+				return strings.TrimSpace(m[i])
+			}
+		}
+		return t
+	}
+	return ""
+}
 
 var (
 	sourcePriorMu sync.RWMutex
@@ -363,11 +389,8 @@ func adHits(text string) []string {
 			continue
 		}
 		if !timed {
-			low := strings.ToLower(line)
-			for _, w := range adWords {
-				if strings.Contains(low, strings.ToLower(w)) {
-					add(w)
-				}
+			if w := promoAdWord(line); w != "" {
+				add(w)
 			}
 		}
 	}

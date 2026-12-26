@@ -14,6 +14,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
+// organizeOneExecute 保留为可替换入口，测试可注入结果不明等执行结果。
+var organizeOneExecute = organize.ExecuteItem
+
 // OrganizeOneConfig 是手动入库需要的目录配置。
 type OrganizeOneConfig struct {
 	Root      string
@@ -123,14 +126,19 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		}
 	}
 	lyric, cover := organize.SidecarsFor(src)
-	res.Outcome = organize.ExecuteItem(organize.Item{
+	res.Outcome = organizeOneExecute(organize.Item{
 		Src: src, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric, Cover: cover,
 	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite})
-	if res.Outcome.Status == organize.ExecPlaced {
+	switch res.Outcome.Status {
+	case organize.ExecPlaced:
 		res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneLedger(cmd, src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
 		if cmd.RequestRescan != nil {
 			cmd.RequestRescan(filepath.Dir(dst))
+		}
+	case organize.ExecUnknown:
+		if res.Outcome.TargetMayBeNew {
+			res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneUnresolved(src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
 		}
 	}
 	return res, nil
@@ -177,33 +185,49 @@ func checkOrganizeOneSource(src, dst string) (os.FileInfo, *OrganizeOneFail) {
 	return fi, nil
 }
 
-// recordOrganizeOneLedger 写进入库账本；覆盖入库时作废旧记录。
+// recordOrganizeOneLedger 写进入库账本；覆盖入库时新记录写入与旧同目标记录作废
+// 在同一次落盘里完成（AddManyWithSupersede），不存在只写一半的中间窗口。
 func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtime int64, out organize.Outcome) (string, string, intake.IntegrityParams) {
 	led, err := intake.Default()
 	if err != nil {
 		return "入库账本不可用（撤销记录可能丢失）：" + err.Error(), "intake_ledger_unavailable",
 			intake.IntegrityParams{Detail: err.Error()}
 	}
-	newEntry, aerr := led.Add(intake.Entry{
+	entry := intake.Entry{
 		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
 		Status: intake.StatusPlaced, Note: "手动入库",
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,
-	})
-	if aerr != nil {
+	}
+	if _, aerr := led.AddManyWithSupersede([]intake.Entry{entry}, []bool{cmd.Overwrite}); aerr != nil {
 		return "入库账本保存失败（撤销记录可能丢失）：" + aerr.Error(), "intake_ledger_save_failed",
 			intake.IntegrityParams{Detail: aerr.Error()}
 	}
-	if !cmd.Overwrite {
-		return "", "", intake.IntegrityParams{}
-	}
-	return voidOrganizeOneOldDst(led, dst, newEntry.ID)
+	return "", "", intake.IntegrityParams{}
 }
 
-// voidOrganizeOneOldDst 覆盖入库后作废仍指着同一目标路径的旧记录。
-func voidOrganizeOneOldDst(led *intake.Ledger, dst, newID string) (string, string, intake.IntegrityParams) {
-	if _, uerr := led.VoidOverwritten(dst, newID); uerr != nil {
-		return "旧记录作废失败：" + uerr.Error(), "intake_ledger_void_failed", intake.IntegrityParams{Detail: uerr.Error()}
+// recordOrganizeOneUnresolved 把手动入库「结果不明且目标可能已是新文件」登记为
+// 待核对记录，并原子作废旧同目标记录，避免旧记录还能撤销误搬新文件。
+func recordOrganizeOneUnresolved(src, dst string, size, mtime int64, out organize.Outcome) (string, string, intake.IntegrityParams) {
+	led, err := intake.Default()
+	if err != nil {
+		return "入库结果不明，且待核对记录无法保存（撤销记录可能丢失）：" + err.Error(), "intake_ledger_unavailable",
+			intake.IntegrityParams{Detail: err.Error()}
+	}
+	entry := intake.Entry{
+		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
+		Note: out.Note, JobID: "manual", Sidecars: out.Sidecars,
+	}
+	if len(out.Notes) > 0 {
+		for _, n := range out.Notes {
+			entry.NoteParts = append(entry.NoteParts, intake.NotePart{Text: n.Text, Code: n.Code, Params: n.Params})
+		}
+	} else if out.Note != "" {
+		entry.NoteParts = []intake.NotePart{{Text: out.Note, Code: "intake_note_organize_unknown"}}
+	}
+	if _, uerr := led.RecordUnresolved(entry, true); uerr != nil {
+		return "入库结果不明，且待核对记录保存失败：" + uerr.Error(), "intake_ledger_save_failed",
+			intake.IntegrityParams{Detail: uerr.Error()}
 	}
 	return "", "", intake.IntegrityParams{}
 }

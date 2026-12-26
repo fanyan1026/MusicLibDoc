@@ -120,23 +120,24 @@ func relocatedNote(oldNote string, oldParts []NotePart, oldBase, note, baseName 
 	return newNote, parts
 }
 
-// IsRecovered 判断条目是否来自上次整理中断后的预写日志恢复（待人工核对）。
+// IsRecovered 判断条目是否属于待人工核对的 unknown 记录（崩溃恢复或覆盖发布结果不明）。
 func IsRecovered(e Entry) bool {
 	for _, p := range e.NoteParts {
-		if p.Code == "intake_note_organize_recovered" || p.Code == "intake_note_organize_recovered_uncertain" {
+		if isUnresolvedNoteCode(p.Code) {
 			return true
 		}
 	}
 	return strings.HasPrefix(strings.TrimSpace(e.Note), "上次整理中断")
 }
 
-// IsActionable 判断条目是否属于仍可确认、撤销、改路径的活跃落位记录。
-// 崩溃恢复出来的 unknown 条目也允许处理：用户核对后确认或撤销。
+// IsActionable 判断条目是否属于仍可确认/忽略的活跃记录（含崩溃恢复的 unknown）。
 func IsActionable(e Entry) bool {
-	if e.Status == StatusPlaced || e.Status == StatusScanned {
-		return true
-	}
-	return e.Status == StatusUnknown && IsRecovered(e)
+	return e.Status == StatusPlaced || e.Status == StatusScanned || (e.Status == StatusUnknown && IsRecovered(e))
+}
+
+// IsPathActionable 仅正常落位与已确认落位的崩溃恢复记录允许撤销/改路径；recovered_uncertain 禁止。
+func IsPathActionable(e Entry) bool {
+	return e.Status == StatusPlaced || e.Status == StatusScanned || (e.Status == StatusUnknown && isVerifiedRecovered(e))
 }
 
 func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
@@ -155,7 +156,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	note := relocatedNotePrefix + filepath.Base(newPath)
 	for i := range l.entries {
 		e := &l.entries[i]
-		if !IsActionable(*e) {
+		if !IsPathActionable(*e) {
 			continue
 		}
 		if !sameDstPath(e.Dst, oldPath) {
@@ -185,7 +186,7 @@ func (l *Ledger) RelocateSidecarChecked(oldPath, newPath string) (bool, error) {
 	hit := false
 	for i := range l.entries {
 		e := &l.entries[i]
-		if !IsActionable(*e) {
+		if !IsPathActionable(*e) {
 			continue
 		}
 		changed := false
@@ -220,7 +221,7 @@ func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, p
 		if e.ID != id {
 			continue
 		}
-		if !IsActionable(*e) {
+		if !IsPathActionable(*e) {
 			return false, nil
 		}
 		old := cloneEntries(l.entries)

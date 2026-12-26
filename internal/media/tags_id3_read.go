@@ -74,7 +74,6 @@ func ReadMP3(path string) (*AudioInfo, error) {
 		tail := make([]byte, 128)
 		if n, _ := f.ReadAt(tail, st.Size()-128); n == 128 {
 			if string(tail[:3]) == "TAG" {
-				// 末尾的 ID3v1 不是音频数据，算码率时长时不能计入。
 				if audioBytes > 128 {
 					audioBytes -= 128
 				}
@@ -82,6 +81,7 @@ func ReadMP3(path string) (*AudioInfo, error) {
 			parseID3v1(tail, info)
 		}
 	}
+	audioStart, audioBytes = mp3AudioRange(f, audioStart, audioBytes)
 	if err := validateMP3Audio(f, audioStart, audioStart+audioBytes); err != nil {
 		return nil, err
 	}
