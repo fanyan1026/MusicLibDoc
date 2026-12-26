@@ -246,6 +246,8 @@ func TestTxWriteSweepsStaleWriteTempVariants(t *testing.T) {
 		".song.123456.mldtmp.mp3",
 		".mldpublish-123456",
 		".mldmove-abcdef",
+		".songloft-tag-old.flac",
+		".mld-write-test-old",
 	}
 	kept := []string{
 		".ldtag-fresh.flac",
@@ -292,6 +294,19 @@ func TestTxWriteSweepsStaleWriteTempVariants(t *testing.T) {
 }
 
 // 新格式 .ldtag-t<时间戳>-* 按创建时间判断，不依赖可能继承原文件的 ModTime。
+func TestWriteTempNameCoversTagAndProbePrefixes(t *testing.T) {
+	for _, name := range []string{".songloft-tag-x", ".mld-write-test-x", ".a.mldtmp-123"} {
+		if !IsWriteTempName(name) || !isSweepableTxTempName(name) {
+			t.Fatalf("应识别为可清扫临时文件：%s", name)
+		}
+	}
+	for _, name := range []string{"songloft-tag-x", ".mldbak-keep", ".mldpart-keep"} {
+		if isSweepableTxTempName(name) {
+			t.Fatalf("不应按超龄盲删：%s", name)
+		}
+	}
+}
+
 func TestSweepStaleWriteTempsUsesLdtagCreationTime(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()

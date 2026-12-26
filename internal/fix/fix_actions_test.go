@@ -160,6 +160,39 @@ func TestActFixLrcMetaRewritesHead(t *testing.T) {
 	}
 }
 
+// CR-only（老 macOS 风格）歌词不能按 \n 切成一整行后丢正文。
+func TestActFixLrcMetaHandlesCROnlyLineEndings(t *testing.T) {
+	dir := t.TempDir()
+	allowMusicDirForTest(t, dir)
+	lrc := filepath.Join(dir, "song.lrc")
+	old := "[ti:旧名]\r[00:01.00]第一句\r[00:02.00]第二句\r"
+	if err := os.WriteFile(lrc, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	track := Obj{"lrc_path": lrc, "tag_title": "晴天", "tag_artist": "周杰伦", "tag_album": "七里香"}
+	if _, err := ActFixLrcMeta(track, Obj{}, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(lrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "旧名") || !strings.Contains(text, "[ti:晴天]") {
+		t.Fatalf("CR-only 抬头未更新：%q", text)
+	}
+	for _, want := range []string{"[00:01.00]第一句", "[00:02.00]第二句", "[ar:周杰伦]", "[al:七里香]"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("CR-only 正文被破坏，缺少 %q：%q", want, text)
+		}
+	}
+	flat := strings.ReplaceAll(text, "\r\n", "\n")
+	flat = strings.ReplaceAll(flat, "\r", "\n")
+	if strings.Count(flat, "\n") < 5 {
+		t.Fatalf("正文应拆成多行输出：%q", text)
+	}
+}
+
 func TestActFixLrcMetaNoopWhenMatchesTags(t *testing.T) {
 	dir := t.TempDir()
 	allowMusicDirForTest(t, dir)

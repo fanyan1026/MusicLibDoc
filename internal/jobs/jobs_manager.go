@@ -457,26 +457,33 @@ func (m *Manager) DropQueued(id string) {
 	}
 }
 func (m *Manager) List() (running []model.JobSnapshot, queued []model.JobSnapshot) {
+	type listItem struct {
+		job *Job
+		pos int
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, j := range m.Order {
-		job := m.Jobs[j]
-		if job == nil {
-			continue
+	items := make([]listItem, 0, len(m.Order))
+	queuePos := make(map[string]int, len(m.Queue))
+	pos := 1
+	for _, q := range m.Queue {
+		if q != nil {
+			queuePos[q.ID] = pos
+			pos++
 		}
-		st := job.GetStatus()
+	}
+	for _, id := range m.Order {
+		if job := m.Jobs[id]; job != nil {
+			items = append(items, listItem{job: job, pos: queuePos[id]})
+		}
+	}
+	m.mu.Unlock()
+	for _, it := range items {
+		st := it.job.GetStatus()
 		if st == "running" || st == "cancelling" {
-			running = append(running, job.Snapshot())
+			running = append(running, it.job.Snapshot())
 		} else if st == "queued" {
-			pos := 1
-			for _, q := range m.Queue {
-				if q.ID == job.ID {
-					break
-				}
-				pos++
-			}
-			job.setQPos(pos)
-			queued = append(queued, job.Snapshot())
+			it.job.setQPos(it.pos)
+			queued = append(queued, it.job.Snapshot())
 		}
 	}
 	return

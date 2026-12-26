@@ -57,8 +57,8 @@ func TestOrganizeTagBatchStopsWhenRequestCanceled(t *testing.T) {
 	if fail != nil {
 		t.Fatalf("取消不是校验错误：%#v", fail)
 	}
-	if !res.Canceled || res.Updated != 0 || res.Failed != 0 {
-		t.Fatalf("请求取消后不应继续写盘：%#v", res)
+	if !res.Canceled || res.Updated != 0 || res.Failed != 0 || res.Skipped != len(srcs) {
+		t.Fatalf("请求取消后不应继续写盘且应统计未处理数：%#v", res)
 	}
 	for _, p := range srcs {
 		raw, err := os.ReadFile(p)

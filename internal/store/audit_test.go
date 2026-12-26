@@ -70,6 +70,31 @@ func TestAuditEntryPreservesUnknownFieldsInJSON(t *testing.T) {
 	}
 }
 
+// 上一次写入中断留下的无换行半行，不能让下一条合法审计被粘在坏行尾部丢掉。
+func TestAuditAppendSeparatesTruncatedTrailingLine(t *testing.T) {
+	oldDir := dataDir
+	dataDir = t.TempDir()
+	defer func() { dataDir = oldDir }()
+	if err := os.WriteFile(auditPath(), []byte(`{"action":"半截记录"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendAudit("保存设置", "config_save", "", "admin", 200, ""); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(auditPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 || !json.Valid([]byte(lines[1])) {
+		t.Fatalf("新审计记录应另起一行成为合法 JSON：%q", raw)
+	}
+	items := ListAudit(10)
+	if len(items) != 1 || items[0].Action != "保存设置" {
+		t.Fatalf("新审计记录不应被半行吞掉：%#v", items)
+	}
+}
+
 // 超长单行不能被 Scanner 的 1 MiB 上限截断，也不能连累后面的记录。
 func TestAuditListKeepsLongLineAndFollowingEntries(t *testing.T) {
 	oldDir := dataDir

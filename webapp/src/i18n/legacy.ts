@@ -3231,6 +3231,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "上次 {time} · {status}": "Last {time} · {status}",
     "已写入 {updated} 首，{failed} 首失败：{err}": "Wrote {updated} tracks, {failed} failed: {err}",
     "已批量写入 {updated} 首": "Batch wrote {updated} tracks",
+    "已取消：已写入 {updated} 首，{skipped} 首未处理": "Cancelled: wrote {updated} tracks, {skipped} left unprocessed",
     "已选 {n} 首": "{n} selected",
     "{tracks} 首 · {albums} 张专辑": "{tracks} tracks · {albums} albums",
     "· 需要转码": " · Transcoding needed",

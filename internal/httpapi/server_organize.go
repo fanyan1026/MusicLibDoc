@@ -73,6 +73,7 @@ type organizeTagsBatchResponse struct {
 	Canceled   bool                            `json:"canceled,omitempty"`
 	Updated    int                             `json:"updated"`
 	Failed     int                             `json:"failed"`
+	Skipped    int                             `json:"skipped,omitempty"`
 	Errors     []string                        `json:"errors"`
 	ErrorItems []app.OrganizeTagBatchErrorItem `json:"error_items"`
 }
@@ -344,7 +345,7 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 	}
 	WriteJSON(w, 200, organizeTagsBatchResponse{
 		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
-		Errors: res.Errors, ErrorItems: res.Items,
+		Skipped: res.Skipped, Errors: res.Errors, ErrorItems: res.Items,
 	})
 }
 

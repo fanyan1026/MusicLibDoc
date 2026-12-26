@@ -288,7 +288,8 @@ func IsWriteTempName(name string) bool {
 		// 临时文件也落在音乐目录里，崩溃后同样属于半成品，扫描清理和待整理
 		// 收集必须识别并清掉。
 		strings.HasPrefix(name, ".ldtag-") || strings.HasPrefix(name, ".ldtmp-") ||
-		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-")
+		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-") ||
+		strings.HasPrefix(name, ".songloft-tag-") || strings.HasPrefix(name, ".mld-write-test-")
 }
 
 // isSweepableTxTempName 判断能否按超龄残骸直接删除。只覆盖写入事务
@@ -302,7 +303,8 @@ func isSweepableTxTempName(name string) bool {
 		return false
 	}
 	if strings.HasPrefix(name, ".ldtag-") || strings.HasPrefix(name, ".ldtmp-") ||
-		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-") {
+		strings.HasPrefix(name, ".mldpublish-") || strings.HasPrefix(name, ".mldmove-") ||
+		strings.HasPrefix(name, ".songloft-tag-") || strings.HasPrefix(name, ".mld-write-test-") {
 		return true
 	}
 	return strings.Contains(name, ".mldtmp")

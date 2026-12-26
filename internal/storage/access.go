@@ -166,6 +166,25 @@ func CheckDirAccessWithLog(dir string, needWrite bool, logf func(string)) error 
 	return checkDirAccess(dir, needWrite, logf)
 }
 
+var probeRenameFile = os.Rename
+
+func removeProbeTemp(name string, logf func(string)) error {
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// 这个文件删不掉就只能留在用户目录里；体检入口把完整路径写进日志。
+		if logf != nil {
+			logf("Failed to delete the write-probe temporary file (can be cleaned manually): " + name + " " + err.Error())
+		}
+		if isReadOnlyFS(err) {
+			return err
+		}
+		if errors.Is(err, fs.ErrPermission) || isPermissionText(err) {
+			return &dirDeleteDeniedError{err: err}
+		}
+		return fmt.Errorf("删除写探测临时文件失败：%w", err)
+	}
+	return nil
+}
+
 func checkDirAccess(dir string, needWrite bool, logf func(string)) error {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
@@ -197,25 +216,33 @@ func checkDirAccess(dir string, needWrite bool, logf func(string)) error {
 		return err
 	}
 	name := f.Name()
-	_ = f.Close() // 只读探测句柄，关闭失败不影响探测结果
+	if _, err := f.WriteString("probe\n"); err != nil {
+		_ = f.Close()
+		_ = removeProbeTemp(name, logf)
+		return fmt.Errorf("写入写探测临时文件失败：%w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = removeProbeTemp(name, logf)
+		return fmt.Errorf("关闭写探测临时文件失败：%w", err)
+	}
+	// 原子写最终靠 rename 覆盖已有文件；只测「新建 + 删除」会漏掉目录允许
+	// 创建、却拒绝改名覆盖（sticky bit/ACL/SMB 只读目标）的情况。这里先建
+	// 一个探测目标，再用刚写的临时文件覆盖它，然后删除目标。
+	targetFile, terr := os.CreateTemp(dir, probeFilePrefix+"*")
+	if terr != nil {
+		_ = removeProbeTemp(name, logf)
+		return terr
+	}
+	target := targetFile.Name()
+	_ = targetFile.Close()
+	if err := probeRenameFile(name, target); err != nil {
+		_ = removeProbeTemp(name, logf)
+		_ = removeProbeTemp(target, logf)
+		return fmt.Errorf("写探测临时文件改名覆盖失败：%w", err)
+	}
 	// 删除失败不能一律当成功：飞牛的 ACL 可能允许「新建」但不允许「删除/改名」，
 	// 这时体检说「可写」，封面落盘、整理改名照样失败，用户会以为权限已修好。
-	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		// 这个文件删不掉就只能留在用户目录里；体检入口把完整路径写进日志。
-		if logf != nil {
-			logf("Failed to delete the write-probe temporary file (can be cleaned manually): " + name + " " + err.Error())
-		}
-		if isReadOnlyFS(err) {
-			return err
-		}
-		if errors.Is(err, fs.ErrPermission) || isPermissionText(err) {
-			return &dirDeleteDeniedError{err: err}
-		}
-		// EBUSY/EIO 等任何其他删除失败也必须失败关闭：体检若谎报可写，
-		// 后续封面原子写/整理删源仍会失败，且探测文件会残留在音乐根。
-		return fmt.Errorf("删除写探测临时文件失败：%w", err)
-	}
-	return nil
+	return removeProbeTemp(target, logf)
 }
 
 // isPermissionText 兜底识别不带 errno 的权限错误：标签库/歌词库有时只返回

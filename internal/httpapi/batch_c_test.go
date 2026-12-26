@@ -73,6 +73,10 @@ func TestCueLogicalPathMapsWalkRootItself(t *testing.T) {
 	if got := cueLogicalPath(child, walkRoot, logicalRoot); got != want {
 		t.Fatalf("子路径映射错误：got=%q want=%q", got, want)
 	}
+	sep := string(os.PathSeparator)
+	if got := cueLogicalPath(walkRoot+sep, walkRoot+sep, logicalRoot+sep); got != logicalRoot {
+		t.Fatalf("末尾斜杠根路径应归一为逻辑根：got=%q want=%q", got, logicalRoot)
+	}
 }
 
 func TestCueWalkItemsReturnsWalkError(t *testing.T) {

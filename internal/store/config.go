@@ -460,6 +460,9 @@ func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 		// null / {} 都是合法 JSON 但不是有效配置：按损坏处理，不能静默当默认
 		// 配置并覆盖 lastgood 快照，否则用户原有设置与管理员凭据会被悄悄清空。
 		if uerr == nil && stored != nil && len(stored) > 0 {
+			// 管理员手工修复 config.json 后，读到有效配置就解除损坏保护；
+			// 只清读失败不够，否则恢复后仍会一直拒绝保存配置。
+			clearConfigCorrupt()
 			injectOptInDefaults(stored)
 			// 默认配置里有一整套内置国家码。stored 里已经有 map/dirs 时，
 			// 这两张表必须以磁盘上的为准，否则用户删掉的码会在每次启动/读配置时
@@ -521,6 +524,11 @@ func setConfigReadFailed(err error) {
 func clearConfigReadFailed() {
 	configReadFailed.Store(false)
 	configReadErr.Store("")
+}
+
+func clearConfigCorrupt() {
+	configCorrupt.Store(false)
+	configCorruptBackup.Store("")
 }
 
 // ConfigCorrupt 供 HTTP 层判断配置是否处于损坏保护状态。

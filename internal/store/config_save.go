@@ -34,7 +34,9 @@ func syncDirQuiet(path string) {
 func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	// 用 os.CreateTemp（O_EXCL + 随机后缀）创建同目录临时文件，避免并发写同一
 	// 路径时固定纳秒名撞车互相截断，也不能沿用可预测的临时名被抢注。
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	// 临时名以点开头并带 .mldtmp，扫描清理/待整理收集据此识别半成品，不会把
+	// 崩溃残留当成用户文件或遗漏清扫。
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".mldtmp-*")
 	if err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}

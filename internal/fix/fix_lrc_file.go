@@ -271,7 +271,8 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, 
 	}
 
 	var headLines, body []string
-	for _, ln := range strings.Split(text, "\n") {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	for _, ln := range strings.Split(normalized, "\n") {
 		t := strings.TrimSpace(ln)
 		if m := core.MetaTagRe.FindStringSubmatch(t); m != nil {
 			k := strings.ToLower(m[1])

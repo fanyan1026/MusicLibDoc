@@ -30,6 +30,33 @@ func TestCheckDirAccess(t *testing.T) {
 	}
 }
 
+// 目录能新建、能删除，但改名覆盖被拒（sticky bit/ACL/SMB 只读目标）时
+// 必须判不可写，且探测文件要清理干净。
+func TestCheckDirAccessRejectsFailedRenameOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	old := probeRenameFile
+	probeRenameFile = func(src, dst string) error {
+		return &fs.PathError{Op: "rename", Path: src, Err: fs.ErrPermission}
+	}
+	t.Cleanup(func() { probeRenameFile = old })
+	err := CheckDirAccess(dir, true)
+	if err == nil {
+		t.Fatal("改名覆盖失败时不能判目录可写")
+	}
+	if got := Classify(err); got != RootPermission {
+		t.Fatalf("改名覆盖权限错误应归为 RootPermission，实际 %v（%v）", got, err)
+	}
+	ents, rerr := os.ReadDir(dir)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), probeFilePrefix) {
+			t.Fatalf("探测失败后仍残留临时文件：%s", e.Name())
+		}
+	}
+}
+
 func TestDescribeFSAccessErrorPermission(t *testing.T) {
 	err := fmt.Errorf("open: %w", fs.ErrPermission)
 	msg := DescribeFSAccessError(err, "/vol1/music", true)

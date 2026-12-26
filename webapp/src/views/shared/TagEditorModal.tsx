@@ -40,8 +40,10 @@ function initialValues(initial: Partial<TagFields>): TagFields {
 
 type BatchResult = {
   ok?: boolean;
+  canceled?: boolean;
   updated?: number;
   failed?: number;
+  skipped?: number;
   errors?: string[];
 };
 
@@ -78,6 +80,7 @@ export default function TagEditorModal({
   const [busy, setBusy] = useState(false);
   const toastErr = useUi((s) => s.toastErr);
   const toastOk = useUi((s) => s.toastOk);
+  const toastWarn = useUi((s) => s.toastWarn);
 
   const save = async () => {
     const changed: Record<string, string> = {};
@@ -108,11 +111,20 @@ export default function TagEditorModal({
         const r = await post<BatchResult>("/api/organize/tags/batch", { srcs, ...changed });
         const failed = Number(r.failed || 0);
         const updated = Number(r.updated ?? srcs.length);
-        if (failed > 0 || r.ok === false) {
+        const skipped = Number(r.skipped || 0);
+        if (r.canceled) {
+          toastWarn(__t("已取消：已写入 {updated} 首，{skipped} 首未处理", { updated, skipped }));
+        } else if (failed > 0 || r.ok === false) {
           // 批量接口按「能写就写」返回部分成功，必须把失败数说清楚，不能一律报成功。
-          toastErr(`已写入 ${updated} 首，${failed} 首失败：${r.errors?.[0] || "请查看任务日志"}`);
+          toastErr(
+            __t("已写入 {updated} 首，{failed} 首失败：{err}", {
+              updated,
+              failed,
+              err: r.errors?.[0] || __t("请查看任务日志"),
+            }),
+          );
         } else {
-          toastOk(`已批量写入 ${updated} 首`);
+          toastOk(__t("已批量写入 {updated} 首", { updated }));
         }
       } else {
         const r = await post<SingleResult>("/api/organize/tags", { src, ...changed });

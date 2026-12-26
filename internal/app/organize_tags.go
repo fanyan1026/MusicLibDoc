@@ -27,6 +27,7 @@ type OrganizeTagBatch struct {
 type OrganizeTagBatchResult struct {
 	Updated  int
 	Failed   int
+	Skipped  int
 	Errors   []string
 	Items    []OrganizeTagBatchErrorItem
 	Canceled bool
@@ -131,6 +132,7 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 	for _, src := range srcs {
 		if ctx.Err() != nil {
 			res.Canceled = true
+			res.Skipped = len(srcs)
 			return res, nil
 		}
 		if fail := organizeTagBatchOne(inbox, src); fail != nil {
@@ -167,6 +169,12 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		res.Updated++
 	}
 	res.Failed = len(res.Errors)
+	if res.Canceled {
+		res.Skipped = len(srcs) - res.Updated - res.Failed
+		if res.Skipped < 0 {
+			res.Skipped = 0
+		}
+	}
 	return res, nil
 }
 

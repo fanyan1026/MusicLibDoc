@@ -284,6 +284,34 @@ func TestConfigSnapshotRetriesAfterInitialWriteFailure(t *testing.T) {
 	}
 }
 
+// 管理员手工把 config.json 修成合法配置后，下一次读取应解除损坏保护并允许保存。
+func TestManualRepairClearsConfigCorruptState(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPathsForTest()
+	if err := os.WriteFile(ConfigFile(), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	LoadConfig()
+	if !ConfigCorrupt() {
+		t.Fatal("测试前置：应进入损坏状态")
+	}
+	repaired := []byte(`{"username":"bob","access_token_hash":"repaired-hash","music_dirs":[]}`)
+	if err := os.WriteFile(ConfigFile(), repaired, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := LoadConfig()
+	if ConfigCorrupt() || ConfigCorruptBackup() != "" {
+		t.Fatal("手工修复后重新读到有效配置应解除损坏状态")
+	}
+	if cfg["username"] != "bob" {
+		t.Fatalf("应读出手工修复的配置，实际 %v", cfg["username"])
+	}
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatalf("解除损坏保护后应允许保存配置：%v", err)
+	}
+}
+
 // 从手工修复好的 .corrupt 备份恢复后，也要把 .lastgood 刷新为新内容。
 func TestRestoreFromCorruptRefreshesLastGood(t *testing.T) {
 	dir := t.TempDir()

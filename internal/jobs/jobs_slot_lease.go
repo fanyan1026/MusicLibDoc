@@ -17,11 +17,12 @@ import (
 // 只有显式 claim 的 job 参与 fencing；测试/旧路径手工构造的 Job token 为 0，
 // 保持原来的释放语义，避免为了 fencing 改坏大量夹具。
 type scanSlotLeaseState struct {
-	mu      sync.Mutex
-	jobID   string
-	token   uint64
-	seq     uint64
-	expires time.Time
+	mu          sync.Mutex
+	jobID       string
+	token       uint64
+	seq         uint64
+	expires     time.Time
+	queuedSince time.Time
 	// job/auxSlot 记录该 lease 对应的任务及其独占辅助槽位，租约到期时一并回收，
 	// 避免共享扫描槽恢复后 Fix/Download/Cue/Lossless/Auto 仍永久 409。
 	job     *Job
@@ -29,12 +30,13 @@ type scanSlotLeaseState struct {
 }
 
 var (
-	scanSlotLease       scanSlotLeaseState
-	scanSlotLeaseTTL    = 45 * time.Minute
-	scanSlotStuckGrace  = 2 * time.Minute
-	scanSlotJanitorOnce sync.Once
-	scanSlotSweepEvery  = 30 * time.Second
-	scanSlotNowForTest  func() time.Time
+	scanSlotLease        scanSlotLeaseState
+	scanSlotLeaseTTL     = 45 * time.Minute
+	scanSlotQueueMaxWait = 2 * time.Hour
+	scanSlotStuckGrace   = 2 * time.Minute
+	scanSlotJanitorOnce  sync.Once
+	scanSlotSweepEvery   = 30 * time.Second
+	scanSlotNowForTest   func() time.Time
 )
 
 func scanSlotNow() time.Time {
@@ -140,6 +142,7 @@ func claimScanSlotLeaseOwner(owner string, job *Job, auxSlot string) uint64 {
 	scanSlotLease.jobID, scanSlotLease.token = owner, token
 	scanSlotLease.job, scanSlotLease.auxSlot = job, auxSlot
 	scanSlotLease.expires = now.Add(scanSlotLeaseTTL)
+	scanSlotLease.queuedSince = now
 	return token
 }
 
@@ -209,6 +212,7 @@ func releaseScanSlotLeaseOwner(owner string, token uint64) bool {
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
 	scanSlotLease.expires = time.Time{}
+	scanSlotLease.queuedSince = time.Time{}
 	return true
 }
 
@@ -228,14 +232,30 @@ func expireScanSlotLeases(now time.Time) {
 	token := scanSlotLease.token
 	scanSlotLease.mu.Unlock()
 
+	queuedTimeout := false
 	if job != nil && job.queuedForLeaseRenewal() {
-		renewQueuedScanSlotLeaseOwner(owner, token, now)
-		return
+		if renewQueuedScanSlotLeaseOwner(owner, token, now) {
+			return
+		}
+		// 续租失败只有两种可能：owner/token 已被接管，或排队已超过上限。
+		scanSlotLease.mu.Lock()
+		if scanSlotLease.token != token || scanSlotLease.jobID != owner {
+			scanSlotLease.mu.Unlock()
+			return
+		}
+		queuedTimeout = !scanSlotLease.queuedSince.IsZero() && now.Sub(scanSlotLease.queuedSince) >= scanSlotQueueMaxWait
+		scanSlotLease.mu.Unlock()
+		if !queuedTimeout {
+			return
+		}
 	}
 
 	scanSlotLease.mu.Lock()
-	if scanSlotLease.token != token || scanSlotLease.jobID != owner ||
-		scanSlotLease.expires.IsZero() || now.Before(scanSlotLease.expires) {
+	if scanSlotLease.token != token || scanSlotLease.jobID != owner {
+		scanSlotLease.mu.Unlock()
+		return
+	}
+	if !queuedTimeout && (scanSlotLease.expires.IsZero() || now.Before(scanSlotLease.expires)) {
 		scanSlotLease.mu.Unlock()
 		return
 	}
@@ -243,11 +263,16 @@ func expireScanSlotLeases(now time.Time) {
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
 	scanSlotLease.expires = time.Time{}
+	scanSlotLease.queuedSince = time.Time{}
 	clearAuxSlot(aux)
 	ScanJobBusy.Store(false)
 	scanSlotLease.mu.Unlock()
 	if job != nil {
-		job.markScanLeaseExpired()
+		if queuedTimeout {
+			job.markScanQueueTimeout()
+		} else {
+			job.markScanLeaseExpired()
+		}
 	}
 }
 
@@ -294,6 +319,9 @@ func renewQueuedScanSlotLeaseOwner(owner string, token uint64, now time.Time) bo
 	if scanSlotLease.token != token || scanSlotLease.jobID != owner {
 		return false
 	}
+	if !scanSlotLease.queuedSince.IsZero() && now.Sub(scanSlotLease.queuedSince) >= scanSlotQueueMaxWait {
+		return false
+	}
 	scanSlotLease.expires = now.Add(scanSlotLeaseTTL)
 	return true
 }
@@ -303,17 +331,34 @@ func renewQueuedScanSlotLeaseOwner(owner string, token uint64, now time.Time) bo
 // 排队任务若在异常窗口被回收，还必须从队列摘掉，不能把终态任务留在 Queue 里
 // 虚增后续任务的 queue_pos。
 func (j *Job) markScanLeaseExpired() {
+	j.markScanLeaseTerminated("scan_lease_expired", "扫描槽位租约已过期，任务已自动终止")
+}
+
+func (j *Job) markScanQueueTimeout() {
+	j.markScanLeaseTerminated("scan_queue_timeout", "排队等待超过 2 小时，任务已自动终止")
+}
+
+// markScanLeaseTerminated 在租约已被回收后把仍停在 queued/running/cancelling 的任务
+// 落到明确终态并释放闭包，避免前端一直看到“取消中”且历史任务钉住大快照。
+// 已请求取消的任务记为 cancelled，而不是 error。
+func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	if j == nil {
 		return
 	}
 	j.mu.Lock()
 	wasQueued := j.Status == string(JobQueued)
+	cancelled := j.cancel
+	target := JobError
+	if cancelled {
+		target = JobCancelled
+		reason = "cancel_lease_expired"
+	}
 	switched := false
 	if !JobState(j.Status).terminal() {
 		if j.abortMsg == "" {
-			j.abortMsg = "扫描槽位租约已过期，任务已自动终止"
+			j.abortMsg = msg
 		}
-		switched = j.transitionLocked(JobError, "scan_lease_expired")
+		switched = j.transitionLocked(target, reason)
 		if switched {
 			j.Ended = time.Now()
 			j.Run = nil
@@ -332,7 +377,11 @@ func (j *Job) markScanLeaseExpired() {
 		j.ReleaseQueuedSlots()
 	}
 	if switched {
-		JobLogf(j.ID, "WARN", "扫描槽位租约已过期，任务已自动终止")
+		logMsg := msg
+		if cancelled {
+			logMsg = "任务已取消（扫描槽位租约已过期）"
+		}
+		JobLogf(j.ID, "WARN", logMsg)
 	}
 	if stop != nil {
 		stop()
@@ -356,6 +405,7 @@ func (j *Job) releaseScanSlotLease() bool {
 		scanSlotLease.jobID, scanSlotLease.token = "", 0
 		scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
 		scanSlotLease.expires = time.Time{}
+		scanSlotLease.queuedSince = time.Time{}
 		scanSlotLease.mu.Unlock()
 		return true
 	}
@@ -367,6 +417,7 @@ func (j *Job) releaseScanSlotLease() bool {
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
 	scanSlotLease.expires = time.Time{}
+	scanSlotLease.queuedSince = time.Time{}
 	scanSlotLease.mu.Unlock()
 	j.mu.Lock()
 	if j.scanLease == token {
@@ -437,5 +488,6 @@ func resetScanSlotLeaseForTest() {
 	scanSlotLease.jobID, scanSlotLease.token = "", 0
 	scanSlotLease.job, scanSlotLease.auxSlot = nil, ""
 	scanSlotLease.expires = time.Time{}
+	scanSlotLease.queuedSince = time.Time{}
 	scanSlotLease.mu.Unlock()
 }

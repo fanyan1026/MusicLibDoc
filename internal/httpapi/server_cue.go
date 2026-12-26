@@ -124,6 +124,8 @@ func cueOutBase(inbox, dir string) string {
 // 根目录打不开时返回错误，不能吞掉后让接口返回 200 空列表；更深层子目录
 // 无权读取时只跳过该子树，不能因为一个坏子目录让整个 CUE 列表 500。
 func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]cueItemView, error) {
+	walkRoot = filepath.Clean(walkRoot)
+	logicalRoot = filepath.Clean(logicalRoot)
 	items := make([]cueItemView, 0, 16)
 	rootDepth := strings.Count(logicalRoot, string(os.PathSeparator))
 	err := filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, err error) error { // #nosec G703 -- 同上
@@ -166,7 +168,7 @@ func cueWalkErrAction(walkRoot, p string, d fs.DirEntry, err error) error {
 	if err == nil {
 		return nil
 	}
-	if p == walkRoot {
+	if core.SamePath(p, walkRoot) {
 		return err
 	}
 	if d != nil && d.IsDir() {
@@ -177,10 +179,13 @@ func cueWalkErrAction(walkRoot, p string, d fs.DirEntry, err error) error {
 
 // cueLogicalPath 软链根按真实路径遍历，但 CUE 列表仍用用户配置的逻辑路径。
 func cueLogicalPath(p, walkRoot, logicalRoot string) string {
-	if walkRoot == logicalRoot {
+	p = filepath.Clean(p)
+	walkRoot = filepath.Clean(walkRoot)
+	logicalRoot = filepath.Clean(logicalRoot)
+	if core.SamePath(walkRoot, logicalRoot) {
 		return p
 	}
-	if p == walkRoot {
+	if core.SamePath(p, walkRoot) {
 		return logicalRoot
 	}
 	sep := string(os.PathSeparator)

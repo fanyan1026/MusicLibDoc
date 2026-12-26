@@ -36,6 +36,21 @@ func auditPath() string {
 // AppendAudit 追加一条操作记录。写入失败不影响主操作，只返回错误供调用方记日志。
 // action 仍是中文展示文案，actionCode 是给前端判断/本地化用的稳定码；
 // 旧记录没有 action_code，读取端按 action 原文兜底。
+// ensureAuditTrailingNewline 隔离上一次中断留下的无换行半行，
+// 避免新记录被拼到坏行末尾后一起解析失败。
+func ensureAuditTrailingNewline(f *os.File) error {
+	info, serr := f.Stat()
+	if serr != nil || info.Size() == 0 {
+		return nil
+	}
+	var last [1]byte
+	if _, rerr := f.ReadAt(last[:], info.Size()-1); rerr != nil || last[0] == '\n' {
+		return nil
+	}
+	_, werr := f.Write([]byte{'\n'})
+	return werr
+}
+
 func AppendAudit(action, actionCode, target, user string, status int, detail string) error {
 	action = strings.TrimSpace(action)
 	actionCode = strings.TrimSpace(actionCode)
@@ -77,11 +92,16 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 			auditRotateBackoffTill = time.Time{}
 		}
 	}
-	f, err := os.OpenFile(auditPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(auditPath(), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	// 上一次写入若中断在半行（无换行），直接追加会把新记录拼到坏行末尾被
+	// 一起丢弃；先补一个换行把坏行隔离。
+	if err := ensureAuditTrailingNewline(f); err != nil {
+		return err
+	}
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		return err
 	}

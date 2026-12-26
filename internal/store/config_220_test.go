@@ -120,7 +120,7 @@ func TestAtomicWriteModeConcurrentWritesStayWhole(t *testing.T) {
 	if !whole {
 		t.Fatalf("并发写后文件必须是某一份完整内容，实际长度 %d（疑似互相截断）", len(got))
 	}
-	left, _ := filepath.Glob(target + ".*.tmp")
+	left, _ := filepath.Glob(filepath.Join(dir, "."+filepath.Base(target)+".mldtmp-*"))
 	if len(left) != 0 {
 		t.Fatalf("并发写后不应遗留临时文件：%v", left)
 	}
@@ -138,7 +138,7 @@ func TestAtomicWriteRenameFailureRemovesTemp(t *testing.T) {
 	if err := AtomicWriteMode(target, "data", 0o644); err == nil {
 		t.Fatal("文件重命名到非空目录应失败")
 	}
-	left, err := filepath.Glob(target + ".*.tmp")
+	left, err := filepath.Glob(filepath.Join(dir, "."+filepath.Base(target)+".mldtmp-*"))
 	if err != nil {
 		t.Fatal(err)
 	}

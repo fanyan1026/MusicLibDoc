@@ -139,7 +139,7 @@ func TestWriteTextWithBackupAbortsWhenBackupFails(t *testing.T) {
 }
 
 // WriteTextWithBackupLocked 只供已持锁调用方复用，自身不再加锁，避免嵌套锁死锁；
-// 未持锁的调用方应走 WriteTextWithBackup/WriteTextLocked。
+// 未持锁的调用方应走 WriteTextLocked。
 func TestWriteTextWithBackupLockedRequiresCallerLock(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "song.lrc")

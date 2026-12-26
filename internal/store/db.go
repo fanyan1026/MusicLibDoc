@@ -90,6 +90,7 @@ func DbChange(fn func(lib *model.Library, ch *Change)) error {
 		return core.NewDetailError("db_save_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	dataVersion.Add(1)
+	libraryCache.Reset()
 	return nil
 }
 
@@ -163,6 +164,7 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 		currentDB = next.Clone()
 		dbCorrupt.Store(false)
 		dataVersion.Add(1)
+		libraryCache.Reset()
 		return nil
 	}
 	if ch.Empty() {
@@ -176,5 +178,6 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 		dbCorrupt.Store(false)
 	}
 	dataVersion.Add(1)
+	libraryCache.Reset()
 	return nil
 }

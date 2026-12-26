@@ -227,10 +227,7 @@ func (l *Ledger) CommitPending(ids []string) error {
 	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpDone, IDs: matched}); err != nil {
 		// done 标记没写成功时仍尝试压缩：若压缩也失败，旧记录会留在日志里，
 		// 但下一次打开会按账本里的 ID 去重，不会生成重复条目。
-		if cerr := l.compactPendingLocked(); cerr != nil {
-			return core.NewDetailError("intake_journal_write_failed", err,
-				model.NoteParams{"detail": err.Error()})
-		}
+		_ = l.compactPendingLocked()
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
 	}

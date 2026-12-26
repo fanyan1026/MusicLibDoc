@@ -335,8 +335,8 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	scanSlotLease.mu.Unlock()
 
 	expireScanSlotLeases(time.Now())
-	if j.GetStatus() != string(JobError) {
-		t.Fatalf("异常排队任务租约到期应落 error，实际 %q", j.GetStatus())
+	if j.GetStatus() != string(JobCancelled) {
+		t.Fatalf("已请求取消的排队任务租约到期应落 cancelled，实际 %q", j.GetStatus())
 	}
 	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
 		t.Fatalf("终态任务必须从队列摘除：%#v", Default.Queue)
@@ -347,6 +347,101 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	_, queued := Default.List()
 	if len(queued) != 1 || queued[0].ID != next.ID || queued[0].QueuePos == nil || *queued[0].QueuePos != 1 {
 		t.Fatalf("后续任务 queue_pos 应从 1 开始：%#v", queued)
+	}
+}
+
+// 排队等待超过上限应主动终止，即使租约本身还在续租窗口内也不能无限占位。
+func TestQueuedLeaseTimesOutAfterMaxWait(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	j := Default.NewJob("等待扫描", "scan")
+	j.claimScanSlotLease()
+	next := Default.NewJob("后续扫描", "scan")
+	Default.Queue = []*Job{j, next}
+	now := time.Now()
+	scanSlotLease.mu.Lock()
+	scanSlotLease.queuedSince = now.Add(-3 * time.Hour)
+	scanSlotLease.expires = now.Add(time.Hour)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(now)
+	if j.GetStatus() != string(JobError) {
+		t.Fatalf("排队超时应落 error，实际 %q", j.GetStatus())
+	}
+	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
+		t.Fatalf("超时任务必须从队列摘除：%#v", Default.Queue)
+	}
+	if ScanJobBusy.Load() {
+		t.Fatal("排队超时应释放扫描槽位")
+	}
+}
+
+// 运行中已请求取消的任务，租约到期收尾必须记为 cancelled 而不是 error。
+func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	j := Default.NewJob("运行中任务", "scan")
+	j.SetStatus("running")
+	j.claimScanSlotLease()
+	j.mu.Lock()
+	j.cancel = true
+	j.transitionLocked(JobCancelling, "cancel_running")
+	j.mu.Unlock()
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(time.Now())
+	if j.GetStatus() != string(JobCancelled) {
+		t.Fatalf("取消中任务租约到期应落 cancelled，实际 %q", j.GetStatus())
+	}
+	if ScanJobBusy.Load() {
+		t.Fatal("租约到期应释放扫描槽位")
+	}
+}
+
+// List 不能在持有 Manager 锁时逐个拿 Job 锁做快照，否则慢任务会阻塞入队/取消。
+func TestManagerListDoesNotHoldManagerLockWhileSnapshotting(t *testing.T) {
+	newTestManager(t)
+	j := Default.NewJob("运行中", "scan")
+	j.SetStatus("running")
+	j.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		_, _ = Default.List()
+		close(done)
+	}()
+	time.Sleep(30 * time.Millisecond)
+	lockOK := make(chan struct{})
+	go func() {
+		Default.mu.Lock()
+		Default.mu.Unlock()
+		close(lockOK)
+	}()
+	select {
+	case <-lockOK:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("List 持有 Manager 锁等待 Job 锁，阻塞了其他队列操作")
+	}
+	j.mu.Unlock()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("释放 Job 锁后 List 应完成")
 	}
 }
 
