@@ -251,9 +251,31 @@ func expireScanSlotLeases(now time.Time) {
 	}
 }
 
-// queuedForLeaseRenewal 判断任务是否仍在排队等待执行（已取消/已终态不再续租）。
+// queuedForLeaseRenewal 判断任务是否仍在所属 Manager 的待执行队列里且未取消。
+// 只看 Job.Status 会被异常窗口里遗留的 queued 僵尸任务骗过：它不在 Queue 中，
+// 正常收尾不会调度它，却会无限续租占住扫描槽位。
+// 锁序固定为 Manager.mu -> Job.mu，与 Exec/finish 认领任务一致；owner 在入队后
+// 不再变化，先单独读取它再进 Manager.mu，避免形成反向锁序。
 func (j *Job) queuedForLeaseRenewal() bool {
 	if j == nil {
+		return false
+	}
+	j.mu.Lock()
+	owner := j.owner
+	j.mu.Unlock()
+	if owner == nil {
+		return false
+	}
+	owner.mu.Lock()
+	defer owner.mu.Unlock()
+	inQueue := false
+	for _, q := range owner.Queue {
+		if q != nil && q.ID == j.ID {
+			inQueue = true
+			break
+		}
+	}
+	if !inQueue {
 		return false
 	}
 	j.mu.Lock()

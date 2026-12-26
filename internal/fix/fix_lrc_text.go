@@ -59,7 +59,7 @@ func ActConvertEncoding(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (str
 		}
 	}
 	if !dryRun {
-		if err := WriteTextWithBackup(p, text, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(p, text, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -98,7 +98,7 @@ func ActRepairTimeline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (stri
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextWithBackup(p, out, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(p, out, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -126,7 +126,7 @@ func ActMergeBilingual(track Obj, issue Obj, dryRun bool, mode string, logf ...L
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextWithBackup(p, out, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(p, out, logf...); err != nil {
 			return "", err
 		}
 	}
@@ -181,7 +181,7 @@ func ActZhConvert(track Obj, dryRun bool, toTrad bool, logf ...LogFunc) (string,
 		return "", ErrNoChange
 	}
 	if !dryRun {
-		if err := WriteTextWithBackup(p, conv, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(p, conv, logf...); err != nil {
 			return "", err
 		}
 	}

@@ -60,13 +60,13 @@ func WriteTextVerified(path, text string) error {
 	return nil
 }
 
-// WriteTextLocked 在路径锁内做一次带校验的文本写入。曲库扫描/批量任务会并发
-// 处理不同曲目，但同一个 .lrc 可能被候选保存与自动任务同时写，统一在这里串行化。
-// WriteTextWithBackup 覆盖已有歌词前先留一份 .bak，再做带校验的写入。
+// WriteTextWithBackupLocked 在调用方已持有 store.LockPath(path) 时覆盖已有歌词：
+// 先留一份 .bak，再做带校验的写入。调用前必须持有该目标路径锁；未持锁请用
+// WriteTextLocked，避免新增调用方漏锁。
 // 机器输出（补抬头/繁简/双语合并/补轴/内嵌导出）覆盖用户校对过的歌词后
 // 必须留一份可恢复副本，UI 文案承诺的「覆盖前会留底」才算兑现。
 // 内容相同不留；新文件（无旧内容）也不留。
-func WriteTextWithBackup(path, text string, logf ...LogFunc) error {
+func WriteTextWithBackupLocked(path, text string, logf ...LogFunc) error {
 	old, rerr := os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
 	needBackup := rerr == nil && len(old) > 0 && strings.TrimSpace(string(old)) != strings.TrimSpace(text)
 	if needBackup {
@@ -81,10 +81,12 @@ func WriteTextWithBackup(path, text string, logf ...LogFunc) error {
 	return WriteTextVerified(path, text)
 }
 
+// WriteTextLocked 在路径锁内做一次带校验的文本写入。曲库扫描/批量任务会并发
+// 处理不同曲目，但同一个 .lrc 可能被候选保存与自动任务同时写，统一在这里串行化。
 func WriteTextLocked(path, text string, logf ...LogFunc) error {
 	unlock := store.LockPath(path)
 	defer unlock()
-	return WriteTextWithBackup(path, text, logf...)
+	return WriteTextWithBackupLocked(path, text, logf...)
 }
 
 func lrcNewline(raw []byte) string {

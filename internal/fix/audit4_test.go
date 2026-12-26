@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -91,7 +92,7 @@ func TestWriteTextWithBackupKeepsOLD(t *testing.T) {
 	if err := os.WriteFile(p, []byte("[00:01.00]用户手改过的"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteTextWithBackup(p, "[00:01.00]机器写入的\n"); err != nil {
+	if err := WriteTextLocked(p, "[00:01.00]机器写入的\n"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(p + ".bak")
@@ -102,7 +103,7 @@ func TestWriteTextWithBackupKeepsOLD(t *testing.T) {
 		t.Fatalf("留底内容不对: %q", string(raw))
 	}
 	// 内容相同不应重写、也不应改动留底
-	if err := WriteTextWithBackup(p, "[00:01.00]机器写入的\n"); err != nil {
+	if err := WriteTextLocked(p, "[00:01.00]机器写入的\n"); err != nil {
 		t.Fatal(err)
 	}
 	raw2, _ := os.ReadFile(p + ".bak")
@@ -125,7 +126,7 @@ func TestWriteTextWithBackupAbortsWhenBackupFails(t *testing.T) {
 	if err := os.Mkdir(p+".bak", 0o755); err != nil {
 		t.Fatalf("构造备份写入失败场景失败: %v", err)
 	}
-	if err := WriteTextWithBackup(p, "[00:01.00]机器写入的\n"); err == nil {
+	if err := WriteTextLocked(p, "[00:01.00]机器写入的\n"); err == nil {
 		t.Fatal("备份写入失败时应拒绝覆盖正文")
 	}
 	got, err := os.ReadFile(p)
@@ -134,5 +135,35 @@ func TestWriteTextWithBackupAbortsWhenBackupFails(t *testing.T) {
 	}
 	if string(got) != oldText {
 		t.Fatalf("备份失败后正文不应被改写，实际 %q", string(got))
+	}
+}
+
+// WriteTextWithBackupLocked 只供已持锁调用方复用，自身不再加锁，避免嵌套锁死锁；
+// 未持锁的调用方应走 WriteTextWithBackup/WriteTextLocked。
+func TestWriteTextWithBackupLockedRequiresCallerLock(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(p, []byte("[00:01.00]旧歌词"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unlock := store.LockPath(p)
+	done := make(chan error, 1)
+	go func() { done <- WriteTextWithBackupLocked(p, "[00:01.00]新歌词\n") }()
+	select {
+	case err := <-done:
+		unlock()
+		if err != nil {
+			t.Fatalf("已持锁时调用 WriteTextWithBackupLocked 失败: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		unlock()
+		t.Fatal("WriteTextWithBackupLocked 不应再次获取路径锁")
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "[00:01.00]新歌词\n" {
+		t.Fatalf("正文未写入: %q", string(got))
 	}
 }

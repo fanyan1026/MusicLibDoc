@@ -314,7 +314,7 @@ func ActFixLrcMeta(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, 
 	if dryRun {
 		return fmt.Sprintf("预检：将同步 LRC 抬头：ti=%s ar=%s al=%s（未写入）", final["ti"], final["ar"], final["al"]), nil
 	}
-	if err := WriteTextWithBackup(p, out, logf...); err != nil {
+	if err := WriteTextWithBackupLocked(p, out, logf...); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("已同步 LRC 抬头：ti=%s ar=%s al=%s", final["ti"], final["ar"], final["al"]), nil

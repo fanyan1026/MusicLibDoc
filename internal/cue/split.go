@@ -90,6 +90,9 @@ type SplitOptions struct {
 	Resume bool
 }
 
+// splitTargetAbs 可在测试中替换，用来覆盖无法转绝对路径的异常分支。
+var splitTargetAbs = filepath.Abs
+
 // checkSplitTargets 在真正调用 ffmpeg 之前核对所有输出位置：
 // 已存在就整批拒绝，而不是切到一半才覆盖或才发现重名。
 func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
@@ -119,9 +122,13 @@ func checkSplitTargets(sh *Sheet, outDir string, opt SplitOptions) error {
 			}
 			seen[low] = sh.Tracks[i].No
 			dst := filepath.Join(outDir, name)
-			if abs, aerr := filepath.Abs(dst); aerr == nil {
-				dst = abs
+			abs, aerr := splitTargetAbs(dst)
+			if aerr != nil {
+				return core.NewAppError("cue_target_path_invalid",
+					fmt.Sprintf("第 %d 轨输出路径无法解析为绝对路径：%s，请检查输出目录", sh.Tracks[i].No, name),
+					model.NoteParams{"track": sh.Tracks[i].No, "file": name})
 			}
+			dst = abs
 			if err := checkSplitTargetPathLen(dst, sh.Tracks[i].No); err != nil {
 				return err
 			}

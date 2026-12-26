@@ -39,7 +39,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		defer unlock()
 		// 覆盖已有 .lrc 前先留一份 .bak：用户手写的翻译/校对/offset 一旦被
 		// 自动补轴或整批重下覆盖就找不回来了，而自动补轴是无人值守路径。
-		if err := WriteTextWithBackup(target, text, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(target, text, logf...); err != nil {
 			return "", 0, err
 		}
 		// 记录歌词写入时间，扫描合并据此判断当前库里的路径/签名比扫描快照新。

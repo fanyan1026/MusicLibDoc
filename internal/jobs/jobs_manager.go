@@ -187,7 +187,10 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 	j.setRun(fn)
 	m.mu.Lock()
 	// 记住归属的 Manager：finish 里所有队列/槽位操作都走它，不读包级 Default。
+	// owner 也可能被租约清理线程读取，按 Manager.mu -> Job.mu 锁序写入。
+	j.mu.Lock()
 	j.owner = m
+	j.mu.Unlock()
 	m.MaxPar = jobMaxParallel()
 	if cap > 0 && m.activeOfKindLocked(j.Kind) >= cap {
 		// NewJob 已经把任务挂进 Jobs/Order 并暴露给 /api/jobs；被闸门拒绝时

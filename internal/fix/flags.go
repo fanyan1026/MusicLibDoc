@@ -189,7 +189,7 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (strin
 		if dryRun {
 			return target, true, true
 		}
-		if err := WriteTextWithBackup(target, text, logf...); err != nil {
+		if err := WriteTextWithBackupLocked(target, text, logf...); err != nil {
 			return "", false, false
 		}
 		return target, true, true

@@ -3,6 +3,7 @@ package cue
 // CUE 分轨整路径长度预检：单段文件名合规不代表 目录+文件名 合规。
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -48,5 +49,20 @@ func TestCheckSplitTargetsRejectsTooLongPath(t *testing.T) {
 	}
 	if ae, ok := core.AppErrorOf(err); !ok || ae.Code != "cue_target_path_too_long" {
 		t.Fatalf("应返回 cue_target_path_too_long，实际 %#v", err)
+	}
+}
+
+func TestCheckSplitTargetsRejectsAbsFailure(t *testing.T) {
+	old := splitTargetAbs
+	splitTargetAbs = func(string) (string, error) { return "", errors.New("getwd failed") }
+	t.Cleanup(func() { splitTargetAbs = old })
+
+	sh := &Sheet{Album: "专辑", Artist: "歌手", Tracks: []Track{{No: 1, Title: "夜曲", Start: 0}}}
+	err := checkSplitTargets(sh, "relative-output", SplitOptions{Overwrite: true})
+	if err == nil {
+		t.Fatal("无法解析绝对路径时应在切分前拒绝")
+	}
+	if ae, ok := core.AppErrorOf(err); !ok || ae.Code != "cue_target_path_invalid" {
+		t.Fatalf("应返回 cue_target_path_invalid，实际 %#v", err)
 	}
 }

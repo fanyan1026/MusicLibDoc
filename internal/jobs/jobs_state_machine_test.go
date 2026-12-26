@@ -258,6 +258,60 @@ func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 	}
 }
 
+// 状态还是 queued 但已经不在所属 Manager 队列里的孤儿任务不能无限续租。
+func TestOrphanQueuedLeaseExpiresWhenMissingFromQueue(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	j := Default.NewJob("孤儿排队扫描", "scan")
+	j.claimScanSlotLease()
+	if len(Default.Queue) != 0 {
+		t.Fatalf("测试应构造不在队列中的孤儿任务，实际队列 %#v", Default.Queue)
+	}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(time.Now())
+	if j.GetStatus() != string(JobError) {
+		t.Fatalf("孤儿 queued 任务租约到期应落 error，实际状态 %q", j.GetStatus())
+	}
+	if j.scanSlotLeaseValid() || ScanJobBusy.Load() {
+		t.Fatal("孤儿 queued 任务不应续租，租约到期应释放扫描槽位")
+	}
+}
+
+// 非 Default Manager 提交的任务按自己的 owner 队列续租，不能误查包级 Default。
+func TestQueuedLeaseUsesOwnerManagerQueue(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+	ScanJobBusy.Store(true)
+
+	mgr := NewManager()
+	j := mgr.NewJob("独立队列扫描", "scan")
+	j.claimScanSlotLease()
+	mgr.Queue = []*Job{j}
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+
+	expireScanSlotLeases(time.Now())
+	if j.GetStatus() != string(JobQueued) || !j.scanSlotLeaseValid() {
+		t.Fatalf("在所属 Manager 队列中的任务应续租，状态=%q 有效=%v", j.GetStatus(), j.scanSlotLeaseValid())
+	}
+}
+
 // 排队任务异常被回收时，终态任务必须从 Queue 摘掉，不能虚增后续任务 queue_pos。
 func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	newTestManager(t)

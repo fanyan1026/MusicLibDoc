@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -291,12 +292,20 @@ func (l *Ledger) appendPendingRecordsLocked(records []pendingRecord) error {
 }
 
 func syncPendingDir(path string) {
-	d, err := os.Open(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	d, err := os.Open(dir) // #nosec G304 -- dir 为本地预写日志文件的父目录
 	if err != nil {
+		store.Logf("WARN", "Failed to open intake journal directory for sync: "+dir+": "+err.Error())
 		return
 	}
-	_ = d.Sync() // 目录 fsync 在部分文件系统（如 Windows）不可用，失败不影响追加结果
-	_ = d.Close()
+	// 目录 fsync 在部分文件系统（如 Windows / 某些 CIFS 挂载）不可用；失败只告警，
+	// 不把已经成功追加的日志判成失败，避免在 NAS 上放大成整批整理中止。
+	if err := d.Sync(); err != nil && runtime.GOOS != "windows" {
+		store.Logf("WARN", "Failed to sync intake journal directory "+dir+": "+err.Error())
+	}
+	if err := d.Close(); err != nil {
+		store.Logf("WARN", "Failed to close intake journal directory "+dir+": "+err.Error())
+	}
 }
 
 // compactPendingLocked 用当前未提交的记录原子重写预写日志；没有记录则删除文件。

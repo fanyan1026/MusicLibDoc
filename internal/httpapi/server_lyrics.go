@@ -277,7 +277,7 @@ func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base model.Track, tex
 	defer unlock()
 	// 用户在编辑器里整份覆盖的是自己校对过的内容：覆盖前留一份 .bak，
 	// 与自动补轴/批量重下走同一套「留底再写」口径。
-	if err := fix.WriteTextWithBackup(target, text); err != nil {
+	if err := fix.WriteTextWithBackupLocked(target, text); err != nil {
 		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 		return false
 	}
@@ -376,7 +376,7 @@ func writeOffsetCheckError(w http.ResponseWriter, check lyrics.OffsetCheck, offs
 func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base model.Track, text, target string) bool {
 	// 路径锁由 handleLrcOffset 在读取/折算前持有，覆盖“读-算-写”整段；
 	// 这里不能再锁一次，否则同一 goroutine 会自锁。
-	if err := fix.WriteTextWithBackup(target, text); err != nil {
+	if err := fix.WriteTextWithBackupLocked(target, text); err != nil {
 		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 		return false
 	}
