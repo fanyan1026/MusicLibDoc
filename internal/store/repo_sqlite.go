@@ -36,6 +36,8 @@ type sqliteRepo struct {
 	// 上层 dbMu 通常已经串行，但 repo 也会被测试/预检直接调用；把连接生命周期
 	// 锁在操作内部，避免并发 open/Close 读写 r.db、r.ready 造成竞态或误关连接。
 	opMu sync.Mutex
+	// skipWarnAt 限制「分页跳过损坏行」WARN 日志频率，避免翻页刷屏。
+	skipWarnAt atomic.Int64
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }

@@ -51,6 +51,8 @@ export default function DirsView() {
   const [page, setPage] = useState(0);
   const [items, setItems] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
+  // 当前页因坏行被跳过的记录数：总数仍含这些行，不提示会让用户以为曲目丢了。
+  const [skipped, setSkipped] = useState(0);
   const [known, setKnown] = useState<Record<string, Track>>({});
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -89,19 +91,21 @@ export default function DirsView() {
       const qs = new URLSearchParams({ page: String(page + 1), page_size: String(PAGE_SIZE) });
       if (dir) qs.set("dir", dir);
       if (q.trim()) qs.set("q", q.trim());
-      get<{ tracks?: Track[]; total?: number }>(`/api/tracks/page?${qs.toString()}`)
+      get<{ tracks?: Track[]; total?: number; skipped?: number }>(`/api/tracks/page?${qs.toString()}`)
         .then((res) => {
           if (!alive) return;
           const list = res.tracks || [];
           setLoadErr("");
           setItems(list);
           setTotal(Number(res.total) || 0);
+          setSkipped(Number(res.skipped) || 0);
         })
         .catch((e) => {
           if (!alive) return;
           setLoadErr((e as Error)?.message || "load failed");
           setItems([]);
           setTotal(0);
+          setSkipped(0);
         })
         .finally(() => {
           if (alive) setLoading(false);
@@ -198,6 +202,7 @@ export default function DirsView() {
           <p className="muted">
             {__t(`${total} 首曲目 · ${albumCount} 张专辑`)}
             {__t(selCount ? ` · 已选 ${selCount} 首` : "")}
+            {skipped > 0 ? ` · ${__t("有 {n} 条损坏记录被跳过", { n: skipped })}` : ""}
           </p>
         </div>
         <div className="pane-actions">

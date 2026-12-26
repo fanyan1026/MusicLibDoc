@@ -97,6 +97,12 @@ func TestLoadSkipsSingleCorruptRow(t *testing.T) {
 	if len(page.Tracks) != 1 || page.Tracks[0].ID != "a" {
 		t.Fatalf("分页查询应跳过坏行并返回好曲目：%+v", page.Tracks)
 	}
+	if page.Skipped != 1 {
+		t.Fatalf("分页应报告跳过的坏行数，实际 %d", page.Skipped)
+	}
+	if page.HasMore {
+		t.Fatal("跳过的坏行不能让最后一页误判为还有下一页")
+	}
 }
 
 // 非空但全部非法的分类/地区表不能把旧配置清空；真正保存空表仍可清空。

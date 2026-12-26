@@ -87,6 +87,7 @@ type TrackPageView struct {
 	Page           int
 	PageSize       int
 	HasMore        bool
+	Skipped        int
 	LosslessCounts *store.LosslessCounts
 }
 
@@ -100,7 +101,7 @@ func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (TrackPageView
 	out := TrackPageView{
 		Tracks: make([]TrackView, 0, len(res.Tracks)),
 		Total:  res.Total, Page: res.Page, PageSize: res.PageSize,
-		HasMore: res.HasMore, LosslessCounts: res.LosslessCounts,
+		HasMore: res.HasMore, Skipped: res.Skipped, LosslessCounts: res.LosslessCounts,
 	}
 	for _, t := range res.Tracks {
 		if viewer {

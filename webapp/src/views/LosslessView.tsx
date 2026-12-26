@@ -23,6 +23,7 @@ type PageResp = {
   total?: number;
   page?: number;
   has_more?: boolean;
+  skipped?: number;
   lossless_counts?: Partial<Counts>;
 };
 
@@ -49,6 +50,7 @@ export default function LosslessView() {
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
+  const [skipped, setSkipped] = useState(0);
   const [counts, setCounts] = useState<Counts>({ real: 0, suspect: 0, fake: 0, unchecked: 0, total: 0 });
   const [reload, setReload] = useState(0);
   const [spectrum, setSpectrum] = useState<{ id: string; title: string } | null>(null);
@@ -74,6 +76,7 @@ export default function LosslessView() {
         setLoadErr("");
         setRows(res.tracks || []);
         setTotal(Number(res.total) || 0);
+        setSkipped(Number(res.skipped) || 0);
         const c = res.lossless_counts || {};
         setCounts({
           real: Number(c.real) || 0,
@@ -89,6 +92,7 @@ export default function LosslessView() {
         setLoadErr((e as Error)?.message || "load failed");
         setRows([]);
         setTotal(0);
+        setSkipped(0);
       });
     return () => {
       alive = false;
@@ -117,6 +121,7 @@ export default function LosslessView() {
         <div>
           <h2>{__t("无损检测")}</h2>
           <p className="muted">{__t(`${counts.total} 首 · 无损 ${counts.real} · 可疑 ${counts.suspect} · 假无损 ${counts.fake} · 未检测 ${counts.unchecked}`)}</p>
+          {skipped > 0 ? <p className="muted">{__t("有 {n} 条损坏记录被跳过", { n: skipped })}</p> : null}
         </div>
         <div className="pane-actions">
           {!viewer ? (

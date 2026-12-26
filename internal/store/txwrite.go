@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -404,10 +405,18 @@ func (g *sweepGate) recordSweepResultLocked(key string, at time.Time, failed boo
 }
 
 func sweepGateKey(dir string) string {
+	var key string
 	if abs, ok := absCleanPath(dir); ok {
-		return abs
+		key = abs
+	} else {
+		key = filepath.Clean(dir)
 	}
-	return filepath.Clean(dir)
+	// Windows 路径大小写不敏感：同一目录的不同大小写写法必须落到同一个节流 key，
+	// 与 SourceKey/LockPaths 的口径一致，否则会重复 ReadDir 并更快触发 key 上限。
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(key)
+	}
+	return key
 }
 
 // MaybeSweepStaleWriteTemps 带节流地清理指定目录里的超龄写入临时文件，不递归。

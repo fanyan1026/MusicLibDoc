@@ -7,8 +7,10 @@ package intake
 // 日志只追加小记录并 fsync，不重写整份账本；只有批量提交/丢弃后才压缩。
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,6 +35,11 @@ type pendingEntry struct {
 	BeforeExists bool  `json:"before_exists,omitempty"`
 	BeforeSize   int64 `json:"before_size,omitempty"`
 	BeforeMod    int64 `json:"before_mod,omitempty"`
+	// 落位前源文件快照，用于降低「并发创建同名目标」被误判成本次落位的概率：
+	// 删除源模式的正常落位会让源消失，源仍在且未变化时无法据此确认已落位。
+	SrcExists bool  `json:"src_exists,omitempty"`
+	SrcSize   int64 `json:"src_size,omitempty"`
+	SrcMod    int64 `json:"src_mod,omitempty"`
 }
 
 type pendingRecord struct {
@@ -50,33 +57,62 @@ func (l *Ledger) pendingPath() string {
 // BeginPending 在文件落位前登记一条预写记录，返回补齐了 ID/At 的条目。
 // 调用方拿到错误时绝不能继续移动文件，否则崩溃后无法恢复撤销记录。
 func (l *Ledger) BeginPending(e Entry) (Entry, error) {
+	out, err := l.BeginPendingBatch([]Entry{e})
+	if err != nil {
+		return Entry{}, err
+	}
+	return out[0], nil
+}
+
+// BeginPendingBatch 为一批即将执行的整理项一次性写入 begin 记录并只 fsync 一次。
+// 单批预写把 NAS 上「每首两次 fsync」降为「每批一次」；执行前崩溃时，未落位项
+// 的目标仍是 Begin 时的原状，恢复阶段会按目标/源快照判断丢弃或转待核对。
+func (l *Ledger) BeginPendingBatch(entries []Entry) ([]Entry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if e.ID == "" {
-		e.ID = newID()
+	now := time.Now().Unix()
+	prepared := make([]pendingEntry, len(entries))
+	out := make([]Entry, len(entries))
+	records := make([]pendingRecord, len(entries))
+	for i, e := range entries {
+		if e.ID == "" {
+			e.ID = newID()
+		}
+		if e.At == 0 {
+			e.At = now
+		}
+		if e.Status == "" {
+			e.Status = StatusPlaced
+		}
+		pe := pendingEntry{Entry: e}
+		if fi, err := os.Stat(e.Dst); err == nil && !fi.IsDir() {
+			pe.BeforeExists = true
+			pe.BeforeSize = fi.Size()
+			pe.BeforeMod = fi.ModTime().UnixNano()
+		}
+		if fi, err := os.Stat(e.Src); err == nil && !fi.IsDir() {
+			pe.SrcExists = true
+			pe.SrcSize = fi.Size()
+			pe.SrcMod = fi.ModTime().UnixNano()
+		}
+		prepared[i] = pe
+		out[i] = e
+		records[i] = pendingRecord{Op: pendingOpBegin, Pending: &prepared[i]}
 	}
-	if e.At == 0 {
-		e.At = time.Now().Unix()
-	}
-	if e.Status == "" {
-		e.Status = StatusPlaced
-	}
-	pe := pendingEntry{Entry: e}
-	if fi, err := os.Stat(e.Dst); err == nil && !fi.IsDir() {
-		pe.BeforeExists = true
-		pe.BeforeSize = fi.Size()
-		pe.BeforeMod = fi.ModTime().UnixNano()
+	if err := l.appendPendingRecordsLocked(records); err != nil {
+		return nil, core.NewDetailError("intake_journal_write_failed", err,
+			model.NoteParams{"detail": err.Error()})
 	}
 	if l.pending == nil {
 		l.pending = map[string]pendingEntry{}
 	}
-	l.pending[e.ID] = pe
-	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpBegin, Pending: &pe}); err != nil {
-		delete(l.pending, e.ID)
-		return Entry{}, core.NewDetailError("intake_journal_write_failed", err,
-			model.NoteParams{"detail": err.Error()})
+	for _, pe := range prepared {
+		l.pending[pe.Entry.ID] = pe
 	}
-	return e, nil
+	return out, nil
 }
 
 // MarkPendingPlaced 在文件成功落位后补写随行文件列表，供崩溃恢复时一并撤销。
@@ -90,6 +126,10 @@ func (l *Ledger) MarkPendingPlaced(id string, sidecars []string) error {
 	if !ok {
 		return nil
 	}
+	if len(sidecars) == 0 && len(pe.Entry.Sidecars) == 0 {
+		// begin 已包含空随行列表，无需再落一条无信息的 settle 并多一次 fsync。
+		return nil
+	}
 	pe.Entry.Sidecars = append([]string(nil), sidecars...)
 	l.pending[id] = pe
 	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpSettle, ID: id, Sidecars: pe.Entry.Sidecars}); err != nil {
@@ -101,16 +141,38 @@ func (l *Ledger) MarkPendingPlaced(id string, sidecars []string) error {
 
 // DiscardPending 取消一条未落位的预写记录（跳过/失败项没有产生可撤销文件）。
 func (l *Ledger) DiscardPending(id string) error {
-	if id == "" {
-		return nil
-	}
+	return l.DiscardPendingMany([]string{id})
+}
+
+// DiscardPendingMany 一次收口多条未落位的预写记录：只追加一条 done 并 fsync，
+// 避免批量整理里跳过/失败项逐条落盘拖慢 NAS。
+func (l *Ledger) DiscardPendingMany(ids []string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.pending[id]; !ok {
+	seen := map[string]struct{}{}
+	var matched []string
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		if _, ok := l.pending[id]; !ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		matched = append(matched, id)
+		delete(l.pending, id)
+	}
+	if len(matched) == 0 {
 		return nil
 	}
-	delete(l.pending, id)
-	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpDone, ID: id}); err != nil {
+	rec := pendingRecord{Op: pendingOpDone, IDs: matched}
+	if len(matched) == 1 {
+		rec.ID, rec.IDs = matched[0], nil
+	}
+	if err := l.appendPendingRecordLocked(rec); err != nil {
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
 	}
@@ -179,17 +241,31 @@ func (l *Ledger) CommitPending(ids []string) error {
 }
 
 func (l *Ledger) appendPendingRecordLocked(rec pendingRecord) error {
+	return l.appendPendingRecordsLocked([]pendingRecord{rec})
+}
+
+// appendPendingRecordsLocked 把多条记录拼成一次 write + 一次 fsync；首次创建日志
+// 时再同步一次目录。调用方已持锁。
+func (l *Ledger) appendPendingRecordsLocked(records []pendingRecord) error {
+	if len(records) == 0 {
+		return nil
+	}
 	if l.dir == "" {
 		return nil
 	}
 	if err := os.MkdirAll(l.dir, 0o755); err != nil { // #nosec G301 -- 账本目录沿用音乐库权限
 		return err
 	}
-	raw, err := json.Marshal(rec)
-	if err != nil {
-		return err
+	var buf bytes.Buffer
+	for _, rec := range records {
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		buf.Write(raw)
+		buf.WriteByte('\n')
 	}
-	raw = append(raw, '\n')
+	raw := buf.Bytes()
 	path := l.pendingPath()
 	_, statErr := os.Stat(path)
 	firstCreate := errors.Is(statErr, os.ErrNotExist)
@@ -335,8 +411,11 @@ func (l *Ledger) replayPendingLines(raw []byte) []string {
 	return order
 }
 
-// collectRecoveredPending 把日志里未提交且目标已变化的记录转成待核对条目；
-// ID 已写入账本、目标未落位或覆盖前目标未变化的记录直接丢弃。
+// collectRecoveredPending 把日志里未提交且无法确认未落位的记录转成待核对条目：
+// 目标已变化/源已消失判为已落位，权限/IO/父目录不可访问等无法判定时同样恢复为
+// 待核对但不丢失记录；只有父目录可访问且目标确实不存在、或覆盖前目标完全未变
+// 才判为未落位并丢弃。新恢复条目与旧账本同 Dst 活跃记录互斥：旧记录作废，
+// 避免用户撤销旧记录时搬走可能已经覆盖进去的新文件。
 func (l *Ledger) collectRecoveredPending(order []string) []Entry {
 	existing := make(map[string]struct{}, len(l.entries))
 	for _, e := range l.entries {
@@ -352,7 +431,8 @@ func (l *Ledger) collectRecoveredPending(order []string) []Entry {
 		if _, dup := existing[id]; dup {
 			continue
 		}
-		if !pendingLikelyPlaced(pe) {
+		placement := classifyPendingPlacement(pe)
+		if placement == pendingNotPlaced {
 			continue
 		}
 		e := pe.Entry
@@ -360,25 +440,79 @@ func (l *Ledger) collectRecoveredPending(order []string) []Entry {
 		e.Review = ""
 		e.ReviewAt = 0
 		msg := "上次整理中断，文件已落位但未写入账本，请人工核对"
+		code := "intake_note_organize_recovered"
+		if placement == pendingUncertain {
+			msg = "上次整理中断，无法确认文件是否已落位，请人工核对"
+			code = "intake_note_organize_recovered_uncertain"
+		}
 		e.Note = appendNote(e.Note, msg)
 		e.NoteParts = append(e.NoteParts, NotePart{
-			Text: msg, Code: "intake_note_organize_recovered",
+			Text: msg, Code: code,
 			Params: model.NoteParams{"job_id": e.JobID},
 		})
+		l.voidOverwrittenLocked(e.Dst, e.ID, nil)
 		existing[id] = struct{}{}
 		recovered = append(recovered, e)
 	}
 	return recovered
 }
 
-func pendingLikelyPlaced(pe pendingEntry) bool {
-	if pe.Entry.Dst == "" {
-		return false
+type pendingPlacement int
+
+const (
+	pendingNotPlaced pendingPlacement = iota
+	pendingPlaced
+	pendingUncertain
+)
+
+// classifyPendingPlacement 用目标与源文件快照判定崩溃前是否已完成本次落位。
+// 只有「父目录可访问且目标确实不存在」才敢判未落位；权限/IO/挂载不可达都按
+// 无法确认处理，宁可多一条待核对记录，也不能把恢复记录静默丢掉。
+func classifyPendingPlacement(pe pendingEntry) pendingPlacement {
+	dst := strings.TrimSpace(pe.Entry.Dst)
+	if dst == "" {
+		return pendingUncertain
 	}
-	fi, err := os.Stat(pe.Entry.Dst)
-	if err != nil || fi.IsDir() {
-		return false
+	fi, err := os.Stat(dst)
+	if err == nil {
+		if fi.IsDir() {
+			return pendingNotPlaced
+		}
+		unchanged := pe.BeforeExists && fi.Size() == pe.BeforeSize && fi.ModTime().UnixNano() == pe.BeforeMod
+		if unchanged {
+			// 覆盖前目标原封未动：除非源文件已经消失（说明确实执行过删源），
+			// 否则更可能是崩溃发生在移动之前。
+			if pe.SrcExists {
+				if _, serr := os.Stat(pe.Entry.Src); errors.Is(serr, fs.ErrNotExist) {
+					return pendingPlaced
+				} else if serr != nil {
+					return pendingUncertain
+				}
+			}
+			return pendingNotPlaced
+		}
+		if !pe.SrcExists {
+			return pendingPlaced
+		}
+		sfi, serr := os.Stat(pe.Entry.Src)
+		if serr != nil {
+			if errors.Is(serr, fs.ErrNotExist) {
+				return pendingPlaced
+			}
+			return pendingUncertain
+		}
+		if !sfi.IsDir() && sfi.Size() == pe.SrcSize && sfi.ModTime().UnixNano() == pe.SrcMod {
+			// 目标出现了/变了，但源还在且分毫未动：可能是 delete_source=false 的
+			// 正常落位，也可能是别的进程并发创建了同名目标，无法据此安全提供撤销。
+			return pendingUncertain
+		}
+		return pendingUncertain
 	}
-	// 覆盖前目标本来就在：大小与 mtime 完全没变，说明更可能崩溃在移动之前。
-	return !(pe.BeforeExists && fi.Size() == pe.BeforeSize && fi.ModTime().UnixNano() == pe.BeforeMod)
+	if errors.Is(err, fs.ErrNotExist) {
+		if dfi, derr := os.Stat(filepath.Dir(dst)); derr == nil && dfi.IsDir() {
+			return pendingNotPlaced
+		}
+	}
+	// EACCES/EIO/ENOENT 于父目录（NAS 未挂载/离线）等都不是「确定未落位」。
+	return pendingUncertain
 }

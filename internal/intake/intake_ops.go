@@ -216,23 +216,26 @@ func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, p
 	return false, nil
 }
 
-// VoidOverwritten 在覆盖入库后作废仍指向 dst 的其它活跃记录（placed/scanned），
-// 返回被作废的条数。同一 Dst 留有多条旧记录会让「最近入库」重复，撤销时还
-// 可能把刚覆盖进去的新文件搬走。keepID 是本次新写的记录，不会被作废。
-// 没有命中时不落盘。
-func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
+// voidOverwrittenLocked 把仍指向 dst 的其它活跃记录（placed/scanned）标成
+// superseded；keepIDs 用于同批新增记录互不作废。调用方持锁且负责落盘。
+func (l *Ledger) voidOverwrittenLocked(dst, keepID string, keepIDs map[string]struct{}) int {
 	dst = strings.TrimSpace(dst)
 	if dst == "" {
-		return 0, nil
+		return 0
 	}
 	const note = "目标路径被新的入库覆盖，原记录作废（避免撤销搬错文件）"
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	old := cloneEntries(l.entries)
 	n := 0
 	for i := range l.entries {
 		e := &l.entries[i]
-		if e.ID == keepID || !sameDstPath(e.Dst, dst) {
+		if e.ID == keepID {
+			continue
+		}
+		if keepIDs != nil {
+			if _, ok := keepIDs[e.ID]; ok {
+				continue
+			}
+		}
+		if !sameDstPath(e.Dst, dst) {
 			continue
 		}
 		if e.Status != StatusPlaced && e.Status != StatusScanned {
@@ -243,10 +246,124 @@ func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
 		e.NoteParts = []NotePart{{Text: note, Code: noteCodeVoidOverwritten}}
 		n++
 	}
+	return n
+}
+
+// AddManyWithSupersede 批量追加记录并在同一次落盘中按 overwrite 标记作废旧
+// 同目标活跃记录：新记录与旧记录作废要么一起持久化、要么一起失败，不存在
+// 「新文件已记账、旧记录仍指向同一目标」的中间窗口。
+func (l *Ledger) AddManyWithSupersede(entries []Entry, overwrite []bool) ([]Entry, error) {
+	return l.addMany(entries, overwrite)
+}
+
+// AddMany 批量追加记录，只在最后落盘一次。扫描一次新增几百首时，逐首 Add
+// 会把整份 intake.json 重写几百遍（O(N²) 写放大），在 NAS/SMB 上非常慢。
+func (l *Ledger) AddMany(entries []Entry) ([]Entry, error) {
+	return l.addMany(entries, nil)
+}
+
+func (l *Ledger) addMany(entries []Entry, overwrite []bool) ([]Entry, error) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now().Unix()
+	out := make([]Entry, len(entries))
+	for i, e := range entries {
+		if e.ID == "" {
+			e.ID = newID()
+		}
+		if e.At == 0 {
+			e.At = now
+		}
+		if e.Status == "" {
+			e.Status = StatusPlaced
+		}
+		out[i] = e
+	}
+	// 最新在前：这一批整体放到旧记录之前；批内顺序不参与业务判定。
+	l.entries = append(out, l.entries...)
+	if len(overwrite) > 0 {
+		keep := make(map[string]struct{}, len(out))
+		for _, e := range out {
+			keep[e.ID] = struct{}{}
+		}
+		for i, e := range out {
+			if i < len(overwrite) && overwrite[i] {
+				l.voidOverwrittenLocked(e.Dst, e.ID, keep)
+			}
+		}
+	}
+	if err := l.saveLocked(); err != nil {
+		// 落盘失败时内存里也不能继续标成 placed：否则任务已按「待核对」收尾，
+		// 后续任何一次成功保存却会把它们当正常入库持久化，状态与结论漂移。
+		for i := range out {
+			markSaveFailed(&out[i], err)
+			l.entries[i] = out[i]
+		}
+		return out, err
+	}
+	return out, nil
+}
+
+// VoidOverwritten 把仍指向 dst 的其它活跃记录标成作废并落盘；写盘失败回滚。
+func (l *Ledger) VoidOverwritten(dst, keepID string) (int, error) {
+	dst = strings.TrimSpace(dst)
+	if dst == "" {
+		return 0, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	old := cloneEntries(l.entries)
+	n := l.voidOverwrittenLocked(dst, keepID, nil)
 	if n == 0 {
 		return 0, nil
 	}
 	return n, l.saveOrRestore(old)
+}
+
+// RecordUnresolved 把一条「文件可能已落位但结果不明」的记录写入账本；覆盖
+// 入库时允许同时作废所有旧同目标活跃记录。与普通修改不同：写盘失败时也保留
+// 内存中的 unknown/superseded 视图（与 Add 写盘失败保留 unknown 条目一致），
+// 让当前进程无法再撤销旧记录去搬走新文件；调用方保留预写日志，重启后恢复会重试。
+func (l *Ledger) RecordUnresolved(e Entry, supersedeDst bool) (Entry, error) {
+	if e.ID == "" {
+		e.ID = newID()
+	}
+	if e.At == 0 {
+		e.At = time.Now().Unix()
+	}
+	e.Status = StatusUnknown
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	found := false
+	for i := range l.entries {
+		if l.entries[i].ID != e.ID {
+			continue
+		}
+		l.entries[i].Status = StatusUnknown
+		if l.entries[i].Note == "" && e.Note != "" {
+			l.entries[i].Note = e.Note
+		}
+		if len(l.entries[i].NoteParts) == 0 && len(e.NoteParts) > 0 {
+			l.entries[i].NoteParts = append([]NotePart(nil), e.NoteParts...)
+		}
+		e = l.entries[i]
+		found = true
+		break
+	}
+	if !found {
+		l.entries = append([]Entry{e}, l.entries...)
+	}
+	if supersedeDst {
+		l.voidOverwrittenLocked(e.Dst, e.ID, nil)
+	}
+	pinned := map[string]struct{}{e.ID: {}}
+	if err := l.saveLockedPinned(pinned); err != nil {
+		return e, err
+	}
+	return e, nil
 }
 
 // MarkReview 设置人工确认标记（ReviewOK 或 ReviewPending 取消确认）。

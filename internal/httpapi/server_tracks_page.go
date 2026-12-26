@@ -19,6 +19,7 @@ type tracksPageResponse struct {
 	Page           int                   `json:"page"`
 	PageSize       int                   `json:"page_size"`
 	HasMore        bool                  `json:"has_more"`
+	Skipped        int                   `json:"skipped,omitempty"`
 	LosslessCounts *store.LosslessCounts `json:"lossless_counts,omitempty"`
 }
 
@@ -47,7 +48,7 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 	tracks := res.Tracks
 	out := tracksPageResponse{
 		OK: true, Tracks: tracks, Total: res.Total,
-		Page: res.Page, PageSize: res.PageSize, HasMore: res.HasMore,
+		Page: res.Page, PageSize: res.PageSize, HasMore: res.HasMore, Skipped: res.Skipped,
 		LosslessCounts: res.LosslessCounts,
 	}
 	WriteJSON(w, 200, out)

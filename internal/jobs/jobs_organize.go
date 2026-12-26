@@ -210,24 +210,117 @@ func (r *organizeRun) ledger() *intake.Ledger {
 	return nil
 }
 
-// runItems 逐项落位并累计结果。
+// runItems 按批预写日志并逐项落位：每批最多 organizeLedgerBatch 项，先一次
+// write+fsync 写完本批所有 begin 记录再执行，把 NAS 上每首两次 fsync 降为
+// 每批一次；未执行/跳过项的预写记录在批末用一条 done 统一收口。
 func (r *organizeRun) runItems(led *intake.Ledger) {
 	r.sum = organize.Summary{}
 	r.details = make([]organizeDetail, 0, 200)
 	r.ledgerRef = led
-	for i, it := range r.items {
-		if r.j.stopRequested() {
-			r.j.LogC("warn", "整理已取消或扫描槽位租约已失效，剩余文件未处理", "organize_cancelled")
-			r.cancelled = true
+	for i := 0; i < len(r.items) && !r.cancelled; {
+		if r.stopWithLog() {
 			break
 		}
-		r.processed++
-		r.j.Tick(i+1, organize.BaseName(it.Src))
-		r.runOne(it)
+		j := i + organizeLedgerBatch
+		if j > len(r.items) {
+			j = len(r.items)
+		}
+		r.runBatch(led, i, j)
+		i = j
 	}
 	// 取消/正常结束都要把最后不足 20 条的批次落盘。
 	r.flushLedger()
 	r.finish()
+}
+
+func (r *organizeRun) stopWithLog() bool {
+	if !r.j.stopRequested() {
+		return false
+	}
+	r.j.LogC("warn", "整理已取消或扫描槽位租约已失效，剩余文件未处理", "organize_cancelled")
+	r.cancelled = true
+	return true
+}
+
+// runBatch 为 [from,to) 预写整批日志、逐项执行，并统一收口未执行/未落位项。
+func (r *organizeRun) runBatch(led *intake.Ledger, from, to int) {
+	attempts := map[int]bool{}
+	prepared := map[int]intake.Entry{}
+	var batchEntries []intake.Entry
+	var batchIdxs []int
+	for k := from; k < to; k++ {
+		if organizeWillAttempt(r.items[k]) {
+			attempts[k] = true
+			batchEntries = append(batchEntries, r.newLedgerEntry(r.items[k]))
+			batchIdxs = append(batchIdxs, k)
+		}
+	}
+	var beginErr error
+	if len(batchEntries) > 0 {
+		saved, berr := led.BeginPendingBatch(batchEntries)
+		if berr != nil {
+			beginErr = berr
+		} else {
+			for n, e := range saved {
+				prepared[batchIdxs[n]] = e
+			}
+		}
+	}
+	discardIDs := r.executeBatch(from, to, attempts, prepared, beginErr)
+	// 批内因取消/中断剩下的预写项没有执行，目标仍保持原状，与跳过项一起收口。
+	for _, entry := range prepared {
+		discardIDs = append(discardIDs, entry.ID)
+	}
+	if len(discardIDs) > 0 {
+		if derr := led.DiscardPendingMany(discardIDs); derr != nil {
+			r.j.LogP("warn", "清理整理预写日志失败："+derr.Error(),
+				"organize_ledger_journal_failed", model.NoteParams{"detail": derr.Error()})
+		}
+	}
+	r.flushLedger()
+}
+
+func (r *organizeRun) executeBatch(from, to int, attempts map[int]bool, prepared map[int]intake.Entry, beginErr error) []string {
+	var discardIDs []string
+	for k := from; k < to; k++ {
+		if r.stopWithLog() {
+			break
+		}
+		r.processed++
+		r.j.Tick(k+1, organize.BaseName(r.items[k].Src))
+		if !attempts[k] {
+			r.runOne(r.items[k])
+			continue
+		}
+		if beginErr != nil {
+			r.recordJournalFailure(r.items[k], beginErr)
+			continue
+		}
+		if id := r.runOnePrepared(r.items[k], prepared[k], true); id != "" {
+			discardIDs = append(discardIDs, id)
+		}
+		delete(prepared, k)
+	}
+	return discardIDs
+}
+
+func (r *organizeRun) newLedgerEntry(it organize.Item) intake.Entry {
+	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
+	srcSize := int64(0)
+	if st, err := os.Stat(it.Src); err == nil {
+		srcSize = st.Size()
+	}
+	return intake.Entry{
+		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize,
+		Status: intake.StatusPlaced, JobID: r.j.ID,
+	}
+}
+
+func (r *organizeRun) recordJournalFailure(it organize.Item, jerr error) {
+	out := organize.Outcome{Item: it, Status: organize.ExecFailed}
+	out.AddNote("organize_ledger_journal_failed", "入库预写日志写入失败，未落位："+jerr.Error(),
+		model.NoteParams{"detail": jerr.Error()})
+	r.recordOutcome(it, out)
 }
 
 // organizeOverwrite 只放行规划阶段按 quality/always 明确判为 replace 的同名
@@ -245,34 +338,38 @@ func organizeWillAttempt(it organize.Item) bool {
 	return it.Conflict == "" || organizeOverwrite(it)
 }
 
-// runOne 落位一首：执行；成功项先攒批，失败/跳过项立即收口。
+// runOne 落位单首（供单测及批预写失败后的非落位项使用）：先写 begin 预写日志
+// 再执行；成功项先攒批，失败/跳过项立即收口。
 func (r *organizeRun) runOne(it organize.Item) {
 	if !r.j.scanSlotLeaseValid() {
 		return
 	}
-	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
-	srcSize := int64(0)
-	if st, err := os.Stat(it.Src); err == nil {
-		srcSize = st.Size()
-	}
-	entry := intake.Entry{
-		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize,
-		Status: intake.StatusPlaced, JobID: r.j.ID,
-	}
 	journaled := r.ledgerRef != nil && organizeWillAttempt(it)
 	if journaled {
 		// 先写轻量预写日志再移动：写失败就不落位，避免出现「文件动了但无记录」。
-		prepared, jerr := r.ledgerRef.BeginPending(entry)
+		prepared, jerr := r.ledgerRef.BeginPending(r.newLedgerEntry(it))
 		if jerr != nil {
-			out := organize.Outcome{Item: it, Status: organize.ExecFailed}
-			out.AddNote("organize_ledger_journal_failed", "入库预写日志写入失败，未落位："+jerr.Error(),
-				model.NoteParams{"detail": jerr.Error()})
-			r.recordOutcome(it, out)
+			r.recordJournalFailure(it, jerr)
 			return
 		}
-		entry = prepared
+		if id := r.runOnePrepared(it, prepared, true); id != "" {
+			if derr := r.ledgerRef.DiscardPending(id); derr != nil {
+				r.j.LogP("warn", "清理整理预写日志失败："+derr.Error(),
+					"organize_ledger_journal_failed", model.NoteParams{"detail": derr.Error()})
+			}
+		}
+		return
 	}
-	out := organize.ExecuteItem(it, organize.ExecOptions{
+	r.runOnePrepared(it, intake.Entry{}, false)
+}
+
+// runOnePrepared 执行一个已预写（或无需预写）的规划项。返回非空 ID 表示该项
+// 未落位、调用方需收口对应的 begin 记录（批内统一 DiscardPendingMany）。
+// organizeExecuteItem 保留为可替换入口，测试可注入执行结果（如覆盖发布结果不明）。
+var organizeExecuteItem = organize.ExecuteItem
+
+func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journaled bool) string {
+	out := organizeExecuteItem(it, organize.ExecOptions{
 		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it),
 	})
 	if out.Status == organize.ExecPlaced {
@@ -287,15 +384,45 @@ func (r *organizeRun) runOne(it organize.Item) {
 		if len(r.pending) >= organizeLedgerBatch {
 			r.flushLedger()
 		}
-		return
+		return ""
 	}
 	if journaled && entry.ID != "" {
-		if jerr := r.ledgerRef.DiscardPending(entry.ID); jerr != nil {
-			r.j.LogP("warn", "清理整理预写日志失败："+jerr.Error(),
-				"organize_ledger_journal_failed", model.NoteParams{"detail": jerr.Error()})
+		if out.Status == organize.ExecUnknown && out.TargetMayBeNew {
+			// 覆盖发布结果不明且目标可能已是新文件：不能丢弃预写日志，也不能让
+			// 旧账本记录继续指向同一目标；立刻落一条待核对记录并在同一次账本保存里
+			// 作废旧记录。写盘失败时 RecordUnresolved 仍保留内存中的互斥视图，
+			// 预写日志保留到重启由恢复流程重试持久化。
+			unknown := entry
+			unknown.Status = intake.StatusUnknown
+			unknown.Note = out.Note
+			if len(out.Notes) > 0 {
+				unknown.NoteParts = make([]intake.NotePart, 0, len(out.Notes))
+				for _, n := range out.Notes {
+					unknown.NoteParts = append(unknown.NoteParts, intake.NotePart{
+						Text: n.Text, Code: n.Code, Params: n.Params,
+					})
+				}
+			} else if out.Note != "" {
+				unknown.NoteParts = []intake.NotePart{{
+					Text: out.Note, Code: "intake_note_organize_unknown",
+				}}
+			}
+			if _, uerr := r.ledgerRef.RecordUnresolved(unknown, true); uerr != nil {
+				r.ledgerFailed++
+				r.j.LogP("warn", "整理结果不明项记账失败（预写日志保留待恢复）："+uerr.Error(),
+					"organize_ledger_save_failed", model.NoteParams{"detail": uerr.Error()})
+			} else if cerr := r.ledgerRef.CommitPending([]string{entry.ID}); cerr != nil {
+				r.j.LogP("warn", "清理整理预写日志失败："+cerr.Error(),
+					"organize_ledger_journal_failed", model.NoteParams{"detail": cerr.Error()})
+			}
+			r.recordOutcome(it, out)
+			return ""
 		}
+		r.recordOutcome(it, out)
+		return entry.ID
 	}
 	r.recordOutcome(it, out)
+	return ""
 }
 
 // flushLedger 批量落盘 pending 中的 placed 记录；失败时整批转为 unknown。
@@ -304,14 +431,19 @@ func (r *organizeRun) flushLedger() {
 		return
 	}
 	entries := make([]intake.Entry, 0, len(r.pending))
+	overwrite := make([]bool, 0, len(r.pending))
 	for _, p := range r.pending {
 		entries = append(entries, p.entry)
+		overwrite = append(overwrite, organizeOverwrite(p.it))
 	}
 	if r.ledgerRef == nil {
 		r.failPendingLedger(errors.New("入库账本不可用"))
 		return
 	}
-	saved, err := r.ledgerRef.AddMany(entries)
+	// 覆盖项的新记录写入与旧同目标记录作废在同一个账本事务里完成：不存在
+	// 「新记录已落盘、旧记录仍活跃」的中间窗口；失败时 AddManyWithSupersede
+	// 保留内存 unknown + 旧记录 superseded 视图，预写日志留给重启恢复兜底。
+	saved, err := r.ledgerRef.AddManyWithSupersede(entries, overwrite)
 	if err != nil {
 		// 预写日志仍保留，重启后会按目标文件状态恢复为「待核对」。
 		r.failPendingLedger(err)
@@ -326,17 +458,7 @@ func (r *organizeRun) flushLedger() {
 		r.j.LogP("warn", "清理整理预写日志失败："+cerr.Error(),
 			"organize_ledger_journal_failed", model.NoteParams{"detail": cerr.Error()})
 	}
-	// 覆盖入库成功后作废旧账本里指向同一目标的记录：否则「最近入库」会重复
-	// 显示新旧两条，撤销旧记录还可能把刚覆盖进去的新文件搬走。
-	for i, p := range r.pending {
-		if organizeOverwrite(p.it) {
-			if _, verr := r.ledgerRef.VoidOverwritten(p.entry.Dst, saved[i].ID); verr != nil {
-				r.ledgerFailed++
-				p.out.Status = organize.ExecUnknown
-				p.out.AddNote("intake_ledger_void_failed", "已落位，但旧入库记录作废失败："+verr.Error(),
-					model.NoteParams{"detail": verr.Error()})
-			}
-		}
+	for _, p := range r.pending {
 		r.recordOutcome(p.it, p.out)
 	}
 	r.pending = nil

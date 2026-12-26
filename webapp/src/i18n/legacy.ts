@@ -10,6 +10,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
   "zh-CN": {},
   en: {
     "列表": "List",
+    "有 {n} 条损坏记录被跳过": "{n} corrupted records were skipped",
     "更多": "More",
     "更多入口": "More sections",
     "刷新": "Refresh",
@@ -530,6 +531,8 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@organize/intake_ledger_void_failed": "Failed to void the old record: {detail}",
     "@organize/organize_ledger_journal_failed": "Failed to write or clean up the intake pre-write journal: {detail}",
     "@organize/intake_note_organize_recovered": "The last organize run was interrupted; the file was placed but not recorded in the ledger. Please review manually.",
+    "@organize/intake_note_organize_recovered_uncertain": "The last organize run was interrupted and it is unclear whether the file was placed. Please check manually.",
+    "@organize/intake_note_organize_unknown": "The organize result is unclear; the target may already contain the new file. Please check manually.",
     "@organize/intake_ledger_unavailable": "Intake ledger unavailable (undo record may be lost): {detail}",
     "@organize/intake_note_manual": "Imported manually.",
     "@organize/intake_note_auto": "Imported automatically.",

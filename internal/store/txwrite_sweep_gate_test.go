@@ -4,9 +4,33 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestSweepGateKeyFollowsPlatformCaseSemantics(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "Album")
+	b := filepath.Join(dir, "album")
+	ka, kb := sweepGateKey(a), sweepGateKey(b)
+	switch runtime.GOOS {
+	case "windows":
+		if ka != kb {
+			t.Fatalf("Windows 上同一目录不同大小写应归一为同一 key：%q vs %q", ka, kb)
+		}
+		if ka != strings.ToLower(ka) {
+			t.Fatalf("Windows 上 key 应为小写：%q", ka)
+		}
+	case "darwin":
+		// 保持平台既有口径，仅验证稳定生成 key。
+	default:
+		if ka == kb {
+			t.Fatalf("大小写敏感平台不应合并不同目录 key：%q", ka)
+		}
+	}
+}
 
 func resetSweepGateForTest(t *testing.T) {
 	t.Helper()

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -70,11 +71,14 @@ type LosslessCounts struct {
 
 // TrackPageResult 是分页查询结果；Tracks 为类型化曲目，JSON 输出仍按原字段形态。
 type TrackPageResult struct {
-	Tracks         []model.Track
-	Total          int
-	Page           int
-	PageSize       int
-	HasMore        bool
+	Tracks   []model.Track
+	Total    int
+	Page     int
+	PageSize int
+	HasMore  bool
+	// Skipped 是本页查询中因单行损坏被跳过的记录数；Total 来自 COUNT(*) 仍包含
+	// 这些行，前端据此提示「有 N 条损坏记录被跳过」，避免看起来像曲目凭空丢失。
+	Skipped        int
 	LosslessCounts *LosslessCounts
 }
 
@@ -258,6 +262,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 		_, rec, serr := scanTrackRow(rows)
 		if serr != nil {
 			// 坏行口径与 Load/loadTrackRows 保持一致：跳过该行，不让整页 500。
+			res.Skipped++
 			continue
 		}
 		res.Tracks = append(res.Tracks, model.TrackFromObj(rec))
@@ -265,8 +270,22 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	if err := rows.Err(); err != nil {
 		return res, err
 	}
-	res.HasMore = offset+len(res.Tracks) < res.Total
+	if res.Skipped > 0 {
+		r.warnSkippedTrackRows(res.Skipped)
+	}
+	// 用实际查询窗口 [offset, offset+size) 判断是否还有下一页：坏行被跳过时
+	// len(res.Tracks) 小于 size，继续用 offset+len 会把最后一页再算成「还有更多」。
+	res.HasMore = offset+size < res.Total
 	return res, nil
+}
+
+func (r *sqliteRepo) warnSkippedTrackRows(n int) {
+	now := time.Now().Unix()
+	last := r.skipWarnAt.Load()
+	if now-last < 60 || !r.skipWarnAt.CompareAndSwap(last, now) {
+		return
+	}
+	Logf("WARN", fmt.Sprintf("分页查询跳过 %d 条损坏曲目记录（总数仍含损坏行）", n))
 }
 
 func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (TrackPageResult, error) {

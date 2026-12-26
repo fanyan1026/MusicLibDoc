@@ -6,6 +6,7 @@ package organize
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,6 +53,72 @@ func TestOverwritePublishFailureRestoredIsClearFailure(t *testing.T) {
 	}
 	if string(got) != "old-target" {
 		t.Fatalf("目标内容不是旧文件：%q", got)
+	}
+}
+
+// 发布失败后目标位置仍有文件且回滚不了：目标可能已是新文件，必须带出 TargetMayBeNew。
+func TestOverwritePublishFailureTargetExistsMarksTargetMayBeNew(t *testing.T) {
+	root := t.TempDir()
+	it := testItem(root)
+	if err := os.MkdirAll(filepath.Join(root, "inbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Src, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(it.Dst, []byte("old-target"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldPublish, oldRestore := overwritePublish, overwriteRestore
+	t.Cleanup(func() { overwritePublish, overwriteRestore = oldPublish, oldRestore })
+	overwritePublish = func(_, dst, _ string) error {
+		// 模拟新文件已就位但发布调用返回失败。
+		if err := os.WriteFile(dst, []byte("new-target-possibly-placed"), 0o644); err != nil {
+			t.Errorf("write new target: %v", err)
+		}
+		return errors.New("simulated publish failure after target replaced")
+	}
+	overwriteRestore = func(string, string) error { return errors.New("simulated restore failure") }
+
+	out := ExecuteItem(it, ExecOptions{Overwrite: true})
+	if out.Status != ExecUnknown || noteCodeOf(out) != "organize_commit_exists_unknown" {
+		t.Fatalf("应判 unknown/organize_commit_exists_unknown：%s %q %s", out.Status, noteCodeOf(out), out.Note)
+	}
+	if !out.TargetMayBeNew {
+		t.Fatal("目标位置仍有文件时必须标记 TargetMayBeNew，调用方才能收口旧账本记录")
+	}
+}
+
+// 交换未能回退时目标位置就是新文件，同样必须标记 TargetMayBeNew。
+func TestOverwriteExchangeUndoFailedMarksTargetMayBeNew(t *testing.T) {
+	root := t.TempDir()
+	it := testItem(root)
+	if err := os.MkdirAll(filepath.Join(root, "inbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(it.Src, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(it.DstDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(it.Dst, []byte("old-target"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldPublish := overwritePublish
+	t.Cleanup(func() { overwritePublish = oldPublish })
+	overwritePublish = func(string, string, string) error {
+		return fmt.Errorf("simulated exchange undo failure: %w", errOverwriteExchangeUndoFailed)
+	}
+	out := ExecuteItem(it, ExecOptions{Overwrite: true})
+	if out.Status != ExecUnknown || noteCodeOf(out) != "organize_commit_exists_unknown" {
+		t.Fatalf("应判 unknown/organize_commit_exists_unknown：%s %q %s", out.Status, noteCodeOf(out), out.Note)
+	}
+	if !out.TargetMayBeNew {
+		t.Fatal("交换未回退时目标可能已是新文件，必须标记 TargetMayBeNew")
 	}
 }
 

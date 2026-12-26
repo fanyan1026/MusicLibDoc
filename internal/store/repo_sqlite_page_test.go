@@ -62,6 +62,48 @@ func TestQueryTrackPageFiltersAndPaging(t *testing.T) {
 	}
 }
 
+func TestQueryTrackPageReportsSkippedCorruptRowsAcrossPages(t *testing.T) {
+	// k2 按排序落在中间页，k3 落在最后一页：两处都要能正确报告跳过且不误导翻页。
+	for _, badKey := range []string{"k2", "k3"} {
+		t.Run(badKey, func(t *testing.T) {
+			repo := seedPageTestRepo(t)
+			db, err := sql.Open("sqlite", repo.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(`UPDATE tracks SET extra_json='{bad' WHERE tkey=?`, badKey); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			repo = &sqliteRepo{path: repo.path, jsonPath: repo.jsonPath}
+			seen, skipped := 0, 0
+			for page := 1; page <= 3; page++ {
+				res, err := repo.queryTrackPage(TrackPageQuery{Page: page, PageSize: 2})
+				if err != nil {
+					t.Fatalf("page %d: %v", page, err)
+				}
+				if res.Total != 5 {
+					t.Fatalf("page %d total 应为原始行数 5，实际 %d", page, res.Total)
+				}
+				if page == 3 && len(res.Tracks) == 0 && res.HasMore {
+					t.Fatalf("最后一页坏行被跳过时不应再显示还有下一页")
+				}
+				seen += len(res.Tracks)
+				skipped += res.Skipped
+				wantMore := page < 3
+				if res.HasMore != wantMore {
+					t.Fatalf("page %d has_more=%v，期望 %v（不能因坏行多翻一页）", page, res.HasMore, wantMore)
+				}
+			}
+			if seen != 4 || skipped != 1 {
+				t.Fatalf("三页合计应看到 4 首并报告 1 条坏行，实际 seen=%d skipped=%d", seen, skipped)
+			}
+		})
+	}
+}
+
 func TestQueryTrackPageIDsOnly(t *testing.T) {
 	repo := seedPageTestRepo(t)
 	res, err := repo.queryTrackPage(TrackPageQuery{Dir: "/music/华语", IDsOnly: true})

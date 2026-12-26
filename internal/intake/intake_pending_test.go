@@ -5,6 +5,7 @@ package intake
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +77,10 @@ func TestPendingJournalDropsUnmovedEntry(t *testing.T) {
 	dir := t.TempDir()
 	led, err := Open(dir)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// 父目录可访问且目标确实不存在：这是「确定未落位」的唯一安全判据。
+	if err := os.MkdirAll(filepath.Join(dir, "lib"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, err = led.BeginPending(Entry{
@@ -242,6 +247,280 @@ func TestPendingJournalRecoverySurvivesFullLedgerTrim(t *testing.T) {
 	if len(reopened.entries) != maxEntries {
 		t.Fatalf("账本应仍限制在 %d 条，实际 %d", maxEntries, len(reopened.entries))
 	}
+}
+
+// 父目录不可访问（NAS 离线/尚未挂载）不能判成「未落位」丢弃：恢复要留下待核对记录。
+func TestPendingJournalKeepsUncertainWhenParentAccessibleUnknown(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.BeginPending(Entry{
+		Source: SourceInbox, Src: filepath.Join(dir, "inbox", "offline.flac"),
+		Dst: filepath.Join(dir, "not-mounted", "lib", "offline.flac"), Size: 3, JobID: "job-offline",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("父目录不可访问时打开恢复失败: %v", err)
+	}
+	got, ok := reopened.FindByID(e.ID)
+	if !ok {
+		t.Fatal("父目录不可访问时不能静默丢弃恢复记录")
+	}
+	if got.Status != StatusUnknown || !hasNoteCode(got.NoteParts, "intake_note_organize_recovered_uncertain") {
+		t.Fatalf("应按无法确认恢复为待核对：status=%q parts=%+v", got.Status, got.NoteParts)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("恢复记录已持久化后应清理日志：%v", err)
+	}
+}
+
+// 预写后别的进程创建了同名目标：源文件还在且未变化，无法确认是本次落位还是并发写入。
+func TestPendingJournalConcurrentTargetCreationIsUncertain(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "inbox", "race.flac")
+	dst := filepath.Join(dir, "lib", "race.flac")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("source"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.BeginPending(Entry{Source: SourceInbox, Src: src, Dst: dst, Size: 6, JobID: "job-race"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟另一进程在 BeginPending 之后、DiscardPending 之前创建了同名目标。
+	if err := os.WriteFile(dst, []byte("someone-else"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reopened.FindByID(e.ID)
+	if !ok || got.Status != StatusUnknown {
+		t.Fatalf("并发创建同名目标时应恢复为待核对（不自动提供撤销）：ok=%v %+v", ok, got)
+	}
+	if !hasNoteCode(got.NoteParts, "intake_note_organize_recovered_uncertain") {
+		t.Fatalf("并发创建应标记为无法确认而非「文件已落位」：%+v", got.NoteParts)
+	}
+}
+
+// 崩溃恢复出的新待核对条目必须作废旧账本里同目标的活跃记录，否则撤销旧记录
+// 会搬走已经被新文件覆盖的目标。
+func TestPendingJournalRecoverySupersedesOldActiveRecord(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "lib", "song.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old-file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := led.Add(Entry{Source: SourceInbox, Src: filepath.Join(dir, "inbox", "old.flac"), Dst: dst, Size: 8, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "inbox", "new.flac")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("new-file-longer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.BeginPending(Entry{Source: SourceInbox, Src: src, Dst: dst, Size: 15, JobID: "job-overwrite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟覆盖落位完成且删源，然后崩溃在批量写账本之前。
+	if err := os.WriteFile(dst, []byte("new-file-longer"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotNew, ok := reopened.FindByID(e.ID)
+	if !ok || gotNew.Status != StatusUnknown {
+		t.Fatalf("新落位记录应恢复为待核对：ok=%v %+v", ok, gotNew)
+	}
+	gotOld, ok := reopened.FindByID(old.ID)
+	if !ok || gotOld.Status != StatusSuperseded {
+		t.Fatalf("同目标旧活跃记录必须被作废，实际 ok=%v status=%q", ok, gotOld.Status)
+	}
+	active, found := reopened.FindByID(e.ID)
+	if !found || active.Status != StatusUnknown || active.Dst != dst {
+		t.Fatalf("恢复出的同目标待核对记录应可查：found=%v %+v", found, active)
+	}
+	// 同目标不能再有活跃的 placed/scanned 记录。
+	for _, entry := range reopened.List(0, "", "") {
+		if sameDstPath(entry.Dst, dst) && (entry.Status == StatusPlaced || entry.Status == StatusScanned) {
+			t.Fatalf("同目标不应残留活跃记录：%+v", entry)
+		}
+	}
+}
+
+// 一批预写只写一次日志文件；无随行文件时 MarkPendingPlaced 不再追加 settle。
+func TestBeginPendingBatchWritesBeginsOnceAndSkipsEmptySettle(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []Entry
+	for i := 0; i < 3; i++ {
+		entries = append(entries, Entry{
+			Source: SourceInbox, Src: filepath.Join(dir, "inbox", "a.flac"),
+			Dst: filepath.Join(dir, "lib", string(rune('a'+i))+".flac"), Status: StatusPlaced,
+		})
+	}
+	out, err := led.BeginPendingBatch(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 3 || out[0].ID == "" || out[1].ID == out[0].ID {
+		t.Fatalf("批量预写应补齐唯一 ID：%+v", out)
+	}
+	journal := filepath.Join(dir, "intake.json.pending")
+	raw, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "\n"); n != 3 {
+		t.Fatalf("3 条 begin 应一次性写入 3 行，实际 %d 行", n)
+	}
+	if err := led.MarkPendingPlaced(out[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(journal)
+	if n := strings.Count(string(raw), "\n"); n != 3 {
+		t.Fatalf("无随行文件不应追加 settle，实际 %d 行", n)
+	}
+	if err := led.MarkPendingPlaced(out[1].ID, []string{filepath.Join(dir, "lib", "b.lrc")}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(journal)
+	if n := strings.Count(string(raw), "\n"); n != 4 {
+		t.Fatalf("有随行文件应追加一条 settle，实际 %d 行", n)
+	}
+	if err := led.DiscardPendingMany([]string{out[0].ID, out[1].ID, out[2].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(journal); !os.IsNotExist(err) {
+		t.Fatalf("全部收口后应清理日志：%v", err)
+	}
+}
+
+// 覆盖批次的新记录与旧记录作废在同一次保存里完成；写盘失败时内存也保持互斥。
+func TestAddManyWithSupersedeAtomicAndFailSafe(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dstForTest(dir), "song.flac")
+	old, err := led.Add(Entry{Source: SourceAuto, Src: "old-src", Dst: dst, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := led.AddManyWithSupersede([]Entry{{Source: SourceInbox, Src: "new-src", Dst: dst, Status: StatusPlaced}}, []bool{true})
+	if err != nil || len(saved) != 1 {
+		t.Fatalf("覆盖批量写入失败：%v", err)
+	}
+	if gotOld, _ := led.FindByID(old.ID); gotOld.Status != StatusSuperseded {
+		t.Fatalf("旧记录应作废：%+v", gotOld)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotOld, _ := reopened.FindByID(old.ID); gotOld.Status != StatusSuperseded {
+		t.Fatalf("重开后旧记录应保持作废：%+v", gotOld)
+	}
+
+	// 写盘失败：新条目在内存降级 unknown，旧活跃记录也不能继续可撤销。
+	old2, err := reopened.Add(Entry{Source: SourceAuto, Src: "old-src-2", Dst: dst + ".2", Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "intake.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "intake.json", "block"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failed, ferr := reopened.AddManyWithSupersede([]Entry{{Source: SourceInbox, Src: "new-src-2", Dst: dst + ".2", Status: StatusPlaced}}, []bool{true})
+	if ferr == nil || len(failed) != 1 || failed[0].Status != StatusUnknown {
+		t.Fatalf("写盘失败应返回 unknown：%+v err=%v", failed, ferr)
+	}
+	if gotOld, _ := reopened.FindByID(old2.ID); gotOld.Status != StatusSuperseded {
+		t.Fatalf("即使写盘失败，内存里旧记录也必须失效以防撤销搬错文件：%+v", gotOld)
+	}
+}
+
+func TestPendingJournalTreatsBlockedParentAsUncertain(t *testing.T) {
+	dir := t.TempDir()
+	block := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(block, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pe := pendingEntry{Entry: Entry{Dst: filepath.Join(block, "song.flac"), Src: filepath.Join(dir, "inbox", "song.flac")}}
+	if got := classifyPendingPlacement(pe); got != pendingUncertain {
+		t.Fatalf("父路径不是目录（ENOTDIR/不可访问）不能判未落位：%v", got)
+	}
+}
+
+// RecordUnresolved 写盘失败时仍要在内存作废旧同目标记录，避免当前进程撤销搬错文件。
+func TestRecordUnresolvedSaveFailureKeepsMutualExclusionInMemory(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "lib", "song.flac")
+	old, err := led.Add(Entry{Source: SourceInbox, Src: "old", Dst: dst, Status: StatusPlaced})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "intake.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "intake.json", "block"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, rerr := led.RecordUnresolved(Entry{Source: SourceInbox, Src: "new", Dst: dst}, true)
+	if rerr == nil || got.Status != StatusUnknown {
+		t.Fatalf("写盘失败应返回 unknown：%+v err=%v", got, rerr)
+	}
+	if oldNow, _ := led.FindByID(old.ID); oldNow.Status != StatusSuperseded {
+		t.Fatalf("写盘失败时内存旧记录也必须作废：%+v", oldNow)
+	}
+	if newNow, ok := led.FindByID(got.ID); !ok || newNow.Status != StatusUnknown {
+		t.Fatalf("内存新记录应为待核对：ok=%v %+v", ok, newNow)
+	}
+}
+
+func dstForTest(dir string) string {
+	return filepath.Join(dir, "lib")
 }
 
 func itoaTest(n int) string {

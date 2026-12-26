@@ -84,6 +84,11 @@ type Outcome struct {
 	Notes []NotePart
 	// Sidecars 是这次真正落位的随行文件目标路径（歌词、封面），供账本登记与撤销。
 	Sidecars []string
+	// TargetMayBeNew 表示 Status=unknown 时目标位置可能已经是本次的新文件
+	// （例如覆盖发布失败后目标仍存在、或交换未能回退）。调用方必须保留预写日志、
+	// 把新记录登记为待核对并作废旧账本里指向同一目标的记录，避免旧记录被撤销时
+	// 把新文件搬走。
+	TargetMayBeNew bool
 }
 
 // AddNote 追加一条执行说明，保留此前已记录的备注。
@@ -385,6 +390,7 @@ func (r *execRun) failOverwritePublish(err error) bool {
 		if r.part != "" {
 			params["displaced"] = r.part
 		}
+		r.out.TargetMayBeNew = true
 		return r.unknown("organize_commit_exists_unknown", "提交时目标被并发替换且交换未能回退，结果不明："+err.Error(), params)
 	}
 	_ = os.Remove(r.part)
@@ -412,6 +418,7 @@ func (r *execRun) failOverwritePublish(err error) bool {
 		if r.backup != "" {
 			params["backup"] = r.backup
 		}
+		r.out.TargetMayBeNew = true
 		return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), params)
 	}
 	if r.backup != "" {

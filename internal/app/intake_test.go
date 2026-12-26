@@ -175,6 +175,52 @@ func TestAncestorBlockedByFileReportedAsParentNotDir(t *testing.T) {
 	}
 }
 
+// 覆盖入库结果不明后，新待核对记录已作废旧账本记录；撤销旧记录必须被拒绝，
+// 不能把目标位置可能已经覆盖进去的新文件搬走。
+func TestRevertIntakeRejectsSupersededOldRecordAfterUnresolvedOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	oldSrc := filepath.Join(dir, "inbox", "old.flac")
+	newSrc := filepath.Join(dir, "inbox", "new.flac")
+	dst := filepath.Join(dir, "music", "album", "song.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(oldSrc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const newContent = "new-file-content"
+	if err := os.WriteFile(dst, []byte(newContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := led.Add(intake.Entry{
+		Source: intake.SourceInbox, Src: oldSrc, Dst: dst,
+		Size: int64(len(newContent)), Status: intake.StatusPlaced,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := led.RecordUnresolved(intake.Entry{
+		Source: intake.SourceInbox, Src: newSrc, Dst: dst, Size: int64(len(newContent)),
+	}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := RevertIntake(old.ID); fail == nil || fail.Code != "intake_record_handled" {
+		t.Fatalf("旧记录已作废，撤销应被拒绝：%+v", fail)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != newContent {
+		t.Fatalf("新文件不应被搬走：%q err=%v", got, err)
+	}
+	if _, err := os.Stat(oldSrc); !os.IsNotExist(err) {
+		t.Fatalf("旧源路径不应出现文件：%v", err)
+	}
+}
+
 // 撤销入库后文件应保留原 mtime，账本时间推进到撤销时刻，
 // 自动入库才不会把退回的文件当成新文件下一轮又搬走。
 func TestRevertIntakeKeepsMtimeAndAdvancesLedgerAt(t *testing.T) {
