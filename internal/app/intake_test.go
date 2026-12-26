@@ -2,8 +2,11 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -105,6 +108,95 @@ func TestIntakeErrorDefaults(t *testing.T) {
 	f := &IntakeError{Code: "x", Msg: "失败"}
 	if f.Code != "x" || f.Msg != "失败" {
 		t.Fatalf("IntakeError 字段不对：%#v", f)
+	}
+}
+
+func TestIntakeRevertPartialIOErrorKeepsRetryGuidance(t *testing.T) {
+	fail := intakeRevertPartialIOError(errors.New("read fail"))
+	if fail.Status != 500 || fail.Code != "intake_revert_partial_io" {
+		t.Fatalf("部分撤销 I/O 失败应保持 500 独立错误码：%#v", fail)
+	}
+	if !strings.Contains(fail.Msg, "未删除任何文件") || !strings.Contains(fail.Msg, "重试撤销") {
+		t.Fatalf("提示应说明文件未删除且可重试：%q", fail.Msg)
+	}
+	if fail.Params["detail"] != "read fail" || fail.Params["retryable"] != true {
+		t.Fatalf("应保留原始细节和可重试标记：%#v", fail.Params)
+	}
+	// 分类入口保持区分：I/O 失败不冒充内容冲突，冲突仍带 conflict 标记。
+	if got := revertIntakeError(errors.New("read fail")); got.Code != "intake_undo_failed" || got.Status != 500 {
+		t.Fatalf("普通错误应保持原 500 映射：%#v", got)
+	}
+	conflict := revertIntakeError(fmt.Errorf("%w：内容不同", organize.ErrRevertConflict))
+	if conflict.Status != 409 || conflict.Code != "intake_revert_partial" || conflict.Params["conflict"] != true {
+		t.Fatalf("内容冲突分类不应改变：%#v", conflict)
+	}
+	if got := revertIntakeError(fmt.Errorf("wrap: %w", organize.ErrLeaseExpired)); got.Code != "manual_write_lease_expired" {
+		t.Fatalf("租约失效仍应优先归类：%#v", got)
+	}
+}
+
+// 改路径落位后若租约在提交后失效，音频已在新路径但旧文件仍在：结果必须标记
+// OldKept，账本改为新路径，不能把它当完全干净的移动。
+func TestMoveIntakeReportsOldSourceKeptWhenLeaseExpiresAfterCommit(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	root := filepath.Join(dir, "music")
+	oldDir := filepath.Join(root, "旧专辑")
+	newDir := filepath.Join(root, "新专辑")
+	oldPath := filepath.Join(oldDir, "song.flac")
+	newPath := filepath.Join(newDir, "song.flac")
+	if err := os.MkdirAll(oldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(newDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFLAC(t, oldPath)
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	org, ok := cfg["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", cfg["organize"])
+	}
+	org["root"] = root
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(intake.Entry{
+		Source: "manual", Src: filepath.Join(dir, "inbox", "song.flac"), Dst: oldPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 提交前新路径不存在 -> 租约有效；提交后新路径出现 -> 模拟槽位被回收。
+	alive := func() bool {
+		_, err := os.Stat(newPath)
+		return err != nil
+	}
+	res, fail := MoveIntake(e.ID, newPath, alive)
+	if fail != nil {
+		t.Fatalf("改路径落位后租约超时不应报失败：%+v", fail)
+	}
+	if !res.Placed || !res.OldKept {
+		t.Fatalf("应返回已落位且旧文件仍在：%+v", res)
+	}
+	if res.Outcome.NoteCode == nil || *res.Outcome.NoteCode != "manual_write_lease_expired" {
+		t.Fatalf("应带租约超时说明：%+v", res.Outcome)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatalf("新位置文件应已落位：%v", err)
+	}
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("旧位置文件应仍保留：%v", err)
+	}
+	got, ok := led.FindByID(e.ID)
+	if !ok || !strings.EqualFold(filepath.Clean(got.Dst), filepath.Clean(newPath)) {
+		t.Fatalf("账本应指向新路径：ok=%v dst=%q", ok, got.Dst)
 	}
 }
 

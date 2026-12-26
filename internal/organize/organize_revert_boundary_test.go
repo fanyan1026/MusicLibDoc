@@ -187,6 +187,25 @@ func TestSameRevertContentCheckedReturnsErrorOnOpenFailure(t *testing.T) {
 	}
 }
 
+// 部分撤销续作阶段的 I/O 错误要保留独立分类：既不是内容冲突，也不能被上层
+// 当成普通 500 吞掉提示；租约失效仍保持专门的 ErrLeaseExpired。
+func TestWrapPartialRevertIOKeepsClassification(t *testing.T) {
+	base := errors.New("read failure")
+	err := wrapPartialRevertIO(base, "无法确认原位置文件状态")
+	if !errors.Is(err, ErrRevertPartialIO) || !errors.Is(err, base) {
+		t.Fatalf("应包装为 ErrRevertPartialIO 并保留原因链：%v", err)
+	}
+	if errors.Is(err, ErrRevertPartial) || errors.Is(err, ErrRevertConflict) {
+		t.Fatalf("I/O 错误不应命中内容冲突/部分冲突分类：%v", err)
+	}
+	if got := wrapPartialRevertIO(base, ""); !errors.Is(got, ErrRevertPartialIO) || !errors.Is(got, base) {
+		t.Fatalf("缺少上下文时也应包装为 ErrRevertPartialIO 并保留原因链：%v", got)
+	}
+	if got := wrapPartialRevertIO(ErrLeaseExpired, "x"); !errors.Is(got, ErrLeaseExpired) || errors.Is(got, ErrRevertPartialIO) {
+		t.Fatalf("租约失效应保持 ErrLeaseExpired：%v", got)
+	}
+}
+
 func TestSameRevertContentCheckedDistinguishesContentFromIO(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.bin")

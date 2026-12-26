@@ -37,6 +37,22 @@ var ErrRevertPartial = errors.New("撤销未完全完成")
 // 核对；它同时命中 ErrRevertPartial，但不应提示用户“可重试撤销”。
 var ErrRevertConflict = fmt.Errorf("%w：核对发现内容冲突", ErrRevertPartial)
 
+// ErrRevertPartialIO 表示撤销处于“两份文件并存、需要续作核对”的部分状态，
+// 但本次 stat/读取校验因 I/O 失败无法继续。它不包装成 ErrRevertPartial，
+// 保留 I/O 与内容冲突的区别，上层据此给出可重试提示。
+var ErrRevertPartialIO = errors.New("撤销部分完成，但核对文件状态失败")
+
+// wrapPartialRevertIO 保留租约失效的专用分类，其余 I/O 错误归为可重试的核对失败。
+func wrapPartialRevertIO(err error, context string) error {
+	if errors.Is(err, ErrLeaseExpired) {
+		return ErrLeaseExpired
+	}
+	if context != "" {
+		return fmt.Errorf("%w：%s：%w", ErrRevertPartialIO, context, err)
+	}
+	return fmt.Errorf("%w：%w", ErrRevertPartialIO, err)
+}
+
 func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64) error {
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, false)
 }
@@ -133,7 +149,7 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive fun
 	}
 	dstNow, err := os.Stat(dst)
 	if err != nil {
-		return true, fmt.Errorf("无法确认库里的文件状态：%w", err)
+		return true, wrapPartialRevertIO(err, "无法确认库里的文件状态")
 	}
 	if !sameSourceSnapshot(dstBefore, dstNow) {
 		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertConflict)
@@ -145,21 +161,21 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive fun
 		return false, nil
 	}
 	if err != nil {
-		return true, fmt.Errorf("无法确认原位置文件状态：%w", err)
+		return true, wrapPartialRevertIO(err, "无法确认原位置文件状态")
 	}
 	if !srcInfo.Mode().IsRegular() {
 		return true, fmt.Errorf("%w：原位置已有同名非文件，请核对后忽略或手动处理", ErrRevertConflict)
 	}
 	sameContent, err := sameRevertContentChecked(src, dst, alive)
 	if err != nil {
-		return true, err
+		return true, wrapPartialRevertIO(err, "")
 	}
 	if !sameContent {
 		return true, fmt.Errorf("%w：原位置已有内容不同的同名文件，已保留两份，请核对后忽略或手动处理", ErrRevertConflict)
 	}
 	same, err := sourceStillOriginal(dst, dstBefore)
 	if err != nil {
-		return true, fmt.Errorf("核对期间无法确认库内文件状态：%w", err)
+		return true, wrapPartialRevertIO(err, "核对期间无法确认库内文件状态")
 	}
 	if !same {
 		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertConflict)

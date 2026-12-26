@@ -364,6 +364,8 @@ export type OrganizeOutcomeReply = {
   ledger_warning?: string;
   ledger_warning_code?: string;
   ledger_warning_params?: Record<string, unknown>;
+  /** 改路径落位后旧位置文件仍在，服务端不会把旧目录重新补扫成重复曲目。 */
+  old_source_kept?: boolean;
   [k: string]: unknown;
 };
 

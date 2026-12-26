@@ -58,6 +58,9 @@ type IntakeMoveResult struct {
 	Sidecars int
 	Placed   bool
 	NeedScan bool
+	// OldKept 表示音频已落到新路径，但旧位置文件仍在（例如落位后租约超时、
+	// 删除源失败或源文件被替换保留），调用方不能把旧目录重新补扫成重复曲目。
+	OldKept bool
 }
 
 // RevertIntake 撤销入库；confirmLegacy 为 true 时允许用户已二次确认的旧账本
@@ -77,6 +80,44 @@ func intakeLeaseExpiredError() *IntakeError {
 	return &IntakeError{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 }
 
+// intakeRevertPartialIOError 把部分撤销续作时的 I/O 失败映射成可恢复提示；
+// 与内容冲突（ErrRevertConflict）不同，这里明确两份文件都未删除。
+func intakeRevertPartialIOError(err error) *IntakeError {
+	return &IntakeError{
+		Status: 500,
+		Code:   "intake_revert_partial_io",
+		Msg:    "撤销失败：" + err.Error() + "；未删除任何文件，排除读写问题后可重试撤销，或核对两份文件后忽略记录",
+		Params: model.NoteParams{"detail": err.Error(), "retryable": true},
+	}
+}
+
+func revertIntakeError(err error) *IntakeError {
+	if errors.Is(err, organize.ErrLeaseExpired) {
+		return intakeLeaseExpiredError()
+	}
+	if errors.Is(err, organize.ErrRevertLegacyNoFingerprint) {
+		return &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
+			Params: model.NoteParams{"detail": err.Error(), "confirmable": true}}
+	}
+	if errors.Is(err, organize.ErrRevertNeedsConfirm) {
+		return &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
+			Params: model.NoteParams{"detail": err.Error()}}
+	}
+	if errors.Is(err, organize.ErrRevertPartialIO) {
+		return intakeRevertPartialIOError(err)
+	}
+	if errors.Is(err, organize.ErrRevertPartial) {
+		msg := err.Error() + "；可重试撤销，或核对后忽略这条记录"
+		params := model.NoteParams{"detail": err.Error()}
+		if errors.Is(err, organize.ErrRevertConflict) {
+			msg = err.Error() + "；请核对两份文件后手动处理或忽略这条记录"
+			params["conflict"] = true
+		}
+		return &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: msg, Params: params}
+	}
+	return &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
+}
+
 func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResult, *IntakeError) {
 	if id == "" {
 		return IntakeRevertResult{}, &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
@@ -93,28 +134,7 @@ func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResul
 		return IntakeRevertResult{}, intakeLeaseExpiredError()
 	}
 	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm, alive); err != nil {
-		if errors.Is(err, organize.ErrLeaseExpired) {
-			return IntakeRevertResult{}, intakeLeaseExpiredError()
-		}
-		if errors.Is(err, organize.ErrRevertLegacyNoFingerprint) {
-			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
-				Params: model.NoteParams{"detail": err.Error(), "confirmable": true}}
-		}
-		if errors.Is(err, organize.ErrRevertNeedsConfirm) {
-			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
-				Params: model.NoteParams{"detail": err.Error()}}
-		}
-		if errors.Is(err, organize.ErrRevertPartial) {
-			msg := err.Error() + "；可重试撤销，或核对后忽略这条记录"
-			params := model.NoteParams{"detail": err.Error()}
-			if errors.Is(err, organize.ErrRevertConflict) {
-				msg = err.Error() + "；请核对两份文件后手动处理或忽略这条记录"
-				params["conflict"] = true
-			}
-			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: msg,
-				Params: params}
-		}
-		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
+		return IntakeRevertResult{}, revertIntakeError(err)
 	}
 	if alive != nil && !alive() {
 		return IntakeRevertResult{}, intakeLeaseExpiredError()
@@ -337,6 +357,7 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 	}
 	sidecars := RepathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
+	oldKept := intakeSourceStillExists(e.Dst)
 	note, parts := intakeMoveNotes(e, out, dst)
 	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
 	if serr != nil {
@@ -347,7 +368,15 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_ledger_changed",
 			Msg: "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对"}
 	}
-	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true}, nil
+	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true, OldKept: oldKept}, nil
+}
+
+// intakeSourceStillExists 判断改路径落位后旧位置是否仍留有文件。
+// stat 除“不存在”外的错误也保守按仍存在处理，避免把可能残留的旧路径重新
+// 扫成重复曲目；租约超时、删源失败、源文件被替换都会走到这里。
+func intakeSourceStillExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil || !errors.Is(err, os.ErrNotExist)
 }
 
 func intakeMoveRoots() (string, []string, *IntakeError) {

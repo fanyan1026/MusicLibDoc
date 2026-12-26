@@ -225,11 +225,28 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, 200, intakeMovePendingResponse{OutcomeReply: res.Outcome, Dst: viewerPath(r, res.OldDst)})
 		return
 	}
-	jobs.RequestRescan(filepath.Dir(res.OldDst), filepath.Dir(res.Dst))
-	WriteJSON(w, 200, intakeMovePlacedResponse{
-		OutcomeReply: res.Outcome, OK: true, Dst: viewerPath(r, res.Dst),
-		Sidecars: res.Sidecars, NeedScan: true,
-	})
+	// 账本已经指向新路径：先忘掉旧路径索引，再登记需要补扫的目录。
+	// 旧文件被保留时不能再扫旧目录（否则会把残留旧文件重新登记成重复曲目）；
+	// 同目录改名时新目录补扫仍会看到旧文件，只能靠前端警告提示手动删除。
+	jobs.ForgetTrackByPath(res.OldDst)
+	jobs.RequestRescan(intakeMoveRescanDirs(res)...)
+	WriteJSON(w, 200, intakeMovePlacedReply(res, viewerPath(r, res.Dst)))
+}
+
+// intakeMoveRescanDirs 决定改路径成功后要补扫的目录：旧文件已删除时新旧都要
+// 扫（清旧条目/建新条目）；旧文件仍在时只扫新目录，避免把残留旧文件扫成重复。
+func intakeMoveRescanDirs(res app.IntakeMoveResult) []string {
+	if res.OldKept {
+		return []string{filepath.Dir(res.Dst)}
+	}
+	return []string{filepath.Dir(res.OldDst), filepath.Dir(res.Dst)}
+}
+
+func intakeMovePlacedReply(res app.IntakeMoveResult, dstView string) intakeMovePlacedResponse {
+	return intakeMovePlacedResponse{
+		OutcomeReply: res.Outcome, OK: true, Dst: dstView,
+		Sidecars: res.Sidecars, NeedScan: true, OldSourceKept: res.OldKept,
+	}
 }
 
 type intakeRecentResponse struct {
@@ -267,10 +284,11 @@ type intakeMovePendingResponse struct {
 
 type intakeMovePlacedResponse struct {
 	app.OutcomeReply
-	OK       bool   `json:"ok"`
-	Dst      string `json:"dst"`
-	Sidecars int    `json:"sidecars"`
-	NeedScan bool   `json:"need_scan"`
+	OK            bool   `json:"ok"`
+	Dst           string `json:"dst"`
+	Sidecars      int    `json:"sidecars"`
+	NeedScan      bool   `json:"need_scan"`
+	OldSourceKept bool   `json:"old_source_kept,omitempty"`
 }
 
 // intakeMoveArgs 读请求体里的记录 id 与新路径。

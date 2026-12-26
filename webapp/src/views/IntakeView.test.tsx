@@ -112,6 +112,32 @@ describe("IntakeView 改路径结果反馈", () => {
     expect(toast?.text).toBe("Path changed: new.flac");
   });
 
+  it("旧文件仍在时用警告提示，而不是绿色成功", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockMoveFetch({
+        ok: true,
+        status: "placed",
+        note: "路径已改：new.flac；音频已落位，但写入排队超时，随行文件未复制且源文件未删除",
+        note_code: "manual_write_lease_expired",
+        old_source_kept: true,
+        dst: "/music/new.flac",
+      }),
+    );
+
+    render(<IntakeView />);
+    await submitMove("/music/new.flac");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    const warn = useUi.getState().toasts.find((x) => x.kind === "warn");
+    expect(warn?.text).toBe(
+      "The audio file was placed, but the write queue timed out before cleanup finished. Check the old folder and remove any leftover files manually.",
+    );
+    expect(useUi.getState().toasts.some((x) => x.kind === "ok")).toBe(false);
+  });
+
   it("有更多记录时显示已加载数量并可继续加载", async () => {
     const second = { ...item, id: "i2", title: "夜曲" };
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {

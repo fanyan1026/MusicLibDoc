@@ -85,7 +85,8 @@ export default function IntakeView() {
       const ui = useUi.getState();
       const note = trOrganizeNote(r);
       if (r.ok) {
-        ui.toastOk(note || __t("已移动到新路径"));
+        if (r.old_source_kept === true) ui.toastWarn(note || __t("旧位置文件仍在，请手动删除"));
+        else ui.toastOk(note || __t("已移动到新路径"));
         setMoving(null);
         await loadIntake();
         return;
