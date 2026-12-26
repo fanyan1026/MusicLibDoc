@@ -34,6 +34,30 @@ func withDataDir(t *testing.T) {
 	store.InitPathsForTest()
 }
 
+func TestInitDataDirCreatesOrWarnsWithoutBlocking(t *testing.T) {
+	t.Run("creates", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "nested", "data")
+		t.Setenv("TRIM_PKGVAR", dir)
+		store.InitPathsForTest()
+		initDataDir()
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			t.Fatalf("数据目录应被创建：err=%v", err)
+		}
+	})
+	t.Run("warns", func(t *testing.T) {
+		blocker := filepath.Join(t.TempDir(), "blocker")
+		if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("TRIM_PKGVAR", filepath.Join(blocker, "data"))
+		store.InitPathsForTest()
+		initDataDir() // 父路径是文件时失败只告警，不 panic、不退出
+		if _, err := os.Stat(filepath.Join(blocker, "data")); !os.IsNotExist(err) {
+			t.Fatalf("创建失败时不应出现目录：%v", err)
+		}
+	})
+}
+
 func TestResolveBindPrefersFlagThenEnv(t *testing.T) {
 	t.Setenv("MUSICLIB_BIND", " 127.0.0.1 ")
 	if got := resolveBind(" 192.168.0.50 "); got != "192.168.0.50" {

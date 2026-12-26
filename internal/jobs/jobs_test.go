@@ -407,8 +407,8 @@ func TestVerifyNonCJKScripts(t *testing.T) {
 	if got := verifyNormBody("Привет, мир! 123"); got != "приветмир123" {
 		t.Fatalf("verifyNormBody 非拉丁字母=%q", got)
 	}
-	if lines := VerifyLyricLines("[00:01.00]첫 줄\n작사: 김씨\n작곡: 박씨"); len(lines) != 1 || lines[0] != "첫 줄" {
-		t.Fatalf("韩文制作名单应过滤：%v", lines)
+	if lines := VerifyLyricLines("[00:01.00]첫 줄\n[00:02.00]그대의 연주가 시작돼\n작사: 김씨\n작곡: 박씨\n연주"); len(lines) != 2 || lines[0] != "첫 줄" || lines[1] != "그대의 연주가 시작돼" {
+		t.Fatalf("韩文制作名单应按行首角色过滤，正文含 연주 不能误删：%v", lines)
 	}
 }
 

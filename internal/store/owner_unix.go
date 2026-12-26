@@ -38,3 +38,6 @@ func PreserveOwner(tmp, target string) {
 		}
 	}
 }
+
+// secureDirACL 在非 Windows 平台由 MkdirAll 的 0750 模式与 umask 控制权限，无需额外动作。
+func secureDirACL(string) error { return nil }

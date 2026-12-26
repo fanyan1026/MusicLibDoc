@@ -12,6 +12,7 @@
     python3 tools/check_coverage.py coverage.out --strict           # 严格校验（发版前复核）
     python3 tools/check_coverage.py coverage.out --write            # 基线只降不升（跨环境取更保守值）
     python3 tools/check_coverage.py coverage.out --write --raise-floors  # 确认要上调时
+    python3 tools/check_coverage.py coverage.out --baseline-diff origin/main  # 打印基线下降摘要
 
 新增包不能「零测试进主干」：有非测试 .go 却完全没进 profile（没有任何测试文件）
 始终失败；新包覆盖率不足 NEW_PACKAGE_MIN 默认只提示，--strict 下失败。
@@ -36,6 +37,7 @@ floor 与 target 分工：`packages` 是跨环境最小值，负责报告倒退�
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -190,6 +192,44 @@ def write_baseline(packages: dict, tolerance: float, previous: dict, raise_floor
         print("基线无变化（默认只降不升，跨环境取更保守值）")
 
 
+def load_baseline_from_git(rev: str) -> dict | None:
+    """从指定 git 修订读取基线里的 packages，失败返回 None（只提示不阻断）。"""
+    try:
+        raw = subprocess.check_output(
+            ["git", "show", f"{rev}:tools/coverage_baseline.json"],
+            cwd=ROOT, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"提示：无法读取基线对比版本 {rev} 的 tools/coverage_baseline.json，跳过下降摘要：{exc}",
+              file=sys.stderr)
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+        return {str(k): float(v) for k, v in (data.get("packages") or {}).items()}
+    except (UnicodeDecodeError, ValueError, TypeError) as exc:
+        print(f"提示：基线对比版本 {rev} 的 tools/coverage_baseline.json 无法解析，跳过下降摘要：{exc}",
+              file=sys.stderr)
+        return None
+
+
+def print_baseline_drop_summary(rev: str, current: dict) -> None:
+    """单人仓库也需要一眼看到基线被下调了哪些包；这里只打印，不改退出码。"""
+    old = load_baseline_from_git(rev)
+    if old is None:
+        return
+    drops = [(pkg, old[pkg], current[pkg]) for pkg in sorted(old)
+             if pkg in current and current[pkg] < old[pkg] - 0.01]
+    removed = sorted(set(old) - set(current))
+    short = rev[:12]
+    if not drops and not removed:
+        print(f"基线下降摘要（相对 {short}）：无下降")
+        return
+    print(f"基线下降摘要（相对 {short}，请在 review 时确认）：")
+    for pkg, before, after in drops:
+        print(f"  - {pkg}: {before:.2f}% -> {after:.2f}%")
+    for pkg in removed:
+        print(f"  - {pkg}: 已从基线移除（原 {old[pkg]:.2f}%）")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Go 覆盖率不倒退门禁")
     parser.add_argument("profile", nargs="?", default="coverage.out",
@@ -203,6 +243,8 @@ def main() -> int:
                         help="覆盖率低于基线时失败；发版前复核用")
     parser.add_argument("--advisory", action="store_true",
                         help="兼容旧参数：默认即只提示，不阻塞")
+    parser.add_argument("--baseline-diff", default="", metavar="REV",
+                        help="对比指定 git 修订的 tools/coverage_baseline.json，打印基线下降摘要（不改变退出码）")
     args = parser.parse_args()
     advisory = not args.strict
 
@@ -212,6 +254,9 @@ def main() -> int:
     baseline = {"tolerance": DEFAULT_TOLERANCE, "packages": {}, "targets": {}}
     if BASELINE.is_file():
         baseline = load_baseline()
+
+    if args.baseline_diff:
+        print_baseline_drop_summary(args.baseline_diff, baseline["packages"])
 
     if args.write:
         write_baseline(packages, baseline["tolerance"], baseline["packages"],

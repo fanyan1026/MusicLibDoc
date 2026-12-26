@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,6 +84,27 @@ func TestFileSig(t *testing.T) {
 	}
 	if sig != FileSig(p) {
 		t.Fatal("同一文件签名应稳定")
+	}
+}
+
+func TestFileSigInternalPreservesFailureReasons(t *testing.T) {
+	if _, err := fileSig(""); err == nil {
+		t.Fatal("空路径应返回明确错误")
+	}
+	missing := filepath.Join(t.TempDir(), "missing.lrc")
+	if _, err := fileSig(missing); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("不存在的歌词应保留 ErrNotExist，实际 %v", err)
+	}
+	if _, err := fileSig(t.TempDir()); err == nil {
+		t.Fatal("目录路径应返回错误")
+	}
+	huge := filepath.Join(t.TempDir(), "huge.lrc")
+	if err := os.WriteFile(huge, make([]byte, (8<<20)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sig, err := fileSig(huge, func(string, string) {})
+	if sig != "" || !errors.Is(err, errLyricTooLarge) {
+		t.Fatalf("超限歌词应返回空签名与 errLyricTooLarge，实际 sig=%q err=%v", sig, err)
 	}
 }
 

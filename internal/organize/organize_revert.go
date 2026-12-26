@@ -2,8 +2,10 @@ package organize
 
 // 回滚与清理：撤销整理项、随行文件归位、空目录修剪。
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,6 +44,34 @@ func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, ex
 }
 
 func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool) error {
+	if err := validateRevertPaths(src, dst, srcDirs); err != nil {
+		return err
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		// 上一次撤销已把音频搬回原位、但账本保存失败：重试时目标已不存在且
+		// 原位置文件与入库指纹一致，按已完成收口，避免用户卡在报错里无法结案。
+		if errors.Is(err, os.ErrNotExist) && revertAlreadyRestored(src, expectSize, expectMTime, confirmLegacy) {
+			PruneEmptyDirs(filepath.Dir(dst), root)
+			return nil
+		}
+		return fmt.Errorf("库里的文件已不存在：%w", err)
+	}
+	// 撤销只按路径搬文件是不够的：这条路径后来被「覆盖入库」换成了另一首歌，
+	// 旧记录还指着它，搬走的就是别人的文件。优先比大小；旧账本没有大小时用
+	// mtime 兜底；两者都没有就不能证明还是同一首，宁可拒绝也不自动搬。
+	if err := checkRevertFingerprint(st, expectSize, expectMTime, confirmLegacy); err != nil {
+		return err
+	}
+	// 上一次撤销部分完成（音频已回到原位置，但库内源文件没删掉）时会留下两份；
+	// 内容一致就清掉库内那份完成续作，内容不同则保留两份交人工核对，绝不覆盖。
+	if done, err := finishPartialRevert(src, dst, root, st); done || err != nil {
+		return err
+	}
+	return moveRevertItem(src, dst, root, srcDirs)
+}
+
+func validateRevertPaths(src, dst string, srcDirs []string) error {
 	if src == "" || dst == "" {
 		return errors.New("记录缺少源或目标路径")
 	}
@@ -51,24 +81,105 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	if !store.SafeInside(dst, srcDirs) {
 		return errors.New("记录里的库内目标路径不在待整理目录或音乐目录内，已拒绝撤销")
 	}
-	st, err := os.Stat(dst)
-	if err != nil {
-		return fmt.Errorf("库里的文件已不存在：%w", err)
-	}
-	// 撤销只按路径搬文件是不够的：这条路径后来被「覆盖入库」换成了另一首歌，
-	// 旧记录还指着它，搬走的就是别人的文件。优先比大小；旧账本没有大小时用
-	// mtime 兜底；两者都没有就不能证明还是同一首，宁可拒绝也不自动搬。
+	return nil
+}
+
+func checkRevertFingerprint(st os.FileInfo, expectSize, expectMTime int64, confirmLegacy bool) error {
 	switch {
 	case expectSize > 0 && st.Size() != expectSize:
-		return fmt.Errorf("%w：库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm, st.Size(), expectSize)
+		return fmt.Errorf("%w：库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌",
+			ErrRevertNeedsConfirm, st.Size(), expectSize)
 	case expectSize <= 0 && expectMTime > 0 && st.ModTime().UnixNano() != expectMTime:
 		return fmt.Errorf("%w：库里该路径的文件修改时间与入库记录不一致，已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
-	case expectSize <= 0 && expectMTime <= 0:
-		if confirmLegacy {
-			break
-		}
-		return fmt.Errorf("%w：%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销", ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
+	case expectSize <= 0 && expectMTime <= 0 && !confirmLegacy:
+		return fmt.Errorf("%w：%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销",
+			ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
 	}
+	return nil
+}
+
+func revertAlreadyRestored(src string, expectSize, expectMTime int64, confirmLegacy bool) bool {
+	st, err := os.Stat(src)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	return checkRevertFingerprint(st, expectSize, expectMTime, confirmLegacy) == nil
+}
+
+// finishPartialRevert 续作上次部分完成的撤销。返回 done=false 表示原位置没有文件，
+// 由 moveRevertItem 走正常落位；done=true 时 err 为 nil 表示已完结，否则保留活跃账本。
+func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo) (bool, error) {
+	unlock := store.LockPaths(dst, src)
+	defer unlock()
+	dstNow, err := os.Stat(dst)
+	if err != nil {
+		return true, fmt.Errorf("%w：库里的文件状态无法确认：%v", ErrRevertPartial, err)
+	}
+	if !sameSourceSnapshot(dstBefore, dstNow) {
+		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
+	}
+	srcInfo, err := os.Stat(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return true, fmt.Errorf("%w：无法确认原位置文件状态：%v", ErrRevertPartial, err)
+	}
+	if !srcInfo.Mode().IsRegular() {
+		return true, fmt.Errorf("%w：原位置已有同名非文件，请核对后忽略或手动处理", ErrRevertPartial)
+	}
+	if !sameRevertContent(src, dst) {
+		return true, fmt.Errorf("%w：原位置已有内容不同的同名文件，已保留两份，请核对后忽略或手动处理", ErrRevertPartial)
+	}
+	same, err := sourceStillOriginal(dst, dstBefore)
+	if err != nil || !same {
+		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
+	}
+	if err := os.Remove(dst); err != nil {
+		detail := storage.DescribeFSAccessError(err, filepath.Dir(dst), true)
+		return true, fmt.Errorf("%w：原位置已恢复，但清理库内源文件失败：%s", ErrRevertPartial, detail)
+	}
+	PruneEmptyDirs(filepath.Dir(dst), root)
+	return true, nil
+}
+
+// sameRevertContent 按块比较两个文件，避免撤消退化为把整首音频读进内存。
+func sameRevertContent(a, b string) bool {
+	fa, err := os.Open(a) // #nosec G304 -- a/b 均通过 SafeInside 白名单校验
+	if err != nil {
+		return false
+	}
+	defer fa.Close()
+	fb, err := os.Open(b) // #nosec G304 -- 同上
+	if err != nil {
+		return false
+	}
+	defer fb.Close()
+	sa, err := fa.Stat()
+	if err != nil {
+		return false
+	}
+	sb, err := fb.Stat()
+	if err != nil || sa.Size() != sb.Size() {
+		return false
+	}
+	bufA := make([]byte, 64<<10)
+	bufB := make([]byte, 64<<10)
+	for {
+		na, ea := io.ReadFull(fa, bufA)
+		nb, eb := io.ReadFull(fb, bufB)
+		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
+			return false
+		}
+		if ea != nil || eb != nil {
+			doneA := errors.Is(ea, io.EOF) || errors.Is(ea, io.ErrUnexpectedEOF)
+			doneB := errors.Is(eb, io.EOF) || errors.Is(eb, io.ErrUnexpectedEOF)
+			return doneA && doneB
+		}
+	}
+}
+
+func moveRevertItem(src, dst, root string, srcDirs []string) error {
 	it := Item{
 		Src:     dst,
 		DstDir:  filepath.Dir(src),

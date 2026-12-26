@@ -48,7 +48,7 @@ var aclGate struct {
 var (
 	trimAPIAvailable  = trimapi.Available
 	checkUserACL      = trimapi.CheckUserACLContext
-	getSharedFolders  = trimapi.GetSharedAccessibleFolders
+	getSharedFolders  = trimapi.GetSharedAccessibleFoldersContext
 	authorizedPathEnv = store.AuthorizedPaths
 )
 
@@ -82,7 +82,7 @@ func normalizeSharedRoot(raw string) string {
 	return strings.TrimRight(p, "/")
 }
 
-func sharedRootList() []string {
+func sharedRootList(ctx context.Context) []string {
 	now := time.Now()
 	sharedRootsCache.Lock()
 	if sharedRootsCache.loaded && now.Before(sharedRootsCache.expires) {
@@ -92,7 +92,7 @@ func sharedRootList() []string {
 	}
 	sharedRootsCache.Unlock()
 
-	roots, err := getSharedFolders()
+	roots, err := getSharedFolders(ctx)
 	if err != nil || len(roots) == 0 {
 		roots = authorizedPathEnv()
 	}
@@ -300,7 +300,7 @@ func aclCachedRead(ctx context.Context, userID string, uid int, path string) boo
 		// 不存在或应用无权读取路径状态时三项全 false）。参考官方应用的做法，
 		// 这类目录改以应用进程的实际 OS 权限为准；个人授权目录仍严格沿用 ACL。
 		// 只有「在共享授权目录内」且「OS 层确实可读」才放行，避免越权。
-		if underSharedRoot(path, sharedRootList()) && osCanRead(path) {
+		if underSharedRoot(path, sharedRootList(ctx)) && osCanRead(path) {
 			allow = true
 			osFallback = true
 		}

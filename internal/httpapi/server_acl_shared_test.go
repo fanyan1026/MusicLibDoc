@@ -34,7 +34,7 @@ func mockACL(t *testing.T, roots []string, allow bool) {
 	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return []trimapi.ACL{{Path: paths[0], Readable: allow}}, nil
 	}
-	getSharedFolders = func() ([]string, error) { return roots, nil }
+	getSharedFolders = func(context.Context) ([]string, error) { return roots, nil }
 	authorizedPathEnv = func() []string { return nil }
 	resetACLGate(t)
 	t.Cleanup(func() {
@@ -54,17 +54,38 @@ func TestSharedRootListCachesEmptyResult(t *testing.T) {
 	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
 	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
 	calls := 0
-	getSharedFolders = func() ([]string, error) { calls++; return nil, nil }
+	getSharedFolders = func(context.Context) ([]string, error) { calls++; return nil, nil }
 	authorizedPathEnv = func() []string { return nil }
 	resetACLGate(t)
 
 	for i := 0; i < 3; i++ {
-		if roots := sharedRootList(); len(roots) != 0 {
+		if roots := sharedRootList(context.Background()); len(roots) != 0 {
 			t.Fatalf("没有共享授权目录时应返回空，得到 %v", roots)
 		}
 	}
 	if calls != 1 {
 		t.Fatalf("空结果也应缓存，getSharedAccessibleFolders 应只调 1 次，实际 %d 次", calls)
+	}
+}
+
+type sharedRootCtxKey struct{}
+
+// sharedRootList 必须把请求 ctx 透传给网关调用，客户端断开后能取消等待。
+func TestSharedRootListPassesContext(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	got := false
+	getSharedFolders = func(ctx context.Context) ([]string, error) {
+		got = ctx.Value(sharedRootCtxKey{}) == "request"
+		return nil, nil
+	}
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+
+	ctx := context.WithValue(context.Background(), sharedRootCtxKey{}, "request")
+	_ = sharedRootList(ctx)
+	if !got {
+		t.Fatal("sharedRootList 应把调用方 ctx 传给 getSharedAccessibleFolders")
 	}
 }
 

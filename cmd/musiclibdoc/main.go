@@ -68,6 +68,7 @@ func main() {
 	}
 	prepareDataDir(o.dataDir)
 	store.InitPaths()
+	initDataDir()
 	if err := secureLogFile(); err != nil {
 		fmt.Println("WARN: 无法将启动日志权限设为 0600：", err)
 	}
@@ -101,6 +102,13 @@ func main() {
 	// 想提前排查时由用户在设置页手动点「全库体检」。
 	markListenPortSource(o.port)
 	startServers(resolvePort(o.port), resolveBind(o.bind), o.socket)
+}
+
+// initDataDir 创建数据目录并尽量收紧权限；失败只告警，不阻断启动。
+func initDataDir() {
+	if err := store.EnsureDataDir(); err != nil {
+		fmt.Println("WARN: 初始化数据目录权限失败（继续启动）：", err)
+	}
 }
 
 // markListenPortSource 把显式 --port 的覆盖语义传给 httpapi：--port 优先于

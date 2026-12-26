@@ -1,6 +1,7 @@
 package organize
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -72,5 +73,99 @@ func TestRevertItemRestoresTargetInsideAllowedDirs(t *testing.T) {
 	}
 	if _, err := os.Stat(dst); !os.IsNotExist(err) {
 		t.Fatalf("撤销后库内原目标应消失：%v", err)
+	}
+}
+
+// 部分完成（音频已回到原位置、库内源文件仍在）重试撤销应清掉库内副本并成功，
+// 不能因为目标已存在就返回“目标已存在”把用户卡死。
+func TestRevertItemFinishesPartialWhenSourceAlreadyRestored(t *testing.T) {
+	root := t.TempDir()
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "歌.wav")
+	dst := filepath.Join(root, "专辑", "歌.wav")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(dst, 1); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
+		t.Fatalf("部分完成重试应成功：%v", err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("原位置文件不应丢失：%v", err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("重试成功后库内残留应清理：%v", err)
+	}
+}
+
+// 上一次已把音频搬回且删掉库内文件、但账本保存失败：重试时库内已无文件，
+// 只要原位置文件符合入库指纹，应按已完成撤销结案。
+func TestRevertItemRetryAfterTargetAlreadyMoved(t *testing.T) {
+	root := t.TempDir()
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "歌.wav")
+	if err := makeWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(root, "专辑", "歌.wav")
+	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
+		t.Fatalf("目标已退回原处时重试应幂等成功：%v", err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("原位置文件不应被破坏：%v", err)
+	}
+}
+
+// 部分完成时若原位置文件内容与库内不一致，必须保留两份并继续报 partial，绝不覆盖或删除。
+func TestRevertItemPartialKeepsBothWhenContentsDiffer(t *testing.T) {
+	root := t.TempDir()
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "歌.wav")
+	dst := filepath.Join(root, "专辑", "歌.wav")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeWAV(dst, 1); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := append([]byte(nil), data...)
+	changed[len(changed)/2] ^= 0xFF
+	if err := os.WriteFile(src, changed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0)
+	if !errors.Is(err, ErrRevertPartial) {
+		t.Fatalf("内容不同应返回 ErrRevertPartial，实际 %v", err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("原位置文件应保留：%v", err)
+	}
+	if _, err := os.Stat(dst); err != nil {
+		t.Fatalf("库内文件应保留交人工核对：%v", err)
 	}
 }

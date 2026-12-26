@@ -19,10 +19,13 @@ import (
 
 var (
 	// 保留所有 Unicode 字母与数字：韩/泰/俄/日文假名歌词过去会被删空，相似度恒为 0。
-	vKeepRe    = regexp.MustCompile(`[\p{L}\p{N}]+`)
-	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics|작사|작곡|연주`)
-	vThanksRe  = regexp.MustCompile(`(?i)^[\s（(【\[]*(谢谢|謝謝|感谢|感謝|thanks?(?:\s+you)?)(?:收听|聆听|欣賞|欣赏|观看)?[）)】\]]*[。.!！~～\s]*$`)
-	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
+	vKeepRe = regexp.MustCompile(`[\p{L}\p{N}]+`)
+	// 纯音乐占位说明与韩文制作名单必须分开：韩文角色词要锚定在行首并带冒号或整行，
+	// 否则歌词正文里的「연주」「작사」等词会被当成制作名单整行删掉。
+	vInstrRe    = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics`)
+	vKoCreditRe = regexp.MustCompile(`^\s*[（(【\[]?\s*(?:작사|작곡|편곡|연주)\s*(?:[:：]|$)`)
+	vThanksRe   = regexp.MustCompile(`(?i)^[\s（(【\[]*(谢谢|謝謝|感谢|感謝|thanks?(?:\s+you)?)(?:收听|聆听|欣賞|欣赏|观看)?[）)】\]]*[。.!！~～\s]*$`)
+	vTimeTagRe  = regexp.MustCompile(`\[[^\]]*\]`)
 )
 
 // verifyBodyText 把 LRC 或纯正文统一成「一句一行」。
@@ -65,7 +68,7 @@ func VerifyLyricLines(text string) []string {
 		if t == "" {
 			continue
 		}
-		if core.IsCreditLine(t) || vInstrRe.MatchString(t) {
+		if core.IsCreditLine(t) || vInstrRe.MatchString(t) || vKoCreditRe.MatchString(t) {
 			sawMeta = true
 			continue
 		}

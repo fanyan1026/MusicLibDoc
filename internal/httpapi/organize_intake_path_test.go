@@ -267,6 +267,40 @@ func TestIntakeRevertMovesFileBack(t *testing.T) {
 	}
 }
 
+// 撤销部分成功后提示“可重试撤销”：用户重试时若原位置已有相同内容、库内副本还在，
+// 应完成续作并结案，而不是 500“目标已存在”。
+func TestIntakeRevertResumesAfterPartial(t *testing.T) {
+	env := setupIntakeEnv(t, false)
+	src := filepath.Join(env.inbox, "部分撤销.mp3")
+	writeMP3Fixture(t, src)
+	dst := filepath.Join(env.root, "专辑", "部分撤销.mp3")
+	if rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`,"delete_source":true}`); rec.Code != 200 {
+		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatalf("账本不可用：%v", err)
+	}
+	// 模拟上次撤销已把音频写回原位置，但库内源文件尚未清理。
+	data, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := postJSON(t, "/api/intake/revert", `{"id":`+jsonStr(singleEntryID(t, led))+`}`)
+	if rec.Code != 200 {
+		t.Fatalf("部分撤销重试应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("撤销后文件应在待整理目录：%v", err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatalf("重试后库内残留应清理：%v", err)
+	}
+}
+
 func singleEntryID(t *testing.T, led *intake.Ledger) string {
 	t.Helper()
 	entries := led.List(0, "", "")

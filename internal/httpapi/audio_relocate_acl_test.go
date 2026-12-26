@@ -29,7 +29,7 @@ func TestRelocateAllowedRechecksACL(t *testing.T) {
 		return []trimapi.ACL{{Path: paths[0], Readable: false}}, nil
 	}
 	oldShared := getSharedFolders
-	getSharedFolders = func() ([]string, error) { return nil, nil }
+	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
 	defer func() { getSharedFolders = oldShared }()
 	resetACLGate(t)
 

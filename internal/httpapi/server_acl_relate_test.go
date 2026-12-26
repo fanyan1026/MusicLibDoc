@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -78,13 +79,13 @@ func TestUnderSharedRootBounds(t *testing.T) {
 			getSharedFolders, authorizedPathEnv = oldShared, oldEnv
 			resetACLGate(t)
 		})
-		getSharedFolders = func() ([]string, error) {
+		getSharedFolders = func(context.Context) ([]string, error) {
 			return []string{root + string(os.PathSeparator), "relative/path", "  "}, nil
 		}
 		authorizedPathEnv = func() []string { return nil }
 		resetACLGate(t)
 
-		roots := sharedRootList()
+		roots := sharedRootList(context.Background())
 		want := filepath.ToSlash(filepath.Clean(root))
 		if len(roots) != 1 || roots[0] != want {
 			t.Fatalf("sharedRootList 应经过 normalizeSharedRoot：got=%v want=[%s]", roots, want)
@@ -109,11 +110,11 @@ func TestUnderSharedRootBounds(t *testing.T) {
 		} else {
 			raw = []string{"/"}
 		}
-		getSharedFolders = func() ([]string, error) { return raw, nil }
+		getSharedFolders = func(context.Context) ([]string, error) { return raw, nil }
 		authorizedPathEnv = func() []string { return nil }
 		resetACLGate(t)
 
-		roots := sharedRootList()
+		roots := sharedRootList(context.Background())
 		if runtime.GOOS == "windows" {
 			want := []string{"C:/", "C:/Music", "//server/share/Music"}
 			if len(roots) != len(want) {
@@ -140,11 +141,11 @@ func TestUnderSharedRootBounds(t *testing.T) {
 			getSharedFolders, authorizedPathEnv = oldShared, oldEnv
 			resetACLGate(t)
 		})
-		getSharedFolders = func() ([]string, error) { return nil, errors.New("api unavailable") }
+		getSharedFolders = func(context.Context) ([]string, error) { return nil, errors.New("api unavailable") }
 		authorizedPathEnv = func() []string { return []string{root + string(os.PathSeparator)} }
 		resetACLGate(t)
 
-		roots := sharedRootList()
+		roots := sharedRootList(context.Background())
 		want := filepath.ToSlash(filepath.Clean(root))
 		if len(roots) != 1 || roots[0] != want {
 			t.Fatalf("应回退到环境变量并归一化：got=%v want=[%s]", roots, want)

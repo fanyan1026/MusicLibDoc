@@ -39,3 +39,19 @@ func TestFileSigFallsBackToPackageLogf(t *testing.T) {
 		t.Fatalf("未注入回调时应回退包级 Logf，实际 %v", got)
 	}
 }
+
+// 写入标记前读不到歌词时，应把具体原因写进注入的任务日志，不只回一个空指纹。
+func TestSetFlagLogsUnreadableLyricReason(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.lrc")
+	rec := map[string]any{"lrc_path": missing}
+	var got []string
+	ok, code, _, _ := fix.SetFlag(rec, "perfect", true, false, func(level, msg string) {
+		got = append(got, level+":"+msg)
+	})
+	if ok || code != "flag_lyrics_unreadable" {
+		t.Fatalf("不存在的歌词不应写入标记：ok=%v code=%s", ok, code)
+	}
+	if len(got) != 1 || !strings.Contains(got[0], "missing.lrc") {
+		t.Fatalf("应记录一条带歌词路径的失败原因，实际 %v", got)
+	}
+}

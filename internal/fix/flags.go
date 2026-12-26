@@ -5,6 +5,7 @@ package fix
 // 歌词文件指纹变了，标记自动失效。
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,32 +62,75 @@ func pickLogf(hooks []LogFunc) LogFunc {
 // 返回 nil（沿用原有「读取失败即空」语义）并记一条日志，避免异常大文件拖垮进程。
 const maxLyricReadBytes = 8 << 20
 
-// readLyricFile 读取歌词文件内容；不存在、不可读或超过上限时返回 false。
-func readLyricFile(path string, logf ...LogFunc) ([]byte, bool) {
+var errLyricTooLarge = errors.New("歌词文件超过读取上限")
+
+// readLyricFileData 读取歌词文件并返回失败原因；读取上限与权限错误都保留给调用方。
+func readLyricFileData(path string) ([]byte, error) {
 	st, err := os.Stat(path)
-	if err != nil || st.IsDir() {
-		return nil, false
+	if err != nil {
+		return nil, fmt.Errorf("读取歌词文件失败：%w", err)
+	}
+	if st.IsDir() {
+		return nil, errors.New("歌词路径不是文件")
 	}
 	if st.Size() > maxLyricReadBytes {
-		pickLogf(logf)("WARN", fmt.Sprintf("Lyrics file exceeds %d MiB read limit; skipped: %s", maxLyricReadBytes>>20, path))
-		return nil, false
+		return nil, fmt.Errorf("%w（上限 %d MiB）", errLyricTooLarge, maxLyricReadBytes>>20)
 	}
 	b, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，修复流程入口已校验音乐目录
 	if err != nil {
+		return nil, fmt.Errorf("读取歌词文件失败：%w", err)
+	}
+	return b, nil
+}
+
+func logLyricTooLarge(path string, logf ...LogFunc) {
+	pickLogf(logf)("WARN", fmt.Sprintf("Lyrics file exceeds %d MiB read limit; skipped: %s", maxLyricReadBytes>>20, path))
+}
+
+// readLyricFile 读取歌词文件内容；不存在、不可读或超过上限时返回 false。
+func readLyricFile(path string, logf ...LogFunc) ([]byte, bool) {
+	b, err := readLyricFileData(path)
+	if err != nil {
+		if errors.Is(err, errLyricTooLarge) {
+			logLyricTooLarge(path, logf...)
+		}
 		return nil, false
 	}
 	return b, true
+}
+
+// fileSig 返回歌词文件 MD5，并保留“路径为空 / 不存在 / 不可读 / 超限跳过”的原因。
+// 超限与 readLyricFile 一样只记一条告警；其余错误由需要诊断的调用方决定是否记日志。
+func fileSig(path string, logf ...LogFunc) (string, error) {
+	if path == "" {
+		return "", errors.New("歌词路径为空")
+	}
+	b, err := readLyricFileData(path)
+	if err != nil {
+		if errors.Is(err, errLyricTooLarge) {
+			logLyricTooLarge(path, logf...)
+		}
+		return "", err
+	}
+	return core.Md5Hex(b), nil
+}
+
+func logFileSigError(path string, err error, logf ...LogFunc) {
+	if errors.Is(err, errLyricTooLarge) {
+		return
+	}
+	pickLogf(logf)("WARN", "读取歌词文件失败，无法写入标记："+err.Error()+"："+path)
 }
 
 func FileSig(path string, logf ...LogFunc) string {
 	if path == "" {
 		return ""
 	}
-	b, ok := readLyricFile(path, logf...)
-	if !ok {
+	sig, err := fileSig(path, logf...)
+	if err != nil {
 		return ""
 	}
-	return core.Md5Hex(b)
+	return sig
 }
 
 var lyricCodes = map[string]bool{
@@ -309,8 +353,9 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, log
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记非双语", FlagParams{}
 		}
-		sig := FileSig(p, logf...)
-		if sig == "" {
+		sig, err := fileSig(p, logf...)
+		if err != nil {
+			logFileSigError(p, err, logf...)
 			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记非双语", FlagParams{}
 		}
 		rec["flags_at"] = time.Now().Unix()
@@ -342,8 +387,9 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记为已处理", FlagParams{}
 		}
-		sig := FileSig(p, logf...)
-		if sig == "" {
+		sig, err := fileSig(p, logf...)
+		if err != nil {
+			logFileSigError(p, err, logf...)
 			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记为已处理", FlagParams{}
 		}
 		rec["flags_at"] = time.Now().Unix()

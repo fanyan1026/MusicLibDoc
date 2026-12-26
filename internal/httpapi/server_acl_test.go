@@ -131,7 +131,7 @@ func TestACLAllowsDeniesSymlinkRealTarget(t *testing.T) {
 
 	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
 	trimAPIAvailable = func() bool { return true }
-	getSharedFolders = func() ([]string, error) { return nil, nil }
+	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
 	authorizedPathEnv = func() []string { return nil }
 	defer func() {
 		trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv = oldAvail, oldCheck, oldShared, oldEnv

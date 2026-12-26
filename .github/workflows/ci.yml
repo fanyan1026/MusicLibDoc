@@ -29,6 +29,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Coverage guard 需要读取基准提交的 coverage_baseline.json 来打印下降摘要。
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -67,8 +70,9 @@ jobs:
           go test -count=1 -shuffle=on -coverprofile=coverage.out $pkgs
 
       - name: Coverage guard
-        # 覆盖率恢复阻断：低于基线/新包不足下限会失败。
-        run: python tools/check_coverage.py coverage.out --targets --strict
+        # 覆盖率恢复阻断：低于基线/新包不足下限会失败；同时打印基线下降摘要便于 review。
+        shell: bash
+        run: python tools/check_coverage.py coverage.out --targets --strict --baseline-diff "${{ github.event.pull_request.base.sha || github.event.before }}"
 
       - name: Race detector
         # 状态机/扫描槽位/缓存并发只靠普通测试发现不了数据竞争。

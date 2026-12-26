@@ -5,6 +5,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -103,6 +104,22 @@ func InitPaths() {
 	resetConfigCache()
 	setAllowedSymlinkTargets(nil)
 	resetWriteTempSweepGate()
+}
+
+// EnsureDataDir 创建数据目录，并在 Windows 上设置受保护的目录 DACL
+// （仅当前账户、SYSTEM、Administrators），新文件与子目录自动继承。
+func EnsureDataDir() error {
+	dir := dataPath()
+	if dir == "" {
+		return fmt.Errorf("数据目录为空")
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("创建数据目录失败：%w", err)
+	}
+	if err := secureDirACL(dir); err != nil {
+		return fmt.Errorf("设置数据目录权限失败：%w", err)
+	}
+	return nil
 }
 
 // 类型不符的键会在合并时告警（每个键只报一次），避免"设置项莫名消失"却无日志。

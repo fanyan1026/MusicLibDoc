@@ -25,7 +25,7 @@ func TestOrganizePreviewACLScopesSummary(t *testing.T) {
 
 	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
 	trimAPIAvailable = func() bool { return true }
-	getSharedFolders = func() ([]string, error) { return nil, nil }
+	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
 	authorizedPathEnv = func() []string { return nil }
 	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		p := filepath.Clean(paths[0])
