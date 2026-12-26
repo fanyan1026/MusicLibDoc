@@ -1,6 +1,9 @@
 package scan
 
 import (
+	"bytes"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +13,15 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+func testScanCoverJPEG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 4)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
 
 // 旧库只有 cover_embedded 字节：缓存文件为 0 字节时必须重新落地，
 // 不能把空文件当成有效封面返回。
@@ -104,7 +116,7 @@ func TestScanCoverSessionPinsReusedFile(t *testing.T) {
 	CoverExistsClear()
 	t.Cleanup(CoverExistsClear)
 
-	data := []byte("scan-reused-old-cover")
+	data := testScanCoverJPEG(t)
 	path := embeddedCoverPath(data)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
@@ -136,7 +148,7 @@ func TestScanCoverSessionPinsReusedFile(t *testing.T) {
 func TestScanCoverSessionReleaseDiscardsPendingWrite(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	data := []byte("scan-cancelled-cover")
+	data := testScanCoverJPEG(t)
 	path := embeddedCoverPath(data)
 	session := newEmbeddedCoverSession()
 	got, payload := session.pick("song.flac", data)

@@ -345,8 +345,7 @@ func copyFileWithModeCheckedAlive(srcPath, dstPath string, mode os.FileMode, exp
 	if err != nil {
 		return err
 	}
-	buf := make([]byte, 64<<10)
-	if err := copyOpenFileChecked(dst, src, buf, alive); err != nil {
+	if err := copyFileContent(dst, src, alive); err != nil {
 		_ = dst.Close()
 		if errors.Is(err, ErrLeaseExpired) {
 			_ = os.Remove(dstPath)
@@ -364,6 +363,22 @@ func copyFileWithModeCheckedAlive(srcPath, dstPath string, mode os.FileMode, exp
 	// 复制时间戳会变成“新文件”而被误判。部分文件系统不支持改时间，失败静默。
 	_ = os.Chtimes(dstPath, st.ModTime(), st.ModTime())
 	return nil
+}
+
+// copyFileContent 在无租约时保留 io.Copy 的快路径（Linux 上可走
+// copy_file_range），带租约时走逐块检查的 copyOpenFileChecked。
+func copyFileContent(dst, src *os.File, alive func() bool) error {
+	if alive == nil {
+		if _, err := io.Copy(dst, src); err != nil {
+			var pe *fs.PathError
+			if errors.As(err, &pe) && pe.Op == "read" {
+				return &srcReadError{err: err}
+			}
+			return err
+		}
+		return nil
+	}
+	return copyOpenFileChecked(dst, src, make([]byte, 64<<10), alive)
 }
 
 // copyOpenFileChecked 按块复制已打开的源到目标，每轮读写前检查租约。

@@ -48,6 +48,13 @@ func PickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
 	if len(data) == 0 || len(data) > media.CoverEmbedMax {
 		return "", nil
 	}
+	norm, ok := media.NormalizeEmbeddedCoverForCache(data)
+	if !ok {
+		// 不识别的坏封面/不支持且无法转码的格式直接跳过：落盘后也会被
+		// ServeCoverHash 的读时校验删除，导致下次扫描重复写入的 404 循环。
+		return "", nil
+	}
+	data = norm
 	p := embeddedCoverPathIn(filepath.Dir(audioPath), data)
 	if _, done := coverExists.Load(p); done {
 		// 缓存命中后仍二次确认文件确实存在：进程内曾发生过 GC，

@@ -40,7 +40,11 @@ func writeTestFLAC(t *testing.T, p string) {
 	}
 	buf := []byte("fLaC")
 	buf = append(buf, 0x80, 0, 0, 34) // STREAMINFO，last=1
-	buf = append(buf, make([]byte, 34)...)
+	stream := make([]byte, 34)
+	// 44100Hz/双声道/16bit/44100 采样：标签写入库会解析 STREAMINFO，不能被零除。
+	stream[10], stream[11], stream[12], stream[13] = 0x0A, 0xC4, 0x43, 0xF0
+	stream[14], stream[15], stream[16], stream[17] = 0x00, 0x00, 0xAC, 0x44
+	buf = append(buf, stream...)
 	buf = append(buf, 0xFF, 0xF8, 0, 0, 0, 0, 0, 0)
 	if err := os.WriteFile(p, buf, 0o644); err != nil {
 		t.Fatal(err)

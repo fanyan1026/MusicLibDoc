@@ -22,8 +22,9 @@ func PreserveOwner(tmp, target string) {}
 // 只收紧目录本身不够：升级前已存在的 config.json、initial-password.txt、
 // setup-code.txt 仍带着从旧父目录继承的宽松 ACE（Windows 不会因为父目录换成
 // 受保护 DACL 就自动清掉这些子文件的旧继承项）。这里把数据目录根下的已有
-// 文件与子目录一并收紧；子目录只改目录 DACL，新写入的缓存文件会继承新权限，
-// 避免启动时递归遍历十万张封面拖慢启动。
+// 文件与所有层级已有目录一并收紧（covers/obj 这类二级目录也要重置，否则
+// 旧 Users ACE 会继续留给新写入的缓存文件）；不递归遍历历史缓存文件，
+// 避免启动时给十万张封面逐个改 ACL 拖慢启动。
 func secureDirACL(dir string) error {
 	if dir == "" {
 		return errors.New("数据目录为空")
@@ -31,18 +32,33 @@ func secureDirACL(dir string) error {
 	if err := applyProtectedACL(dir, true); err != nil {
 		return fmt.Errorf("写入数据目录 ACL 失败：%w", err)
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("读取数据目录项失败：%w", err)
-	}
 	var firstErr error
-	for _, ent := range entries {
-		if ent.Type()&os.ModeSymlink != 0 {
+	queue := []string{dir}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		entries, err := os.ReadDir(cur)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("读取目录项失败 %s：%w", cur, err)
+			}
 			continue
 		}
-		child := filepath.Join(dir, ent.Name())
-		isDir := ent.IsDir()
-		if !isDir {
+		for _, ent := range entries {
+			if ent.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			child := filepath.Join(cur, ent.Name())
+			if ent.IsDir() {
+				if aerr := applyProtectedACL(child, true); aerr != nil && firstErr == nil {
+					firstErr = fmt.Errorf("%s: %w", child, aerr)
+				}
+				queue = append(queue, child)
+				continue
+			}
+			if cur != dir {
+				continue
+			}
 			info, ierr := ent.Info()
 			if ierr != nil {
 				if firstErr == nil {
@@ -53,9 +69,9 @@ func secureDirACL(dir string) error {
 			if !info.Mode().IsRegular() {
 				continue
 			}
-		}
-		if aerr := applyProtectedACL(child, isDir); aerr != nil && firstErr == nil {
-			firstErr = fmt.Errorf("%s: %w", child, aerr)
+			if aerr := applyProtectedACL(child, false); aerr != nil && firstErr == nil {
+				firstErr = fmt.Errorf("%s: %w", child, aerr)
+			}
 		}
 	}
 	return firstErr

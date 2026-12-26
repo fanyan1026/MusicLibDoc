@@ -8,7 +8,7 @@ import (
 )
 
 // 手动写入槽位在长文件复制期间被心跳回收后，执行必须中止并清理半成品：
-// 不能发布目标、不能留下 .mldpart，也不能删除源文件。
+// 不能发布目标、不能留下 .mldtmp 中间文件，也不能删除源文件。
 func TestExecuteItemAbortsWhenLeaseExpiresDuringCopy(t *testing.T) {
 	root := t.TempDir()
 	inbox := t.TempDir()
@@ -45,9 +45,9 @@ func TestExecuteItemAbortsWhenLeaseExpiresDuringCopy(t *testing.T) {
 	if _, err := os.Stat(src); err != nil {
 		t.Fatalf("源文件必须保留：%v", err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), ".*.mldpart"))
+	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), ".*.mldtmp*"))
 	if len(matches) != 0 {
-		parts, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), "*.mldpart"))
+		parts, _ := filepath.Glob(filepath.Join(filepath.Dir(dst), "*.mldtmp*"))
 		t.Fatalf("不得留下中间文件：%v %v", matches, parts)
 	}
 }

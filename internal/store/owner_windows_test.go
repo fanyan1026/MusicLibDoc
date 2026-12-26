@@ -72,10 +72,14 @@ func TestSecureDirACLProtectsDataDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldDir := filepath.Join(dir, "covers")
-	if err := os.MkdirAll(oldDir, 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(oldDir, "obj"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(oldDir, "old.jpg"), []byte("jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nestedDir := filepath.Join(oldDir, "obj")
+	if err := os.WriteFile(filepath.Join(nestedDir, "old-nested.jpg"), []byte("jpg"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := secureDirACL(dir); err != nil {
@@ -122,19 +126,25 @@ func TestSecureDirACLProtectsDataDir(t *testing.T) {
 		}
 	}
 	checkDACL(dir, true)
-	// 升级前已存在的根目录文件与子目录必须已被收紧，不能保留旧 Users ACE。
+	// 升级前已存在的根目录文件与各层级目录必须已被收紧，不能保留旧 Users ACE。
 	checkDACL(oldChild, true)
 	checkDACL(oldDir, true)
+	checkDACL(nestedDir, true)
 
 	newChild := filepath.Join(dir, "new-config.json")
 	if err := os.WriteFile(newChild, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	checkDACL(newChild, false)
-	// 旧子目录里之后新建的缓存文件也要继承新的受保护权限，而不是旧 Users ACE。
+	// 旧子目录及其嵌套目录里之后新建的缓存文件也要继承新的受保护权限。
 	newInOldDir := filepath.Join(oldDir, "new.jpg")
 	if err := os.WriteFile(newInOldDir, []byte("jpg"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	checkDACL(newInOldDir, false)
+	newInNested := filepath.Join(nestedDir, "new-nested.jpg")
+	if err := os.WriteFile(newInNested, []byte("jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkDACL(newInNested, false)
 }

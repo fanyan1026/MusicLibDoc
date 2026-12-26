@@ -150,7 +150,7 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 	if len(clean) == 0 {
 		return OrganizeTagBatchResult{}, &TagEditFail{Code: "organize_files_empty", Msg: "没有可修改的文件", Status: 400}
 	}
-	for _, src := range clean {
+	for i, src := range clean {
 		if ctx.Err() != nil || !isAlive() {
 			res.Canceled = true
 			break
@@ -159,7 +159,9 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		if err != nil {
 			appendOrganizeTagBatchError(&res, src, err)
 			if !isAlive() {
-				res.Canceled = true
+				if i+1 < len(clean) {
+					res.Canceled = true
+				}
 				break
 			}
 			continue
@@ -167,8 +169,10 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		res.Updated++
 		if !isAlive() {
 			// 单个大文件在慢盘上写标签耗时可能超过租约上限；写完当前文件后
-			// 不再继续碰后面的文件，并如实标记为中止。
-			res.Canceled = true
+			// 不再继续碰后面的文件，只有确实还有剩余文件才标记为中止。
+			if i+1 < len(clean) {
+				res.Canceled = true
+			}
 			break
 		}
 	}
@@ -281,8 +285,10 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 			Msg: "写标签失败：" + err.Error(), Params: TagDetail(err)}
 	}
 	if cmd.Alive != nil && !cmd.Alive() {
-		return libTarget, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
-			Msg: "手动写入占用超时已回收，标签可能已写入，请检查后重试"}
+		if fail := tagWrittenLeaseFail(libTarget, cmd); fail != nil {
+			return libTarget, fail
+		}
+		return libTarget, nil
 	}
 	if libTarget && cmd.SyncIndex != nil {
 		if err := cmd.SyncIndex(); err != nil {
@@ -291,4 +297,16 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 		}
 	}
 	return libTarget, nil
+}
+
+// tagWrittenLeaseFail 处理标签已经成功写盘、随后发现租约失效的情况：
+// 待整理文件没有索引要同步，直接按成功返回；库内曲目不能继续无租约改索引，
+// 返回准确说明“标签已写入但索引未同步”，避免被当成文件未写入。
+func tagWrittenLeaseFail(libTarget bool, cmd OrganizeTagCommand) *TagEditFail {
+	if !libTarget || cmd.SyncIndex == nil {
+		return nil
+	}
+	return &TagEditFail{Status: 409, Code: "tags_saved_index_failed",
+		Msg:    "标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描",
+		Params: TagEditFailParams{Detail: "手动写入占用超时已回收，本次未同步曲库索引", DetailCode: core.InternalDetailCode}}
 }

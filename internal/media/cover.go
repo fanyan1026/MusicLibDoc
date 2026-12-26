@@ -27,6 +27,10 @@ import (
 	// coverExts 声明支持 .webp，但标准库只有 jpeg/png/gif，webp 解码需在这里注册，
 	// 否则 webp 封面的 DecodeConfig/Decode 都会失败，只能回退发送原图。
 	_ "golang.org/x/image/webp"
+	// BMP/TIFF 常见于老 FLAC 内嵌封面；注册解码器后可在扫描落盘前转成 JPEG，
+	// 避免不识别的原始字节被读时校验删除后反复重扫。
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
 )
 
 const (
@@ -164,6 +168,39 @@ func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
 	return out.Bytes(), "image/jpeg", nil
 }
 
+// NormalizeEmbeddedCoverForCache 把扫描读到的内嵌封面规范成读时校验一定能通过
+// 的缓存字节：JPEG/PNG/GIF/WebP 保留原始字节（只做尾部完整性校验），BMP/TIFF
+// 等可解码格式转成 JPEG；无法识别或已损坏的数据返回 false，由扫描直接跳过，
+// 不再先落盘再被 ServeCoverHash 删除形成 404 重扫循环。
+func NormalizeEmbeddedCoverForCache(cover []byte) ([]byte, bool) {
+	if len(cover) == 0 || len(cover) > CoverEmbedMax {
+		return nil, false
+	}
+	if mime := EmbeddedCoverMIME(cover); mime != "" {
+		if !coverBytesComplete(cover, mime) {
+			return nil, false
+		}
+		return cover, true
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(cover))
+	if err != nil || !coverPixelsOK(cfg) {
+		return nil, false
+	}
+	img, _, err := image.Decode(bytes.NewReader(cover))
+	if err != nil {
+		return nil, false
+	}
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: 90}); err != nil {
+		return nil, false
+	}
+	if out.Len() == 0 || out.Len() > CoverEmbedMax {
+		return nil, false
+	}
+	return out.Bytes(), true
+}
+
+// CoverThumbPath 返回 src 的 240px 缩略图路径（按源路径/大小/mtime/版本缓存）。
 func CoverThumbPath(src string) string {
 	st, err := os.Stat(src)
 	sig := src

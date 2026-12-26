@@ -91,6 +91,52 @@ func TestOrganizeTagBatchAliveAborts(t *testing.T) {
 	}
 }
 
+func TestOrganizeTagLeaseExpiresAfterWrite(t *testing.T) {
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "a.flac")
+	writeTestFLAC(t, src)
+	calls := 0
+	libTarget, fail := ApplyOrganizeTag(OrganizeTagCommand{
+		Src: src, Inbox: inbox, Updates: map[string]string{"album": "x"},
+		Alive: func() bool { calls++; return calls <= 2 },
+	})
+	if fail != nil || libTarget {
+		t.Fatalf("待整理文件标签已写完时租约过期不应报失败：lib=%v fail=%+v", libTarget, fail)
+	}
+}
+
+func TestTagWrittenLeaseFailSemantics(t *testing.T) {
+	if got := tagWrittenLeaseFail(false, OrganizeTagCommand{SyncIndex: func() error { return nil }}); got != nil {
+		t.Fatalf("待整理文件不需要同步索引：%+v", got)
+	}
+	if got := tagWrittenLeaseFail(true, OrganizeTagCommand{}); got != nil {
+		t.Fatalf("没有 SyncIndex 时没有索引需要同步：%+v", got)
+	}
+	fail := tagWrittenLeaseFail(true, OrganizeTagCommand{SyncIndex: func() error { return nil }})
+	if fail == nil || fail.Status != 409 || fail.Code != "tags_saved_index_failed" ||
+		!strings.Contains(fail.Msg, "标签已写入") || !strings.Contains(fail.Msg, "索引未同步") {
+		t.Fatalf("库内曲目应返回“已写入但索引未同步”：%+v", fail)
+	}
+}
+
+func TestOrganizeTagBatchLastFileLeaseExpiryNotCanceled(t *testing.T) {
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "a.flac")
+	writeTestFLAC(t, src)
+	calls := 0
+	res, fail := ApplyOrganizeTagBatch(context.Background(), inbox, []string{src},
+		OrganizeTagBatch{Updates: map[string]string{"album": "x"}}, func() bool {
+			calls++
+			return calls <= 2
+		})
+	if fail != nil {
+		t.Fatalf("最后一首写完不应报校验错误：%+v", fail)
+	}
+	if res.Canceled || res.Updated != 1 || res.Skipped != 0 || res.Failed != 0 {
+		t.Fatalf("最后一首写完后租约过期不应标记为取消：%+v", res)
+	}
+}
+
 func TestOrganizeTagBatchWithInbox(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
