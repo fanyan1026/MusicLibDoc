@@ -188,7 +188,10 @@ export default function IntakeView() {
                             className="btn tiny"
                             disabled={!it.id || busy === key}
                             onClick={() => {
-                              if (!window.confirm(t("撤销这条入库：文件会搬回原处。继续？"))) return;
+                              const confirmText = it.size_unknown
+                                ? t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？")
+                                : t("撤销这条入库：文件会搬回原处。继续？");
+                              if (!window.confirm(confirmText)) return;
                               void revert(it, Boolean(it.size_unknown));
                             }}
                           >

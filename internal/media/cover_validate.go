@@ -113,10 +113,20 @@ func coverImageBytesValid(data []byte) bool {
 }
 
 // deleteCorruptCoverFile 在写锁下删除损坏缓存并等待同路径删除结束，避免与
-// GC/写入并发。调用方不能持有 coverStoreMu 读锁。
-func deleteCorruptCoverFile(path string) {
+// GC/写入并发。调用方不能持有 coverStoreMu 读锁；expected 用于复核文件在
+// 释放读锁到重新拿到写锁之间未被并发重建替换，避免误删刚写好的新文件。
+func deleteCorruptCoverFile(path string, expected os.FileInfo) {
 	coverStoreMu.Lock()
 	waitCoverFileDelete(path)
+	if expected != nil {
+		cur, err := os.Stat(path)
+		if err != nil || cur.IsDir() != expected.IsDir() ||
+			cur.Size() != expected.Size() || cur.ModTime().UnixNano() != expected.ModTime().UnixNano() {
+			coverStoreMu.Unlock()
+			forgetCoverValidation(path)
+			return
+		}
+	}
 	err := removeCoverFile(path)
 	coverStoreMu.Unlock()
 	forgetCoverValidation(path)
@@ -138,7 +148,7 @@ func readValidCoverFile(path string) ([]byte, time.Time, bool) {
 	}
 	if st.IsDir() || st.Size() <= 0 || st.Size() > coverValidateMaxBytes {
 		coverStoreMu.RUnlock()
-		deleteCorruptCoverFile(path)
+		deleteCorruptCoverFile(path, st)
 		return nil, time.Time{}, false
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- path 为封面缓存目录内路径，上层已校验
@@ -147,11 +157,11 @@ func readValidCoverFile(path string) ([]byte, time.Time, bool) {
 		return nil, time.Time{}, false
 	}
 	if int64(len(data)) > coverValidateMaxBytes {
-		deleteCorruptCoverFile(path)
+		deleteCorruptCoverFile(path, st)
 		return nil, time.Time{}, false
 	}
 	if !coverFileValid(path, st, data) {
-		deleteCorruptCoverFile(path)
+		deleteCorruptCoverFile(path, st)
 		return nil, time.Time{}, false
 	}
 	return data, st.ModTime(), true

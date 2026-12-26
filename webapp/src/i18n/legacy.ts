@@ -3130,6 +3130,9 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "{artist} · {album} · {src}": "{artist} · {album} · {src}",
     "{score} 分": "{score} pts",
     "已整体偏移 {sign}{offset} ms": "Shifted overall by {sign}{offset} ms",
+    "偏移量为 0，未做修改": "Offset is 0; nothing changed",
+    "已整体偏移 {delta}，但重新载入失败，请点「从磁盘重新载入」重试":
+      "Shifted overall by {delta}, but reloading failed; click “Reload from disk” to retry",
     "读取完整歌词失败：{err}（请点「从磁盘重新载入」重试）": "Failed to load full lyrics: {err} (click “Reload from disk” to retry)",
     "· 编码 {enc}": "· Encoding {enc}",
     "· 共 {n} 行": "· {n} lines total",
@@ -3175,7 +3178,9 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "将改 {changed} 首，{failed} 首预计失败{tail}": "{changed} tracks will change, {failed} expected to fail{tail}",
     "将改 {changed} 首的标签（{dirs} 个目录）": "Tags of {changed} tracks will change ({dirs} directories)",
     "已写入 {changed} 首，{failed} 首失败{tail}": "Wrote {changed} tracks, {failed} failed{tail}",
-    "批量改标签：{changed} 首成功，{failed} 首失败": "Batch tag edit: {changed} succeeded, {failed} failed",
+    "批量改标签：{changed} 首成功，{failed} 首失败{tail}": "Batch tag edit: {changed} succeeded, {failed} failed{tail}",
+    "，{n} 个目录请求失败": ", {n} directory requests failed",
+    "，{n} 个目录索引未同步": ", {n} directories have unsynced index",
     "已写入 {changed} 首（{dirs} 个目录）": "Wrote {changed} tracks ({dirs} directories)",
     "标签已写入 {changed} 首": "Tags written for {changed} tracks",
     "批量改标签失败：{err}": "Batch tag edit failed: {err}",
@@ -3405,11 +3410,11 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "确认强制恢复曲库": "Force-recover library",
     "大小未知": "Size unknown",
     "确认撤销": "Confirm undo",
-    "已写入 {changed} 首，但写入占用超时，曲库索引未同步，请重新预检或扫描{detail}":
-      "Wrote {changed} tracks, but the write slot timed out and the library index was not synced. Run precheck again or rescan.{detail}",
-    "写入占用超时，曲库索引未同步，请重新预检或扫描{detail}":
-      "The write slot timed out and the library index was not synced. Run precheck again or rescan.{detail}",
-    "@api/manual_write_lease_expired": "The manual write slot timed out and was reclaimed, so the operation was stopped. Check the file state and try again.",
+    "已写入 {changed} 首，但写入排队超时，曲库索引未同步，请重新预检或扫描{detail}":
+      "Wrote {changed} tracks, but timed out waiting to write; the library index was not synced. Run precheck again or rescan.{detail}",
+    "写入排队超时，曲库索引未同步，请重新预检或扫描{detail}":
+      "Timed out waiting to write; the library index was not synced. Run precheck again or rescan.{detail}",
+    "@api/manual_write_lease_expired": "Timed out waiting to write, so the operation was stopped. Check the file state and try again.",
   },
 };
 

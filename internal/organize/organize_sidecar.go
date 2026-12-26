@@ -12,6 +12,7 @@ import (
 	"runtime"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
@@ -106,7 +107,7 @@ func placeCoverAlive(src, dst string, alive func() bool) (placed []string, notes
 }
 
 func sidecarLeaseNote() NotePart {
-	return NotePart{Text: "音频已落位，但手动写入占用超时已回收，随行文件未继续复制", Code: "manual_write_lease_expired"}
+	return NotePart{Text: "音频已落位，但" + core.ManualWriteLeaseShort + "，随行文件未继续复制", Code: "manual_write_lease_expired"}
 }
 
 func hasLeaseExpiredNote(notes []NotePart) bool {

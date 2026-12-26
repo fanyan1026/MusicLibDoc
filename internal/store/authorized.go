@@ -20,7 +20,11 @@ func AuthorizedPaths() []string {
 	seen := map[string]bool{}
 	for _, p := range strings.Split(raw, ":") {
 		p = strings.TrimSpace(p)
-		if p == "" || !strings.HasPrefix(p, "/") {
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, "/") {
+			Logf("WARN", "Ignoring fnOS-authorized path (not absolute): "+p)
 			continue
 		}
 		p = path.Clean(p)
@@ -28,11 +32,13 @@ func AuthorizedPaths() []string {
 		// 直接当音乐目录会把池里其它应用的数据一起扫描，覆盖入库/改名/删源
 		// 都可能落到非音乐文件上，所以根与挂载根一律不采用。
 		if p == "/" || path.Dir(p) == "/" {
+			Logf("WARN", "Ignoring fnOS-authorized path (root or mount root is too broad): "+p)
 			continue
 		}
 		// 用户主目录（/home/<user>、/Users/<user>、飞牛 /volN/<uid>）也不能
 		// 自动当成音乐根：授权整份主目录时会把照片、文档、其它应用数据一起入库。
 		if looksLikeUserHomeDir(p) {
+			Logf("WARN", "Ignoring fnOS-authorized path (user home directory is too broad): "+p)
 			continue
 		}
 		if seen[p] {

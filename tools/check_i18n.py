@@ -4,9 +4,10 @@
 只做五件可判定的事，不评判文案好坏：
   1. 英文词典里同一个中文 key 出现两次（后面的静默覆盖前面，改动生效与否看运气）；
   2. 英文 value 里还残留中文（翻了一半的条目，英文界面会中英混排）；
-  3. 组件里 `__t("中文…")` 的字面量在词典里既没有原文 key，也没有能全量匹配的
+  3. 组件里交给界面/toast 的中文字面量在词典里既没有原文 key，也没有能全量匹配的
      `{var}` 模板（`t()` 的模板匹配是整句锚定的，`${x}` 会被当作数据代入，
      所以「固定中文后缀塞进模板变量」这种写法这里报出来并阻塞）；
+     覆盖 `__t/t` 的三元/条件首参、`toast*` 裸模板以及 `setPreview/setDone`；
   4. 后端审计动作码（internal/auditmeta/actions.go）与词典里的 `@audit/<code>`
      双向一一对应：缺词条英文界面会露中文，多词条是没人引用的死配置；
   5. 后端错误码（WriteErrC / WriteErrE 的 code 实参）与词典里的 `@api/<code>`
@@ -28,6 +29,15 @@ ZH = re.compile(r"[\u4e00-\u9fff]")
 
 # 组件里的中文字面量；__t(...) / t(...) 直接传中文字符串的写法都算。
 CALL_ZH = re.compile(r"\b(?:__t|t)\(\s*[\"'`]([^\"'`]*[\u4e00-\u9fff][^\"'`]*)[\"'`]")
+
+# 其它会把中文直接交给界面/toast 的调用：首参可能是模板字符串或三元/条件表达式，
+# 需要把首参里所有中文字符串字面量都回查词典（CALL_ZH 看不到这类写法）。
+UI_CALL = re.compile(
+    r"(?<![\w$])(?:__t|t|tr|toastOk|toastErr|toastWarn|toastInfo|setPreview|setDone)\s*\("
+)
+STRING_LITERAL = re.compile(
+    r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`''', re.S
+)
 
 # 后端操作审计的稳定动作码；前端按 "@audit/<code>" 查英文文案。
 AUDIT_GO = ROOT / "internal" / "auditmeta" / "actions.go"
@@ -124,6 +134,25 @@ def split_args(src, start):
     return args
 
 
+def ui_call_zh_literals(src):
+    """返回界面调用首参里的 (行号, 中文字面量原文)。
+
+    覆盖 toast*/setPreview/setDone 的裸模板，以及 __t/t 的三元、&& 等非纯字面量
+    首参；测试文件由调用方跳过，避免夹具里的任意中文被当成 UI 文案。
+    """
+    for m in UI_CALL.finditer(src):
+        line_start = src.rfind("\n", 0, m.start()) + 1
+        if src[line_start:m.start()].lstrip().startswith("//"):
+            continue
+        args = split_args(src, m.end())
+        if not args:
+            continue
+        for sm in STRING_LITERAL.finditer(args[0]):
+            content = sm.group(0)[1:-1]
+            if ZH.search(content):
+                yield src.count("\n", 0, m.start()) + 1, content
+
+
 def go_sources():
     for root in (ROOT / "internal", ROOT / "cmd"):
         for path in sorted(root.rglob("*.go")):
@@ -201,16 +230,33 @@ def main():
     keys = set(keys_all)
     keys_norm = {norm(k) for k in keys}
     miss = []
+    seen_miss = set()
+
+    def add_miss(path, no, raw):
+        rel = str(path.relative_to(ROOT))
+        key = (rel, raw)
+        if key in seen_miss:
+            return
+        seen_miss.add(key)
+        miss.append("%s:%d: %s" % (rel, no, raw[:60]))
+
     for path in sorted(WEB.rglob("*.ts*")):
         if path.is_file() and "i18n" not in path.parts:
-            for no, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            src = path.read_text(encoding="utf-8", errors="ignore")
+            for no, line in enumerate(src.splitlines(), 1):
                 if line.strip().startswith("//"):
                     continue
                 for m in CALL_ZH.finditer(line):
                     raw = m.group(1)
                     if raw in keys or norm(raw) in keys_norm:
                         continue
-                    miss.append("%s:%d: %s" % (path.relative_to(ROOT), no, raw[:60]))
+                    add_miss(path, no, raw)
+            if ".test." in path.name:
+                continue
+            for no, raw in ui_call_zh_literals(src):
+                if raw in keys or norm(raw) in keys_norm:
+                    continue
+                add_miss(path, no, raw)
 
     if problems or miss:
         print("前端文案门禁失败：")

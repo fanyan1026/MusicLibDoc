@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
@@ -51,7 +52,7 @@ func manualWriteLeaseOK(w http.ResponseWriter, token uint64) bool {
 	if jobs.ScanSlotLeaseValid("manual-write", token) {
 		return true
 	}
-	WriteErrC(w, http.StatusConflict, "manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
+	WriteErrC(w, http.StatusConflict, "manual_write_lease_expired", core.ManualWriteLeaseMsg, nil)
 	return false
 }
 

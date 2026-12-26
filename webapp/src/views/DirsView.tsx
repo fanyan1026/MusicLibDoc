@@ -495,18 +495,20 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
           if (msg && errs.length < 3) errs.push(msg);
         });
       }
-      const dirTail = failedDirs ? `，${failedDirs} 个目录请求失败` : "";
-      const partialTail = partialDirs ? `，${partialDirs} 个目录索引未同步` : "";
+      const dirTail = failedDirs ? __t("，{n} 个目录请求失败", { n: failedDirs }) : "";
+      const partialTail = partialDirs ? __t("，{n} 个目录索引未同步", { n: partialDirs }) : "";
       const tail = errs.length ? `（${errs.join("；")}）` : "";
+      const batchTail = dirTail + partialTail;
       if (dry) {
-        if (failed > 0 || failedDirs > 0 || partialDirs > 0) setPreview(`将改 ${changed} 首，${failed} 首预计失败${dirTail}${partialTail}${tail}`);
-        else if (changed > 0) setPreview(`将改 ${changed} 首的标签（${dirs.length} 个目录）`);
-        else setPreview("字段没有变化：所选曲目已经是这些值");
+        if (failed > 0 || failedDirs > 0 || partialDirs > 0) {
+          setPreview(__t("将改 {changed} 首，{failed} 首预计失败{tail}", { changed, failed, tail: batchTail + tail }));
+        } else if (changed > 0) setPreview(__t("将改 {changed} 首的标签（{dirs} 个目录）", { changed, dirs: dirs.length }));
+        else setPreview(__t("字段没有变化：所选曲目已经是这些值"));
         return;
       }
       if (failed > 0 || failedDirs > 0 || partialDirs > 0) {
-        setPreview(`已写入 ${changed} 首，${failed} 首失败${dirTail}${partialTail}${tail}`);
-        useUi.getState().toastErr(`批量改标签：${changed} 首成功，${failed} 首失败${dirTail}${partialTail}`);
+        setPreview(__t("已写入 {changed} 首，{failed} 首失败{tail}", { changed, failed, tail: batchTail + tail }));
+        useUi.getState().toastErr(__t("批量改标签：{changed} 首成功，{failed} 首失败{tail}", { changed, failed, tail: batchTail }));
         if (changed > 0 || failedDirs > 0 || partialDirs > 0) onSaved();
         return;
       }

@@ -759,7 +759,7 @@ func TestAutoIngestPlacedNoteKeepsLeaseWarningInLedger(t *testing.T) {
 		t.Fatalf("普通落位备注应保持原样：note=%q parts=%+v", note, parts)
 	}
 	out := organize.Outcome{Status: organize.ExecPlaced}
-	out.AddNote("manual_write_lease_expired", "音频已落位，但写入占用超时已回收，源文件未删除", nil)
+	out.AddNote("manual_write_lease_expired", "音频已落位，但写入排队超时，源文件未删除", nil)
 	note, parts = autoIngestPlacedNote(out)
 	if !strings.Contains(note, "源文件未删除") || len(parts) != 2 || parts[1].Code != "manual_write_lease_expired" {
 		t.Fatalf("落位后的租约提示应写入账本：note=%q parts=%+v", note, parts)

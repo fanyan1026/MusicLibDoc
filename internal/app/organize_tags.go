@@ -246,8 +246,7 @@ type OrganizeTagCommand struct {
 // ApplyOrganizeTag 校验来源/格式并写标签；返回是否命中入库账本。
 func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	if cmd.Alive != nil && !cmd.Alive() {
-		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
-			Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
 	src := strings.TrimSpace(cmd.Src)
 	if src == "" {
@@ -277,8 +276,7 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 		return false, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
 	}
 	if cmd.Alive != nil && !cmd.Alive() {
-		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
-			Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
 	if err := media.WriteAudioTags(src, cmd.Updates, nil, false); err != nil {
 		return false, &TagEditFail{Status: 500, Code: "tag_write_failed",
@@ -307,6 +305,6 @@ func tagWrittenLeaseFail(libTarget bool, cmd OrganizeTagCommand) *TagEditFail {
 		return nil
 	}
 	return &TagEditFail{Status: 409, Code: "tags_saved_index_failed",
-		Msg:    "标签已写入，但写入占用超时，曲库索引未同步，请重新预检或扫描",
-		Params: TagEditFailParams{Detail: "手动写入占用超时已回收，本次未同步曲库索引", DetailCode: core.InternalDetailCode}}
+		Msg:    "标签已写入，但" + core.ManualWriteLeaseShort + "，曲库索引未同步，请重新预检或扫描",
+		Params: TagEditFailParams{Detail: core.ManualWriteLeaseShort + "，本次未同步曲库索引", DetailCode: core.InternalDetailCode}}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -88,8 +89,7 @@ type OrganizeOneFail struct {
 }
 
 func organizeOneLeaseFail() *OrganizeOneFail {
-	return &OrganizeOneFail{Status: 409, Code: "manual_write_lease_expired",
-		Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+	return &OrganizeOneFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 }
 
 // ApplyOrganizeOne 执行一次手动入库；校验失败时不会碰文件。

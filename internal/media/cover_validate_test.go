@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -213,6 +214,59 @@ func TestServeCoverDeletesCorruptCacheFallback(t *testing.T) {
 	}
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
 		t.Fatalf("缓存目录内的损坏回退图应被删除：%v", err)
+	}
+}
+
+func TestDeleteCorruptCoverFileSkipsRebuiltFile(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := os.MkdirAll(CoverRoot(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(CoverRoot(), "rebuild-race.jpg")
+	if err := os.WriteFile(p, []byte("old-corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldSt, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var good bytes.Buffer
+	if err := jpeg.Encode(&good, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, good.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newTime := oldSt.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(p, newTime, newTime); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟另一个请求在释放读锁后重建了同一路径：旧判定不能删掉新文件。
+	deleteCorruptCoverFile(p, oldSt)
+	got, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(got, good.Bytes()) {
+		t.Fatalf("复核发现文件已重建时不应删除：err=%v len=%d", err, len(got))
+	}
+}
+
+func TestDeleteCorruptCoverFileDeletesUnchanged(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	if err := os.MkdirAll(CoverRoot(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(CoverRoot(), "corrupt.jpg")
+	if err := os.WriteFile(p, []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteCorruptCoverFile(p, st)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("未变化的确坏文件应被删除：%v", err)
 	}
 }
 

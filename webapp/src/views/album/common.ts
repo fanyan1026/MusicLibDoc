@@ -27,7 +27,7 @@ export function pickList(summary: Record<string, unknown> | undefined, keys: str
 export function partialTagMessage(changed: number, failed: string[]): string {
   const detail = failed.length ? `；失败：${failed.join("；")}` : "";
   if (changed > 0) {
-    return `已写入 ${changed} 首，但写入占用超时，曲库索引未同步，请重新预检或扫描${detail}`;
+    return `已写入 ${changed} 首，但写入排队超时，曲库索引未同步，请重新预检或扫描${detail}`;
   }
-  return `写入占用超时，曲库索引未同步，请重新预检或扫描${detail}`;
+  return `写入排队超时，曲库索引未同步，请重新预检或扫描${detail}`;
 }

@@ -74,8 +74,7 @@ func RevertIntakeWithLease(id string, confirmLegacy bool, alive func() bool) (In
 }
 
 func intakeLeaseExpiredError() *IntakeError {
-	return &IntakeError{Status: 409, Code: "manual_write_lease_expired",
-		Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+	return &IntakeError{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 }
 
 func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResult, *IntakeError) {

@@ -13,6 +13,6 @@ describe("partialTagMessage", () => {
   it("没有写入成功时不虚报已写入数量", () => {
     const msg = partialTagMessage(0, []);
     expect(msg).not.toContain("已写入");
-    expect(msg).toContain("写入占用超时");
+    expect(msg).toContain("写入排队超时");
   });
 });

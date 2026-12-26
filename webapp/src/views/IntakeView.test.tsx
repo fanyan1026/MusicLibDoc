@@ -169,6 +169,7 @@ describe("IntakeView 改路径结果反馈", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm undo" }));
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledWith(t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？"));
     expect(bodies[0]).toEqual({ id: "i1", confirm: true });
   });
 

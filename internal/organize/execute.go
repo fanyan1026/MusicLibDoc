@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -46,7 +47,7 @@ var errOverwriteExchangeUndoFailed = errors.New("覆盖发布交换未能回退"
 
 // ErrLeaseExpired 表示手动写入槽位的租约已失效：长文件复制必须停止并丢弃
 // 半成品，不能在没有互斥保护的情况下继续发布到曲库。
-var ErrLeaseExpired = errors.New("手动写入占用超时已回收")
+var ErrLeaseExpired = errors.New(core.ManualWriteLeaseShort)
 
 var (
 	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产直接用平台原语。
@@ -152,11 +153,11 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if !r.checkSourceStable() || !r.checkLease() || !r.commit() {
 		return r.out
 	}
-	if !r.leaseAliveAfterCommit("音频已落位，但手动写入占用超时已回收，随行文件未复制且源文件未删除") {
+	if !r.leaseAliveAfterCommit("音频已落位，但" + core.ManualWriteLeaseShort + "，随行文件未复制且源文件未删除") {
 		return r.out
 	}
 	r.placeSidecars()
-	if !r.leaseAliveAfterCommit("音频已落位，但手动写入占用超时已回收，源文件未删除") {
+	if !r.leaseAliveAfterCommit("音频已落位，但" + core.ManualWriteLeaseShort + "，源文件未删除") {
 		return r.out
 	}
 	r.deleteSource()
@@ -172,7 +173,7 @@ func (r *execRun) checkLease() bool {
 		_ = os.Remove(r.part)
 		r.part = ""
 	}
-	return r.fail("manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
+	return r.fail("manual_write_lease_expired", core.ManualWriteLeaseMsg, nil)
 }
 
 // fail/skip/unknown 写结论并返回 false，省掉每个分支里三行重复赋值。
@@ -320,7 +321,7 @@ func (r *execRun) makePart() bool {
 	if err := copyFileWithModeCheckedAlive(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive); err != nil {
 		_ = os.Remove(part)
 		if errors.Is(err, ErrLeaseExpired) {
-			return r.fail("manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
+			return r.fail("manual_write_lease_expired", core.ManualWriteLeaseMsg, nil)
 		}
 		var se *srcReadError
 		if errors.As(err, &se) {
@@ -515,7 +516,7 @@ func (r *execRun) deleteSource() {
 		return
 	}
 	if !leaseAlive(r.opt.Alive) {
-		r.noteLeaseAfterCommit("音频已落位，但手动写入占用超时已回收，源文件未删除")
+		r.noteLeaseAfterCommit("音频已落位，但" + core.ManualWriteLeaseShort + "，源文件未删除")
 		return
 	}
 	audioRemoved := false
@@ -544,7 +545,7 @@ func (r *execRun) deleteSource() {
 	}
 	if r.it.Lyric != "" && r.lyricSettled {
 		if !leaseAlive(r.opt.Alive) {
-			r.noteLeaseAfterCommit("音频已落位，但手动写入占用超时已回收，源歌词未删除")
+			r.noteLeaseAfterCommit("音频已落位，但" + core.ManualWriteLeaseShort + "，源歌词未删除")
 			return
 		}
 		r.deleteSourceLyric(audioRemoved)

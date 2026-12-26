@@ -108,7 +108,9 @@ export async function flagBatch(ids: string[], flag: "perfect" | "instrumental" 
   }
   try {
     const r = await post<Row>("/api/track/flag-batch", { ids, flag, value });
-    useUi.getState().toastOk(s(r.message) || `已${value ? "标记" : "取消标记"} ${ids.length} 首`);
+    useUi.getState().toastOk(
+      s(r.message) || tr(value ? "已标记 {n} 首" : "已取消标记 {n} 首", { n: ids.length }),
+    );
     void useLibrary.getState().refresh();
   } catch (e) {
     useUi.getState().toastErr(`批量标记失败：${(e as Error).message}`);

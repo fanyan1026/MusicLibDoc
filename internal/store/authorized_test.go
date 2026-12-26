@@ -2,6 +2,7 @@ package store
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -28,6 +29,26 @@ func TestAuthorizedPathsSkipsHomeRoots(t *testing.T) {
 	got := AuthorizedPaths()
 	if len(got) != 1 || got[0] != "/vol2/music" {
 		t.Fatalf("根目录与用户主目录都应跳过，只保留 /vol2/music，实际 %v", got)
+	}
+}
+
+func TestAuthorizedPathsLogsIgnoredBroadPaths(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	InitPathsForTest()
+	t.Setenv("TRIM_DATA_ACCESSIBLE_PATHS", "/:/vol1:/vol1/1000:/home/alice:/vol2/music")
+	if got := AuthorizedPaths(); len(got) != 1 || got[0] != "/vol2/music" {
+		t.Fatalf("只应保留 /vol2/music，实际 %v", got)
+	}
+	SyncLogs()
+	b, err := os.ReadFile(LogFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(b)
+	for _, want := range []string{"root or mount root", "/vol1/1000", "user home directory"} {
+		if !strings.Contains(log, want) {
+			t.Fatalf("被丢弃的授权路径未写日志（缺少 %q）：%s", want, log)
+		}
 	}
 }
 

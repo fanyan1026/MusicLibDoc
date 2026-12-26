@@ -129,7 +129,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       return;
     }
     if (offset === 0) {
-      useUi.getState().toastWarn("偏移量为 0，未做修改");
+      useUi.getState().toastWarn(__t("偏移量为 0，未做修改"));
       return;
     }
     if (dirty) {
@@ -144,9 +144,13 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       const reloaded = await loadFull();
       setOffset(0);
       setPreview("");
-      const delta = `${offset > 0 ? "+" : ""}${offset} ms`;
-      if (reloaded) useUi.getState().toastOk(`已整体偏移 ${delta}`);
-      else useUi.getState().toastWarn(`已整体偏移 ${delta}，但重新载入失败，请点「从磁盘重新载入」重试`);
+      const sign = offset > 0 ? "+" : "";
+      const delta = `${sign}${offset} ms`;
+      if (reloaded) useUi.getState().toastOk(__t("已整体偏移 {sign}{offset} ms", { sign, offset }));
+      else
+        useUi.getState().toastWarn(
+          __t("已整体偏移 {delta}，但重新载入失败，请点「从磁盘重新载入」重试", { delta }),
+        );
       onSaved();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
