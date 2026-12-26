@@ -20,7 +20,7 @@ func TestProbeOneRootFullFollowsRootSymlink(t *testing.T) {
 		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
 	}
 
-	p := probeOneRootFull(link, nil)
+	p := probeOneRootFull(link, []string{link}, nil)
 	if !p.Readable {
 		t.Fatalf("软链根应可读，失败项：%+v", p.Failed)
 	}
@@ -49,7 +49,7 @@ func TestProbeOneRootFullBrokenSymlinkIsNotGreen(t *testing.T) {
 		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
 	}
 
-	p := probeOneRootFull(link, nil)
+	p := probeOneRootFull(link, []string{link}, nil)
 	if p.Readable && p.Writable && len(p.Failed) == 0 {
 		t.Fatalf("断链根不应给出全绿结论：%+v", p)
 	}
@@ -61,5 +61,40 @@ func TestProbeOneRootFullBrokenSymlinkIsNotGreen(t *testing.T) {
 	}
 	if p.SubTotal != 0 {
 		t.Fatalf("未能遍历时不应伪造子目录数：%d", p.SubTotal)
+	}
+}
+
+// 体检会实际创建临时文件探测写权限，库内子目录软链只能指向已配置音乐根或
+// allowed_symlink_dirs；指到库外时必须跳过，不能把库外目录纳入读写体检。
+func TestProbeOneRootFullSkipsChildSymlinkOutsideLibrary(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "music")
+	outside := filepath.Join(base, "outside")
+	for _, d := range []string{filepath.Join(root, "album"), filepath.Join(outside, "secret")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(root, "outside-link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skip("当前环境不支持创建符号链接（Windows 需开发者模式或管理员）：" + err.Error())
+	}
+
+	setAllowedSymlinkTargets(nil)
+	p := probeOneRootFull(root, []string{root}, nil)
+	if p.SubTotal != 1 || p.Checked != 2 {
+		t.Fatalf("库外软链不应计入体检目录：SubTotal=%d Checked=%d failed=%+v", p.SubTotal, p.Checked, p.Failed)
+	}
+	for _, f := range p.Failed {
+		if f.Dir == link {
+			t.Fatalf("库外软链不应被探测或报失败：%+v", f)
+		}
+	}
+
+	setAllowedSymlinkTargets([]string{outside})
+	t.Cleanup(func() { setAllowedSymlinkTargets(nil) })
+	p = probeOneRootFull(root, []string{root}, nil)
+	if p.SubTotal < 2 || p.Checked < 3 {
+		t.Fatalf("白名单内的软链仍应继续体检：SubTotal=%d Checked=%d", p.SubTotal, p.Checked)
 	}
 }

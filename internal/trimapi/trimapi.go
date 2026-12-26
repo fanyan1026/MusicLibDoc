@@ -170,11 +170,13 @@ func callCtx(ctx context.Context, req string, data interface{}, out interface{})
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
+	// 网关返回业务错误时可能不回显 reqId：优先透出真实 code/msg；若响应带了
+	// 非空 reqId 却和请求不一致，仍按不可信响应拒绝，避免把迟到/串包当结果。
+	if r.Code != 0 && (r.ReqID == "" || r.ReqID == reqID) {
+		return fmt.Errorf("开放 API 错误 code=%d msg=%s", r.Code, r.Msg)
+	}
 	if r.ReqID != reqID {
 		return fmt.Errorf("开放 API 响应 reqId 不匹配（请求 %s，响应 %q）", reqID, r.ReqID)
-	}
-	if r.Code != 0 {
-		return fmt.Errorf("开放 API 错误 code=%d msg=%s", r.Code, r.Msg)
 	}
 	if out == nil || len(r.Data) == 0 {
 		return nil

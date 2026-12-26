@@ -223,6 +223,12 @@ func resolvePort(port int) int {
 		fmt.Println("WARN: 命令行端口超出 1-65535，将使用默认端口")
 		return httpapi.DefaultListenPort
 	}
+	// 与 /api/config、首设流程共用同一份已保存端口口径：首次设置/设置页写入的
+	// port 文件在下次启动时就生效，避免只在 FPK 启动脚本里生效、独立启动却一直
+	// 提示“重启后生效”却始终不切换。
+	if p, ok := httpapi.SavedListenPort(); ok {
+		return p
+	}
 	for _, name := range []string{envkeys.TrimServicePort, envkeys.Port} {
 		v := strings.TrimSpace(os.Getenv(name))
 		if v == "" {

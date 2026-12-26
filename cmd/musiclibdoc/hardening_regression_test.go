@@ -372,6 +372,8 @@ func TestRemoveStaleSocketRefusesNonSocket(t *testing.T) {
 }
 
 func TestResolvePortPriorityAndRange(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
 	t.Setenv("TRIM_SERVICE_PORT", "1234")
 	t.Setenv("PORT", "5678")
 	if got := resolvePort(8899); got != 8899 {
@@ -390,6 +392,17 @@ func TestResolvePortPriorityAndRange(t *testing.T) {
 	}
 	if got := resolvePort(65536); got != 8899 {
 		t.Fatalf("越界 CLI 端口未回退：%d", got)
+	}
+	// 首次设置/设置页写入的 port 文件应在独立启动时生效，且 CLI 显式端口仍优先。
+	portFile := filepath.Join(store.DataDir(), "port")
+	if err := os.WriteFile(portFile, []byte("4321\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolvePort(0); got != 4321 {
+		t.Fatalf("port 文件应作为启动端口来源：%d", got)
+	}
+	if got := resolvePort(8899); got != 8899 {
+		t.Fatalf("显式 CLI 端口应优先于 port 文件：%d", got)
 	}
 }
 

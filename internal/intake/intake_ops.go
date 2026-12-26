@@ -385,8 +385,26 @@ func (l *Ledger) RecordUnresolved(e Entry, supersedeDst bool) (Entry, error) {
 	return e, nil
 }
 
+// isVerifiedRecovered 判断崩溃恢复条目是否有“文件已确认落位”的依据。
+// 只有带 intake_note_organize_recovered（且没有 uncertain 标记）的记录才能
+// 在人工确认后提升为 placed；无法确认是否落位的记录保持 unknown，避免把
+// 并发创建/不可达目录下的未知文件当成本次入库结果。
+func isVerifiedRecovered(e Entry) bool {
+	verified := false
+	for _, p := range e.NoteParts {
+		switch p.Code {
+		case "intake_note_organize_recovered":
+			verified = true
+		case "intake_note_organize_recovered_uncertain":
+			return false
+		}
+	}
+	return verified
+}
+
 // MarkReview 设置人工确认标记（ReviewOK 或 ReviewPending 取消确认）。
-// 不动文件、不改状态，只影响「最近入库」待确认队列里还要不要显示这条。
+// 只改确认标记，不动文件；已验证落位的崩溃恢复条目在确认时提升为 placed，
+// 无法确认是否落位的 recovered_uncertain 保持 unknown，只记录人工已阅。
 func (l *Ledger) MarkReview(id, review string) (bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -401,9 +419,9 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 		old := cloneEntries(l.entries)
 		e.Review = review
 		if review == ReviewOK {
-			// 崩溃恢复的 unknown 经人工确认后转为正常落位记录；
-			// 否则确认完仍会被后续队列/撤销判定当作非活跃条目。
-			if e.Status == StatusUnknown {
+			// 仅把有明确落位依据的崩溃恢复记录转为正常 placed；
+			// recovered_uncertain 不能借“确认无误”获得正常落位条目的撤销/移动权限。
+			if e.Status == StatusUnknown && isVerifiedRecovered(*e) {
 				e.Status = StatusPlaced
 			}
 			if e.ReviewAt == 0 {

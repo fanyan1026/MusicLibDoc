@@ -44,24 +44,74 @@ func runningListenPortValue() int {
 	return int(runningListenPort.Load())
 }
 
-// currentListenPort 从 DataDir()/port 文件读已保存的监听端口（fnOS 部署层配置）；
-// 未写 port 文件时回退到 TRIM_SERVICE_PORT，再回退 DefaultListenPort。
-// port 文件存在但内容无效时仍回落默认端口，不让坏文件把服务带到随机端口。
-// 该值代表“下次启动使用的端口”；当前进程实际监听端口用 runningListenPortValue()。
-func currentListenPort() int {
-	b, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
-	if err == nil {
-		if p, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && p >= 1 && p <= 65535 {
-			return p
-		}
-		return DefaultListenPort
+// parseListenPort 只接受 1-65535 的纯数字端口文本。
+func parseListenPort(raw string) (int, bool) {
+	p, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || p < 1 || p > 65535 {
+		return 0, false
 	}
-	if env := strings.TrimSpace(os.Getenv(envkeys.TrimServicePort)); env != "" {
-		if p, perr := strconv.Atoi(env); perr == nil && p >= 1 && p <= 65535 {
-			return p
+	return p, true
+}
+
+// savedListenPort 返回已保存/部署层明确配置的监听端口：
+// DataDir()/port 文件优先，其次 TRIM_SERVICE_PORT、PORT（与 cmd 的 resolvePort 一致）。
+// 第二个返回值为 false 表示没有任何明确配置值，此时不要把默认端口当成
+// 「已保存端口」去和实际运行端口比较，否则用 --port / PORT 启动时会在
+// 没有 port 文件的情况下误报“重启后生效”。
+// port 文件存在但内容无效时直接返回 false（不继续读环境变量），保持坏文件
+// 回落默认端口、不把服务带到随机端口的口径。
+func savedListenPort() (int, bool) {
+	raw, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
+	if err == nil {
+		return parseListenPort(string(raw))
+	}
+	if !os.IsNotExist(err) {
+		return 0, false
+	}
+	for _, name := range []string{envkeys.TrimServicePort, envkeys.Port} {
+		if env := strings.TrimSpace(os.Getenv(name)); env != "" {
+			if p, ok := parseListenPort(env); ok {
+				return p, true
+			}
 		}
+	}
+	return 0, false
+}
+
+// SavedListenPort 对外暴露已保存/部署层明确配置的监听端口，供启动参数解析复用，
+// 保证「进程实际启动端口」与「/api/config 展示的已保存端口」口径一致。
+func SavedListenPort() (int, bool) {
+	return savedListenPort()
+}
+
+// currentListenPort 返回已保存端口；没有任何明确配置时回落到 DefaultListenPort。
+// 该值仅用于展示/兜底，判断是否需要重启必须结合 savedListenPort 的 ok，
+// 避免把默认端口误当成“下次启动一定会用”的已保存端口。
+func currentListenPort() int {
+	if p, ok := savedListenPort(); ok {
+		return p
 	}
 	return DefaultListenPort
+}
+
+// listenPortView 计算 /api/config 的三个端口字段：
+// listen_port 当前实际监听值（不可用时回落已保存/默认端口），listen_port_saved
+// 下次启动的明确配置值，restart_required 仅在明确保存过端口且与运行值不同时为真。
+func listenPortView() (shownPort, savedPort int, restartRequired bool) {
+	savedPort, hasSaved := savedListenPort()
+	running := runningListenPortValue()
+	switch {
+	case running > 0 && hasSaved:
+		return running, savedPort, running != savedPort
+	case running > 0:
+		// 没有 port 文件/端口环境变量：当前运行端口就是本次启动的生效值，
+		// 不应拿默认 8899 当作“已保存的新端口”提示重启。
+		return running, running, false
+	case hasSaved:
+		return savedPort, savedPort, false
+	default:
+		return DefaultListenPort, DefaultListenPort, false
+	}
 }
 
 // GatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。

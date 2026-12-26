@@ -291,6 +291,26 @@ func TestVerifyHelpers(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("歌词行=%v", lines)
 	}
+	// 致谢行只过滤结尾客套，不能清空整首真实歌词，也不能误删正文中间的重复句。
+	if got := VerifyLyricLines("[00:01.00]第一句\n[00:03.00]谢谢收听"); len(got) != 1 || got[0] != "第一句" {
+		t.Fatalf("结尾致谢应被过滤：%v", got)
+	}
+	if got := VerifyLyricLines("[00:01.00]谢谢"); len(got) != 1 || got[0] != "谢谢" {
+		t.Fatalf("整首只有致谢词时应保留：%v", got)
+	}
+	if got := VerifyLyricLines("[00:01.00]第一句\n[00:02.00]谢谢\n[00:03.00]第二句"); len(got) != 3 {
+		t.Fatalf("正文中的谢谢不应被当噪声删掉：%v", got)
+	}
+	// 短样本片段匹配最高只能给建议人工确认，不能返回 ok。
+	if r := verifyVerdict("id", "歌名", 0.8, "netease", "歌名", true, 1, 0.30, 0.55); r.Status != "warn" || !strings.HasPrefix(r.Detail, "建议人工确认：") {
+		t.Fatalf("短样本高包含率应为 warn：%+v", r)
+	}
+	if r := verifyVerdict("id", "歌名", 0.8, "netease", "歌名", false, 5, 0.30, 0.55); r.Status != "ok" {
+		t.Fatalf("正常样本高相似度应为 ok：%+v", r)
+	}
+	if r := verifyVerdict("id", "歌名", 0.2, "netease", "歌名", true, 1, 0.30, 0.55); r.Status != "wrong" {
+		t.Fatalf("短样本低包含率应为 wrong：%+v", r)
+	}
 }
 
 func TestBigramsAndSimilarity(t *testing.T) {

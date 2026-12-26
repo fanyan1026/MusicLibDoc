@@ -190,13 +190,15 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”
 // 都必须形成明确提示，避免用户按新端口访问失败却不知道原因。
 func firstSetupPortWarning(body RequestBody) (string, string) {
-	if err := firstSetupWritePort(body); err != nil {
+	wrote, err := firstSetupWritePort(body)
+	if err != nil {
 		// 凭据已保存、设置码已删：不回滚（既成事实），但要透出端口未生效。
 		store.Logf("WARN", "First setup saved credentials but the port file was not written: "+err.Error())
 		// #nosec G101 -- 给用户看的提示文案，不含任何凭据
 		return "凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口", "setup_port_write_failed"
 	}
-	if configRestartRequired() {
+	// 没提交端口（或端口值非法被忽略）时不能凭环境里的旧 port 配置误报“已保存”。
+	if wrote && configRestartRequired() {
 		// 端口文件已保存，但当前进程仍监听旧端口；必须明确提示重启后生效。
 		return "凭据已保存，监听端口已保存，重启乐库医生后生效", "setup_port_restart_required"
 	}
@@ -238,41 +240,47 @@ func firstSetupMusicDirs(body RequestBody) []interface{} {
 }
 
 // firstSetupWritePort 处理可选的监听端口：先写唯一临时文件再原子 rename 到 port。
-// 返回写入错误：首设凭据已落盘、设置码已删，端口写失败不能再静默吞掉，否则用户
-// 按新端口访问会失败且界面无提示。
-func firstSetupWritePort(body RequestBody) error {
+// 返回是否实际写入了新端口，以及写入错误：首设凭据已落盘、设置码已删，端口写失败
+// 不能再静默吞掉，否则用户按新端口访问会失败且界面无提示。
+func firstSetupWritePort(body RequestBody) (bool, error) {
 	v, ok := body["listen_port"]
 	if !ok {
-		return nil
+		return false, nil
 	}
 	port := int(core.NumOr(v, 0))
 	if port < 1 || port > 65535 {
-		return nil
+		return false, nil
 	}
 	portFile := filepath.Join(store.DataDir(), "port")
 	f, err := os.CreateTemp(store.DataDir(), "port-*")
 	if err != nil {
-		return err
+		return false, err
 	}
 	name := f.Name()
 	if _, err := f.WriteString(core.Str(port)); err != nil {
 		_ = f.Close()
 		_ = os.Remove(name)
-		return err
+		return false, err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return false, err
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(name)
-		return err
+		return false, err
 	}
 	if err := os.Chmod(name, 0o600); err != nil {
 		_ = os.Remove(name)
-		return err
+		return false, err
 	}
 	if err := os.Rename(name, portFile); err != nil {
 		_ = os.Remove(name)
-		return err
+		return false, err
 	}
-	return nil
+	syncDataDirQuiet()
+	return true, nil
 }
 
 // loginVerifyCredentials 校验既有管理员凭据；ok=false 表示已回写错误响应。

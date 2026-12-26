@@ -74,7 +74,7 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
         <Field label={__t("登录用户名")}>
           <input className="input" value={draft.login_username} readOnly />
         </Field>
-        <Field label={__t("当前监听端口")} hint={__t("当前进程实际监听的端口；修改端口后需要重启应用才会切换。")}>
+        <Field label={__t("当前监听端口")} hint={__t("当前进程实际监听的端口；端口由首次设置或部署层 port 文件决定，修改后需重启应用才会切换。")}>
           <input className="input" value={cfg?.listen_port ? String(cfg.listen_port) : "—"} readOnly />
         </Field>
       </div>

@@ -38,7 +38,7 @@ func TestProbeOneRootFullNoTruncation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := probeOneRootFull(root, map[string]bool{})
+	p := probeOneRootFull(root, []string{root}, map[string]bool{})
 	if !p.Readable || !p.Writable {
 		t.Fatalf("临时根目录应可读写：%+v", p)
 	}
@@ -60,7 +60,7 @@ func TestProbeOneRootFullSkipsHiddenAndExcluded(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p := probeOneRootFull(root, map[string]bool{"@eaDir": true})
+	p := probeOneRootFull(root, []string{root}, map[string]bool{"@eaDir": true})
 	if p.SubTotal != 1 {
 		t.Fatalf("隐藏/排除目录不应计入：sub_total=%d", p.SubTotal)
 	}

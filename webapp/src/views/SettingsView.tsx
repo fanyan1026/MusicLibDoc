@@ -92,8 +92,10 @@ function SettingsViewAdmin() {
     savingRef.current = true;
     setSaving(true);
     try {
-      await post("/api/config", buildPatch(sent, section));
+      const res = await post<{ warnings?: unknown[] }>("/api/config", buildPatch(sent, section));
       useUi.getState().toastOk("已保存");
+      const warns = (res?.warnings || []).map((w) => __t(String(w || "").trim())).filter(Boolean);
+      if (warns.length) useUi.getState().toastWarn(warns.join("；"));
       // 只清「内容跟发出去的一致」的段：请求往返期间用户还能继续输入，
       // 那部分改动服务端没有，必须继续算脏，否则下面回读的值会把它覆盖掉。
       const remaining = dirtyAfterSave(sent, draftRef.current || sent, dirtyRef.current, section);

@@ -178,16 +178,18 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 		{"listen_port": "9099"},
 	}
 	for _, body := range bodies {
-		if err := firstSetupWritePort(body); err != nil {
-			t.Fatalf("非法/缺失端口不应报错：%v（body=%v）", err, body)
+		wrote, err := firstSetupWritePort(body)
+		if err != nil || wrote {
+			t.Fatalf("非法/缺失端口不应写入成功：wrote=%v err=%v（body=%v）", wrote, err, body)
 		}
 	}
 	if _, err := os.Stat(portFile); !os.IsNotExist(err) {
 		t.Fatalf("非法端口不该写文件，err=%v", err)
 	}
 
-	if err := firstSetupWritePort(map[string]any{"listen_port": 9099}); err != nil {
-		t.Fatalf("合法端口写入失败：%v", err)
+	wrote, err := firstSetupWritePort(map[string]any{"listen_port": 9099})
+	if err != nil || !wrote {
+		t.Fatalf("合法端口写入失败：wrote=%v err=%v", wrote, err)
 	}
 	b, err := os.ReadFile(portFile)
 	if err != nil || strings.TrimSpace(string(b)) != "9099" {

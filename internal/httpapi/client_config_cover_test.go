@@ -222,6 +222,39 @@ func TestConfigForClientRunningListenPort(t *testing.T) {
 	}
 }
 
+// 没有 port 文件且未配置端口环境变量时，--port 启动的实际端口就是生效值，
+// 不能拿默认 8899 当“已保存端口”误报需要重启；PORT 环境变量要与 resolvePort 一致。
+func TestConfigForClientNoSavedPortDoesNotFalseRestart(t *testing.T) {
+	httpapiEnv(t)
+	old := runningListenPortValue()
+	t.Cleanup(func() { SetRunningListenPort(old) })
+	t.Setenv("TRIM_SERVICE_PORT", "")
+	t.Setenv("PORT", "")
+	p := filepath.Join(store.DataDir(), "port")
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+
+	SetRunningListenPort(9123)
+	cp := configForClient(store.LoadConfig())
+	if cp["listen_port"] != 9123 || cp["listen_port_saved"] != 9123 || cp["listen_port_restart_required"] != false || configRestartRequired() {
+		t.Fatalf("无明确保存端口时不应提示重启：%v", cp)
+	}
+
+	t.Setenv("PORT", "9124")
+	if got := currentListenPort(); got != 9124 {
+		t.Fatalf("PORT 环境变量应作为已保存端口来源：%d", got)
+	}
+	SetRunningListenPort(9124)
+	if configRestartRequired() {
+		t.Fatal("运行端口与 PORT 环境变量一致时不应提示重启")
+	}
+	SetRunningListenPort(9123)
+	if !configRestartRequired() {
+		t.Fatal("运行端口与 PORT 环境变量不一致时应提示重启")
+	}
+}
+
 // organizeCfg：请求体里的 organize 只作为补丁合并，且要过 SanitizeConfigPatch；
 // 非法模板（含 ..）就地丢弃，不能写进后续规划使用的 cfg。
 func TestOrganizeCfgMergeAndSanitize(t *testing.T) {

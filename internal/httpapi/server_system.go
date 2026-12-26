@@ -186,47 +186,62 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	applied, warns := saveConfigPatch(w, patch, portChanged, portVal)
+	applied, portCommitted, warns := saveConfigPatch(w, patch, portChanged, portVal)
 	if !applied {
 		return
 	}
 	restartRequired := configRestartRequired()
-	if restartRequired {
-		warns = append(warns, "监听端口已保存，重启乐库医生后生效")
-	}
+	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
 	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
 		Config: configForClient(store.LoadConfig())})
 }
 
-// configRestartRequired 判断已保存的端口是否与当前进程实际监听端口不同。
+// configSaveWarnings 仅在本次确实提交并落盘了新端口、且与当前监听不同时
+// 追加“重启后生效”提示；保存其它配置或端口提交失败时不能误报端口已保存。
+func configSaveWarnings(warns []string, portSaved bool) []string {
+	if portSaved {
+		return append(warns, "监听端口已保存，重启乐库医生后生效")
+	}
+	return warns
+}
+
+// configRestartRequired 判断明确保存过的端口是否与当前进程实际监听端口不同。
+// 没有任何明确保存值（如 --port/PORT 启动且无 port 文件）时不提示重启。
 func configRestartRequired() bool {
 	running := runningListenPortValue()
-	return running > 0 && running != currentListenPort()
+	if running <= 0 {
+		return false
+	}
+	saved, ok := savedListenPort()
+	return ok && running != saved
 }
 
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
 // 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
 // 也不会出现端口值与已落盘配置不一致。失败时已回写错误响应，返回 false 供调用方返回。
-func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bool, portVal int) (bool, []string) {
+// portCommitted 表示端口临时文件是否已成功 rename 提交，供上层决定是否追加重启提示。
+func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bool, portVal int) (applied bool, portCommitted bool, warns []string) {
 	if !portChanged {
-		return configApplyPatch(w, patch)
+		applied, warns = configApplyPatch(w, patch)
+		return applied, false, warns
 	}
 	portConfigMu.Lock()
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(portVal)
 	if err != nil {
 		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return false, nil
+		return false, false, nil
 	}
-	applied, warns := configApplyPatch(w, patch)
+	applied, warns = configApplyPatch(w, patch)
 	if !applied {
 		_ = os.Remove(tmp)
-		return false, nil
+		return false, false, nil
 	}
 	if err := configCommitPort(tmp); err != nil {
 		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
+		return true, false, warns
 	}
-	return true, warns
+	return true, true, warns
 }
 
 // configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
@@ -257,6 +272,12 @@ func configStagePort(port int) (string, error) {
 		_ = os.Remove(name)
 		return "", err
 	}
+	// 配置已落盘后端口文件才提交；先 fsync 临时文件，避免掉电留下空/半截 port 文件。
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(name)
+		return "", err
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(name)
 		return "", err
@@ -268,6 +289,15 @@ func configStagePort(port int) (string, error) {
 	return name, nil
 }
 
+// syncDataDirQuiet 对数据目录做一次尽力而为的 fsync，让 port 文件 rename 与
+// 普通文件系统崩溃恢复语义对齐；部分文件系统不支持目录 fsync，失败不阻塞保存。
+func syncDataDirQuiet() {
+	if d, err := os.Open(store.DataDir()); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+}
+
 // configCommitPort 配置保存成功后，把唯一临时端口文件原子 rename 成正式 port 文件。
 // 只返回 error、不在内部写 HTTP 响应：由 handler 统一决定响应（200+warnings），
 // 避免「先 500 后 200」的双响应。提交失败清掉临时文件；正式端口文件未被覆盖，旧值仍在。
@@ -277,6 +307,7 @@ func configCommitPort(tmp string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	syncDataDirQuiet()
 	return nil
 }
 

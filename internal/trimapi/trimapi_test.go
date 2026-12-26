@@ -92,6 +92,17 @@ func TestCheckUserACLBusinessError(t *testing.T) {
 	}
 }
 
+// 个别网关在业务错误响应里不回显 reqId：不能把真实错误盖成“reqId 不匹配”。
+func TestCheckUserACLBusinessErrorWithoutReqID(t *testing.T) {
+	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":200003,"msg":"Forbidden","data":null}`))
+	})
+	_, err := CheckUserACL(1000, []string{"/vol1/1000/音乐/a.flac"})
+	if err == nil || !strings.Contains(err.Error(), "200003") || strings.Contains(err.Error(), "reqId") {
+		t.Fatalf("错误响应缺少 reqId 时应透出网关错误，实际：%v", err)
+	}
+}
+
 func TestCheckUserACLRejectsMismatchedReqID(t *testing.T) {
 	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"reqId":"stale-request","code":0,"msg":"","data":[{"path":"/vol1/1000/音乐/a.flac","readable":true}]}`))
@@ -128,6 +139,7 @@ func TestCallCtxNilContext(t *testing.T) {
 	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
 		writeEchoResponse(w, r, 0, "", `{}`)
 	})
+	//lint:ignore SA1012 验证 callCtx 对 nil ctx 的兼容回落（旧调用方约定）
 	if err := callCtx(nil, "trim.file.getSharedAccessibleFolders", map[string]interface{}{}, nil); err != nil {
 		t.Fatalf("ctx 为 nil 时应回落到 Background：%v", err)
 	}

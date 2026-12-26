@@ -5,7 +5,7 @@ import (
 )
 
 // 崩溃恢复产生的 unknown 条目必须进入待确认队列并置顶，且不能影响普通条目的顺序；
-// 人工确认后应转为 placed，避免确认完仍被当作非活跃记录。
+// 已验证落位的人工确认后应转为 placed，无法确认的保持 unknown（另见下方用例）。
 func TestRecoveredUnknownQueuePinnedAndConfirmed(t *testing.T) {
 	led, err := Open(t.TempDir())
 	if err != nil {
@@ -59,5 +59,36 @@ func TestRecoveredUnknownQueuePinnedAndConfirmed(t *testing.T) {
 	}
 	if queue := led.Queue(10); len(queue) != 1 || queue[0].ID != normal.ID {
 		t.Fatalf("确认后的恢复条目应离开待确认队列：%+v", queue)
+	}
+}
+
+// 恢复阶段明确判为“无法确认是否已落位”的条目，人工点确认只能标记已阅，
+// 不能提升为 placed（否则后续扫描/撤销会把别人的文件当成本次入库结果）。
+func TestRecoveredUncertainConfirmKeepsUnknown(t *testing.T) {
+	led, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	rec, err := led.Add(Entry{
+		Source: SourceInbox, Src: "/inbox/a.flac", Dst: "/lib/a.flac", JobID: "j1",
+		Status: StatusUnknown, Note: "上次整理中断，无法确认文件是否已落位，请人工核对",
+		NoteParts: []NotePart{{Text: "上次整理中断，无法确认文件是否已落位，请人工核对", Code: "intake_note_organize_recovered_uncertain"}},
+	})
+	if err != nil {
+		t.Fatalf("写入无法确认的恢复条目失败：%v", err)
+	}
+	if !IsRecovered(rec) || !IsActionable(rec) {
+		t.Fatal("无法确认的恢复条目仍应进入人工核对范围")
+	}
+	ok, err := led.MarkReview(rec.ID, ReviewOK)
+	if err != nil || !ok {
+		t.Fatalf("确认标记失败：ok=%v err=%v", ok, err)
+	}
+	got, found := led.FindByDst(rec.Dst)
+	if !found || got.Status != StatusUnknown || got.Review != ReviewOK {
+		t.Fatalf("recovered_uncertain 确认后应保持 unknown：found=%v %+v", found, got)
+	}
+	if queue := led.Queue(10); len(queue) != 0 {
+		t.Fatalf("人工确认后应离开待确认队列，但状态保持 unknown：%+v", queue)
 	}
 }

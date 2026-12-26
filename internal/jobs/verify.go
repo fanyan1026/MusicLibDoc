@@ -55,16 +55,31 @@ func verifyNormBody(text string) string {
 // VerifyLyricLines 真歌词行：去掉制作名单与纯音乐占位说明。
 // 注意：ReadVerifyBody 返回的是已经去掉时间轴的纯正文，不能再交给
 // parseText 解析，否则永远得到 0 行，整首歌会被误判成纯音乐。
+// 致谢/收听客套行只去掉结尾连续出现的部分；整首只有这类行且没有制作名单/
+// 纯音乐占位时保留，避免真实短歌词被清空后误判成纯音乐或“未核对”。
 func VerifyLyricLines(text string) []string {
 	var out []string
+	sawMeta := false
 	for _, ln := range strings.Split(verifyBodyText(text), "\n") {
 		t := strings.TrimSpace(ln)
-		if t == "" || core.IsCreditLine(t) || vInstrRe.MatchString(t) || vThanksRe.MatchString(t) {
+		if t == "" {
+			continue
+		}
+		if core.IsCreditLine(t) || vInstrRe.MatchString(t) {
+			sawMeta = true
 			continue
 		}
 		out = append(out, t)
 	}
-	return out
+	cut := len(out)
+	for cut > 0 && vThanksRe.MatchString(out[cut-1]) {
+		cut--
+	}
+	if cut == 0 && !sawMeta {
+		// 整首只有“谢谢/感谢”等词：保留歌词，不当作纯音乐占位清空。
+		return out
+	}
+	return out[:cut]
 }
 
 func bigrams(s string) map[string]bool {
@@ -360,17 +375,23 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 }
 
 // verifyVerdict 把相似度映射为通过/建议人工确认/疑似错配，并统一理由前缀。
+// 短样本（本地不足 3 句）只做片段包含率，最高只能给 warn：片段命中不代表
+// 整首就是同一首歌，必须明确让用户人工确认。
 func verifyVerdict(id, name string, sim float64, source, title string, shortSample bool, sampleLines int, low, mid float64) VerifyResult {
 	pct := pyRound(sim * 100)
 	metric := "相似度"
 	shortNote := ""
 	if shortSample {
 		metric = "片段匹配"
-		shortNote = fmt.Sprintf("（本地仅 %d 句，样本较少，建议人工确认）", sampleLines)
+		shortNote = fmt.Sprintf("（本地仅 %d 句，样本较少）", sampleLines)
 	}
 	if sim < low {
 		return verifyBase(id, name, "wrong", fmt.Sprintf("疑似错配：与平台歌词「%s」（%s）%s仅 %d%%%s，很可能不是这首歌的歌词",
 			title, source, metric, pct, shortNote), sim, source)
+	}
+	if shortSample {
+		return verifyBase(id, name, "warn", fmt.Sprintf("建议人工确认：与平台歌词「%s」（%s）片段匹配 %d%%%s，样本不足，无法确认整首是否匹配",
+			title, source, pct, shortNote), sim, source)
 	}
 	if sim < mid {
 		return verifyBase(id, name, "warn", fmt.Sprintf("建议人工确认：与平台歌词「%s」（%s）%s %d%%%s，可能是版本不同或错配",
