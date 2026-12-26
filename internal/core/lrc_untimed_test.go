@@ -91,9 +91,48 @@ func TestNoiseAndTraditionalCreditLines(t *testing.T) {
 			t.Fatalf("正常歌词不应判为占位句：%q", s)
 		}
 	}
-	for _, s := range []string{"作詞：某人", "編曲：某人", "製作人：某人", "監製：某人", "發行：某公司", "OP：某公司"} {
+	for _, s := range []string{"作詞：某人", "編曲：某人", "製作人：某人", "監製：某人", "發行：某公司", "OP：某公司", "歌手：某某"} {
 		if !IsCreditLine(s) {
 			t.Fatalf("繁体制作名单未识别：%q", s)
+		}
+	}
+}
+
+// 无时间轴的广告、制作名单、平台占位不能在解析阶段永久保留；官方译文必须保留。
+func TestUntimedNoiseCreditsAdsDropped(t *testing.T) {
+	src := "[ti:测试]\n[00:01.00]Hello\n译文：这是官方中文翻译\n" +
+		"歌手：某某\n网易云音乐，听见好时光\n作词：林夕\n" +
+		"本歌曲暂无歌词\n[00:03.00]World\n世界\n"
+	p := ParseText(src)
+	var got []string
+	for _, u := range p.Untimed {
+		got = append(got, u.Text)
+	}
+	want := []string{"译文：这是官方中文翻译", "世界"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("无时间轴保留行=%q，应为 %q", got, want)
+	}
+	if p.Untimed[0].After != 1 || p.Untimed[1].After != 2 {
+		t.Fatalf("保留行位置错误：%+v", p.Untimed)
+	}
+}
+
+// 占位句即使没有时间轴也不能被当作有效正文保留，且噪声识别覆盖常见平台写法。
+func TestUntimedPlaceholdersDropped(t *testing.T) {
+	for _, s := range []string{
+		"本歌曲暂无歌词",
+		"暂无歌词，请欣赏",
+		"此歌曲为没有填词的音乐，请欣赏",
+		"此歌曲为没有填词的纯音乐，请欣赏",
+		"純音樂，請欣賞",
+	} {
+		if !IsNoiseLine(s) || keepUntimedLine(s) {
+			t.Fatalf("占位句应识别并丢弃：%q", s)
+		}
+	}
+	for _, s := range []string{"译文：这是官方中文翻译", "譯文：這是官方中文翻譯", "Translation: official line"} {
+		if !keepUntimedLine(s) {
+			t.Fatalf("官方译文行必须保留：%q", s)
 		}
 	}
 }

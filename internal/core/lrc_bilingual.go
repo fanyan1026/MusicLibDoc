@@ -10,7 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監製|出品|演唱|和声|和聲|吉他|贝斯|貝斯|鼓|混音|母带|母帶|录音|錄音|词曲|詞曲|词|詞|曲|翻译|翻譯|校对|校對|策划|策劃|统筹|統籌|发行|發行|版权|版權|人声|人聲|器乐|器樂|编配|編配|助理|制作|製作|后期|後期|原唱|翻唱|来源|來源|整理|主题曲|主題曲|主题歌|主題歌|片头曲|片頭曲|片尾曲|插曲)\s*[:：]`)
+var creditsRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監製|出品|演唱|歌手|和声|和聲|吉他|贝斯|貝斯|鼓|混音|母带|母帶|录音|錄音|词曲|詞曲|词|詞|曲|翻译|翻譯|校对|校對|策划|策劃|统筹|統籌|发行|發行|版权|版權|人声|人聲|器乐|器樂|编配|編配|助理|制作|製作|后期|後期|原唱|翻唱|来源|來源|整理|主题曲|主題曲|主题歌|主題歌|片头曲|片頭曲|片尾曲|片尾曲|插曲)\s*[:：]`)
 var requestRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(OP|SP|OST|主题曲|主題曲|主题歌|主題歌|片头曲|片頭曲|片尾曲|插曲)\s*[:：]`)
 var noiseRe = regexp.MustCompile(`(?i)^[\s（(【\[]*(?:(?:此歌曲|此曲|本歌曲|这首歌|這首歌)\s*)?(?:为|為)?(?:(?:没有填词的|沒有填詞的)\s*(?:纯音乐|純音樂|音乐|音樂)|(?:纯音乐|純音樂|暂无歌词|暫無歌詞|请欣赏|請欣賞|无歌词|無歌詞|instrumental(?:\s+music)?|no\s+lyrics?))(?:[，,。.、\s]*(?:请?您?欣赏|請?您?欣賞|请欣赏|請欣賞))?[）)】\]]*[。.!！~～\s]*$`)
 
@@ -40,6 +40,34 @@ func IsNoiseLine(text string) bool {
 		return true
 	}
 	return noiseRe.MatchString(t) || closingRe.MatchString(t)
+}
+
+// untimedTranslationRe 识别官方译文行；这类行即使正文里带广告词也要保留。
+var untimedTranslationRe = regexp.MustCompile(`(?i)^[（(【\[]?\s*(译文|譯文|translation)\s*[:：]`)
+
+// isAdLine 判断无时间轴行是否属于平台广告/版权推广行。
+func isAdLine(text string) bool {
+	t := strings.TrimSpace(text)
+	if promoLineRe.MatchString(t) {
+		return true
+	}
+	low := strings.ToLower(t)
+	for _, w := range adWords {
+		if strings.Contains(low, strings.ToLower(w)) {
+			return true
+		}
+	}
+	return false
+}
+
+// keepUntimedLine 决定无时间轴正文是否保留：译文行优先保留；其余丢弃
+// 纯音乐占位、制作名单与广告推广行。
+func keepUntimedLine(text string) bool {
+	t := strings.TrimSpace(text)
+	if untimedTranslationRe.MatchString(t) {
+		return true
+	}
+	return !IsNoiseLine(t) && !IsCreditLine(t) && !isAdLine(t)
 }
 
 // pinyinSyllables 是汉语拼音音节表：用它判定「拉丁行其实是拼音/罗马音」。

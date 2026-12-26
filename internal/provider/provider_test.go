@@ -160,6 +160,12 @@ func TestDecodeMaybeBase64(t *testing.T) {
 	if got := DecodeMaybeBase64(plain); got != plain {
 		t.Fatalf("普通纯文本应原样返回：%q", got)
 	}
+	// 长度刚好是 4 的倍数、只含字母的英文/罗马音歌词不能当成 base64 丢弃。
+	for _, pure := range []string{"Thisisplainlyric", "AbCdEfGhIjKlMnOp"} {
+		if got := DecodeMaybeBase64(pure); got != pure {
+			t.Fatalf("纯字母歌词应原样返回：%q -> %q", pure, got)
+		}
+	}
 }
 
 func TestSortCandidates(t *testing.T) {

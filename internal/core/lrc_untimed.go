@@ -47,8 +47,10 @@ func parseTextLines(text string) (map[string]string, []string, []Entry, []rawUnt
 		before := len(entries)
 		entries = parseTimedLine(entries, ln)
 		// 没产出时间轴行的非空正文（官方译文行、或坏时间标签行）不能直接丢；
-		// 记在它前面的 Entry 之后，写回/清理时按原顺序输出。
-		if len(entries) == before && ln != "" {
+		// 但无时间轴的纯音乐占位、制作名单、广告/版权推广行应清理掉，
+		// 否则「清理广告/整理制作名单」只扫 Entries，永远碰不到这些行。
+		// 以「译文/譯文/translation:」开头的官方译文即使含广告词也保留。
+		if len(entries) == before && ln != "" && keepUntimedLine(ln) {
 			rawUntimed = append(rawUntimed, rawUntimedLine{after: before, text: ln})
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -17,9 +18,10 @@ import (
 )
 
 var (
-	vKeepRe    = regexp.MustCompile(`[\x{4e00}-\x{9fff}0-9a-zA-Z]+`)
+	// 保留所有 Unicode 字母与数字：韩/泰/俄/日文假名歌词过去会被删空，相似度恒为 0。
+	vKeepRe    = regexp.MustCompile(`[\p{L}\p{N}]+`)
 	vNoiseRe   = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
-	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics`)
+	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics|작사|작곡|연주`)
 	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
 )
 
@@ -87,21 +89,16 @@ func bigrams(s string) map[string]bool {
 // 当本地正文以某一种文字为主时，只按该文字与平台正文比较，让平台多出的
 // 译文行不参与分母，避免「单语本地歌词 vs 平台双语歌词」被长度差误报错配。
 func LyricSimilarityPy(a, b string) float64 {
-	na := verifyNormBody(verifyBodyText(a))
-	nb := verifyNormBody(verifyBodyText(b))
+	na := verifyNormBody(verifyCleanBody(a))
+	nb := verifyNormBody(verifyCleanBody(b))
 	if na == "" || nb == "" {
 		return 0.0
 	}
 	if na == nb {
 		return 1.0
 	}
-	cjk, latin := scriptCounts(na)
-	if cjk > latin {
-		if sa, sb := scriptOnly(na, true), scriptOnly(nb, true); sb != "" {
-			na, nb = sa, sb
-		}
-	} else if latin > cjk {
-		if sa, sb := scriptOnly(na, false), scriptOnly(nb, false); sb != "" {
+	if dom := dominantScript(na); dom != scriptOther {
+		if sa, sb := scriptOnly(na, dom), scriptOnly(nb, dom); sb != "" {
 			na, nb = sa, sb
 		}
 	}
@@ -122,26 +119,69 @@ func LyricSimilarityPy(a, b string) float64 {
 	return float64(inter) / float64(den)
 }
 
-// scriptCounts 统计归一化正文里的汉字数与拉丁字母/数字数。
-func scriptCounts(s string) (cjk, latin int) {
-	for _, r := range s {
-		switch {
-		case r >= 0x4e00 && r <= 0x9fff:
-			cjk++
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
-			latin++
-		}
-	}
-	return cjk, latin
+// verifyCleanBody 去掉制作名单、纯音乐占位与广告行后再参与相似度比较；
+// 纯文本老歌词与带时间轴歌词走同一口径，避免名单进入分母压低相似度。
+func verifyCleanBody(text string) string {
+	return strings.Join(VerifyLyricLines(text), "\n")
 }
 
-// scriptOnly 只保留指定文字（汉字或拉丁字母/数字），其余字符丢弃。
-func scriptOnly(s string, wantCJK bool) string {
+type lyricScript int
+
+const (
+	scriptOther lyricScript = iota
+	scriptCJK
+	scriptLatin
+	scriptHangul
+	scriptThai
+	scriptCyrillic
+)
+
+func runeScript(r rune) lyricScript {
+	switch {
+	case unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r):
+		return scriptCJK
+	case unicode.Is(unicode.Hangul, r):
+		return scriptHangul
+	case unicode.Is(unicode.Thai, r):
+		return scriptThai
+	case unicode.Is(unicode.Cyrillic, r):
+		return scriptCyrillic
+	case unicode.Is(unicode.Latin, r) || unicode.IsDigit(r):
+		return scriptLatin
+	default:
+		return scriptOther
+	}
+}
+
+// dominantScript 返回归一化正文的主导文字（不分胜负时返回 scriptOther，
+// 保持原有「中英混排不过滤」的行为）。
+func dominantScript(s string) lyricScript {
+	var counts [6]int
+	for _, r := range s {
+		if sc := runeScript(r); sc != scriptOther {
+			counts[sc]++
+		}
+	}
+	dom, max, tie := scriptOther, 0, false
+	for sc := scriptCJK; sc <= scriptCyrillic; sc++ {
+		switch {
+		case counts[sc] > max:
+			dom, max, tie = sc, counts[sc], false
+		case counts[sc] == max && counts[sc] > 0:
+			tie = true
+		}
+	}
+	if tie {
+		return scriptOther
+	}
+	return dom
+}
+
+// scriptOnly 只保留指定文字，其余字符丢弃。
+func scriptOnly(s string, want lyricScript) string {
 	var b strings.Builder
 	for _, r := range s {
-		isCJK := r >= 0x4e00 && r <= 0x9fff
-		isLatin := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
-		if (wantCJK && isCJK) || (!wantCJK && isLatin) {
+		if runeScript(r) == want {
 			b.WriteRune(r)
 		}
 	}

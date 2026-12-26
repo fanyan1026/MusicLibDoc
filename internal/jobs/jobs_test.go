@@ -331,6 +331,54 @@ func TestBigramsAndSimilarity(t *testing.T) {
 	}
 }
 
+// 韩/泰/俄/日文歌词不能被字符白名单清空，否则核对会误判为错配。
+func TestVerifyNonCJKScripts(t *testing.T) {
+	localKo := "[00:01.00]첫 번째 한국어 가사\n[00:03.00]두 번째 한국어 가사"
+	platKo := localKo + "\n[00:01.00]First line English translation\n[00:03.00]Second line English translation"
+	if got := LyricSimilarityPy(localKo, platKo); got < 0.99 {
+		t.Fatalf("韩文歌词相似度=%v", got)
+	}
+	localRu := "[00:01.00]Первая строка песни\n[00:03.00]Вторая строка песни"
+	platRu := localRu + "\n[00:01.00]First line English translation\n[00:03.00]Second line English translation"
+	if got := LyricSimilarityPy(localRu, platRu); got < 0.99 {
+		t.Fatalf("俄文歌词相似度=%v", got)
+	}
+	localTh := "[00:01.00]เนื้อเพลงภาษาไทยบรรทัดแรก\n[00:03.00]เนื้อเพลงภาษาไทยบรรทัดที่สอง"
+	platTh := localTh + "\n[00:01.00]First line English translation\n[00:03.00]Second line English translation"
+	if got := LyricSimilarityPy(localTh, platTh); got < 0.99 {
+		t.Fatalf("泰文歌词相似度=%v", got)
+	}
+	localJa := "[00:01.00]今日はいい天気ですね\n[00:03.00]明日も晴れるといいな"
+	platJa := localJa + "\n[00:01.00]Nice weather today\n[00:03.00]Hope it is sunny tomorrow too"
+	if got := LyricSimilarityPy(localJa, platJa); got < 0.99 {
+		t.Fatalf("日文歌词相似度=%v", got)
+	}
+	if got := verifyNormBody("Привет, мир! 123"); got != "приветмир123" {
+		t.Fatalf("verifyNormBody 非拉丁字母=%q", got)
+	}
+	if lines := VerifyLyricLines("[00:01.00]첫 줄\n작사: 김씨\n작곡: 박씨"); len(lines) != 1 || lines[0] != "첫 줄" {
+		t.Fatalf("韩文制作名单应过滤：%v", lines)
+	}
+}
+
+// 纯文本歌词同样要过滤制作名单，不能把名单混进相似度分母。
+func TestPlainTextCreditsExcludedFromSimilarity(t *testing.T) {
+	var local, plat strings.Builder
+	for i := 0; i < 10; i++ {
+		line := fmt.Sprintf("这是第%d句相同的歌词内容", i)
+		local.WriteString(line + "\n")
+		plat.WriteString(line + "\n")
+	}
+	local.WriteString("作词：甲\n作曲：乙\n编曲：丙\n")
+	plat.WriteString("Lyricist: Someone\nComposer: Someone Else\nArranger: Another\n")
+	if got := LyricSimilarityPy(local.String(), plat.String()); got < 0.99 {
+		t.Fatalf("纯文本制作名单不应压低相似度，实际 %v", got)
+	}
+	if lines := VerifyLyricLines(local.String()); len(lines) != 10 {
+		t.Fatalf("纯文本应只保留 10 行歌词，实际 %d 行：%v", len(lines), lines)
+	}
+}
+
 func TestRenamedScopeIDs(t *testing.T) {
 	recs := []model.Track{
 		{ID: "new1", Extra: map[string]any{"prev_id": "old1"}},

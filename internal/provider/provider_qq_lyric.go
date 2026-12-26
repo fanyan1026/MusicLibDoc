@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
@@ -122,9 +123,12 @@ func DecodeMaybeBase64(s string) string {
 }
 
 // isBase64Like 只做保守的形态判断：足够长、长度合适且只含标准 base64 字符，
-// 避免把普通英文歌词/译文误判成编码数据。
+// 且必须带数字或 +/=，避免把纯字母的普通英文歌词/译文误判成编码数据。
 func isBase64Like(s string) bool {
 	if len(s) < 12 || len(s)%4 != 0 {
+		return false
+	}
+	if !strings.ContainsAny(s, "+/=") && strings.IndexFunc(s, unicode.IsDigit) < 0 {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
