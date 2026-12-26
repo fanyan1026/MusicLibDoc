@@ -281,53 +281,79 @@ func FinishCoverThumb(src, dst string) bool {
 	return finishCoverThumb(src, dst, CoverThumbWidth)
 }
 
-// finishCoverThumb 按指定宽度生成缩略图。直接把解码结果缩到目标画布，
-// 不再按源图全尺寸分配 image.RGBA——4000x4000 的 RGBA 约 64MB，
-// sem=2 时是主要的内存峰值来源。
+// finishCoverThumb 按指定宽度生成缩略图。源文件读取和缓存写入都在解码闸门
+// 之外：慢盘/SMB 读挂起不会占住 coverDecodeSem 连带卡住标签写入和扫描；
+// 信号量只包住按像素占用大内存的解码与重编码（4000x4000 的 RGBA 约 64MB）。
 func finishCoverThumb(src, dst string, width int) bool {
-	if width <= 0 {
+	if width <= 0 || len(coverDecodeSem) >= cap(coverDecodeSem) {
 		return false
 	}
-	if st, err := os.Stat(src); err != nil || st.Size() > CoverMaxSourceBytes {
+	data, ok := readCoverThumbSource(src)
+	if !ok {
 		return false
 	}
 	// 并发已满时本次回原图，缩略图会在后续请求里补生成，避免瞬间堆叠多张大图解码。
+	thumb := makeCoverThumbJPEG(data, width)
+	if len(thumb) == 0 {
+		return false
+	}
+	// 走统一的原子写入：tmp+rename 且失败会清理 tmp，避免 obj/ 或 covers/
+	// 根目录留下不计入统计的 .tmp 残骸。
+	return WriteCoverFileAtomic(dst, thumb) == nil
+}
+
+// readCoverThumbSource 在进入解码闸门前把源图读入内存，只做 I/O 不占
+// coverDecodeSem；读取和最终长度都受 CoverMaxSourceBytes 限制。
+func readCoverThumbSource(src string) ([]byte, bool) {
+	st, err := os.Stat(src)
+	if err != nil || st.Size() <= 0 || st.Size() > CoverMaxSourceBytes {
+		return nil, false
+	}
+	f, err := os.Open(src) // #nosec G304 -- src 为已入库专辑目录下的封面文件，仅只读读取
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, CoverMaxSourceBytes+1))
+	if err != nil || len(data) == 0 || len(data) > CoverMaxSourceBytes {
+		return nil, false
+	}
+	return data, true
+}
+
+// makeCoverThumbJPEG 在 coverDecodeSem 内完成解码、缩放与编码，返回前释放
+// 槽位；并发已满时返回 nil，由调用方回退原图。
+func makeCoverThumbJPEG(data []byte, width int) []byte {
+	if width <= 0 || len(data) == 0 {
+		return nil
+	}
 	select {
 	case coverDecodeSem <- struct{}{}:
 		defer func() { <-coverDecodeSem }()
 	default:
-		return false
+		return nil
 	}
-
-	f, err := os.Open(src) // #nosec G304 -- src 为已入库专辑目录下的封面文件，仅只读解码
-	if err != nil {
-		return false
-	}
-	defer f.Close()
 	// 先读文件头尺寸：已经够小的图直接发原图，省掉整张解码和重编码。
 	// 像素上限必须在「宽度够小」之前判断：极窄但超长的图宽度不超目标，
 	// 却仍可能在解码时吃掉大量内存。
-	cfg, _, err := image.DecodeConfig(f)
-	if err != nil || cfg.Height <= 0 {
-		return false
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil
 	}
 	if !coverPixelsOK(cfg) {
-		return false
+		return nil
 	}
 	if cfg.Width <= width {
-		return false
+		return nil
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return false
-	}
-	img, _, err := image.Decode(f)
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return false
+		return nil
 	}
 	b := img.Bounds()
 	// 畸形图片可能让 DecodeConfig 与 Decode 结果不一致，这里再挡一次除零。
 	if b.Dx() <= 0 || b.Dy() <= 0 {
-		return false
+		return nil
 	}
 	dstw := width
 	dsth := b.Dy() * dstw / b.Dx()
@@ -342,14 +368,12 @@ func finishCoverThumb(src, dst string, width int) bool {
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, thumb, &jpeg.Options{Quality: 80}); err != nil {
-		return false
+		return nil
 	}
-	// 走统一的原子写入：tmp+rename 且失败会清理 tmp，避免 obj/ 或 covers/
-	// 根目录留下不计入统计的 .tmp 残骸。
-	if err := WriteCoverFileAtomic(dst, buf.Bytes()); err != nil {
-		return false
+	if buf.Len() == 0 {
+		return nil
 	}
-	return true
+	return buf.Bytes()
 }
 
 // ThumbnailJPEGWidth 按指定宽度生成 JPEG：宽度超过目标才缩小，小图不放大但会重新

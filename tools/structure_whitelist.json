@@ -74,10 +74,6 @@
       "lines": 62,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/media/cover.go:finishCoverThumb": {
-      "lines": 67,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/media/dsd.go:ReadDFF": {
       "lines": 94,
       "why": "历史巨型函数，待按步骤拆分"
