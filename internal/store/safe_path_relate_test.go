@@ -126,6 +126,9 @@ func TestRelateSymlinkSemantics(t *testing.T) {
 	if err := os.Symlink(outside, escapeLink); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
+	if got := RelateLexical(filepath.Join(insideLink, "song.mp3"), root); got != PathInside {
+		t.Fatalf("库内软链逻辑路径 RelateLexical = %v, want inside", got)
+	}
 	if got := Relate(filepath.Join(insideLink, "song.mp3"), root); got != PathInside {
 		t.Fatalf("库内软链 Relate = %v, want inside", got)
 	}
@@ -135,6 +138,20 @@ func TestRelateSymlinkSemantics(t *testing.T) {
 	if got := RelateLexical(filepath.Join(escapeLink, "song.mp3"), root); got != PathInside {
 		t.Fatalf("RelateLexical 不应解析软链，得到 %v", got)
 	}
+
+	// O-8 观察项：RelateLexical 虽然不做 resolveForCheck，但祖先身份兜底仍会
+	// os.Stat 跟随软链，因此指向音乐根外部软链别名会被判为库内（物理目标确实在库内）。
+	aliasRoot := filepath.Join(filepath.Dir(root), "root-alias")
+	if err := os.Symlink(root, aliasRoot); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	aliasedSong := filepath.Join(aliasRoot, "album", "song.mp3")
+	if got := RelateLexical(aliasedSong, root); got != PathInside {
+		t.Fatalf("根软链别名的 RelateLexical 祖先兜底 = %v, want inside", got)
+	}
+	if got := Relate(aliasedSong, root); got != PathInside {
+		t.Fatalf("根软链别名的 Relate = %v, want inside", got)
+	}
 	if SafeInside(filepath.Join(escapeLink, "song.mp3"), []string{root}) {
 		t.Fatal("SafeInside 必须拒绝库外软链")
 	}
@@ -143,6 +160,26 @@ func TestRelateSymlinkSemantics(t *testing.T) {
 	}
 	if !literalInside(filepath.Join(insideLink, "song.mp3"), []string{root}) {
 		t.Fatal("literalInside 应允许库内逻辑路径")
+	}
+}
+
+// O-8 观察项：Relate/RelateLexical 用 filepath.Abs 补全相对路径，相对一侧会按
+// 进程当前工作目录解析。服务恰好在音乐根内启动时，相对路径会被判为库内。
+func TestRelateRelativePathResolvesAgainstWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "album"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	relSong := filepath.Join("album", "song.flac")
+	if got := RelateLexical(relSong, root); got != PathInside {
+		t.Fatalf("CWD 在音乐根内时相对路径 RelateLexical = %v, want inside", got)
+	}
+	if got := Relate(relSong, root); got != PathInside {
+		t.Fatalf("CWD 在音乐根内时相对路径 Relate = %v, want inside", got)
+	}
+	if got := RelateLexical(relSong, "."); got != PathInside {
+		t.Fatalf("相对根路径按 CWD 解析 = %v, want inside", got)
 	}
 }
 

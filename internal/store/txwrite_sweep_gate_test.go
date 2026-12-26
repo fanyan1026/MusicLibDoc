@@ -175,16 +175,16 @@ func TestMaybeSweepSuccessKeepsTenMinuteThrottle(t *testing.T) {
 	assertSweepGone(t, stale)
 }
 
-func TestMaybeSweepGateEvictsOldestAt2049Dirs(t *testing.T) {
+func TestMaybeSweepGateKeeps2049ActiveDirs(t *testing.T) {
 	resetSweepGateForTest(t)
 	base := filepath.Join(t.TempDir(), "lib")
-	keys := make([]string, sweepGateMaxKeys)
+	keys := make([]string, sweepGatePruneThreshold)
 	now := time.Now()
 	g := &writeTempSweepGate
 	g.mu.Lock()
 	for i := range keys {
 		keys[i] = sweepGateKey(filepath.Join(base, fmt.Sprintf("dir-%04d", i)))
-		g.last[keys[i]] = now.Add(time.Duration(i-sweepGateMaxKeys) * time.Second)
+		g.last[keys[i]] = now.Add(-time.Duration(len(keys)-i) * time.Millisecond)
 		g.failed[keys[i]] = true
 	}
 	g.mu.Unlock()
@@ -194,46 +194,119 @@ func TestMaybeSweepGateEvictsOldestAt2049Dirs(t *testing.T) {
 	cur := sweepGateKey(dir)
 
 	g.mu.Lock()
-	if len(g.last) != sweepGateMaxKeys {
-		t.Fatalf("超过上限后应只保留 %d 项，实际 %d", sweepGateMaxKeys, len(g.last))
+	defer g.mu.Unlock()
+	if len(g.last) != sweepGatePruneThreshold+1 {
+		t.Fatalf("2049 个活跃目录不应丢失节流状态，实际保留 %d 项", len(g.last))
 	}
-	_, oldestLast := g.last[keys[0]]
-	_, oldestFailed := g.failed[keys[0]]
-	_, secondLast := g.last[keys[1]]
-	_, secondFailed := g.failed[keys[1]]
-	_, newestLast := g.last[keys[sweepGateMaxKeys-1]]
-	_, curLast := g.last[cur]
-	_, curFailed := g.failed[cur]
-	g.mu.Unlock()
-	if oldestLast || oldestFailed {
-		t.Fatal("最旧目录的节流与失败标记应被淘汰")
+	if _, ok := g.last[keys[0]]; !ok {
+		t.Fatal("清理过期时不应淘汰仍在窗口内的最旧活跃目录")
 	}
-	if !secondLast || !secondFailed || !newestLast {
-		t.Fatal("未超龄的旧目录节流状态不应被批量清掉")
+	if _, ok := g.failed[keys[0]]; !ok {
+		t.Fatal("活跃失败目录的失败标记不应被误删")
 	}
-	if !curLast || curFailed {
-		t.Fatal("当前目录应保留清扫记录且不残留失败标记")
+	if _, ok := g.last[cur]; !ok {
+		t.Fatal("当前目录应保留清扫记录")
 	}
+	if g.lastPrune.IsZero() {
+		t.Fatal("超过软阈值后应执行过期清理")
+	}
+}
 
-	dir2 := t.TempDir()
-	MaybeSweepStaleWriteTemps(dir2)
-	cur2 := sweepGateKey(dir2)
+func TestMaybeSweepGatePrunesExpiredBeforeEvictingActive(t *testing.T) {
+	resetSweepGateForTest(t)
+	base := filepath.Join(t.TempDir(), "lib")
+	total := sweepGatePruneThreshold
+	activeCount := 100
+	now := time.Now()
+	activeKeys := make([]string, activeCount)
+	expiredKeys := make([]string, 0, total-activeCount)
+	g := &writeTempSweepGate
+	g.mu.Lock()
+	for i := 0; i < total; i++ {
+		key := sweepGateKey(filepath.Join(base, fmt.Sprintf("dir-%04d", i)))
+		failed := i%2 == 1
+		if i < activeCount {
+			activeKeys[i] = key
+			if failed {
+				g.last[key] = now.Add(-30 * time.Second)
+				g.failed[key] = true
+			} else {
+				g.last[key] = now.Add(-9 * time.Minute)
+			}
+			continue
+		}
+		expiredKeys = append(expiredKeys, key)
+		if failed {
+			g.last[key] = now.Add(-2 * time.Minute)
+			g.failed[key] = true
+		} else {
+			g.last[key] = now.Add(-11 * time.Minute)
+		}
+	}
+	g.mu.Unlock()
+
+	dir := t.TempDir()
+	MaybeSweepStaleWriteTemps(dir)
+	cur := sweepGateKey(dir)
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.last) != activeCount+1 {
+		t.Fatalf("应先清掉全部过期条目并保留活跃目录，期望 %d 项，实际 %d", activeCount+1, len(g.last))
+	}
+	for _, key := range expiredKeys {
+		if _, ok := g.last[key]; ok {
+			t.Fatalf("过期条目不应继续占用节流表：%s", key)
+		}
+		if _, ok := g.failed[key]; ok {
+			t.Fatalf("过期条目的失败标记应一并清除：%s", key)
+		}
+	}
+	for _, key := range activeKeys {
+		if _, ok := g.last[key]; !ok {
+			t.Fatalf("仍在节流窗口内的目录不应被淘汰：%s", key)
+		}
+	}
+	if _, ok := g.last[cur]; !ok {
+		t.Fatal("当前目录应保留清扫记录")
+	}
+}
+
+func TestMaybeSweepGateEvictsOldestAtHardCap(t *testing.T) {
+	resetSweepGateForTest(t)
+	base := filepath.Join(t.TempDir(), "lib")
+	keys := make([]string, sweepGateMaxKeys)
+	now := time.Now()
+	g := &writeTempSweepGate
+	g.mu.Lock()
+	for i := range keys {
+		keys[i] = sweepGateKey(filepath.Join(base, fmt.Sprintf("dir-%05d", i)))
+		g.last[keys[i]] = now.Add(-time.Duration(len(keys)-i) * time.Microsecond)
+		g.failed[keys[i]] = true
+	}
+	g.lastPrune = now
+	g.mu.Unlock()
+
+	dir := t.TempDir()
+	MaybeSweepStaleWriteTemps(dir)
+	cur := sweepGateKey(dir)
+
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(g.last) != sweepGateMaxKeys {
-		t.Fatalf("继续轮转写入后仍应保持 %d 项，实际 %d", sweepGateMaxKeys, len(g.last))
+		t.Fatalf("极端超限后应只保留 %d 项，实际 %d", sweepGateMaxKeys, len(g.last))
 	}
-	if _, ok := g.last[keys[1]]; ok {
-		t.Fatal("第二次淘汰应只移除当前最旧目录")
+	if _, ok := g.last[keys[0]]; ok {
+		t.Fatal("硬上限淘汰应移除最旧目录")
 	}
-	if _, ok := g.last[keys[2]]; !ok {
-		t.Fatal("第二次淘汰不应影响更近的目录")
+	if _, ok := g.failed[keys[0]]; ok {
+		t.Fatal("被淘汰目录的失败标记应一并删除")
+	}
+	if _, ok := g.last[keys[1]]; !ok {
+		t.Fatal("硬上限淘汰不应批量清掉其他目录")
 	}
 	if _, ok := g.last[cur]; !ok {
-		t.Fatal("上一轮写入的目录不应被误淘汰")
-	}
-	if _, ok := g.last[cur2]; !ok {
-		t.Fatal("本轮写入的目录应保留")
+		t.Fatal("当前目录应保留")
 	}
 }
 

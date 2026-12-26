@@ -315,15 +315,25 @@ const (
 // sweepGate 记录每个目录最近一次清扫结果，按目录独立节流。
 // busy 防止同一目录并发重复扫；failed 让失败目录用更短退避重试。
 type sweepGate struct {
-	mu     sync.Mutex
-	last   map[string]time.Time
-	busy   map[string]bool
-	failed map[string]bool
+	mu        sync.Mutex
+	last      map[string]time.Time
+	busy      map[string]bool
+	failed    map[string]bool
+	lastPrune time.Time
 }
 
-// sweepGateMaxKeys 限制节流表的目录数上限，超过后按上次清扫时间淘汰最旧的
-// 非当前、非忙条目；长时间运行且不停切换曲库目录时，last/failed 不能无界增长。
-const sweepGateMaxKeys = 2048
+const (
+	// sweepGatePruneThreshold 触发过期条目清理的软阈值；达到后按各目录自己的
+	// 节流窗口（成功 10 分钟、失败 1 分钟）清掉已过期记录，不再让陈旧条目
+	// 挤占仍在窗口内的活跃目录。
+	sweepGatePruneThreshold = 2048
+	// sweepGateMaxKeys 是极端情况下的内存硬上限，只有清理过期后仍超限才按
+	// 最旧记录做 LRU 淘汰，避免无界增长。
+	sweepGateMaxKeys = 16384
+	// sweepGatePruneInterval 限制超阈值后的过期扫描频率，避免目录很多时每次
+	// 写入都全表扫描。
+	sweepGatePruneInterval = time.Minute
+)
 
 var writeTempSweepGate = sweepGate{
 	last:   make(map[string]time.Time),
@@ -337,17 +347,41 @@ func resetWriteTempSweepGate() {
 	writeTempSweepGate.last = make(map[string]time.Time)
 	writeTempSweepGate.busy = make(map[string]bool)
 	writeTempSweepGate.failed = make(map[string]bool)
+	writeTempSweepGate.lastPrune = time.Time{}
 	writeTempSweepGate.mu.Unlock()
 }
 
-// recordSweepResultLocked 记录目录最近一次清扫结果，并在超过上限时逐个淘汰
-// 最旧的非当前、非忙条目。必须持有 g.mu 调用。
+// pruneExpiredLocked 清掉节流窗口已过的条目。过期条目再被访问本来也
+// 会立即重新扫描，提前丢弃不会增加 ReadDir 次数，却能释放表容量给活跃目录。
+func (g *sweepGate) pruneExpiredLocked(key string, at time.Time) {
+	for k, ts := range g.last {
+		if k == key || g.busy[k] {
+			continue
+		}
+		interval := writeTempSweepInterval
+		if g.failed[k] {
+			interval = writeTempSweepRetryInterval
+		}
+		if at.Sub(ts) >= interval {
+			delete(g.last, k)
+			delete(g.failed, k)
+		}
+	}
+	g.lastPrune = at
+}
+
+// recordSweepResultLocked 记录目录最近一次清扫结果：超过软阈值时先清理过期
+// 条目，只有仍未超过硬上限才按最旧记录做 LRU 淘汰。必须持有 g.mu 调用。
 func (g *sweepGate) recordSweepResultLocked(key string, at time.Time, failed bool) {
 	g.last[key] = at
 	if failed {
 		g.failed[key] = true
 	} else {
 		delete(g.failed, key)
+	}
+	if len(g.last) > sweepGatePruneThreshold &&
+		(g.lastPrune.IsZero() || at.Sub(g.lastPrune) >= sweepGatePruneInterval) {
+		g.pruneExpiredLocked(key, at)
 	}
 	for len(g.last) > sweepGateMaxKeys {
 		var oldestKey string

@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -67,6 +69,85 @@ func TestUnderSharedRootBounds(t *testing.T) {
 		}
 		if underSharedRoot(filepath.Join(escapeLink, "song.mp3"), roots) {
 			t.Fatal("指向共享根外的软链必须拒绝")
+		}
+	})
+
+	t.Run("共享根列表归一化后参与判断", func(t *testing.T) {
+		oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+		t.Cleanup(func() {
+			getSharedFolders, authorizedPathEnv = oldShared, oldEnv
+			resetACLGate(t)
+		})
+		getSharedFolders = func() ([]string, error) {
+			return []string{root + string(os.PathSeparator), "relative/path", "  "}, nil
+		}
+		authorizedPathEnv = func() []string { return nil }
+		resetACLGate(t)
+
+		roots := sharedRootList()
+		want := filepath.ToSlash(filepath.Clean(root))
+		if len(roots) != 1 || roots[0] != want {
+			t.Fatalf("sharedRootList 应经过 normalizeSharedRoot：got=%v want=[%s]", roots, want)
+		}
+		if !underSharedRoot(filepath.Join(root, "album", "disc1", "song.mp3"), roots) {
+			t.Fatal("共享根列表归一化后的库内路径应放行")
+		}
+		if underSharedRoot(filepath.Join(outside, "song.mp3"), roots) {
+			t.Fatal("共享根列表归一化后仍需拒绝库外路径")
+		}
+	})
+
+	t.Run("共享根列表覆盖根路径写法", func(t *testing.T) {
+		oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+		t.Cleanup(func() {
+			getSharedFolders, authorizedPathEnv = oldShared, oldEnv
+			resetACLGate(t)
+		})
+		raw := []string{root + string(os.PathSeparator)}
+		if runtime.GOOS == "windows" {
+			raw = []string{`C:\`, `C:\Music\`, `\\server\share\Music\`}
+		} else {
+			raw = []string{"/"}
+		}
+		getSharedFolders = func() ([]string, error) { return raw, nil }
+		authorizedPathEnv = func() []string { return nil }
+		resetACLGate(t)
+
+		roots := sharedRootList()
+		if runtime.GOOS == "windows" {
+			want := []string{"C:/", "C:/Music", "//server/share/Music"}
+			if len(roots) != len(want) {
+				t.Fatalf("Windows 根路径归一化数量错误：got=%v want=%v", roots, want)
+			}
+			for i := range want {
+				if roots[i] != want[i] {
+					t.Fatalf("Windows 根路径归一化错误：got=%v want=%v", roots, want)
+				}
+			}
+		} else {
+			if len(roots) != 1 || roots[0] != "/" {
+				t.Fatalf("Unix 根路径应归一化为 /：got=%v", roots)
+			}
+			if !underSharedRoot("/tmp/any-song.flac", roots) {
+				t.Fatal("Unix 根共享目录应覆盖其下路径")
+			}
+		}
+	})
+
+	t.Run("共享根列表查询失败时回退环境变量", func(t *testing.T) {
+		oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+		t.Cleanup(func() {
+			getSharedFolders, authorizedPathEnv = oldShared, oldEnv
+			resetACLGate(t)
+		})
+		getSharedFolders = func() ([]string, error) { return nil, errors.New("api unavailable") }
+		authorizedPathEnv = func() []string { return []string{root + string(os.PathSeparator)} }
+		resetACLGate(t)
+
+		roots := sharedRootList()
+		want := filepath.ToSlash(filepath.Clean(root))
+		if len(roots) != 1 || roots[0] != want {
+			t.Fatalf("应回退到环境变量并归一化：got=%v want=[%s]", roots, want)
 		}
 	})
 

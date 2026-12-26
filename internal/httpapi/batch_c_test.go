@@ -25,13 +25,23 @@ func TestNormalizeSharedRootPreservesRoots(t *testing.T) {
 		if got := normalizeSharedRoot("/music/library/"); got != "/music/library" {
 			t.Fatalf("普通路径应去掉尾斜杠：%q", got)
 		}
+		if got := normalizeSharedRoot("/music/library///"); got != "/music/library" {
+			t.Fatalf("多个尾斜杠应去掉：%q", got)
+		}
 		return
 	}
-	if got := normalizeSharedRoot(`C:\`); got != "C:/" {
-		t.Fatalf("Windows 盘根应保持 C:/：%q", got)
+	cases := map[string]string{
+		`C:\`:                   "C:/",
+		`C:/`:                   "C:/",
+		`C:\Music\`:             "C:/Music",
+		`C:/Music/`:             "C:/Music",
+		`\\server\share\`:       "//server/share",
+		`\\server\share\Music\`: "//server/share/Music",
 	}
-	if got := normalizeSharedRoot(`C:\Music\`); got != "C:/Music" {
-		t.Fatalf("Windows 路径应统一为正斜杠去尾：%q", got)
+	for raw, want := range cases {
+		if got := normalizeSharedRoot(raw); got != want {
+			t.Fatalf("normalizeSharedRoot(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }
 
