@@ -12,6 +12,17 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// DataDirACLResetCommand 返回 Windows 上重置数据目录 ACL 的排障命令；非 Windows 为空。
+// 只用于日志与管理员可见的错误 detail，不会自动执行：icacls 需要管理员权限，
+// 且会重置整个数据目录的权限继承，应让用户确认后手动运行。
+func DataDirACLResetCommand() string {
+	dir := dataPath()
+	if dir == "" {
+		return `icacls "<数据目录>" /reset /T`
+	}
+	return `icacls "` + dir + `" /reset /T`
+}
+
 // PreserveOwner 在 Windows 上不改变文件属主（ACL/owner 语义不同）。
 func PreserveOwner(tmp, target string) {}
 

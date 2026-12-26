@@ -181,7 +181,9 @@ func LyricContainmentPy(a, b string) float64 {
 
 // shortSampleSimilarity 对不足 3 句的短样本做保守相似度：
 // 只有 1 句时封顶 0.5（避免“我爱你”一句就被包含率算成 1.0）；
-// 2 句时还要求至少命中 2 个不同 bigram，否则同样封顶。
+// 2 句及以上要求命中数达到 max(2, total/2)（total 为本地 bigram 数），
+// 否则封顶；常规样本 total≥4 时等价于“相似度至少 0.5 才不封顶”，
+// 极短样本仍靠至少 2 个 bigram 压到 0.5。
 func shortSampleSimilarity(a, b string, sampleLines int) float64 {
 	sim := LyricContainmentPy(a, b)
 	if sampleLines < 2 {

@@ -167,10 +167,11 @@ jobs:
         run: npm ci
         working-directory: webapp
 
-      - name: Test webapp
+      - name: Test webapp with coverage report
         # 纯函数/请求层测试（设置页 buildPatch、菜单定位、API 重试与 detail_code 文案）
         # 加 jsdom 组件测试（JobBar 只读门控、候选保存失败载荷与 toast、设置页分段落盘与访客隐藏保存入口）。
-        run: npm test
+        # 覆盖率只出报告、不设阈值（阈值等白名单文件的用例补齐后再锁）。
+        run: npm run coverage
         working-directory: webapp
 
       - name: Typecheck and build webapp

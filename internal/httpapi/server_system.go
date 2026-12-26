@@ -137,24 +137,40 @@ func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Reque
 	WriteJSON(w, 200, configRestoreResponse{OK: true, RestoredFrom: restored})
 }
 
+func writeConfigReadFailed(w http.ResponseWriter, r *http.Request) {
+	params := model.NoteParams{}
+	if !GatewayViewer(r) {
+		detail := store.ConfigReadError()
+		if cmd := store.DataDirACLResetCommand(); cmd != "" {
+			hint := "如更换过运行账户或迁移过数据目录，请在管理员终端执行 " + cmd + " 后重启应用"
+			if detail != "" {
+				detail += "；"
+			}
+			detail += hint
+		}
+		params["detail"] = detail
+	}
+	WriteErrC(w, http.StatusServiceUnavailable, "config_read_failed",
+		"无法读取配置文件，请检查应用数据目录的读取权限或磁盘状态后重启应用",
+		params)
+}
+
+func writeConfigCurrent(w http.ResponseWriter, r *http.Request) {
+	cfg := store.LoadConfig()
+	if GatewayViewer(r) {
+		WriteJSON(w, 200, configForViewer(cfg))
+	} else {
+		WriteJSON(w, 200, configForClient(cfg))
+	}
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if store.ConfigReadFailed() {
-		params := model.NoteParams{}
-		if !GatewayViewer(r) {
-			params["detail"] = store.ConfigReadError()
-		}
-		WriteErrC(w, http.StatusServiceUnavailable, "config_read_failed",
-			"无法读取配置文件，请检查应用数据目录的读取权限或磁盘状态后重启应用",
-			params)
+		writeConfigReadFailed(w, r)
 		return
 	}
 	if r.Method == "GET" {
-		cfg := store.LoadConfig()
-		if GatewayViewer(r) {
-			WriteJSON(w, 200, configForViewer(cfg))
-		} else {
-			WriteJSON(w, 200, configForClient(cfg))
-		}
+		writeConfigCurrent(w, r)
 		return
 	}
 	// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。

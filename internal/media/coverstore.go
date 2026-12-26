@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -352,7 +353,9 @@ func writeCoverFileAtomicNoLock(path string, data []byte) error {
 	removed := false
 	defer func() {
 		if !removed {
-			_ = os.Remove(tmp)
+			if rerr := os.Remove(tmp); rerr != nil && !os.IsNotExist(rerr) {
+				store.Logf("WARN", "Failed to remove cover temp file "+tmp+": "+rerr.Error())
+			}
 		}
 	}()
 	if _, err := tmpFile.Write(data); err != nil {
@@ -362,7 +365,7 @@ func writeCoverFileAtomicNoLock(path string, data []byte) error {
 	if err := tmpFile.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfs.RenameRetry(tmp, path); err != nil {
 		return err
 	}
 	removed = true

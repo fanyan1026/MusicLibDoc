@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -214,7 +215,7 @@ func txTruncateUTF8(s string, max int) string {
 
 // restoreFile 用留底文件原子覆盖回原路径。
 func restoreFile(stage, path string) error {
-	if err := os.Rename(stage, path); err != nil {
+	if err := atomicfs.RenameRetry(stage, path); err != nil {
 		// 极端情况下 rename 失败（跨设备等），退回整份复制，保证能还原。
 		return copyOver(stage, path)
 	}

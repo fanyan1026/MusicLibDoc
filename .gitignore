@@ -45,6 +45,7 @@ venv/
 
 # Frontend test tooling
 /node_modules/
+/webapp/coverage/
 /playwright-report/
 /test-results/
 /.playwright/

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -140,7 +141,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	if err := syncStagedFile(staging); err != nil {
 		return err
 	}
-	if err := os.Rename(staging, realPath); err != nil {
+	if err := atomicfs.RenameRetry(staging, realPath); err != nil {
 		return err
 	}
 	// rename 后同步父目录，让新的目录项本身也落盘。

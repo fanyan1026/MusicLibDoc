@@ -39,5 +39,9 @@ func PreserveOwner(tmp, target string) {
 	}
 }
 
+// DataDirACLResetCommand 在非 Windows 平台为空：数据目录权限由文件属主与模式位控制，
+// 没有 icacls 这类 DACL 继承重置命令。
+func DataDirACLResetCommand() string { return "" }
+
 // secureDirACL 在非 Windows 平台由 MkdirAll 的 0750 模式与 umask 控制权限，无需额外动作。
 func secureDirACL(string) error { return nil }

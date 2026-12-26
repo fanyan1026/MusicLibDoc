@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -70,7 +71,7 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	muFS.Lock()
 	defer muFS.Unlock()
 	PreserveOwner(tmp, path)
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfs.RenameRetry(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return storage.WrapDirWriteError(err, path)
 	}

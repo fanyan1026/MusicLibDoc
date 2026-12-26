@@ -507,11 +507,20 @@ func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 		// 首次启动——缓存默认配置、重建管理员或 SaveConfig 覆盖原文件都会
 		// 造成配置与账号丢失。
 		setConfigReadFailed(err)
-		Logf("WARN", "Failed to read the config file: "+err.Error())
+		logConfigReadFailed(err)
 	} else {
 		clearConfigReadFailed()
 	}
 	return cfg, false
+}
+
+func logConfigReadFailed(err error) {
+	msg := "Failed to read the config file: " + err.Error()
+	if cmd := DataDirACLResetCommand(); cmd != "" {
+		msg += " (on Windows, if the data directory was moved or the run account changed, " +
+			"run in an elevated terminal: " + cmd + ")"
+	}
+	Logf("WARN", msg)
 }
 
 // configCorrupt 表示 config.json 解析失败、已被改名备份。此时内存里是默认

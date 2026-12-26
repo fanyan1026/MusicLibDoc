@@ -59,6 +59,18 @@ func setPermissiveTestDACL(t *testing.T, dir string) {
 	}
 }
 
+func TestDataDirACLResetCommandUsesCurrentDataDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data dir")
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPathsForTest()
+	t.Cleanup(InitPathsForTest)
+	got := DataDirACLResetCommand()
+	want := `icacls "` + dir + `" /reset /T`
+	if got != want {
+		t.Fatalf("ACL 重置命令应使用当前数据目录：want %q, got %q", want, got)
+	}
+}
+
 // 数据目录的受保护 DACL 必须只保留当前账户、SYSTEM、Administrators 三项，并被新文件继承。
 // 升级前已经存在的文件/子目录也必须一起收紧，不能保留 Users 等旧继承 ACE。
 func TestSecureDirACLProtectsDataDir(t *testing.T) {
