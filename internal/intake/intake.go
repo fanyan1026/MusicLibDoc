@@ -114,6 +114,9 @@ type Entry struct {
 	Src    string `json:"src"`
 	Dst    string `json:"dst"`
 	Size   int64  `json:"size"`
+	// MTime 是落位源文件的修改时间（UnixNano），仅用于账本缺少可靠大小时
+	// 撤销前的同一性复核；旧账本没有该字段时为 0。
+	MTime  int64  `json:"mtime,omitempty"`
 	Status string `json:"status"`
 	Note   string `json:"note"`
 	// NoteParts 给前端逐段本地化；旧账本没有这个字段时退回 Note 中文原文。

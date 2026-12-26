@@ -1,0 +1,57 @@
+package httpapi
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+)
+
+// 扫描槽位被后台任务占用时，手动写入要短暂等待后返回 409 manual_write_busy，
+// 而不是无限挂住，也不能在任务仍占着槽位时直接落盘。
+func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
+	oldWait := manualWriteSlotWait
+	manualWriteSlotWait = 30 * time.Millisecond
+	t.Cleanup(func() { manualWriteSlotWait = oldWait })
+	jobs.ScanJobBusy.Store(true)
+	defer jobs.ScanJobBusy.Store(false)
+
+	s := NewServerWithManager(jobs.NewManager())
+	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	token, ok := s.beginManualWrite(rec, req)
+	elapsed := time.Since(start)
+	if ok || token != 0 {
+		t.Fatalf("槽位被占时不应拿到 token：ok=%v token=%d", ok, token)
+	}
+	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "manual_write_busy" {
+		t.Fatalf("应 409 manual_write_busy，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if elapsed < 20*time.Millisecond || elapsed > time.Second {
+		t.Fatalf("应在等待上限后返回，实际耗时 %v", elapsed)
+	}
+}
+
+// 槽位空闲时立即拿到；释放后下一个请求可再次拿到。
+func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
+	s := NewServerWithManager(jobs.NewManager())
+	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	token, ok := s.beginManualWrite(rec, req)
+	if !ok || token == 0 {
+		t.Fatalf("槽位空闲应拿到 token：ok=%v token=%d body=%s", ok, token, rec.Body.String())
+	}
+	if _, ok := jobs.ClaimScanSlot("probe"); ok {
+		t.Fatal("手动写入持有槽位期间其他任务不应抢到")
+	}
+	jobs.ReleaseScanSlot("manual-write", token)
+	again, ok := jobs.ClaimScanSlot("probe")
+	if !ok {
+		t.Fatal("释放后槽位应可再次占用")
+	}
+	jobs.ReleaseScanSlot("probe", again)
+}

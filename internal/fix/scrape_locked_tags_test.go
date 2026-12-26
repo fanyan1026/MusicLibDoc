@@ -30,7 +30,8 @@ func mp3ID3v23(body []byte) []byte {
 		byte((len(body) >> 14) & 0x7f),
 		byte((len(body) >> 7) & 0x7f),
 		byte(len(body) & 0x7f)}
-	return append(hdr, body...)
+	// 末尾补合法 MPEG 帧头：ReadMP3/写入回读会校验容器，纯 ID3 夹具不再算 MP3。
+	return append(append(hdr, body...), 0xFF, 0xFB, 0x90, 0x64, 0, 0)
 }
 
 // 标过纯音乐/已处理的曲目（lyricLocked）只是歌词被人工锁定，

@@ -38,6 +38,9 @@ type sqliteRepo struct {
 	opMu sync.Mutex
 	// skipWarnAt 限制「分页跳过损坏行」WARN 日志频率，避免翻页刷屏。
 	skipWarnAt atomic.Int64
+	// loadSkipped 记录最近一次 Load 因单行损坏而跳过的条数（受 opMu 保护）。
+	// 全量重写会清空四张表，这些被跳过的行若被静默覆盖就永久丢失，必须先拒绝。
+	loadSkipped int
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }
@@ -186,6 +189,7 @@ func (r *sqliteRepo) closeLocked() error {
 func (r *sqliteRepo) Load() (*model.Library, error) {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
+	r.loadSkipped = 0
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {
 		// SQLite 库还不存在：有旧 JSON 就先迁移，否则算首次启动。
 		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
@@ -261,6 +265,7 @@ func (r *sqliteRepo) loadLibraryMetaRows(lib *model.Library) error {
 		}
 		var val interface{}
 		if err := json.Unmarshal([]byte(v), &val); err != nil {
+			r.loadSkipped++
 			continue // 单个 meta 坏掉不该让整库读不出来
 		}
 		switch k {
@@ -474,6 +479,9 @@ func (r *sqliteRepo) saveAllWithMeta(lib *model.Library, extraMeta map[string]st
 	if lib == nil {
 		return fmt.Errorf("新曲库为空，拒绝保存")
 	}
+	if n := r.loadSkipped; n > 0 {
+		return fmt.Errorf("曲库加载时有 %d 条损坏记录被跳过，已拒绝全量重写以免永久丢失；请先备份 data/tracks.sqlite 并修复损坏记录后重启再试", n)
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
@@ -495,30 +503,8 @@ func (r *sqliteRepo) saveAllWithMeta(lib *model.Library, extraMeta map[string]st
 	if _, err := tx.Exec(`DELETE FROM meta`); err != nil {
 		return err
 	}
-	for _, id := range lib.TrackKeys() {
-		t := lib.Tracks[id]
-		if err := upsertRepoRecord(tx, "tracks", id, t.ObjExact()); err != nil {
-			return err
-		}
-	}
-	for id, rec := range lib.Albums {
-		if err := upsertRepoRecord(tx, "albums", id, rec.ObjExact()); err != nil {
-			return err
-		}
-	}
-	for id, rec := range lib.AlbumMeta {
-		if err := upsertRepoRecord(tx, "album_meta", id, rec.ObjExact()); err != nil {
-			return err
-		}
-	}
-	for k, v := range libraryMeta(lib) {
-		b, merr := json.Marshal(v)
-		if merr != nil {
-			return merr
-		}
-		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
-			return err
-		}
+	if err := writeAllRows(tx, lib); err != nil {
+		return err
 	}
 	if keptMarker != "" {
 		if _, err := tx.Exec(sqlUpsertMeta, metaKeyMigratedFromJSON, keptMarker); err != nil {

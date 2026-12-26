@@ -115,7 +115,7 @@ func TestIntakeMoveAllowsSymlinkedAlbumTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	real := filepath.Join(outsideAlbum, "01.mp3")
-	writeFile(t, real, "audio")
+	writeMP3Fixture(t, real)
 	albumLink := filepath.Join(fx.root, "软链专辑")
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
 	if err := store.UpdateConfig(func(cfg map[string]any) error {
@@ -127,7 +127,7 @@ func TestIntakeMoveAllowsSymlinkedAlbumTarget(t *testing.T) {
 	logical := filepath.Join(albumLink, "01.mp3")
 	e, err := fx.led.Add(intake.Entry{
 		Source: intake.SourceManual, Src: filepath.Join(t.TempDir(), "源.mp3"), Dst: logical,
-		Size: int64(len("audio")), Status: intake.StatusPlaced,
+		Size: int64(1028), Status: intake.StatusPlaced,
 	})
 	if err != nil {
 		t.Fatalf("写账本失败：%v", err)

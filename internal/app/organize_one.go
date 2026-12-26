@@ -128,7 +128,7 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		Lyric: lyric, Cover: cover,
 	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite})
 	if res.Outcome.Status == organize.ExecPlaced {
-		res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneLedger(cmd, src, dst, fi.Size(), res.Outcome)
+		res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneLedger(cmd, src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
 		if cmd.RequestRescan != nil {
 			cmd.RequestRescan(filepath.Dir(dst))
 		}
@@ -178,14 +178,14 @@ func checkOrganizeOneSource(src, dst string) (os.FileInfo, *OrganizeOneFail) {
 }
 
 // recordOrganizeOneLedger 写进入库账本；覆盖入库时作废旧记录。
-func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size int64, out organize.Outcome) (string, string, intake.IntegrityParams) {
+func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtime int64, out organize.Outcome) (string, string, intake.IntegrityParams) {
 	led, err := intake.Default()
 	if err != nil {
 		return "入库账本不可用（撤销记录可能丢失）：" + err.Error(), "intake_ledger_unavailable",
 			intake.IntegrityParams{Detail: err.Error()}
 	}
 	newEntry, aerr := led.Add(intake.Entry{
-		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size,
+		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
 		Status: intake.StatusPlaced, Note: "手动入库",
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,

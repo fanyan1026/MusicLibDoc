@@ -29,8 +29,9 @@ func TestReadMP3TruncatedID3NoPanic(t *testing.T) {
 	if err := os.WriteFile(p, h, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := media.ReadMP3(p); err != nil {
-		t.Fatalf("截断 ID3 不应报错：%v", err)
+	// 截断 ID3 可能没有音频区可校验；关键是不 panic，允许返回容器不合法错误。
+	if _, err := media.ReadMP3(p); err != nil && !strings.Contains(err.Error(), "MPEG") {
+		t.Fatalf("截断 ID3 应返回可解释的容器错误而不是其他异常：%v", err)
 	}
 }
 

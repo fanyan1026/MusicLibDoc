@@ -401,15 +401,15 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	out := organize.ExecuteItem(it, organize.ExecOptions{
 		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it),
 	})
-	r.settlePlacement(it, failSig, st.Size(), out)
+	r.settlePlacement(it, failSig, st.Size(), st.ModTime().UnixNano(), out)
 }
 
 // settlePlacement 按执行结果统计、记账并记录告警：unknown 必须按失败通知，
 // 不能和普通跳过一样静默吞掉（失败原因里可能带隐藏备份路径，需要人工恢复）。
-func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailureSig, size int64, out organize.Outcome) {
+func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome) {
 	switch out.Status {
 	case organize.ExecPlaced:
-		r.settlePlaced(it, failSig, size, out)
+		r.settlePlaced(it, failSig, size, mtime, out)
 	case organize.ExecFailed:
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
@@ -424,7 +424,7 @@ func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailu
 // settlePlaced 处理落位成功后的补扫登记、账本写入与旧记录作废。
 // 文件已经实际移动/覆盖，账本记录必须保留用于撤销与防重放，不能因 lease 失效
 // 回滚；下一项开始前 collectLoop/placeOne 会按 lease 检查停止继续搬运。
-func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size int64, out organize.Outcome) {
+func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome) {
 	if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
 		if r.rescanDirs == nil {
 			r.rescanDirs = map[string]bool{}
@@ -438,6 +438,7 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		Src:       it.Src,
 		Dst:       it.Dst,
 		Size:      size,
+		MTime:     mtime,
 		Status:    intake.StatusPlaced,
 		Sidecars:  out.Sidecars,
 		Note:      "自动入库",

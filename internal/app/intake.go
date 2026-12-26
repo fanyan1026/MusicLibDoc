@@ -69,7 +69,13 @@ func RevertIntake(id string) (IntakeRevertResult, *IntakeError) {
 	if fail != nil {
 		return IntakeRevertResult{}, fail
 	}
-	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size); err != nil {
+	if err := organize.RevertItem(e.Src, e.Dst, root, allowed, e.Size, e.MTime); err != nil {
+		if errors.Is(err, organize.ErrRevertNeedsConfirm) {
+			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error()}
+		}
+		if errors.Is(err, organize.ErrRevertPartial) {
+			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "intake_revert_partial", Msg: err.Error()}
+		}
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}
 	moved, kept, shared, leftover := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)

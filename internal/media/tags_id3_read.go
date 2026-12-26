@@ -24,10 +24,6 @@ type id3Frame struct {
 // 写入直接拒绝超限声明，避免损坏/恶意文件触发内存放大。
 const maxID3TagBody = 32 << 20
 
-func Syncsafe(b []byte) int {
-	return int(b[0])<<21 | int(b[1])<<14 | int(b[2])<<7 | int(b[3])
-}
-
 func ReadMP3(path string) (*AudioInfo, error) {
 	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
 	if err != nil {
@@ -85,6 +81,9 @@ func ReadMP3(path string) (*AudioInfo, error) {
 			}
 			parseID3v1(tail, info)
 		}
+	}
+	if err := validateMP3Audio(f, audioStart, audioStart+audioBytes); err != nil {
+		return nil, err
 	}
 	audio := make([]byte, 8192)
 	n, _ := f.ReadAt(audio, audioStart)

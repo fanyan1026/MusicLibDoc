@@ -246,3 +246,7 @@ func parseMP3Frame(head []byte, i int) (mp3Frame, bool) {
 	}
 	return fr, true
 }
+
+func Syncsafe(b []byte) int {
+	return int(b[0])<<21 | int(b[1])<<14 | int(b[2])<<7 | int(b[3])
+}

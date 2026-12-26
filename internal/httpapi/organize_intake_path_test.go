@@ -53,6 +53,20 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// writeMP3Fixture 写一个带合法 MPEG Layer III 帧头的最小 MP3 夹具。
+// 手动入库/改路径会重读音频校验容器，纯文本占位会被判成「复制后读不出音频」。
+func writeMP3Fixture(t *testing.T, path string) {
+	t.Helper()
+	body := make([]byte, 1028)
+	copy(body, []byte{0xFF, 0xFB, 0x90, 0x64})
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // jsonStr 把路径安全地放进 JSON 字符串字面量（Windows 反斜杠必须转义）。
 func jsonStr(s string) string {
 	b, _ := json.Marshal(s)
@@ -122,7 +136,7 @@ func TestOrganizePreviewBadConfig(t *testing.T) {
 func TestOrganizeOneHonorsSavedDeleteSource(t *testing.T) {
 	env := setupIntakeEnv(t, false)
 	src1 := filepath.Join(env.inbox, "保留.mp3")
-	writeFile(t, src1, "audio-1")
+	writeMP3Fixture(t, src1)
 	dst1 := filepath.Join(env.root, "专辑", "保留.mp3")
 	rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src1)+`,"dst":`+jsonStr(dst1)+`}`)
 	if rec.Code != 200 {
@@ -147,7 +161,7 @@ func TestOrganizeOneHonorsSavedDeleteSource(t *testing.T) {
 		t.Fatalf("写配置失败：%v", err)
 	}
 	src2 := filepath.Join(env.inbox, "删除.mp3")
-	writeFile(t, src2, "audio-2")
+	writeMP3Fixture(t, src2)
 	dst2 := filepath.Join(env.root, "专辑", "删除.mp3")
 	rec = postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src2)+`,"dst":`+jsonStr(dst2)+`}`)
 	if rec.Code != 200 {
@@ -162,7 +176,7 @@ func TestOrganizeOneHonorsSavedDeleteSource(t *testing.T) {
 func TestOrganizeOneMovesFileAndRecordsLedger(t *testing.T) {
 	env := setupIntakeEnv(t, true)
 	src := filepath.Join(env.inbox, "歌.mp3")
-	writeFile(t, src, "ID3-fake-audio")
+	writeMP3Fixture(t, src)
 	writeFile(t, filepath.Join(env.inbox, "歌.lrc"), "[00:01.00]歌词")
 	dst := filepath.Join(env.root, "华语", "专辑", "歌.mp3")
 
@@ -231,7 +245,7 @@ func TestOrganizeOneMovesFileAndRecordsLedger(t *testing.T) {
 func TestIntakeRevertMovesFileBack(t *testing.T) {
 	env := setupIntakeEnv(t, false)
 	src := filepath.Join(env.inbox, "回滚.mp3")
-	writeFile(t, src, "audio")
+	writeMP3Fixture(t, src)
 	dst := filepath.Join(env.root, "专辑", "回滚.mp3")
 	if rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`,"delete_source":true}`); rec.Code != 200 {
 		t.Fatalf("入库应 200，实际 %d：%s", rec.Code, rec.Body.String())
@@ -320,9 +334,9 @@ func TestOrganizeOneGuards(t *testing.T) {
 // 最近入库的分页/范围参数：非法值回落默认，offset 越界给空列表且 has_more=false。
 func TestIntakeRecentPaging(t *testing.T) {
 	env := setupIntakeEnv(t, false)
-	for i, name := range []string{"a.mp3", "b.mp3", "c.mp3"} {
+	for _, name := range []string{"a.mp3", "b.mp3", "c.mp3"} {
 		src := filepath.Join(env.inbox, name)
-		writeFile(t, src, "audio-"+core.Str(i))
+		writeMP3Fixture(t, src)
 		dst := filepath.Join(env.root, "专辑", name)
 		if rec := postJSON(t, "/api/organize/one", `{"src":`+jsonStr(src)+`,"dst":`+jsonStr(dst)+`}`); rec.Code != 200 {
 			t.Fatalf("%s 入库应 200，实际 %d：%s", name, rec.Code, rec.Body.String())

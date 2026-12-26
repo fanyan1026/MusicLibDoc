@@ -127,6 +127,11 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
+	token, ok := s.beginManualWrite(w, r)
+	if !ok {
+		return
+	}
+	defer jobs.ReleaseScanSlot("manual-write", token)
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -194,6 +199,11 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
+	token, ok := s.beginManualWrite(w, r)
+	if !ok {
+		return
+	}
+	defer jobs.ReleaseScanSlot("manual-write", token)
 	id, dst, ok := intakeMoveArgs(w, r)
 	if !ok {
 		return

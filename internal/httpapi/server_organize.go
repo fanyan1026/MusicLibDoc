@@ -235,7 +235,7 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 // 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
 func (s *Server) rejectOrganizeBusy(w http.ResponseWriter) bool {
 	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
-		WriteErrC(w, http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再修改标签", nil)
+		WriteErrC(w, http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再试", nil)
 		return true
 	}
 	return false
@@ -245,9 +245,11 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	if !RequireWrite(w, r) {
 		return
 	}
-	if s.rejectOrganizeBusy(w) {
+	token, ok := s.beginManualWrite(w, r)
+	if !ok {
 		return
 	}
+	defer jobs.ReleaseScanSlot("manual-write", token)
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -311,9 +313,11 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 	if !RequireWrite(w, r) {
 		return
 	}
-	if s.rejectOrganizeBusy(w) {
+	token, ok := s.beginManualWrite(w, r)
+	if !ok {
 		return
 	}
+	defer jobs.ReleaseScanSlot("manual-write", token)
 	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
 	if !ok {
 		return

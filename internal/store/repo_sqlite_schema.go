@@ -409,6 +409,36 @@ func readLegacyDocs(db *sql.DB) ([]legacyDocRow, error) {
 	return out, rows.Err()
 }
 
+// writeAllRows 在已清空四张表的事务里写入全部曲目、专辑、专辑元数据与 meta。
+func writeAllRows(tx *sql.Tx, lib *model.Library) error {
+	for _, id := range lib.TrackKeys() {
+		t := lib.Tracks[id]
+		if err := upsertRepoRecord(tx, "tracks", id, t.ObjExact()); err != nil {
+			return err
+		}
+	}
+	for id, rec := range lib.Albums {
+		if err := upsertRepoRecord(tx, "albums", id, rec.ObjExact()); err != nil {
+			return err
+		}
+	}
+	for id, rec := range lib.AlbumMeta {
+		if err := upsertRepoRecord(tx, "album_meta", id, rec.ObjExact()); err != nil {
+			return err
+		}
+	}
+	for k, v := range libraryMeta(lib) {
+		b, merr := json.Marshal(v)
+		if merr != nil {
+			return merr
+		}
+		if _, err := tx.Exec(sqlUpsertMeta, k, string(b)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 	tbl := make(map[string]model.Track)
 	rows, err := r.db.Query(sqlSelectTrack)
@@ -422,6 +452,7 @@ func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 			// 单行扩展 JSON 损坏只跳过这一行并留日志，不能把整库判成损坏：
 			// 否则一条记录就会让整个曲库进入写保护/被改名留档。
 			Logf("WARN", fmt.Sprintf("跳过损坏的曲目记录(%s): %v", tkey, sErr))
+			r.loadSkipped++
 			continue
 		}
 		tbl[tkey] = model.TrackFromObj(rec)
@@ -447,6 +478,7 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(js), &rec); err != nil {
 			Logf("WARN", fmt.Sprintf("跳过损坏的 %s 记录(%s): %v", table, k, err))
+			r.loadSkipped++
 			continue
 		}
 		tbl[k] = model.AlbumFromObj(rec)

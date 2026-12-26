@@ -16,7 +16,7 @@ func TestRevertItemRejectsTargetOutsideAllowedDirs(t *testing.T) {
 	}
 	src := filepath.Join(inbox, "secret.flac")
 
-	err := RevertItem(src, outside, root, []string{root, inbox}, int64(len("secret")))
+	err := RevertItem(src, outside, root, []string{root, inbox}, int64(len("secret")), 0)
 	if err == nil {
 		t.Fatal("库外账本目标路径应拒绝撤销")
 	}
@@ -40,7 +40,7 @@ func TestRevertItemRejectsSymlinkTargetOutside(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	src := filepath.Join(inbox, "link.flac")
-	if err := RevertItem(src, link, root, []string{root, inbox}, int64(len("secret"))); err == nil {
+	if err := RevertItem(src, link, root, []string{root, inbox}, int64(len("secret")), 0); err == nil {
 		t.Fatal("指向库外的软链目标应拒绝撤销")
 	}
 	if _, statErr := os.Stat(outside); statErr != nil {
@@ -63,7 +63,7 @@ func TestRevertItemRestoresTargetInsideAllowedDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size()); err != nil {
+	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
 		t.Fatalf("合法的撤销不应被边界检查拒绝：%v", err)
 	}
 	got, err := os.ReadFile(src)

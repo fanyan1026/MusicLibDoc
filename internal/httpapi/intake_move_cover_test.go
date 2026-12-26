@@ -35,9 +35,7 @@ func moveEnv(t *testing.T, rootSet bool) moveFixture {
 		t.Fatal(err)
 	}
 	cur := filepath.Join(album, "01 以父之名.mp3")
-	if err := os.WriteFile(cur, []byte("audio"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeMP3Fixture(t, cur)
 
 	cfg := store.LoadConfig()
 	if rootSet {

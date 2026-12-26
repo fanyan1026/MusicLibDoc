@@ -119,7 +119,7 @@ func TestApplyOrganizeOnePlacesAndWarns(t *testing.T) {
 	store.InitPathsForTest()
 	root, inbox, cfg := organizeOneCfg(t)
 	src := filepath.Join(inbox, "a.mp3")
-	writeTestFile(t, src, "audio")
+	writeTestFile(t, src, "\xff\xfb\x90\x64\x00\x00\x00\x00")
 	dst := filepath.Join(root, "out", "a.mp3")
 	rescan := ""
 	res, fail := ApplyOrganizeOne(OrganizeOneCommand{

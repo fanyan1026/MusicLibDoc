@@ -19,7 +19,15 @@ import (
 // 由服务端生成、可信，但撤销本质是「往 Src 方向写文件」，一旦账本被污染
 // （旧版本迁移、手工改 intake.json），这里就成了任意路径写入，所以落位
 // 目标必须再走一次 SafeInside。
-func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error {
+// ErrRevertNeedsConfirm 表示账本记录的文件指纹缺失或与库里当前文件不符，
+// 自动撤销可能搬错歌，必须交人工确认后处理。
+var ErrRevertNeedsConfirm = errors.New("撤销需要人工确认")
+
+// ErrRevertPartial 表示音频已退回原目录，但执行过程带备注（例如库内源文件
+// 未能删除），不能当作完全成功把账本结案。
+var ErrRevertPartial = errors.New("撤销未完全完成")
+
+func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64) error {
 	if src == "" || dst == "" {
 		return errors.New("记录缺少源或目标路径")
 	}
@@ -34,9 +42,15 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 		return fmt.Errorf("库里的文件已不存在：%w", err)
 	}
 	// 撤销只按路径搬文件是不够的：这条路径后来被「覆盖入库」换成了另一首歌，
-	// 旧记录还指着它，搬走的就是别人的文件。大小对不上直接拒绝。
-	if expectSize > 0 && st.Size() != expectSize {
-		return fmt.Errorf("库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌", st.Size(), expectSize)
+	// 旧记录还指着它，搬走的就是别人的文件。优先比大小；旧账本没有大小时用
+	// mtime 兜底；两者都没有就不能证明还是同一首，宁可拒绝也不自动搬。
+	switch {
+	case expectSize > 0 && st.Size() != expectSize:
+		return fmt.Errorf("%w：库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm, st.Size(), expectSize)
+	case expectSize <= 0 && expectMTime > 0 && st.ModTime().UnixNano() != expectMTime:
+		return fmt.Errorf("%w：库里该路径的文件修改时间与入库记录不一致，已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
+	case expectSize <= 0 && expectMTime <= 0:
+		return fmt.Errorf("%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销", ErrRevertNeedsConfirm)
 	}
 	it := Item{
 		Src:     dst,
@@ -63,6 +77,9 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize int64) error
 			out.Note = out.Status
 		}
 		return errors.New(out.Note)
+	}
+	if len(out.Notes) > 0 {
+		return fmt.Errorf("%w：%s", ErrRevertPartial, out.Note)
 	}
 	PruneEmptyDirs(filepath.Dir(dst), root)
 	return nil

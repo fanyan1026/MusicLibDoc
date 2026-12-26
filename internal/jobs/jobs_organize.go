@@ -305,13 +305,15 @@ func (r *organizeRun) executeBatch(from, to int, attempts map[int]bool, prepared
 }
 
 func (r *organizeRun) newLedgerEntry(it organize.Item) intake.Entry {
-	// 源大小要在执行前取：落位成功且删源后，源已经不在了。
-	srcSize := int64(0)
+	// 源大小/修改时间要在执行前取：落位成功且删源后，源已经不在了。
+	// stat 失败时大小记 -1（未知），不能记 0 让撤销误以为可以跳过校验。
+	srcSize, srcMTime := int64(-1), int64(0)
 	if st, err := os.Stat(it.Src); err == nil {
 		srcSize = st.Size()
+		srcMTime = st.ModTime().UnixNano()
 	}
 	return intake.Entry{
-		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize,
+		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize, MTime: srcMTime,
 		Status: intake.StatusPlaced, JobID: r.j.ID,
 	}
 }

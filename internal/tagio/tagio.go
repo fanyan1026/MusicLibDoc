@@ -123,7 +123,13 @@ type WriteOptions struct {
 
 // Read 读取一个音频文件的标签。句柄、stat 和库调用都留在本包内，
 // 上层拿到的是一份与库类型无关的 Meta。
-func Read(path string) (*Meta, error) {
+func Read(path string) (meta *Meta, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			meta = nil
+			err = fmt.Errorf("标签库读取文件时发生内部异常：%v", r)
+		}
+	}()
 	f, err := os.Open(path) // #nosec G304 -- path 为已入库音频文件，API 层入口已做音乐根目录校验
 	if err != nil {
 		return nil, err
@@ -139,7 +145,7 @@ func Read(path string) (*Meta, error) {
 	}
 	track, trackTotal := m.Track()
 	disc, discTotal := m.Disc()
-	meta := &Meta{
+	meta = &Meta{
 		Path:        path,
 		Size:        st.Size(),
 		MTime:       st.ModTime().Unix(),

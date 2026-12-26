@@ -53,6 +53,8 @@ var pngBytes = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0x00, 0x00, 0
 
 func writeMP3(t *testing.T, data []byte) string {
 	t.Helper()
+	// 末尾补一个合法 MPEG Layer III 帧头，ReadMP3 现在会校验容器而不是只认 ID3。
+	data = append(append([]byte{}, data...), 0xFF, 0xFB, 0x90, 0x64)
 	p := filepath.Join(t.TempDir(), "a.mp3")
 	if err := os.WriteFile(p, data, 0o644); err != nil {
 		t.Fatal(err)

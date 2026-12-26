@@ -50,8 +50,10 @@ var (
 	overwriteRestore                                     = restoreOverwrite
 )
 
-func lockDstPath(dst string) func() {
-	return store.LockPath(dst)
+func lockItemPaths(it Item) func() {
+	// 同时锁源和目标：改标签/写歌词只锁单个文件，若整理只锁目标，
+	// 复制期间源文件可能被原地重写，落位后再删源就会丢掉新写入的内容。
+	return store.LockPaths(it.Src, it.Dst, it.Lyric, it.Cover)
 }
 
 // ExecOptions 控制落位行为。
@@ -130,10 +132,10 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	if !r.statSource() {
 		return r.out
 	}
-	r.snapshotLyric()
-	// 同一目标的落位串行化：判定与提交必须是一个临界区。
-	unlock := lockDstPath(it.Dst)
+	// 同一源/目标（含歌词、封面）的落位串行化：判定、复制与删源必须是一个临界区。
+	unlock := lockItemPaths(it)
 	defer unlock()
+	r.snapshotLyric()
 	if !r.checkTarget() || !r.checkRoot() || !r.makePart() {
 		return r.out
 	}
