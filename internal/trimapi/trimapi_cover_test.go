@@ -7,7 +7,9 @@ package trimapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -35,7 +37,11 @@ func TestGetSharedAccessibleFolders(t *testing.T) {
 		buf := make([]byte, r.ContentLength)
 		_, _ = r.Body.Read(buf)
 		gotReq = string(buf)
-		_, _ = w.Write([]byte(`{"reqId":"1","code":0,"msg":"","data":{"paths":["/vol1/1000/音乐","/vol2/2000/无损"]}}`))
+		var payload struct {
+			ReqID string `json:"reqId"`
+		}
+		_ = json.Unmarshal(buf, &payload)
+		_, _ = fmt.Fprintf(w, `{"reqId":%q,"code":0,"msg":"","data":{"paths":["/vol1/1000/音乐","/vol2/2000/无损"]}}`, payload.ReqID)
 	})
 	paths, err := GetSharedAccessibleFolders()
 	if err != nil {
@@ -55,7 +61,7 @@ func TestGetSharedAccessibleFolders(t *testing.T) {
 
 func TestCallUnknownRequestIsBusinessError(t *testing.T) {
 	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"reqId":"1","code":200001,"msg":"unknown req","data":null}`))
+		writeEchoResponse(w, r, 200001, "unknown req", "null")
 	})
 	if _, err := GetSharedAccessibleFolders(); err == nil || !strings.Contains(err.Error(), "200001") {
 		t.Fatalf("旧系统不支持该接口时应带 code 报错，调用方靠它降级：%v", err)
@@ -84,7 +90,7 @@ func TestCallHTTPErrorKeepsSnippet(t *testing.T) {
 
 func TestCallNilOutIgnoresData(t *testing.T) {
 	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"reqId":"1","code":0,"msg":"","data":{"anything":true}}`))
+		writeEchoResponse(w, r, 0, "", `{"anything":true}`)
 	})
 	// out=nil 表示只关心成功与否：data 里是什么都不该影响结果。
 	if err := call("trim.file.getSharedAccessibleFolders", map[string]interface{}{}, nil); err != nil {

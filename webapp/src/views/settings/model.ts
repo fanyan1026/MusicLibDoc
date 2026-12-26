@@ -30,6 +30,7 @@ export type Draft = {
   reuse_album_dir: boolean;
   delete_source: boolean;
   verify_integrity: boolean;
+  ledger_batch: number;
   ffmpeg_path: string;
   artist_alias_seed: boolean;
   artist_aliases: string;
@@ -81,6 +82,7 @@ const DEFAULTS = {
   auto_ingest_delay: 120,
   reuse_album_dir: true,
   verify_integrity: true,
+  ledger_batch: 20,
   artist_alias_seed: true,
   prefer_ipv4: true,
   email_port: 465,
@@ -140,6 +142,7 @@ export function toDraft(cfg: Config): Draft {
     reuse_album_dir: flagOf(org.reuse_album_dir, DEFAULTS.reuse_album_dir),
     delete_source: !!org.delete_source,
     verify_integrity: flagOf(org.verify_integrity, DEFAULTS.verify_integrity),
+    ledger_batch: Math.min(200, Math.max(1, Math.trunc(numOr(org.ledger_batch, DEFAULTS.ledger_batch)))),
     ffmpeg_path: org.ffmpeg_path || "",
     artist_alias_seed: flagOf(cfg.artist_alias_seed, DEFAULTS.artist_alias_seed),
     artist_aliases: (cfg.artist_aliases || []).join("\n"),
@@ -182,7 +185,7 @@ const SECTION_FIELDS = {
   ],
   "sec-org": [
     "inbox", "root", "template", "style", "overwrite", "auto_ingest", "auto_ingest_delay",
-    "reuse_album_dir", "delete_source", "verify_integrity", "ffmpeg_path",
+    "reuse_album_dir", "delete_source", "verify_integrity", "ledger_batch", "ffmpeg_path",
   ],
   "sec-lyric": ["providers", "lrclib_contact", "lrclib_app_id"],
   "sec-alias": ["artist_alias_seed", "artist_aliases"],
@@ -329,6 +332,7 @@ export function buildPatch(draft: Draft, section?: string): Record<string, unkno
     org.reuse_album_dir = draft.reuse_album_dir;
     org.delete_source = draft.delete_source;
     org.verify_integrity = draft.verify_integrity;
+    org.ledger_batch = clampInt(draft.ledger_batch, 1, 200, 20);
     org.ffmpeg_path = draft.ffmpeg_path.trim();
     patch.organize = org;
   }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
@@ -25,9 +26,28 @@ var errFirstSetupDone = errors.New("first setup already done")
 // 与 fpk 启动脚本和安装向导保持一致。
 const DefaultListenPort = 8899
 
-// currentListenPort 从 DataDir()/port 文件读当前监听端口（fnOS 部署层配置）；
+// runningListenPort 是当前进程实际监听成功的 TCP 端口，由 serve 启动成功后写入。
+// 0 表示尚未监听（测试或初始化阶段），此时展示回落到 port 文件的配置值。
+var runningListenPort atomic.Int32
+
+// SetRunningListenPort 在监听成功后记录实际运行端口，供 /api/config 与首设告警
+// 区分“当前正在监听的端口”和“下次启动才会生效的 port 文件值”。
+func SetRunningListenPort(port int) {
+	if port >= 1 && port <= 65535 {
+		runningListenPort.Store(int32(port))
+		return
+	}
+	runningListenPort.Store(0)
+}
+
+func runningListenPortValue() int {
+	return int(runningListenPort.Load())
+}
+
+// currentListenPort 从 DataDir()/port 文件读已保存的监听端口（fnOS 部署层配置）；
 // 未写 port 文件时回退到 TRIM_SERVICE_PORT，再回退 DefaultListenPort。
 // port 文件存在但内容无效时仍回落默认端口，不让坏文件把服务带到随机端口。
+// 该值代表“下次启动使用的端口”；当前进程实际监听端口用 runningListenPortValue()。
 func currentListenPort() int {
 	b, err := os.ReadFile(filepath.Join(store.DataDir(), "port"))
 	if err == nil {

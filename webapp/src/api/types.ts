@@ -226,6 +226,7 @@ export type OrganizeConfig = {
   auto_ingest_delay?: number;
   verify_integrity?: boolean;
   ffmpeg_path?: string;
+  ledger_batch?: number;
   categories?: OrganizeCategory[];
   regions?: Record<string, unknown>;
 };
@@ -287,7 +288,11 @@ export type Config = {
   jobs?: Record<string, unknown>;
   cookies?: Record<string, unknown>;
   username?: string;
+  /** 当前进程实际监听的端口。 */
   listen_port?: number;
+  /** 下次启动使用的已保存端口；与 listen_port 不同表示需要重启。 */
+  listen_port_saved?: number;
+  listen_port_restart_required?: boolean;
 };
 
 export type IntakeItem = {
@@ -304,6 +309,7 @@ export type IntakeItem = {
   review?: string;
   time?: string;
   note?: string;
+  note_parts?: Array<{ text?: string; code?: string }>;
   [k: string]: unknown;
 };
 

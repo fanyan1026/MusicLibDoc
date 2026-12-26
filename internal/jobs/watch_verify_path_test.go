@@ -444,16 +444,20 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}
 
-	// 本地不足 3 句。
+	// 本地不足 3 句：不再本地拦截，交给联网核对；平台全关时明确报未核对。
+	// 片段包含率单独验证，避免测试依赖外网平台。
 	short := model.Track{ID: "t2", Name: "短", Path: filepath.Join(lib, "a.flac")}
 	shortLrc := filepath.Join(lib, "short.lrc")
 	if err := os.WriteFile(shortLrc, []byte("[00:01.00]只有一句"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	short.LrcPath = shortLrc
-	out = checkTrackWithRepo(short, map[string]any{}, 5, 2, 0.3, 0.55, library.Tracks)
-	if out.Status != "unknown" {
-		t.Fatalf("不足 3 句应无法核对：%#v", out)
+	out = checkTrackWithRepo(short, map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}, 5, 2, 0.3, 0.55, library.Tracks)
+	if out.Status != "unknown" || !containsStr(out.Detail, "平台没有找到") {
+		t.Fatalf("不足 3 句应进入联网核对并明确报平台未找到：%#v", out)
+	}
+	if sim := LyricContainmentPy("[00:01.00]只有一句", "[00:01.00]只有一句\n[00:03.00]第二句"); sim != 1 {
+		t.Fatalf("短样本包含率应命中本地句子：%v", sim)
 	}
 
 	// 纯音乐占位歌词。

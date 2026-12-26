@@ -16,10 +16,13 @@ package organize
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // TemplatePreset 是一套可选命名风格。
@@ -194,12 +197,62 @@ func DetectTemplate(paths []string, root string) (StyleGuess, bool) {
 }
 
 func trimUnder(root, p string) (string, bool) {
-	root = filepath.ToSlash(filepath.Clean(root))
-	pp := filepath.ToSlash(filepath.Clean(p))
-	if !strings.HasPrefix(pp, root+"/") {
+	root = filepath.Clean(root)
+	pp := filepath.Clean(p)
+	// 先走字面相对路径：大小写、分隔符一致时最快也最准确。
+	if rel, err := filepath.Rel(root, pp); err == nil && rel != "." && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return filepath.ToSlash(rel), true
+	}
+	// 字面前缀不匹配时（大小写不敏感文件系统、软链根/子目录），按统一路径关系
+	// 判断是否仍在库内，再用祖先目录的 os.SameFile 身份剥出逻辑相对路径。
+	if store.Relate(pp, root) != store.PathInside {
 		return "", false
 	}
-	return pp[len(root)+1:], true
+	if rr, rerr := filepath.EvalSymlinks(root); rerr == nil {
+		if rp, perr := filepath.EvalSymlinks(pp); perr == nil {
+			if rel, err := filepath.Rel(rr, rp); err == nil && rel != "." && rel != ".." &&
+				!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+				return filepath.ToSlash(rel), true
+			}
+		}
+	}
+	rootAbs, rerr := filepath.Abs(root)
+	pAbs, perr := filepath.Abs(pp)
+	if rerr != nil || perr != nil {
+		return "", false
+	}
+	rParts, pParts := splitPathComponents(rootAbs), splitPathComponents(pAbs)
+	if len(pParts) <= len(rParts) {
+		return "", false
+	}
+	pVol := filepath.VolumeName(pAbs)
+	ancestor := string(os.PathSeparator)
+	if pVol != "" {
+		ancestor = pVol + string(os.PathSeparator)
+	}
+	ancestor = filepath.Join(append([]string{ancestor}, pParts[:len(rParts)]...)...)
+	ri, err1 := os.Stat(rootAbs)
+	ai, err2 := os.Stat(ancestor)
+	if err1 != nil || err2 != nil || !os.SameFile(ri, ai) {
+		return "", false
+	}
+	return filepath.ToSlash(filepath.Join(pParts[len(rParts):]...)), true
+}
+
+func splitPathComponents(p string) []string {
+	vol := filepath.VolumeName(p)
+	rest := strings.TrimPrefix(p, vol)
+	rest = strings.TrimLeft(rest, string(os.PathSeparator))
+	if os.PathSeparator == '\\' {
+		rest = strings.TrimLeft(rest, `/\`)
+	}
+	if rest == "" {
+		return nil
+	}
+	return strings.FieldsFunc(rest, func(r rune) bool {
+		return r == '/' || r == os.PathSeparator
+	})
 }
 
 func splitRel(rel string) []string {

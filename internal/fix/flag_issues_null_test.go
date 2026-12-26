@@ -2,20 +2,27 @@ package fix_test
 
 import (
 	"encoding/json"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // 标记纯音乐/已处理会清空 lyrics 类 issue。若清空后 issues 是 nil slice，
 // JSON 会序列化成 null，前端 patchLocalTrack 覆盖后 t.issues.length 抛
 // 「Cannot read properties of null (reading 'length')」。这里锁定：永远是 []。
 func TestFlagNeverLeavesNullIssues(t *testing.T) {
+	lrc := filepath.Join(t.TempDir(), "song.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]第一句\n[00:03.00]第二句"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	makeRec := func() map[string]any {
 		return map[string]any{
-			"id": "x", "path": "/nonexist/song.flac", "title": "song",
-			"lrc_path": "/nonexist/song.lrc",
+			"id": "x", "path": filepath.Join(t.TempDir(), "song.flac"), "title": "song",
+			"lrc_path": lrc,
 			"issues": []interface{}{
 				map[string]any{"code": "lyric_missing", "level": "high", "fix": "download_lyric"},
 			},

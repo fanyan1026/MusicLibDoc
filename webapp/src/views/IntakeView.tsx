@@ -108,16 +108,24 @@ export default function IntakeView() {
             const key = String(it.id || i);
             // 后端只返回 review（"ok" = 已人工确认，空 = 待确认），没有 marked 字段。
             const marked = it.review === "ok";
+            const recovered =
+              it.status === "unknown" ||
+              (it.note || "").startsWith("上次整理中断") ||
+              (Array.isArray(it.note_parts) &&
+                it.note_parts.some(
+                  (p) => p.code === "intake_note_organize_recovered" || p.code === "intake_note_organize_recovered_uncertain",
+                ));
             return (
-              <div key={key} className="row">
+              <div key={key} className={recovered && !marked ? "row row-recovered" : "row"}>
                 <div className="row-main">
                   <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || __t("未命名")}</strong>
                   <span className="muted ellipsis">{it.artist || __t("未知歌手")}{it.album ? ` · ${it.album}` : ""}</span>
                   <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
                 </div>
                 <div className="row-tags">
-                  {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : <Badge kind="warn">{__t("待确认")}</Badge>}
-                  {it.status ? <Badge kind="info">{__t(it.status)}</Badge> : null}
+                  {recovered && !marked ? <Badge kind="warn">{__t("中断恢复待核对")}</Badge> : null}
+                  {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : recovered ? null : <Badge kind="warn">{__t("待确认")}</Badge>}
+                  {it.status && !(recovered && !marked) ? <Badge kind="info">{__t(it.status)}</Badge> : null}
                 </div>
                 <div className="row-actions">
                   {!viewer ? (

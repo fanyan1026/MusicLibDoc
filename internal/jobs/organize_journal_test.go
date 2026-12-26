@@ -349,8 +349,8 @@ func TestOrganizeRunItemsLedgerFailureKeepsJournalForRecovery(t *testing.T) {
 		t.Fatalf("重开恢复失败：%v", err)
 	}
 	got, found := reopened.FindByDst(dst)
-	if found || len(reopened.List(0, intake.SourceInbox, intake.StatusUnknown)) != 1 {
-		t.Fatalf("重开应恢复为待核对 unknown：found=%v %+v", found, got)
+	if !found || got.Status != intake.StatusUnknown || len(reopened.List(0, intake.SourceInbox, intake.StatusUnknown)) != 1 {
+		t.Fatalf("重开应恢复为待核对 unknown 且可被跟踪：found=%v %+v", found, got)
 	}
 	if _, err := os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatalf("恢复落盘后应清理预写日志：%v", err)

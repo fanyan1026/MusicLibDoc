@@ -24,11 +24,12 @@ import (
 // organizeExecuteLimit 一次任务最多落位多少首（与预览上限一致）。
 const organizeExecuteLimit = 500
 
-// organizeLedgerBatch 是入库账本的批量提交条数：逐首 Add 会把整份 intake.json
-// 重写 N 遍；每 20 首落盘一次，避免大库整理产生 O(N²) 写放大。
-// 落位前已把单条记录写入轻量预写日志（intake.json.pending），批量提交或丢弃后
-// 再清理；因此崩溃最多让当前这一小批恢复为「待核对」，不再丢失撤销记录。
-const organizeLedgerBatch = 20
+// organizeLedgerBatchDefault 是入库账本的默认批量提交条数（设置项 organize.ledger_batch）。
+// 逐首 Add 会把整份 intake.json 重写 N 遍；每批落盘一次，降低大库整理的 O(N²) 写放大。
+// 落位前已把单条记录写入轻量预写日志（intake.json.pending），批量提交或丢弃后再清理；
+// 因此崩溃最多让当前这一小批恢复为「待核对」，不再丢失撤销记录。
+const organizeLedgerBatchDefault = 20
+const organizeLedgerBatchMax = 200
 
 // pendingIntake 是一条已落位、等待批量记账的文件。
 type pendingIntake struct {
@@ -64,7 +65,28 @@ type organizeRun struct {
 	ledgerFailed int
 	ledgerRef    *intake.Ledger
 	pending      []pendingIntake
+	ledgerBatch  int
 	cancelled    bool
+}
+
+// ledgerBatchSize 返回本次任务使用的账本批大小；未配置或非法值回落默认 20。
+func (r *organizeRun) ledgerBatchSize() int {
+	if r.ledgerBatch >= 1 && r.ledgerBatch <= organizeLedgerBatchMax {
+		return r.ledgerBatch
+	}
+	return organizeLedgerBatchDefault
+}
+
+func organizeLedgerBatchFromConfig(cfg map[string]any) int {
+	org, _ := cfg["organize"].(map[string]any)
+	n := int(core.NumOr(org["ledger_batch"], organizeLedgerBatchDefault))
+	if n < 1 {
+		n = 1
+	}
+	if n > organizeLedgerBatchMax {
+		n = organizeLedgerBatchMax
+	}
+	return n
 }
 
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
@@ -94,6 +116,7 @@ func (r *organizeRun) execute() {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
 	r.cfg = r.applyOverride(cfg)
+	r.ledgerBatch = organizeLedgerBatchFromConfig(r.cfg)
 	if !r.precheck() {
 		return
 	}
@@ -221,7 +244,7 @@ func (r *organizeRun) runItems(led *intake.Ledger) {
 		if r.stopWithLog() {
 			break
 		}
-		j := i + organizeLedgerBatch
+		j := i + r.ledgerBatchSize()
 		if j > len(r.items) {
 			j = len(r.items)
 		}
@@ -383,7 +406,7 @@ func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journ
 		}
 		entry.Sidecars = out.Sidecars
 		r.pending = append(r.pending, pendingIntake{it: it, entry: entry, out: out})
-		if len(r.pending) >= organizeLedgerBatch {
+		if len(r.pending) >= r.ledgerBatchSize() {
 			r.flushLedger()
 		}
 		return ""

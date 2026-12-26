@@ -2,6 +2,8 @@ package trimapi
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +11,22 @@ import (
 	"sync"
 	"testing"
 )
+
+// echoReqID 解析请求体里的 reqId，供假网关注入响应；生产客户端会校验响应
+// reqId 与请求一致，避免把上一次请求的迟到响应当成当前结果。
+func echoReqID(w http.ResponseWriter, r *http.Request) string {
+	var req struct {
+		ReqID string `json:"reqId"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	return req.ReqID
+}
+
+func writeEchoResponse(w http.ResponseWriter, r *http.Request, code int, msg, data string) {
+	id := echoReqID(w, r)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"reqId":%q,"code":%d,"msg":%q,"data":%s}`, id, code, msg, data)
+}
 
 // 用 TCP 回环替代 Unix Socket，验证请求结构、响应解析与错误处理，
 // 不依赖 CI 环境是否有 /var/run 下的 gateway socket。
@@ -42,8 +60,7 @@ func TestCheckUserACLSuccess(t *testing.T) {
 		if got := r.Header.Get("Authorization"); got != "Bearer test-token" {
 			t.Errorf("Authorization 头不对：%q", got)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"reqId":"1","code":0,"msg":"","data":[{"path":"/vol2/1000/音乐/a.mp3","readable":true,"writable":false}]}`))
+		writeEchoResponse(w, r, 0, "", `[{"path":"/vol2/1000/音乐/a.mp3","readable":true,"writable":false}]`)
 	})
 	got, err := CheckUserACL(1000, []string{"/vol2/1000/音乐/a.mp3"})
 	if err != nil {
@@ -67,11 +84,52 @@ func TestCheckUserACLHTTP401(t *testing.T) {
 
 func TestCheckUserACLBusinessError(t *testing.T) {
 	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"reqId":"1","code":200003,"msg":"Forbidden","data":null}`))
+		writeEchoResponse(w, r, 200003, "Forbidden", "null")
 	})
 	_, err := CheckUserACL(1000, []string{"/vol1/1000/音乐/a.flac"})
 	if err == nil || !strings.Contains(err.Error(), "200003") {
 		t.Fatalf("业务错误应带 code，实际：%v", err)
+	}
+}
+
+func TestCheckUserACLRejectsMismatchedReqID(t *testing.T) {
+	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"reqId":"stale-request","code":0,"msg":"","data":[{"path":"/vol1/1000/音乐/a.flac","readable":true}]}`))
+	})
+	_, err := CheckUserACL(1000, []string{"/vol1/1000/音乐/a.flac"})
+	if err == nil || !strings.Contains(err.Error(), "reqId") {
+		t.Fatalf("响应 reqId 与请求不一致时必须报错，实际：%v", err)
+	}
+}
+
+func TestCheckUserACLContextCanceled(t *testing.T) {
+	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("ctx 已取消时不该发出请求")
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := CheckUserACLContext(ctx, 1000, []string{"/vol1/1000/音乐/a.flac"})
+	if err == nil {
+		t.Fatal("ctx 已取消时应直接报错")
+	}
+}
+
+func TestCallRejectsOversizedResponse(t *testing.T) {
+	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"reqId":"` + strings.Repeat("x", trimAPIMaxResponseBytes+1) + `"}`))
+	})
+	_, err := GetSharedAccessibleFolders()
+	if err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Fatalf("超过响应大小上限时应报错，实际：%v", err)
+	}
+}
+
+func TestCallCtxNilContext(t *testing.T) {
+	withFakeGateway(t, func(w http.ResponseWriter, r *http.Request) {
+		writeEchoResponse(w, r, 0, "", `{}`)
+	})
+	if err := callCtx(nil, "trim.file.getSharedAccessibleFolders", map[string]interface{}{}, nil); err != nil {
+		t.Fatalf("ctx 为 nil 时应回落到 Background：%v", err)
 	}
 }
 

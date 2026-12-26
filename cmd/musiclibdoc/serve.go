@@ -112,6 +112,18 @@ func openListeners(bind string, port int, socketPath string) (net.Listener, net.
 	return tcpLn, gwLn, nil
 }
 
+// newHTTPServer 统一 TCP 与网关 Socket 两个监听的超时与头部上限配置。
+func newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      10 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    1 << 20,
+	}
+}
+
 func startServers(port int, bind, socketPath string) {
 	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
 	store.AdoptAuthorizedPaths()
@@ -131,28 +143,16 @@ func startServers(port int, bind, socketPath string) {
 		store.SyncLogs()
 		os.Exit(1)
 	}
+	// 记录实际监听成功的端口：设置页展示当前端口、保存端口后的重启提示都以它为准。
+	httpapi.SetRunningListenPort(port)
 
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           h,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      10 * time.Minute,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    1 << 20,
-	}
+	srv := newHTTPServer(h)
+	srv.Addr = addr
 	var gwSrv *http.Server
 	if gwLn != nil {
 		// 飞牛统一网关：只监听数据目录 app.sock，由飞牛校验登录态后转发。
 		// 同一进程仍保留 TCP 端口，供应用中心端口检查和局域网直连使用。
-		gwSrv = &http.Server{
-			Handler:           httpapi.WithGatewayPrefix(h, httpapi.GatewayPrefix),
-			ReadHeaderTimeout: 10 * time.Second,
-			ReadTimeout:       60 * time.Second,
-			WriteTimeout:      10 * time.Minute,
-			IdleTimeout:       2 * time.Minute,
-			MaxHeaderBytes:    1 << 20,
-		}
+		gwSrv = newHTTPServer(httpapi.WithGatewayPrefix(h, httpapi.GatewayPrefix))
 		fmt.Printf("MusicLibDoc %s gateway on unix:%s%s (data: %s)\n", core.Version, socketPath, httpapi.GatewayPrefix, store.DataDir())
 	}
 	fmt.Printf("MusicLibDoc %s listening on http://%s (data: %s)\n", core.Version, addr, store.DataDir())

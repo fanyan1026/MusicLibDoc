@@ -309,9 +309,13 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, log
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记非双语", FlagParams{}
 		}
+		sig := FileSig(p, logf...)
+		if sig == "" {
+			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记非双语", FlagParams{}
+		}
 		rec["flags_at"] = time.Now().Unix()
 		manual["notbilingual"] = true
-		manual["notbilingual_sig"] = FileSig(p, logf...)
+		manual["notbilingual_sig"] = sig
 		manual["notbilingual_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["notbilingual"] = true
@@ -338,9 +342,13 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记为已处理", FlagParams{}
 		}
+		sig := FileSig(p, logf...)
+		if sig == "" {
+			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记为已处理", FlagParams{}
+		}
 		rec["flags_at"] = time.Now().Unix()
 		manual["perfect"] = true
-		manual["perfect_sig"] = FileSig(p, logf...)
+		manual["perfect_sig"] = sig
 		manual["perfect_at"] = time.Now().Unix()
 		rec["manual"] = manual
 		rec["perfect"] = true
@@ -424,7 +432,8 @@ func ApplyVerdict(rec Obj, rules string) bool {
 	if rules != "" && core.Str(v["rules"]) != rules {
 		return false
 	}
-	if !scan.SameSig(v["sig"], FileSig(core.Str(rec["lrc_path"]))) {
+	cur := FileSig(core.Str(rec["lrc_path"]))
+	if cur == "" || !scan.SameSig(v["sig"], cur) {
 		return false
 	}
 	scan.DropIssue(rec, "lrc_wrong")
@@ -448,7 +457,8 @@ func ApplyCompare(rec Obj, rules string) bool {
 	if c == nil || core.Str(c["verdict"]) == "" {
 		return false
 	}
-	if !scan.SameSig(c["sig"], FileSig(core.Str(rec["lrc_path"]))) {
+	cur := FileSig(core.Str(rec["lrc_path"]))
+	if cur == "" || !scan.SameSig(c["sig"], cur) {
 		return false
 	}
 	scan.DropIssue(rec, "lrc_axis_doubt")

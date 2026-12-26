@@ -120,6 +120,25 @@ func relocatedNote(oldNote string, oldParts []NotePart, oldBase, note, baseName 
 	return newNote, parts
 }
 
+// IsRecovered 判断条目是否来自上次整理中断后的预写日志恢复（待人工核对）。
+func IsRecovered(e Entry) bool {
+	for _, p := range e.NoteParts {
+		if p.Code == "intake_note_organize_recovered" || p.Code == "intake_note_organize_recovered_uncertain" {
+			return true
+		}
+	}
+	return strings.HasPrefix(strings.TrimSpace(e.Note), "上次整理中断")
+}
+
+// IsActionable 判断条目是否属于仍可确认、撤销、改路径的活跃落位记录。
+// 崩溃恢复出来的 unknown 条目也允许处理：用户核对后确认或撤销。
+func IsActionable(e Entry) bool {
+	if e.Status == StatusPlaced || e.Status == StatusScanned {
+		return true
+	}
+	return e.Status == StatusUnknown && IsRecovered(e)
+}
+
 func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	oldPath = filepath.Clean(strings.TrimSpace(oldPath))
 	newPath = strings.TrimSpace(newPath)
@@ -136,7 +155,7 @@ func (l *Ledger) RelocateChecked(oldPath, newPath string) (bool, error) {
 	note := relocatedNotePrefix + filepath.Base(newPath)
 	for i := range l.entries {
 		e := &l.entries[i]
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(*e) {
 			continue
 		}
 		if !sameDstPath(e.Dst, oldPath) {
@@ -166,7 +185,7 @@ func (l *Ledger) RelocateSidecarChecked(oldPath, newPath string) (bool, error) {
 	hit := false
 	for i := range l.entries {
 		e := &l.entries[i]
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(*e) {
 			continue
 		}
 		changed := false
@@ -201,7 +220,7 @@ func (l *Ledger) RepathedParts(id, dst string, sidecars []string, note string, p
 		if e.ID != id {
 			continue
 		}
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(*e) {
 			return false, nil
 		}
 		old := cloneEntries(l.entries)
@@ -238,7 +257,7 @@ func (l *Ledger) voidOverwrittenLocked(dst, keepID string, keepIDs map[string]st
 		if !sameDstPath(e.Dst, dst) {
 			continue
 		}
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(*e) {
 			continue
 		}
 		e.Status = StatusSuperseded
@@ -376,12 +395,17 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 		if e.ID != id {
 			continue
 		}
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(*e) {
 			return false, nil
 		}
 		old := cloneEntries(l.entries)
 		e.Review = review
 		if review == ReviewOK {
+			// 崩溃恢复的 unknown 经人工确认后转为正常落位记录；
+			// 否则确认完仍会被后续队列/撤销判定当作非活跃条目。
+			if e.Status == StatusUnknown {
+				e.Status = StatusPlaced
+			}
 			if e.ReviewAt == 0 {
 				e.ReviewAt = time.Now().Unix()
 			}
@@ -395,27 +419,34 @@ func (l *Ledger) MarkReview(id, review string) (bool, error) {
 
 // queueEligible 判断一条记录是否属于「最近入库」工作台跟踪的范围。
 // 自动入库没有任务号，但必须待在确认队列里；手动/整张入库带 JobID，也跟。
+// 崩溃恢复的 unknown 条目同样进入待确认队列，等待用户确认或撤销。
 func queueEligible(e Entry) bool {
 	if e.JobID == "" && e.Source != SourceAuto {
 		return false
 	}
-	return e.Status == StatusPlaced || e.Status == StatusScanned
+	return IsActionable(e)
 }
 
-// Queue 返回「刚放进库、还没被人工确认」的记录（最新在前）。
-// 已撤销/已忽略/失败的不在库里，也不该占着待确认队列。
+// Queue 返回「刚放进库、还没被人工确认」的记录（最新在前）；
+// 崩溃恢复出来的待核对条目默认置顶，避免被后续普通入库淹没。
 func (l *Ledger) Queue(limit int) []Entry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := make([]Entry, 0, len(l.entries))
+	pinned := make([]Entry, 0)
+	rest := make([]Entry, 0, len(l.entries))
 	for _, e := range l.entries {
 		if e.Review == ReviewOK || !queueEligible(e) {
 			continue
 		}
-		out = append(out, e)
-		if limit > 0 && len(out) >= limit {
-			break
+		if IsRecovered(e) {
+			pinned = append(pinned, e)
+		} else {
+			rest = append(rest, e)
 		}
+	}
+	out := append(pinned, rest...)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
 	return out
 }
@@ -445,7 +476,7 @@ func (l *Ledger) FindByDst(dst string) (Entry, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, e := range l.entries {
-		if e.Status != StatusPlaced && e.Status != StatusScanned {
+		if !IsActionable(e) {
 			continue
 		}
 		if sameDstPath(e.Dst, dst) {

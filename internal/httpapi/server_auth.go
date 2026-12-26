@@ -68,9 +68,18 @@ func TokenEnabled() bool {
 // 输入框留空表示保留旧值，只有显式输入新值才覆盖。
 func configForClient(cfg map[string]any) map[string]any {
 	cp := core.CopyObj(cfg)
-	// 监听端口从 port 文件读（部署层配置，不在 config.json 里），
-	// 让前端「账号相关」页能看到当前端口。
-	cp["listen_port"] = currentListenPort()
+	// 监听端口：listen_port 是当前进程实际监听端口（不可用时回落 port 文件值），
+	// listen_port_saved 是下次启动的配置值；两者不同时提示需要重启应用。
+	savedPort := currentListenPort()
+	shownPort := savedPort
+	restartRequired := false
+	if running := runningListenPortValue(); running > 0 {
+		shownPort = running
+		restartRequired = running != savedPort
+	}
+	cp["listen_port"] = shownPort
+	cp["listen_port_saved"] = savedPort
+	cp["listen_port_restart_required"] = restartRequired
 	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash"} {
 		delete(cp, k)
 	}

@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -46,7 +47,7 @@ var aclGate struct {
 // 测试可替换，避免为了验证「管理员放行 / 普通用户拦截」去伪造 Unix Socket。
 var (
 	trimAPIAvailable  = trimapi.Available
-	checkUserACL      = trimapi.CheckUserACL
+	checkUserACL      = trimapi.CheckUserACLContext
 	getSharedFolders  = trimapi.GetSharedAccessibleFolders
 	authorizedPathEnv = store.AuthorizedPaths
 )
@@ -215,7 +216,7 @@ func aclAllows(r *http.Request, path string) bool {
 		store.Logf("WARN", "File permission check API unavailable; denied this read")
 		return false
 	}
-	if !aclCachedRead(id.UserID, uid, path) {
+	if !aclCachedRead(r.Context(), id.UserID, uid, path) {
 		return false
 	}
 	// 软链真实目标也要过 ACL：逻辑路径在配置根内、目标在根外时，不能只查逻辑路径
@@ -223,7 +224,7 @@ func aclAllows(r *http.Request, path string) bool {
 	// 软链会恒等、二次校验永远落空。解析失败（悬空软链、尚未创建的新文件）回退只
 	// 校验逻辑路径，不误伤。
 	if real, ok := aclRealPath(path); ok && !sameAclPath(real, path) {
-		if !aclCachedRead(id.UserID, uid, real) {
+		if !aclCachedRead(r.Context(), id.UserID, uid, real) {
 			return false
 		}
 	}
@@ -276,7 +277,7 @@ func aclUserID(id GatewayIdentity) (int, bool) {
 }
 
 // aclCachedRead 走缓存，未命中就查网关、按共享目录兜底，再写回缓存。
-func aclCachedRead(userID string, uid int, path string) bool {
+func aclCachedRead(ctx context.Context, userID string, uid int, path string) bool {
 	key := userID + "|" + path
 	now := time.Now()
 	aclGate.Lock()
@@ -287,7 +288,7 @@ func aclCachedRead(userID string, uid int, path string) bool {
 	}
 	aclGate.Unlock()
 
-	entry, matched := aclQueryRead(uid, path, now)
+	entry, matched := aclQueryRead(ctx, uid, path, now)
 	if !matched {
 		return false
 	}
@@ -308,8 +309,8 @@ func aclCachedRead(userID string, uid int, path string) bool {
 }
 
 // aclQueryRead 查网关 ACL，并在多条结果里挑出请求路径对应的那一条。
-func aclQueryRead(uid int, path string, now time.Time) (trimapi.ACL, bool) {
-	acls, err := checkUserACL(uid, []string{path})
+func aclQueryRead(ctx context.Context, uid int, path string, now time.Time) (trimapi.ACL, bool) {
+	acls, err := checkUserACL(ctx, uid, []string{path})
 	if err != nil || len(acls) == 0 {
 		msg := errString(err)
 		if strings.Contains(msg, "401") {

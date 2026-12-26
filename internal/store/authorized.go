@@ -29,6 +29,11 @@ func AuthorizedPaths() []string {
 		if p == "/" || path.Dir(p) == "/" {
 			continue
 		}
+		// 用户主目录（/home/<user>、/Users/<user>、飞牛 /volN/<uid>）也不能
+		// 自动当成音乐根：授权整份主目录时会把照片、文档、其它应用数据一起入库。
+		if looksLikeUserHomeDir(p) {
+			continue
+		}
 		if seen[p] {
 			continue
 		}
@@ -36,6 +41,34 @@ func AuthorizedPaths() []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+// looksLikeUserHomeDir 判断路径是否正好是常见用户主目录（恰好两层）。
+func looksLikeUserHomeDir(p string) bool {
+	parts := strings.Split(strings.TrimPrefix(path.Clean(p), "/"), "/")
+	if len(parts) != 2 || parts[1] == "" {
+		return false
+	}
+	switch parts[0] {
+	case "home", "Users":
+		return true
+	}
+	if strings.HasPrefix(parts[0], "vol") {
+		digits := strings.TrimPrefix(parts[0], "vol")
+		if digits != "" && allDigits(digits) && allDigits(parts[1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func allDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // AdoptAuthorizedPaths 在配置里还没有音乐目录时，用系统授权路径填充，

@@ -427,10 +427,14 @@ func TestManagerListDoesNotHoldManagerLockWhileSnapshotting(t *testing.T) {
 	}()
 	time.Sleep(30 * time.Millisecond)
 	lockOK := make(chan struct{})
+	probe := 0
 	go func() {
 		Default.mu.Lock()
+		probe++
 		Default.mu.Unlock()
-		close(lockOK)
+		if probe == 1 {
+			close(lockOK)
+		}
 	}()
 	select {
 	case <-lockOK:

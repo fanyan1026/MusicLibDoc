@@ -74,10 +74,18 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
         <Field label={__t("登录用户名")}>
           <input className="input" value={draft.login_username} readOnly />
         </Field>
-        <Field label={__t("监听端口")} hint={__t("端口写在部署层 port 文件里，这里只读展示。")}>
+        <Field label={__t("当前监听端口")} hint={__t("当前进程实际监听的端口；修改端口后需要重启应用才会切换。")}>
           <input className="input" value={cfg?.listen_port ? String(cfg.listen_port) : "—"} readOnly />
         </Field>
       </div>
+      {cfg?.listen_port_restart_required ? (
+        <p className="muted">
+          {__t("已保存新端口 {saved}，当前仍监听 {running}，重启乐库医生后生效。", {
+            saved: cfg.listen_port_saved || cfg.listen_port || "—",
+            running: cfg.listen_port || "—",
+          })}
+        </p>
+      ) : null}
       <Field label={__t("改密码")} hint={__t("必须填当前密码做校验；改完当前会话会失效，需要重新登录。")}>
         <div className="row-inline wrap">
           <input className="input" type="password" placeholder={__t("当前密码")} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} />

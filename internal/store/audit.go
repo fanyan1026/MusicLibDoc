@@ -51,6 +51,31 @@ func ensureAuditTrailingNewline(f *os.File) error {
 	return werr
 }
 
+// rotateAuditLog 把当前审计文件轮转成 .1（只保留一份历史）。
+// 不能先删 .1 再改名：改名失败时旧历史也一起丢了。这里先把 .1 挪到 .prev，
+// 新文件改名成功后才删除 .prev；失败则把 .prev 还原回 .1。
+func rotateAuditLog(oldPath string) error {
+	prev := oldPath + ".prev"
+	_ = os.Remove(prev)
+	hadOld := false
+	if _, err := os.Stat(oldPath); err == nil {
+		if err := os.Rename(oldPath, prev); err != nil {
+			return err
+		}
+		hadOld = true
+	}
+	if err := os.Rename(auditPath(), oldPath); err != nil {
+		if hadOld {
+			_ = os.Rename(prev, oldPath)
+		}
+		return err
+	}
+	if hadOld {
+		_ = os.Remove(prev)
+	}
+	return nil
+}
+
 func AppendAudit(action, actionCode, target, user string, status int, detail string) error {
 	action = strings.TrimSpace(action)
 	actionCode = strings.TrimSpace(actionCode)
@@ -84,8 +109,7 @@ func AppendAudit(action, actionCode, target, user string, status int, detail str
 		// 轮转失败（例如旧文件被占用）时退避一段时间再试，否则每次追加都会
 		// 重复失败重命名，且日志里看不到原因。
 		oldPath := auditPath() + ".1"
-		_ = os.Remove(oldPath)
-		if rerr := os.Rename(auditPath(), oldPath); rerr != nil {
+		if rerr := rotateAuditLog(oldPath); rerr != nil {
 			auditRotateBackoffTill = now.Add(5 * time.Minute)
 			Logf("WARN", "Failed to rotate the audit log; will retry later: "+rerr.Error())
 		} else {

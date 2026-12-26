@@ -164,6 +164,9 @@ func patchOrganizeBasics(raw, o Obj) {
 	if v, ok := raw["ffmpeg_path"].(string); ok {
 		o["ffmpeg_path"] = strings.TrimSpace(v)
 	}
+	if v, ok := raw["ledger_batch"]; ok {
+		o["ledger_batch"] = clampIntRange(v, 20, 1, 200)
+	}
 	// 这两条都是路径：只做语法校验，不 stat。NAS 存储池离线时 stat 会失败，
 	// 用 stat 过滤会把用户已保存的目录静默清空。
 	for _, k := range []string{"inbox", "root"} {
@@ -190,6 +193,18 @@ func patchOrganizeBasics(raw, o Obj) {
 			o["overwrite"] = strings.ToLower(strings.TrimSpace(v))
 		}
 	}
+}
+
+// clampIntRange 把配置值转成整数并夹到 [lo, hi]，坏值回落到 def。
+func clampIntRange(v any, def, lo, hi int) int {
+	n := int(core.NumOr(v, float64(def)))
+	if n < lo {
+		n = lo
+	}
+	if n > hi {
+		n = hi
+	}
+	return n
 }
 
 func patchOrganizeCategories(raw, o Obj) {

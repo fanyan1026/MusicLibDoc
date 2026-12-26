@@ -577,6 +577,10 @@ a.btn {
   background: var(--accent-weak);
 }
 
+.row.row-recovered {
+  background: var(--warn-weak);
+}
+
 .row-main {
   display: flex;
   flex-direction: column;

@@ -41,14 +41,14 @@ func TestACLAllowsDeniesWhenUnverifiable(t *testing.T) {
 	}
 	trimAPIAvailable = func() bool { return true }
 
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return nil, errors.New("gateway down")
 	}
 	if aclAllows(newReq("1001"), "/vol1/1000/音乐/a.flac") {
 		t.Fatal("ACL 查询报错时必须拒绝")
 	}
 
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) { return nil, nil }
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) { return nil, nil }
 	if aclAllows(newReq("1001"), "/vol1/1000/音乐/a.flac") {
 		t.Fatal("ACL 返回空列表时必须拒绝")
 	}
@@ -94,7 +94,7 @@ func TestTrackACLAllowsCoversAudioAndLyric(t *testing.T) {
 func TestACLAllowsAdminBypassAndUserDeny(t *testing.T) {
 	oldAvailable, oldCheck := trimAPIAvailable, checkUserACL
 	trimAPIAvailable = func() bool { return true }
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return []trimapi.ACL{{Path: paths[0], Readable: false}}, nil
 	}
 	defer func() { trimAPIAvailable, checkUserACL = oldAvailable, oldCheck }()
@@ -146,7 +146,7 @@ func TestACLAllowsDeniesSymlinkRealTarget(t *testing.T) {
 	}
 
 	// 逻辑路径（root 内）放行、真实目标（outside 内）拒绝：必须拦截。
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		p := paths[0]
 		return []trimapi.ACL{{Path: p, Readable: !strings.HasPrefix(p, outside)}}, nil
 	}
@@ -156,7 +156,7 @@ func TestACLAllowsDeniesSymlinkRealTarget(t *testing.T) {
 	}
 
 	// 真实目标也放行：才允许。
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return []trimapi.ACL{{Path: paths[0], Readable: true}}, nil
 	}
 	resetACLGate(t)

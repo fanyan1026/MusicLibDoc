@@ -100,6 +100,7 @@
     "delete_source": false,
     "ffmpeg_path": "",
     "inbox": "",
+    "ledger_batch": 20,
     "overwrite": "quality",
     "regions": {
       "default": "其它",

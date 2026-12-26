@@ -49,9 +49,10 @@ type configRestoreResponse struct {
 }
 
 type configSaveResponse struct {
-	OK       bool           `json:"ok"`
-	Warnings []string       `json:"warnings"`
-	Config   map[string]any `json:"config"`
+	OK              bool           `json:"ok"`
+	RestartRequired bool           `json:"restart_required"`
+	Warnings        []string       `json:"warnings"`
+	Config          map[string]any `json:"config"`
 }
 
 type statusResponse struct {
@@ -189,8 +190,18 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !applied {
 		return
 	}
-	WriteJSON(w, 200, configSaveResponse{OK: true, Warnings: warns,
+	restartRequired := configRestartRequired()
+	if restartRequired {
+		warns = append(warns, "监听端口已保存，重启乐库医生后生效")
+	}
+	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
 		Config: configForClient(store.LoadConfig())})
+}
+
+// configRestartRequired 判断已保存的端口是否与当前进程实际监听端口不同。
+func configRestartRequired() bool {
+	running := runningListenPortValue()
+	return running > 0 && running != currentListenPort()
 }
 
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘

@@ -47,6 +47,9 @@ function localizedWarning(j: Record<string, unknown>): string {
   if (code === "setup_port_write_failed") {
     return t("凭据已保存，但监听端口写入失败，请检查数据目录可写性后手动配置端口");
   }
+  if (code === "setup_port_restart_required") {
+    return t("凭据已保存，监听端口已保存，重启乐库医生后生效");
+  }
   return t(raw);
 }
 

@@ -75,6 +75,9 @@ export function SectionOrganize({ draft, set, save, saving, viewer, presets, mat
         <Field label={__t("自动整理延迟（秒）")} hint={__t("文件还在写入时先等一等（30–3600 秒）。")}>
           <input type="number" className="input" min={30} max={3600} value={draft.auto_ingest_delay} onChange={(e) => setd("auto_ingest_delay", Number(e.target.value))} />
         </Field>
+        <Field label={__t("账本批量条数")} hint={__t("每成功落位多少首写一次入库账本（1–200）。越大写盘越少，崩溃时待核对的一批也越大。")}>
+          <input type="number" className="input" min={1} max={200} value={draft.ledger_batch} onChange={(e) => setd("ledger_batch", Number(e.target.value))} />
+        </Field>
       </div>
       <Check checked={draft.delete_source} onChange={(v) => setd("delete_source", v)}>{__t("整理成功后删除源文件（危险，默认关闭）")}</Check>
       <Check checked={draft.verify_integrity} onChange={(v) => setd("verify_integrity", v)}>{__t("入库前后做完整性校验")}</Check>

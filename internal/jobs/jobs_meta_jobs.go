@@ -326,7 +326,8 @@ func verifyReusable(track model.Track, logf ...fix.LogFunc) bool {
 	if v == nil {
 		return false
 	}
-	if !scan.SameSig(v.Sig, fix.FileSig(track.LrcPath, logf...)) || v.Rules != scan.RulesVer {
+	curSig := fix.FileSig(track.LrcPath, logf...)
+	if curSig == "" || !scan.SameSig(v.Sig, curSig) || v.Rules != scan.RulesVer {
 		return false
 	}
 	st := v.Status
@@ -388,9 +389,10 @@ func (r *verifyRun) finish() {
 		r.markSaveFailed()
 		return
 	}
-	r.j.SetStageC("完成", fmt.Sprintf("相似 %d，偏低 %d，疑似错配 %d，未核对 %d，无歌词跳过 %d",
-		r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
-		model.NoteParams{"good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
+	checked := r.good + r.warn + r.wrong
+	r.j.SetStageC("完成", fmt.Sprintf("已核对 %d（通过 %d，建议人工确认 %d，疑似错配 %d），未核对 %d，无歌词跳过 %d",
+		checked, r.good, r.warn, r.wrong, r.unknown, r.skippedNoLRC), "lyrics_verify_done",
+		model.NoteParams{"checked": checked, "good": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown, "skipped": r.skippedNoLRC})
 	r.j.SetStatus("done")
 }
 
@@ -403,7 +405,8 @@ func (r *verifyRun) markSaveFailed() {
 
 func (r *verifyRun) summarize(cancelled bool) {
 	s := model.NoteParams{"ok": r.good, "warn": r.warn, "wrong": r.wrong, "unknown": r.unknown,
-		"this_run": r.good + r.warn + r.wrong + r.unknown, "count": r.wrong, "skipped": r.skippedOld,
+		"checked": r.good + r.warn + r.wrong, "this_run": r.good + r.warn + r.wrong + r.unknown,
+		"count": r.wrong, "skipped": r.skippedOld,
 		"reused":        r.reused,
 		"skipped_count": r.skippedOld, "skipped_no_lrc": r.skippedNoLRC, "save_failed": r.saveFailed,
 	}

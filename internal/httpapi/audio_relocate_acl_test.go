@@ -25,7 +25,7 @@ func TestRelocateAllowedRechecksACL(t *testing.T) {
 	defer func() { trimAPIAvailable, checkUserACL = oldAvail, oldCheck }()
 
 	// 普通网关用户，checkUserACL 对新路径返回不可读，且不在共享授权根下。
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return []trimapi.ACL{{Path: paths[0], Readable: false}}, nil
 	}
 	oldShared := getSharedFolders

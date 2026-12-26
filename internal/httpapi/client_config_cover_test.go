@@ -189,6 +189,39 @@ func TestCurrentListenPort(t *testing.T) {
 	}
 }
 
+// /api/config 必须区分当前实际监听端口与已保存端口，并据此提示是否需要重启。
+func TestConfigForClientRunningListenPort(t *testing.T) {
+	httpapiEnv(t)
+	old := runningListenPortValue()
+	t.Cleanup(func() { SetRunningListenPort(old) })
+	p := filepath.Join(store.DataDir(), "port")
+	if err := os.WriteFile(p, []byte("9123"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	SetRunningListenPort(8899)
+	cp := configForClient(store.LoadConfig())
+	if cp["listen_port"] != 8899 || cp["listen_port_saved"] != 9123 || cp["listen_port_restart_required"] != true {
+		t.Fatalf("运行端口与已保存端口不同应提示重启：port=%v saved=%v restart=%v",
+			cp["listen_port"], cp["listen_port_saved"], cp["listen_port_restart_required"])
+	}
+	if !configRestartRequired() {
+		t.Fatal("运行端口与已保存端口不同时 configRestartRequired 应为 true")
+	}
+
+	SetRunningListenPort(9123)
+	cp = configForClient(store.LoadConfig())
+	if cp["listen_port"] != 9123 || cp["listen_port_restart_required"] != false || configRestartRequired() {
+		t.Fatalf("运行端口与已保存端口一致时不应提示重启：%v", cp)
+	}
+
+	SetRunningListenPort(0)
+	cp = configForClient(store.LoadConfig())
+	if cp["listen_port"] != 9123 || cp["listen_port_saved"] != 9123 || cp["listen_port_restart_required"] != false {
+		t.Fatalf("未记录运行端口时应回落到已保存端口：%v", cp)
+	}
+}
+
 // organizeCfg：请求体里的 organize 只作为补丁合并，且要过 SanitizeConfigPatch；
 // 非法模板（含 ..）就地丢弃，不能写进后续规划使用的 cfg。
 func TestOrganizeCfgMergeAndSanitize(t *testing.T) {

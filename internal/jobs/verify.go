@@ -20,8 +20,8 @@ import (
 var (
 	// 保留所有 Unicode 字母与数字：韩/泰/俄/日文假名歌词过去会被删空，相似度恒为 0。
 	vKeepRe    = regexp.MustCompile(`[\p{L}\p{N}]+`)
-	vNoiseRe   = regexp.MustCompile(`(?i)^[（(【\[]?(纯音乐|暂无歌词|instrumental|no lyrics)[)）】\]]?$`)
 	vInstrRe   = regexp.MustCompile(`(?i)纯音乐|暂无歌词|无歌词|没有填词|没填词|请欣赏|請欣賞|instrumental|no ?lyrics|작사|작곡|연주`)
+	vThanksRe  = regexp.MustCompile(`(?i)^[\s（(【\[]*(谢谢|謝謝|感谢|感謝|thanks?(?:\s+you)?)(?:收听|聆听|欣賞|欣赏|观看)?[）)】\]]*[。.!！~～\s]*$`)
 	vTimeTagRe = regexp.MustCompile(`\[[^\]]*\]`)
 )
 
@@ -59,7 +59,7 @@ func VerifyLyricLines(text string) []string {
 	var out []string
 	for _, ln := range strings.Split(verifyBodyText(text), "\n") {
 		t := strings.TrimSpace(ln)
-		if t == "" || core.IsCreditLine(t) || vInstrRe.MatchString(t) {
+		if t == "" || core.IsCreditLine(t) || vInstrRe.MatchString(t) || vThanksRe.MatchString(t) {
 			continue
 		}
 		out = append(out, t)
@@ -117,6 +117,36 @@ func LyricSimilarityPy(a, b string) float64 {
 		den = len(bb)
 	}
 	return float64(inter) / float64(den)
+}
+
+// LyricContainmentPy 判断「本地短片段有多少比例出现在平台歌词里」：
+// 交集 / 本地二元组数。本地只有 1-2 句时整首覆盖率天然偏低，不能用对称分母
+// 误判错配；命中的是本地片段在平台歌词中的包含率。仅用于本地不足 3 句。
+func LyricContainmentPy(a, b string) float64 {
+	na := verifyNormBody(verifyCleanBody(a))
+	nb := verifyNormBody(verifyCleanBody(b))
+	if na == "" || nb == "" {
+		return 0.0
+	}
+	if na == nb {
+		return 1.0
+	}
+	if dom := dominantScript(na); dom != scriptOther {
+		if sa, sb := scriptOnly(na, dom), scriptOnly(nb, dom); sb != "" {
+			na, nb = sa, sb
+		}
+	}
+	ba, bb := bigrams(na), bigrams(nb)
+	if len(ba) == 0 {
+		return 0.0
+	}
+	inter := 0
+	for k := range ba {
+		if bb[k] {
+			inter++
+		}
+	}
+	return float64(inter) / float64(len(ba))
 }
 
 // verifyCleanBody 去掉制作名单、纯音乐占位与广告行后再参与相似度比较；
@@ -239,7 +269,9 @@ func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int,
 	return verifyRemote(rec, cfg, local, limitPer, topN, low, mid)
 }
 
-// verifyLocalPrecheck 处理纯音乐、本地歌词读取失败与本地歌词不足三类无需联网的情况。
+// verifyLocalPrecheck 只拦截不进入联网核对的本地情况：纯音乐、读取失败、
+// 本地没有有效歌词。只要还有至少 1 句有效歌词就继续核对（不足 3 句走片段
+// 包含率并在结果里注明样本较少，不再直接判“无法核对”）。
 func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string, readErr error) (VerifyResult, bool) {
 	skipInstr := true
 	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
@@ -247,29 +279,19 @@ func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string, read
 	}
 	if rec.Instrumental && skipInstr {
 		out := verifyBase(rec.ID, rec.Name, "unknown",
-			"纯音乐（按曲目标记跳过核对；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")
+			"未核对：纯音乐（按曲目标记跳过；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")
 		out.Instrumental = true
 		return out, true
 	}
 	if readErr != nil {
 		return verifyBase(rec.ID, rec.Name, "unknown",
-			"读取本地歌词失败，未执行核对："+readErr.Error(), 0, ""), true
+			"未核对：读取本地歌词失败："+readErr.Error(), 0, ""), true
 	}
-	n := 0
-	for _, l := range strings.Split(local, "\n") {
-		if strings.TrimSpace(l) != "" {
-			n++
-		}
+	if strings.TrimSpace(local) == "" {
+		return verifyBase(rec.ID, rec.Name, "unknown", "未核对：本地没有歌词或歌词为空", 0, ""), true
 	}
-	if local == "" || n < 3 {
-		return verifyBase(rec.ID, rec.Name, "unknown", "本地歌词为空或不足 3 句，无法核对", 0, ""), true
-	}
-	first := ""
-	if lines := strings.Split(strings.TrimSpace(local), "\n"); len(lines) > 0 {
-		first = strings.TrimSpace(lines[0])
-	}
-	if vNoiseRe.MatchString(first) || len(VerifyLyricLines(local)) == 0 {
-		out := verifyBase(rec.ID, rec.Name, "unknown", "本地是纯音乐占位歌词（只有制作名单），无需核对", 0, "")
+	if len(VerifyLyricLines(local)) == 0 {
+		out := verifyBase(rec.ID, rec.Name, "unknown", "未核对：本地只有纯音乐占位或制作名单，没有有效歌词", 0, "")
 		out.Instrumental = true
 		return out, true
 	}
@@ -293,6 +315,8 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 	if minScore <= 0 {
 		minScore = 65
 	}
+	sampleLines := len(VerifyLyricLines(local))
+	shortSample := sampleLines > 0 && sampleLines < 3
 	cands := provider.SearchAll(rec.Obj(), cfg, limitPer)
 	type bestT struct {
 		sim    float64
@@ -313,7 +337,12 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 		if cb == "" {
 			continue
 		}
-		sim := LyricSimilarityPy(local, cb)
+		var sim float64
+		if shortSample {
+			sim = LyricContainmentPy(local, cb)
+		} else {
+			sim = LyricSimilarityPy(local, cb)
+		}
 		if BodyMentionsPy(cb, rec.Title) {
 			sim = math.Min(1.0, sim+0.05)
 		}
@@ -325,17 +354,28 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 		}
 	}
 	if best == nil {
-		return verifyBase(id, name, "unknown", fmt.Sprintf("平台没有找到带时间轴的匹配歌词（或匹配度不足 %d）", minScore), 0, "")
+		return verifyBase(id, name, "unknown", fmt.Sprintf("未核对：平台没有找到带时间轴的匹配歌词（或匹配度不足 %d）", minScore), 0, "")
 	}
-	pct := pyRound(best.sim * 100)
-	if best.sim < low {
-		return verifyBase(id, name, "wrong", fmt.Sprintf("与平台歌词「%s」（%s）相似度仅 %d%%，很可能不是这首歌的歌词",
-			best.title, best.source, pct), best.sim, best.source)
+	return verifyVerdict(id, name, best.sim, best.source, best.title, shortSample, sampleLines, low, mid)
+}
+
+// verifyVerdict 把相似度映射为通过/建议人工确认/疑似错配，并统一理由前缀。
+func verifyVerdict(id, name string, sim float64, source, title string, shortSample bool, sampleLines int, low, mid float64) VerifyResult {
+	pct := pyRound(sim * 100)
+	metric := "相似度"
+	shortNote := ""
+	if shortSample {
+		metric = "片段匹配"
+		shortNote = fmt.Sprintf("（本地仅 %d 句，样本较少，建议人工确认）", sampleLines)
 	}
-	if best.sim < mid {
-		return verifyBase(id, name, "warn", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%，疑似版本不同或错配，建议听一遍确认",
-			best.title, best.source, pct), best.sim, best.source)
+	if sim < low {
+		return verifyBase(id, name, "wrong", fmt.Sprintf("疑似错配：与平台歌词「%s」（%s）%s仅 %d%%%s，很可能不是这首歌的歌词",
+			title, source, metric, pct, shortNote), sim, source)
 	}
-	return verifyBase(id, name, "ok", fmt.Sprintf("与平台歌词「%s」（%s）相似度 %d%%",
-		best.title, best.source, pct), best.sim, best.source)
+	if sim < mid {
+		return verifyBase(id, name, "warn", fmt.Sprintf("建议人工确认：与平台歌词「%s」（%s）%s %d%%%s，可能是版本不同或错配",
+			title, source, metric, pct, shortNote), sim, source)
+	}
+	return verifyBase(id, name, "ok", fmt.Sprintf("通过：与平台歌词「%s」（%s）%s %d%%%s",
+		title, source, metric, pct, shortNote), sim, source)
 }

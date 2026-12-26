@@ -34,6 +34,8 @@ const (
 	// 飞牛开放 API 走 Unix Socket，单次请求 3 秒足够；连接池空闲 90 秒回收。
 	trimAPIHTTPTimeout     = 3 * time.Second
 	trimAPIIdleConnTimeout = 90 * time.Second
+	// 单次响应正文上限，防止异常/被劫持的网关返回无限流把进程内存打满。
+	trimAPIMaxResponseBytes = 8 << 20
 )
 
 // defaultDial 是生产默认的拨号实现：按 Unix Socket 拨号。
@@ -127,14 +129,22 @@ func newReqID() string {
 }
 
 func call(req string, data interface{}, out interface{}) error {
+	return callCtx(context.Background(), req, data, out)
+}
+
+func callCtx(ctx context.Context, req string, data interface{}, out interface{}) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if !Available() {
 		return errors.New("开放 API 不可用（缺少 TRIM_API_TOKEN 或网关 socket）")
 	}
-	body, err := json.Marshal(request{ReqID: newReqID(), Req: req, AppName: appName, Data: data})
+	reqID := newReqID()
+	body, err := json.Marshal(request{ReqID: reqID, Req: req, AppName: appName, Data: data})
 	if err != nil {
 		return err
 	}
-	httpReq, err := http.NewRequest(http.MethodPost, trimAppEndpoint, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, trimAppEndpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -149,9 +159,19 @@ func call(req string, data interface{}, out interface{}) error {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("开放 API 返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
-	var r response
-	if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, trimAPIMaxResponseBytes+1))
+	if err != nil {
 		return err
+	}
+	if len(raw) > trimAPIMaxResponseBytes {
+		return fmt.Errorf("开放 API 响应超过 %d MiB 上限", trimAPIMaxResponseBytes>>20)
+	}
+	var r response
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	if r.ReqID != reqID {
+		return fmt.Errorf("开放 API 响应 reqId 不匹配（请求 %s，响应 %q）", reqID, r.ReqID)
 	}
 	if r.Code != 0 {
 		return fmt.Errorf("开放 API 错误 code=%d msg=%s", r.Code, r.Msg)
@@ -165,11 +185,17 @@ func call(req string, data interface{}, out interface{}) error {
 // CheckUserACL 按当前使用用户的 uid 检查路径权限。
 // 路径不存在或应用无权读取路径状态时，飞牛会返回三项全 false。
 func CheckUserACL(uid int, paths []string) ([]ACL, error) {
+	return CheckUserACLContext(context.Background(), uid, paths)
+}
+
+// CheckUserACLContext 与 CheckUserACL 相同，但允许调用方传入请求上下文：
+// 浏览器断开或请求取消时立即停止等待慢盘 ACL 查询。
+func CheckUserACLContext(ctx context.Context, uid int, paths []string) ([]ACL, error) {
 	if uid <= 0 || len(paths) == 0 {
 		return nil, errors.New("checkUserACL 需要有效 uid 与路径")
 	}
 	var acls []ACL
-	err := call("trim.file.checkUserACL", map[string]interface{}{"uid": uid, "path": paths}, &acls)
+	err := callCtx(ctx, "trim.file.checkUserACL", map[string]interface{}{"uid": uid, "path": paths}, &acls)
 	return acls, err
 }
 
@@ -178,9 +204,14 @@ func CheckUserACL(uid int, paths []string) ([]ACL, error) {
 // 应以应用进程的实际文件系统权限为准。旧系统可能不支持该接口，
 // 调用失败时调用方应降级到环境变量 TRIM_DATA_ACCESSIBLE_PATHS。
 func GetSharedAccessibleFolders() ([]string, error) {
+	return GetSharedAccessibleFoldersContext(context.Background())
+}
+
+// GetSharedAccessibleFoldersContext 与 GetSharedAccessibleFolders 相同，支持 ctx 取消。
+func GetSharedAccessibleFoldersContext(ctx context.Context) ([]string, error) {
 	var r struct {
 		Paths []string `json:"paths"`
 	}
-	err := call("trim.file.getSharedAccessibleFolders", map[string]interface{}{}, &r)
+	err := callCtx(ctx, "trim.file.getSharedAccessibleFolders", map[string]interface{}{}, &r)
 	return r.Paths, err
 }

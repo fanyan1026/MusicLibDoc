@@ -16,9 +16,9 @@ package store
 // 任何轮询接口。
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,11 +66,111 @@ var (
 // probeLogf 把探测残留交给业务日志；storage 包本身不依赖日志实现。
 func probeLogf(msg string) { Logf("WARN", msg) }
 
+// dirProbeChild 同时记录物理路径（实际探测用）与逻辑路径（展示给用户看）。
+type dirProbeChild struct {
+	phys    string
+	logical string
+}
+
+// dirProbeWalker 负责收集需要写入探测的子目录：与扫描遍历口径一致，跟进
+// 指向目录的软链/junction，同时用 os.SameFile 去重防止环；排除判定沿用
+// 目录名 basename。展示路径始终使用用户配置根下的逻辑路径。
+type dirProbeWalker struct {
+	p        *DirProbe
+	excludes map[string]bool
+	visited  []os.FileInfo
+	children []dirProbeChild
+}
+
+func (w *dirProbeWalker) seen(info os.FileInfo) bool {
+	for _, v := range w.visited {
+		if os.SameFile(info, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *dirProbeWalker) addFail(dir, reason string) {
+	w.p.Failed = append(w.p.Failed, DirProbeFailure{Dir: dir, Reason: reason})
+}
+
+func (w *dirProbeWalker) walkDir(phys, logical string) {
+	entries, err := os.ReadDir(phys)
+	if err != nil {
+		w.addFail(logical, storage.DescribeFSAccessError(err, logical, false))
+		return
+	}
+	w.walkEntries(phys, logical, entries)
+}
+
+func (w *dirProbeWalker) walkEntries(phys, logical string, entries []os.DirEntry) {
+	for _, ent := range entries {
+		if dirProbeCancel.Load() {
+			return
+		}
+		name := ent.Name()
+		if strings.HasPrefix(name, ".") || w.excludes[name] {
+			continue
+		}
+		childPhys := filepath.Join(phys, name)
+		childLogical := filepath.Join(logical, name)
+		isDir := ent.IsDir()
+		isLink := ent.Type()&os.ModeSymlink != 0
+		var info os.FileInfo
+		if isDir {
+			fi, err := ent.Info()
+			if err != nil {
+				fi, err = os.Stat(childPhys)
+			}
+			if err != nil {
+				w.addFail(childLogical, storage.DescribeFSAccessError(err, childLogical, false))
+				continue
+			}
+			info = fi
+		} else if isLink || runtime.GOOS == "windows" {
+			// os.ReadDir 不跟随软链；Windows 的目录 junction 甚至不算 ModeSymlink，
+			// 需要 Stat 一次看目标是不是目录。
+			fi, err := os.Stat(childPhys)
+			if err != nil {
+				if isLink {
+					w.addFail(childLogical, "软链接无法解析（目标不存在或当前账号无权访问）："+err.Error())
+				}
+				continue
+			}
+			if !fi.IsDir() {
+				continue
+			}
+			isDir, info = true, fi
+		} else {
+			continue
+		}
+		if !isDir {
+			continue
+		}
+		if w.seen(info) {
+			continue // 重复目录别名或软链成环：与扫描一致只算一次
+		}
+		// 先确认该目录能列出内容再计入子目录并探测，避免不可读目录在
+		// 收集阶段报一次失败、写探测阶段又报一次重复失败。
+		childEntries, err := os.ReadDir(childPhys)
+		if err != nil {
+			w.addFail(childLogical, storage.DescribeFSAccessError(err, childLogical, false))
+			continue
+		}
+		w.visited = append(w.visited, info)
+		w.children = append(w.children, dirProbeChild{phys: childPhys, logical: childLogical})
+		w.p.SubTotal++
+		w.walkEntries(childPhys, childLogical, childEntries)
+	}
+}
+
 // probeOneRootFull 完整体检一个音乐根：根 + 全部子目录，不设数量上限。
 func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 	p := DirProbe{Dir: root}
 	if h := storage.ProbeWithLog(root, false, probeLogf); !h.OK() {
 		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: h.Message(false)})
+		p.FailedTotal = len(p.Failed)
 		p.At = time.Now().Format("2006-01-02 15:04:05")
 		return p
 	}
@@ -85,7 +185,7 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 
 	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。目录探测走 os.Stat
 	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 directories、全绿」的假结论。
-	// 这里按真实路径遍历，报告时再把前缀换回用户配置的路径。
+	// 这里按真实路径遍历，报告时用逻辑路径显示回用户配置的根。
 	walkRoot := root
 	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
 		real, err := filepath.EvalSymlinks(root)
@@ -97,63 +197,35 @@ func probeOneRootFull(root string, excludes map[string]bool) DirProbe {
 				reason += "：" + err.Error()
 			}
 			p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: reason})
+			p.FailedTotal = len(p.Failed)
 			p.At = time.Now().Format("2006-01-02 15:04:05")
 			return p
 		}
 		walkRoot = filepath.Clean(real)
 	}
-	display := func(p string) string {
-		switch {
-		case walkRoot == root, p == walkRoot:
-			return p
-		case strings.HasPrefix(p, walkRoot+string(os.PathSeparator)):
-			return root + p[len(walkRoot):]
-		}
-		return p
+	// 字典序：os.ReadDir 已按文件名排序，DFS 收集结果稳定可复现。排除判定与
+	// 扫描/watch 同口径：exclude_dirs 存目录名（basename），且跳过隐藏目录。
+	walker := &dirProbeWalker{p: &p, excludes: excludes}
+	if rootInfo, err := os.Stat(walkRoot); err == nil {
+		walker.visited = append(walker.visited, rootInfo)
 	}
-
-	// WalkDir 保证字典序，失败列表稳定可复现。排除判定与扫描/watch 同口径：
-	// exclude_dirs 存目录名（basename），且跳过隐藏目录——否则 @eaDir、#recycle、
-	// .git 这类目录会被逐个探测，只读系统目录还会被误报成「不可写」。
-	var children []string
-	_ = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
-		if dirProbeCancel.Load() {
-			return fs.SkipAll
-		}
-		if err != nil {
-			// 子目录不可读本身就是要报的问题：静默跳过会让体检全绿，
-			// 而扫描/写歌词仍在该目录失败。计入 Failed 并跳过整棵子树。
-			if d == nil || d.IsDir() {
-				p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: storage.DescribeFSAccessError(err, display(path), false)})
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if !d.IsDir() || path == walkRoot {
-			return nil
-		}
-		if strings.HasPrefix(d.Name(), ".") || excludes[d.Name()] {
-			return fs.SkipDir
-		}
-		children = append(children, path)
-		p.SubTotal++
-		return nil
-	})
-	for _, path := range children {
+	walker.walkDir(walkRoot, root)
+	for _, c := range walker.children {
 		if dirProbeCancel.Load() {
 			break
 		}
 		// 计数放在真正 Probe 之后：录取目录时先加会让取消/中途失败
 		// 时前端「已探测 N 个」大于实际检查数，看起来像体检漏跑。
-		h := storage.ProbeWithLog(path, true, probeLogf)
+		h := storage.ProbeWithLog(c.phys, true, probeLogf)
 		p.Checked++
 		dirProbeChecked.Add(1)
 		if !h.OK() {
-			// display(path) 把软链根的真实路径换回用户配置的逻辑路径，
-			// 否则体检结果会显示 /vol2/pool/...，用户按提示授权找不到目录。
-			p.Failed = append(p.Failed, DirProbeFailure{Dir: display(path), Reason: storage.DescribeFSAccessError(h.Err, display(path), true)})
+			p.Failed = append(p.Failed, DirProbeFailure{
+				Dir: c.logical, Reason: storage.DescribeFSAccessError(h.Err, c.logical, true),
+			})
 		}
 	}
+	p.FailedTotal = len(p.Failed)
 	p.At = time.Now().Format("2006-01-02 15:04:05")
 	return p
 }

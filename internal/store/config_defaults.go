@@ -65,6 +65,8 @@ func defaultOrganizeConfig() Obj {
 		// 飞牛自带 ffmpeg；没有时自动入库会停下来等配置，而不是冒险搬半成品。
 		"verify_integrity": true,
 		"ffmpeg_path":      "",
+		// 整理入库账本每批提交条数（1-200）；越大写盘越少，崩溃时待核对的一批也越大。
+		"ledger_batch": 20,
 		// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
 		"reuse_album_dir": true,
 		"regions":         defaultRegionsConfig(),

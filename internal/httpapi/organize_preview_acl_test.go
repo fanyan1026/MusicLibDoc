@@ -4,6 +4,7 @@ package httpapi
 // 使用同一份可见文件集合，不能把无权目录的数量从汇总里带出去。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ func TestOrganizePreviewACLScopesSummary(t *testing.T) {
 	trimAPIAvailable = func() bool { return true }
 	getSharedFolders = func() ([]string, error) { return nil, nil }
 	authorizedPathEnv = func() []string { return nil }
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		p := filepath.Clean(paths[0])
 		allow := strings.EqualFold(p, filepath.Clean(env.inbox)) || strings.EqualFold(p, filepath.Clean(allowed))
 		return []trimapi.ACL{{Path: paths[0], Readable: allow}}, nil

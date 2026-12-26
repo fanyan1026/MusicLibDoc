@@ -566,11 +566,14 @@ func (r *sqliteRepo) BackupCorrupt() (string, error) {
 		}
 	}
 	bak := fmt.Sprintf("%s.corrupt-%d", r.path, time.Now().Unix())
-	if err := os.Rename(r.path, bak); err != nil {
+	moved, err := moveCorruptSidecars(r.path, bak)
+	if err != nil {
 		return "", err
 	}
-	_ = os.Remove(r.path + "-wal")
-	_ = os.Remove(r.path + "-shm")
+	if err := os.Rename(r.path, bak); err != nil {
+		restoreCorruptSidecars(r.path, bak, moved)
+		return "", err
+	}
 	// 坏库已经移走，下一次打开会是全新的空库：必须重新做 WAL 与建表，
 	// 否则 ready 还停在 true，新库没有表，保存时报 no such table。
 	r.ready.Store(false)

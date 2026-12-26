@@ -104,7 +104,7 @@ func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
 	if e.Status == intake.StatusArchived {
 		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再撤销入库"}
 	}
-	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+	if !intake.IsActionable(e) {
 		return nil, intake.Entry{}, &IntakeError{Status: 409, Code: "intake_record_handled", Msg: "这条记录已经处理过，不能撤销"}
 	}
 	if sameCleanPath(e.Src, e.Dst) {
@@ -184,7 +184,7 @@ func ForgetIntake(id string) *IntakeError {
 	if e.Status == intake.StatusArchived {
 		return &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，无需忽略"}
 	}
-	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+	if !intake.IsActionable(e) {
 		return &IntakeError{Status: 409, Code: "intake_record_handled", Msg: "这条记录已经处理过，无需忽略"}
 	}
 	msg := "用户手动忽略：不再跟踪这条记录"
@@ -241,7 +241,7 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	if e.Status == intake.StatusArchived {
 		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_archived", Msg: "这条记录已过 30 天保留期，已归档，不能再改路径"}
 	}
-	if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
+	if !intake.IsActionable(e) {
 		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_record_revoked", Msg: "这条记录已撤销或已忽略，不能再改路径"}
 	}
 	root, libraryRoots, fail := intakeMoveRoots()

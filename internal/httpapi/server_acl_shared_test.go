@@ -31,7 +31,7 @@ func mockACL(t *testing.T, roots []string, allow bool) {
 	t.Helper()
 	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
 	trimAPIAvailable = func() bool { return true }
-	checkUserACL = func(uid int, paths []string) ([]trimapi.ACL, error) {
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		return []trimapi.ACL{{Path: paths[0], Readable: allow}}, nil
 	}
 	getSharedFolders = func() ([]string, error) { return roots, nil }
