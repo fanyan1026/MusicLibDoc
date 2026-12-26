@@ -73,8 +73,8 @@ func PickEmbeddedCover(audioPath string, data []byte) (string, []byte) {
 		if prev := media.PreviewJPEG(data); len(prev) > 0 {
 			payload = prev
 		}
-		// 缩略失败（畸形图、解码器不认识）时原样落盘（已受 CoverEmbedMax 限制），
-		// ServeCoverHash 仍能发出原图，至少不会白板。
+		// 缩略失败（头部与尾部完整但内部数据损坏）时仍原样落盘（已受
+		// CoverEmbedMax 限制），读时结构校验能通过，缓存链路仍有原始字节可回退。
 	}
 	return p, append([]byte(nil), payload...)
 }

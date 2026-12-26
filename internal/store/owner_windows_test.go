@@ -130,6 +130,10 @@ func TestSecureDirACLProtectsDataDir(t *testing.T) {
 	checkDACL(oldChild, true)
 	checkDACL(oldDir, true)
 	checkDACL(nestedDir, true)
+	// 历史缓存文件不逐个改 ACL，但目录 DACL 重置会传播到已有后代，
+	// 旧 Users ACE 同样要被替换。
+	checkDACL(filepath.Join(oldDir, "old.jpg"), false)
+	checkDACL(filepath.Join(nestedDir, "old-nested.jpg"), false)
 
 	newChild := filepath.Join(dir, "new-config.json")
 	if err := os.WriteFile(newChild, []byte("{}"), 0o600); err != nil {

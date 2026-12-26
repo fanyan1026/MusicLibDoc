@@ -154,6 +154,10 @@ func NormalizeCoverForEmbedding(cover []byte) ([]byte, string, error) {
 	if !coverPixelsOK(cfg) {
 		return nil, "", fmt.Errorf("封面尺寸 %dx%d 超过解码像素上限 %d", cfg.Width, cfg.Height, CoverMaxPixels)
 	}
+	// 整图解码与重编码都会按像素占用大块内存，统一走 coverDecodeSem；
+	// 这里必须等待空位，不能“满了就跳过”，否则本次写入会失败或丢掉封面。
+	coverDecodeSem <- struct{}{}
+	defer func() { <-coverDecodeSem }()
 	img, _, err := image.Decode(bytes.NewReader(cover))
 	if err != nil {
 		return nil, "", fmt.Errorf("封面解码失败：%w", err)
@@ -186,6 +190,10 @@ func NormalizeEmbeddedCoverForCache(cover []byte) ([]byte, bool) {
 	if err != nil || !coverPixelsOK(cfg) {
 		return nil, false
 	}
+	// 扫描阶段最多 4 个 worker 同时处理封面；BMP/TIFF 等需要整图解码转 JPEG，
+	// 复用同一解码闸门，避免多张大图同时展开造成瞬时内存峰值。
+	coverDecodeSem <- struct{}{}
+	defer func() { <-coverDecodeSem }()
 	img, _, err := image.Decode(bytes.NewReader(cover))
 	if err != nil {
 		return nil, false

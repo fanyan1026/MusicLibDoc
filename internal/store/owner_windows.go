@@ -20,11 +20,10 @@ func PreserveOwner(tmp, target string) {}
 // 数据目录放在公共位置时，受保护 DACL 才能挡住同机其他账户读取配置与初始凭据。
 //
 // 只收紧目录本身不够：升级前已存在的 config.json、initial-password.txt、
-// setup-code.txt 仍带着从旧父目录继承的宽松 ACE（Windows 不会因为父目录换成
-// 受保护 DACL 就自动清掉这些子文件的旧继承项）。这里把数据目录根下的已有
-// 文件与所有层级已有目录一并收紧（covers/obj 这类二级目录也要重置，否则
-// 旧 Users ACE 会继续留给新写入的缓存文件）；不递归遍历历史缓存文件，
-// 避免启动时给十万张封面逐个改 ACL 拖慢启动。
+// setup-code.txt 仍带着从旧父目录继承的宽松 ACE。这里重置数据目录及所有
+// 层级子目录的受保护 DACL；Windows 会把新的可继承 ACE 传播到已有后代，
+// 历史缓存文件里的旧继承 ACE 会一并被替换，无需逐个文件改 ACL 拖慢启动。
+// 根目录下的已有文件仍显式重置一次兜底。
 func secureDirACL(dir string) error {
 	if dir == "" {
 		return errors.New("数据目录为空")
