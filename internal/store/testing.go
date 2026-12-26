@@ -73,3 +73,7 @@ func SetAllowedSymlinkTargetsForTest(dirs []string) { setAllowedSymlinkTargets(d
 
 // NewChange 创建一个空的显式变更集，供跨包测试直接构造变更。
 func NewChange() *Change { return newChange() }
+
+// ResetWriteTempSweepGateForTest 清空写入临时文件清扫节流状态，供跨包测试在
+// 同一目录连续触发清扫。
+func ResetWriteTempSweepGateForTest() { resetWriteTempSweepGate() }

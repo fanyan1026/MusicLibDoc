@@ -158,6 +158,8 @@ func TestStageAudioFileSweepsStaleWriteTemps(t *testing.T) {
 // 原文件 mtime 很旧时，硬链接 staging 也会继承旧 mtime；同目录再次 staging
 // 触发清扫时不能误删仍在使用的 staging。
 func TestStageAudioFileKeepsActiveHardlinkStagingWithOldSourceMtime(t *testing.T) {
+	store.ResetWriteTempSweepGateForTest()
+	t.Cleanup(store.ResetWriteTempSweepGateForTest)
 	dir := t.TempDir()
 	old := time.Now().Add(-store.TxSweepMaxAge - time.Hour)
 	origA := filepath.Join(dir, "a.flac")
@@ -180,11 +182,24 @@ func TestStageAudioFileKeepsActiveHardlinkStagingWithOldSourceMtime(t *testing.T
 		t.Fatal("测试前置：staging A 应为硬链接并继承原文件旧 mtime")
 	}
 
+	// 放入一个超龄临时文件，并重置节流门，确保第二次 staging 真正触发清扫。
+	stale := filepath.Join(dir, ".ldtmp-sweep-proof.flac")
+	if err := os.WriteFile(stale, []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(stale, old, old); err != nil {
+		t.Fatal(err)
+	}
+	store.ResetWriteTempSweepGateForTest()
+
 	stagingB, cleanupB, err := stageAudioFile(origB)
 	if err != nil {
 		t.Fatalf("stageAudioFile B: %v", err)
 	}
 	defer cleanupB()
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("第二次 staging 应触发清扫并删除超龄临时文件：%v", err)
+	}
 	if _, err := os.Stat(stagingA); err != nil {
 		t.Fatalf("同目录并发 staging 不应误删活动 staging A：%v", err)
 	}

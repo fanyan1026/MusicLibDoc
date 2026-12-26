@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -172,6 +173,68 @@ func TestMaybeSweepSuccessKeepsTenMinuteThrottle(t *testing.T) {
 	setSweepGateState(t, dir, writeTempSweepInterval+time.Second, false)
 	MaybeSweepStaleWriteTemps(dir)
 	assertSweepGone(t, stale)
+}
+
+func TestMaybeSweepGateEvictsOldestAt2049Dirs(t *testing.T) {
+	resetSweepGateForTest(t)
+	base := filepath.Join(t.TempDir(), "lib")
+	keys := make([]string, sweepGateMaxKeys)
+	now := time.Now()
+	g := &writeTempSweepGate
+	g.mu.Lock()
+	for i := range keys {
+		keys[i] = sweepGateKey(filepath.Join(base, fmt.Sprintf("dir-%04d", i)))
+		g.last[keys[i]] = now.Add(time.Duration(i-sweepGateMaxKeys) * time.Second)
+		g.failed[keys[i]] = true
+	}
+	g.mu.Unlock()
+
+	dir := t.TempDir()
+	MaybeSweepStaleWriteTemps(dir)
+	cur := sweepGateKey(dir)
+
+	g.mu.Lock()
+	if len(g.last) != sweepGateMaxKeys {
+		t.Fatalf("超过上限后应只保留 %d 项，实际 %d", sweepGateMaxKeys, len(g.last))
+	}
+	_, oldestLast := g.last[keys[0]]
+	_, oldestFailed := g.failed[keys[0]]
+	_, secondLast := g.last[keys[1]]
+	_, secondFailed := g.failed[keys[1]]
+	_, newestLast := g.last[keys[sweepGateMaxKeys-1]]
+	_, curLast := g.last[cur]
+	_, curFailed := g.failed[cur]
+	g.mu.Unlock()
+	if oldestLast || oldestFailed {
+		t.Fatal("最旧目录的节流与失败标记应被淘汰")
+	}
+	if !secondLast || !secondFailed || !newestLast {
+		t.Fatal("未超龄的旧目录节流状态不应被批量清掉")
+	}
+	if !curLast || curFailed {
+		t.Fatal("当前目录应保留清扫记录且不残留失败标记")
+	}
+
+	dir2 := t.TempDir()
+	MaybeSweepStaleWriteTemps(dir2)
+	cur2 := sweepGateKey(dir2)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.last) != sweepGateMaxKeys {
+		t.Fatalf("继续轮转写入后仍应保持 %d 项，实际 %d", sweepGateMaxKeys, len(g.last))
+	}
+	if _, ok := g.last[keys[1]]; ok {
+		t.Fatal("第二次淘汰应只移除当前最旧目录")
+	}
+	if _, ok := g.last[keys[2]]; !ok {
+		t.Fatal("第二次淘汰不应影响更近的目录")
+	}
+	if _, ok := g.last[cur]; !ok {
+		t.Fatal("上一轮写入的目录不应被误淘汰")
+	}
+	if _, ok := g.last[cur2]; !ok {
+		t.Fatal("本轮写入的目录应保留")
+	}
 }
 
 func TestResetWriteTempSweepGateClearsState(t *testing.T) {

@@ -321,8 +321,8 @@ type sweepGate struct {
 	failed map[string]bool
 }
 
-// sweepGateMaxKeys 限制节流表的目录数上限，超过后清掉非当前、非忙的旧条目；
-// 长时间运行且不停切换曲库目录时，last/failed 不能无界增长。
+// sweepGateMaxKeys 限制节流表的目录数上限，超过后按上次清扫时间淘汰最旧的
+// 非当前、非忙条目；长时间运行且不停切换曲库目录时，last/failed 不能无界增长。
 const sweepGateMaxKeys = 2048
 
 var writeTempSweepGate = sweepGate{
@@ -338,6 +338,35 @@ func resetWriteTempSweepGate() {
 	writeTempSweepGate.busy = make(map[string]bool)
 	writeTempSweepGate.failed = make(map[string]bool)
 	writeTempSweepGate.mu.Unlock()
+}
+
+// recordSweepResultLocked 记录目录最近一次清扫结果，并在超过上限时逐个淘汰
+// 最旧的非当前、非忙条目。必须持有 g.mu 调用。
+func (g *sweepGate) recordSweepResultLocked(key string, at time.Time, failed bool) {
+	g.last[key] = at
+	if failed {
+		g.failed[key] = true
+	} else {
+		delete(g.failed, key)
+	}
+	for len(g.last) > sweepGateMaxKeys {
+		var oldestKey string
+		var oldestAt time.Time
+		for k, ts := range g.last {
+			if k == key || g.busy[k] {
+				continue
+			}
+			if oldestKey == "" || ts.Before(oldestAt) || (ts.Equal(oldestAt) && k < oldestKey) {
+				oldestKey = k
+				oldestAt = ts
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(g.last, oldestKey)
+		delete(g.failed, oldestKey)
+	}
 }
 
 func sweepGateKey(dir string) string {
@@ -379,17 +408,7 @@ func MaybeSweepStaleWriteTemps(dir string) {
 	defer func() {
 		g.mu.Lock()
 		delete(g.busy, key)
-		g.last[key] = time.Now()
-		g.failed[key] = !finished || scanErr != nil
-		if len(g.last) > sweepGateMaxKeys {
-			for k := range g.last {
-				if k == key || g.busy[k] {
-					continue
-				}
-				delete(g.last, k)
-				delete(g.failed, k)
-			}
-		}
+		g.recordSweepResultLocked(key, time.Now(), !finished || scanErr != nil)
 		g.mu.Unlock()
 	}()
 	scanErr = sweepStaleTxInDir(dir)
