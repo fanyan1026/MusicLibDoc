@@ -145,6 +145,21 @@ func TestDecodeMaybeBase64(t *testing.T) {
 	if got := DecodeMaybeBase64(base64.StdEncoding.EncodeToString([]byte("[00:01]中文歌词"))); got != "[00:01]中文歌词" {
 		t.Fatalf("有效 base64 歌词应正常解码：%q", got)
 	}
+	// 长串 base64 解出二进制/乱码时不能把密文原样当歌词。
+	bin := base64.StdEncoding.EncodeToString([]byte{0x00, 0x01, 0xff, 0xfe, 0x51, 0x52, 0x43, 0x00})
+	if got := DecodeMaybeBase64(bin); got != "" {
+		t.Fatalf("base64 二进制载荷应丢弃：%q", got)
+	}
+	// 形态像 base64 但无法解码的长串同样丢弃。
+	bad := strings.Repeat("A", 23) + "="
+	if got := DecodeMaybeBase64(bad); got != "" {
+		t.Fatalf("无法解码的 base64 形态长串应丢弃：%q", got)
+	}
+	// 正常无时间轴纯文本歌词/译文仍原样保留。
+	plain := "This is a plain lyric line without timestamps"
+	if got := DecodeMaybeBase64(plain); got != plain {
+		t.Fatalf("普通纯文本应原样返回：%q", got)
+	}
 }
 
 func TestSortCandidates(t *testing.T) {

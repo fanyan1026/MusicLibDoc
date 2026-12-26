@@ -1,7 +1,7 @@
 package jobs
 
-// 歌词内容核对（等值移植 1.8.38 的 core/verify.py）
-// 判据与老版一致：字符二元组覆盖率（不是 difflib），阈值 low=0.3 / mid=0.55，
+// 歌词内容核对（由 1.8.38 的 core/verify.py 演进）
+// 判据是字符二元组 Dice 相似度（不是 difflib），阈值 low=0.3 / mid=0.55，
 // 只抓得分最高的前 2 个候选正文，相似度一过 mid 立即早退。
 
 import (
@@ -81,9 +81,11 @@ func bigrams(s string) map[string]bool {
 	return out
 }
 
-// LyricSimilarityPy 比较两份歌词正文的字符二元组重合度：交集 / max(两组大小)。
+// LyricSimilarityPy 比较两份歌词正文的字符二元组覆盖率：交集 / 较大一组的大小。
 // 分母必须取较大的一组：取 min 时，几行重复歌词只要被长歌词包含就能拿到 1.0，
 // 核对会把完全不同歌的歌词判成「核对通过」。
+// 当本地正文以某一种文字为主时，只按该文字与平台正文比较，让平台多出的
+// 译文行不参与分母，避免「单语本地歌词 vs 平台双语歌词」被长度差误报错配。
 func LyricSimilarityPy(a, b string) float64 {
 	na := verifyNormBody(verifyBodyText(a))
 	nb := verifyNormBody(verifyBodyText(b))
@@ -92,6 +94,16 @@ func LyricSimilarityPy(a, b string) float64 {
 	}
 	if na == nb {
 		return 1.0
+	}
+	cjk, latin := scriptCounts(na)
+	if cjk > latin {
+		if sa, sb := scriptOnly(na, true), scriptOnly(nb, true); sb != "" {
+			na, nb = sa, sb
+		}
+	} else if latin > cjk {
+		if sa, sb := scriptOnly(na, false), scriptOnly(nb, false); sb != "" {
+			na, nb = sa, sb
+		}
 	}
 	ba, bb := bigrams(na), bigrams(nb)
 	inter := 0
@@ -108,6 +120,32 @@ func LyricSimilarityPy(a, b string) float64 {
 		den = len(bb)
 	}
 	return float64(inter) / float64(den)
+}
+
+// scriptCounts 统计归一化正文里的汉字数与拉丁字母/数字数。
+func scriptCounts(s string) (cjk, latin int) {
+	for _, r := range s {
+		switch {
+		case r >= 0x4e00 && r <= 0x9fff:
+			cjk++
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			latin++
+		}
+	}
+	return cjk, latin
+}
+
+// scriptOnly 只保留指定文字（汉字或拉丁字母/数字），其余字符丢弃。
+func scriptOnly(s string, wantCJK bool) string {
+	var b strings.Builder
+	for _, r := range s {
+		isCJK := r >= 0x4e00 && r <= 0x9fff
+		isLatin := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if (wantCJK && isCJK) || (!wantCJK && isLatin) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // BodyMentionsPy 正文里出现过某个词（歌名/歌手）→ 加分。

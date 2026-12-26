@@ -54,10 +54,10 @@ func TestNegativeOffsetRenderShift(t *testing.T) {
 		t.Fatalf("解析应保留负生效时间和行间距：%+v", p.Entries)
 	}
 	for name, out := range map[string]string{
-		"renderParsed":     renderParsed(p),
-		"bilingual-std":    func() string { s, _ := StandardizeBilingualMode(p, 0.5, "std"); return s }(),
-		"bilingual-merge":  func() string { s, _ := StandardizeBilingualMode(p, 0.5, "merge"); return s }(),
-		"CleanTimeline":    CleanTimeline(p, 20),
+		"renderParsed":    renderParsed(p),
+		"bilingual-std":   func() string { s, _ := StandardizeBilingualMode(p, 0.5, "std"); return s }(),
+		"bilingual-merge": func() string { s, _ := StandardizeBilingualMode(p, 0.5, "merge"); return s }(),
+		"CleanTimeline":   CleanTimeline(p, 20),
 	} {
 		if !strings.Contains(out, "a") || !strings.Contains(out, "b") {
 			t.Fatalf("%s 丢了歌词行：%q", name, out)
@@ -77,11 +77,18 @@ func TestNoiseAndTraditionalCreditLines(t *testing.T) {
 		"纯音乐，请欣赏",
 		"此歌曲为没有填词的纯音乐，请您欣赏",
 		"此歌曲為沒有填詞的純音樂，請您欣賞",
+		"此歌曲为没有填词的音乐，请欣赏",
+		"本歌曲暂无歌词",
 		"纯音乐 请欣赏",
 		"（Instrumental）",
 	} {
 		if !IsNoiseLine(s) || !matchNoiseLine.MatchString(s) {
 			t.Fatalf("占位句未识别：%q", s)
+		}
+	}
+	for _, s := range []string{"音乐", "为音乐而生", "本歌曲旋律很美"} {
+		if IsNoiseLine(s) {
+			t.Fatalf("正常歌词不应判为占位句：%q", s)
 		}
 	}
 	for _, s := range []string{"作詞：某人", "編曲：某人", "製作人：某人", "監製：某人", "發行：某公司", "OP：某公司"} {

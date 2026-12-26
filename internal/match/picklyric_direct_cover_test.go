@@ -158,6 +158,31 @@ func TestPickLyricDirectLowCoverage(t *testing.T) {
 	}
 }
 
+// 4 行短曲没有本地/槽位时长时不能被「行数过少/覆盖过低」误拒。
+func TestPickLyricDirectAcceptsShortSongWithoutDuration(t *testing.T) {
+	lrc := lrcLine(1, "第一句") + "\n" + lrcLine(6, "第二句") + "\n" +
+		lrcLine(11, "第三句") + "\n" + lrcLine(16, "第四句")
+	withNeteaseLyric(t, lrc, 0)
+	logf, _ := captureLog()
+	res := PickLyric(directTrack(0), Obj{}, directSlot(0), directMeta("网易云"), logf, 0, 0, false)
+	if res == nil || res.How != "direct_lowcov" || res.Score != 90 {
+		t.Fatalf("4 行短曲应走 direct_lowcov/90 分：%#v", res)
+	}
+}
+
+// 只有一两行的占位/残留时间轴仍不能按 90 分直取。
+func TestPickLyricDirectRejectsPlaceholderLines(t *testing.T) {
+	withNeteaseLyric(t, lrcLine(1, "第一句")+"\n"+lrcLine(20, "第二句"), 0)
+	logf, lines := captureLog()
+	res := PickLyric(directTrack(0), Obj{}, directSlot(0), directMeta("网易云"), logf, 0, 0, false)
+	if res != nil {
+		t.Fatalf("一两行占位歌词不应被采用：%#v", res)
+	}
+	if len(*lines) != 1 || !strings.Contains((*lines)[0], "行数过少") {
+		t.Fatalf("应记录行数过少的 warn：%v", *lines)
+	}
+}
+
 // 纯文本歌词（没有时间轴）不能当合格结果，也不能悄悄退化成按歌名搜索。
 func TestPickLyricDirectNoTimeline(t *testing.T) {
 	withNeteaseLyric(t, "第一句\n第二句\n第三句", 0)

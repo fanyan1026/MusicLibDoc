@@ -307,7 +307,7 @@ func TestBigramsAndSimilarity(t *testing.T) {
 	if got := LyricSimilarityPy("abc", "xyz"); got != 0.0 {
 		t.Fatalf("完全不同文本相似度=%v", got)
 	}
-	// 短文本被长文本完全包含时不能拿到高分：分母取较大集合，避免几行重复歌词
+	// 短文本被长文本完全包含时不能拿到高分：分母不能取较小集合，避免几行重复歌词
 	// 把另一首歌的整段歌词判成同一首。
 	short := "[00:01.00]我爱你\n[00:02.00]我爱你\n[00:03.00]我爱你\n[00:04.00]我爱你"
 	var other strings.Builder
@@ -317,6 +317,17 @@ func TestBigramsAndSimilarity(t *testing.T) {
 	long := short + "\n" + other.String()
 	if got := LyricSimilarityPy(short, long); got >= 0.2 {
 		t.Fatalf("短重复歌词 vs 长歌词相似度应显著下降，实际 %v", got)
+	}
+	// 单语本地歌词 vs 平台双语（中文原文 + 英文译文）：译文不能把相似度压到
+	// 核对阈值 0.55 以下，否则会被误报成疑似错配。
+	var localB, biB strings.Builder
+	for i := 0; i < 20; i++ {
+		line := fmt.Sprintf("这是第%d句中文歌词内容不一样", i)
+		fmt.Fprintf(&localB, "[%02d:00.00]%s\n", i, line)
+		fmt.Fprintf(&biB, "[%02d:00.00]%s\n[%02d:00.00]This is the English translation of line number %d\n", i, line, i, i)
+	}
+	if got := LyricSimilarityPy(localB.String(), biB.String()); got < 0.55 {
+		t.Fatalf("单语本地 vs 双语平台相似度不应低于 0.55，实际 %v", got)
 	}
 }
 

@@ -282,9 +282,13 @@ func (p *picker) judgeDirect(direct Candidate, dtext string, slot Obj, q Quality
 		return nil
 	}
 	if q.Sync {
-		// 只有一两行或几乎不覆盖时长，不像是「覆盖偏低的好歌词」，更像占位/
-		// 残留时间轴；不能打 90 分当待确认直取，交回搜索路径换源。
-		if q.Lines < 5 || q.Coverage < 0.05 {
+		// 只有一两行，或时长已知却几乎不覆盖时长，不像是「覆盖偏低的好歌词」，
+		// 更像占位/残留时间轴；不能打 90 分当待确认直取。
+		// 3–4 行的短曲/儿歌是正常歌词，不能按行数误拒；时长未知时覆盖率为 0
+		// 也不能当作「覆盖率过低」，否则缺时长的曲目会全部被拒。
+		tooFew := q.Lines < 3
+		tooLowCoverage := q.Duration > 0 && q.Coverage < 0.05
+		if tooFew || tooLowCoverage {
 			p.emit("warn", fmt.Sprintf("平台槽位歌词行数过少或覆盖率过低，按规则不采用：%s → 第 %s 首《%s》（%d 行，覆盖 %.0f%%）",
 				core.Str(p.track["name"]), core.Str(slot["no"]), core.Str(slot["title"]), q.Lines, q.Coverage*100))
 			return nil

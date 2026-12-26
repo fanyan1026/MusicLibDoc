@@ -111,7 +111,28 @@ func DecodeMaybeBase64(s string) string {
 	if out, err := base64.StdEncoding.DecodeString(s); err == nil && isPlainLyricText(out) {
 		return string(out)
 	}
+	// 长串且只含 base64 字母：解码失败或解出二进制/乱码（QRC、压缩包等），
+	// 不能把密文原样当歌词正文交给打分。短词（如 "Love"）不在此列。
+	if isBase64Like(s) {
+		return ""
+	}
 	// 不是 base64 就按纯文本返回。以前解码失败返回空串，QQ 的无时间轴歌词 /
 	// 译文会被静默丢掉，看起来就是“接口有返回但歌词没了”。
 	return s
+}
+
+// isBase64Like 只做保守的形态判断：足够长、长度合适且只含标准 base64 字符，
+// 避免把普通英文歌词/译文误判成编码数据。
+func isBase64Like(s string) bool {
+	if len(s) < 12 || len(s)%4 != 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '=' {
+			continue
+		}
+		return false
+	}
+	return true
 }
