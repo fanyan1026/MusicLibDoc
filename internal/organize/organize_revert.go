@@ -39,13 +39,22 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 
 // RevertItemConfirmed 与 RevertItem 相同，但允许 confirmLegacy 为 true 时对
 // 缺少 size/mtime 的旧账本放行；指纹不符（有指纹但与当前文件不一致）仍拒绝。
-func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool) error {
-	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, confirmLegacy)
+func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool, alive ...func() bool) error {
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, confirmLegacy, alive...)
 }
 
-func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool) error {
+func leaseAlive(alive func() bool) bool { return alive == nil || alive() }
+
+func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool, alive ...func() bool) error {
+	var aliveFn func() bool
+	if len(alive) > 0 {
+		aliveFn = alive[0]
+	}
 	if err := validateRevertPaths(src, dst, srcDirs); err != nil {
 		return err
+	}
+	if !leaseAlive(aliveFn) {
+		return ErrLeaseExpired
 	}
 	st, err := os.Stat(dst)
 	if err != nil {
@@ -65,10 +74,10 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	}
 	// 上一次撤销部分完成（音频已回到原位置，但库内源文件没删掉）时会留下两份；
 	// 内容一致就清掉库内那份完成续作，内容不同则保留两份交人工核对，绝不覆盖。
-	if done, err := finishPartialRevert(src, dst, root, st); done || err != nil {
+	if done, err := finishPartialRevert(src, dst, root, st, aliveFn); done || err != nil {
 		return err
 	}
-	return moveRevertItem(src, dst, root, srcDirs)
+	return moveRevertItem(src, dst, root, srcDirs, aliveFn)
 }
 
 func validateRevertPaths(src, dst string, srcDirs []string) error {
@@ -99,7 +108,8 @@ func checkRevertFingerprint(st os.FileInfo, expectSize, expectMTime int64, confi
 }
 
 func revertAlreadyRestored(src string, expectSize, expectMTime int64, confirmLegacy bool) bool {
-	st, err := os.Stat(src)
+	// Lstat 不跟随最后一级软链：指向库内文件的软链不是“已恢复的原文件”。
+	st, err := os.Lstat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return false
 	}
@@ -108,9 +118,15 @@ func revertAlreadyRestored(src string, expectSize, expectMTime int64, confirmLeg
 
 // finishPartialRevert 续作上次部分完成的撤销。返回 done=false 表示原位置没有文件，
 // 由 moveRevertItem 走正常落位；done=true 时 err 为 nil 表示已完结，否则保留活跃账本。
-func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo) (bool, error) {
+func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo, alive func() bool) (bool, error) {
+	if !leaseAlive(alive) {
+		return true, ErrLeaseExpired
+	}
 	unlock := store.LockPaths(dst, src)
 	defer unlock()
+	if !leaseAlive(alive) {
+		return true, ErrLeaseExpired
+	}
 	dstNow, err := os.Stat(dst)
 	if err != nil {
 		return true, fmt.Errorf("%w：库里的文件状态无法确认：%v", ErrRevertPartial, err)
@@ -118,7 +134,9 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo) (bool, er
 	if !sameSourceSnapshot(dstBefore, dstNow) {
 		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
 	}
-	srcInfo, err := os.Stat(src)
+	// 用 Lstat 检查原位置，避免账本被污染成「src 是指向 dst 的软链」时把
+	// 同一个文件当成已恢复，随后删掉 dst 只留下悬空软链。
+	srcInfo, err := os.Lstat(src)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -128,12 +146,19 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo) (bool, er
 	if !srcInfo.Mode().IsRegular() {
 		return true, fmt.Errorf("%w：原位置已有同名非文件，请核对后忽略或手动处理", ErrRevertPartial)
 	}
-	if !sameRevertContent(src, dst) {
+	sameContent, err := sameRevertContentChecked(src, dst, alive)
+	if err != nil {
+		return true, err
+	}
+	if !sameContent {
 		return true, fmt.Errorf("%w：原位置已有内容不同的同名文件，已保留两份，请核对后忽略或手动处理", ErrRevertPartial)
 	}
 	same, err := sourceStillOriginal(dst, dstBefore)
 	if err != nil || !same {
 		return true, fmt.Errorf("%w：核对期间库内文件发生变化，已保留两份，请核对后忽略", ErrRevertPartial)
+	}
+	if !leaseAlive(alive) {
+		return true, ErrLeaseExpired
 	}
 	if err := os.Remove(dst); err != nil {
 		detail := storage.DescribeFSAccessError(err, filepath.Dir(dst), true)
@@ -143,43 +168,47 @@ func finishPartialRevert(src, dst, root string, dstBefore os.FileInfo) (bool, er
 	return true, nil
 }
 
-// sameRevertContent 按块比较两个文件，避免撤消退化为把整首音频读进内存。
-func sameRevertContent(a, b string) bool {
+// sameRevertContentChecked 按块比较两个文件，并在每块前检查租约；
+// 避免撤消退化为把整首音频读进内存。
+func sameRevertContentChecked(a, b string, alive func() bool) (bool, error) {
 	fa, err := os.Open(a) // #nosec G304 -- a/b 均通过 SafeInside 白名单校验
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer fa.Close()
 	fb, err := os.Open(b) // #nosec G304 -- 同上
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer fb.Close()
 	sa, err := fa.Stat()
 	if err != nil {
-		return false
+		return false, nil
 	}
 	sb, err := fb.Stat()
 	if err != nil || sa.Size() != sb.Size() {
-		return false
+		return false, nil
 	}
 	bufA := make([]byte, 64<<10)
 	bufB := make([]byte, 64<<10)
 	for {
+		if !leaseAlive(alive) {
+			return false, ErrLeaseExpired
+		}
 		na, ea := io.ReadFull(fa, bufA)
 		nb, eb := io.ReadFull(fb, bufB)
 		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
-			return false
+			return false, nil
 		}
 		if ea != nil || eb != nil {
 			doneA := errors.Is(ea, io.EOF) || errors.Is(ea, io.ErrUnexpectedEOF)
 			doneB := errors.Is(eb, io.EOF) || errors.Is(eb, io.ErrUnexpectedEOF)
-			return doneA && doneB
+			return doneA && doneB, nil
 		}
 	}
 }
 
-func moveRevertItem(src, dst, root string, srcDirs []string) error {
+func moveRevertItem(src, dst, root string, srcDirs []string, alive func() bool) error {
 	it := Item{
 		Src:     dst,
 		DstDir:  filepath.Dir(src),
@@ -199,10 +228,15 @@ func moveRevertItem(src, dst, root string, srcDirs []string) error {
 	if execRoot == "" {
 		return errors.New("记录里的源路径不在允许的目录内，已拒绝撤销")
 	}
-	out := ExecuteItem(it, ExecOptions{DeleteSource: true, Root: execRoot})
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true, Root: execRoot, Alive: alive})
 	if out.Status != ExecPlaced {
 		if out.Note == "" {
 			out.Note = out.Status
+		}
+		for _, n := range out.Notes {
+			if n.Code == "manual_write_lease_expired" {
+				return ErrLeaseExpired
+			}
 		}
 		return errors.New(out.Note)
 	}
@@ -226,7 +260,16 @@ var moveSidecar = storage.MoveNoReplace
 // allowedDirs 非空时先校验随行文件路径仍在允许目录内，防止被污染的账本
 // 把库外任意路径的文件搬进待整理目录；不传时保持旧的宽松语义供调用方自行保证。
 func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (moved, kept, shared, leftover []string) {
+	return RevertSidecarsWithLease(sidecars, srcDir, allowedDirs, nil)
+}
+
+// RevertSidecarsWithLease 与 RevertSidecars 相同，但每处理一个随行文件前
+// 检查租约；失效时立即停在当前进度，由调用方返回租约失效错误。
+func RevertSidecarsWithLease(sidecars []string, srcDir string, allowedDirs []string, alive func() bool) (moved, kept, shared, leftover []string) {
 	for _, sc := range sidecars {
+		if !leaseAlive(alive) {
+			return moved, kept, shared, leftover
+		}
 		if IsAlbumCoverName(filepath.Base(sc)) {
 			shared = append(shared, sc)
 			continue

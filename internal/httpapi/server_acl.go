@@ -103,12 +103,16 @@ func sharedRootList(ctx context.Context) []string {
 			clean = append(clean, p)
 		}
 	}
-
-	sharedRootsCache.Lock()
-	sharedRootsCache.roots = clean
-	sharedRootsCache.expires = now.Add(sharedRootsTTL)
-	sharedRootsCache.loaded = true
-	sharedRootsCache.Unlock()
+	// 请求自己的 ctx 被客户端取消/超时导致的降级只用于本次请求，不能写进
+	// 全局缓存：否则一个刚断开的请求可能让所有普通用户在接下来 5 分钟内
+	// 拿不到共享授权目录而被误判 403。
+	if ctx == nil || ctx.Err() == nil {
+		sharedRootsCache.Lock()
+		sharedRootsCache.roots = clean
+		sharedRootsCache.expires = now.Add(sharedRootsTTL)
+		sharedRootsCache.loaded = true
+		sharedRootsCache.Unlock()
+	}
 	return append([]string(nil), clean...)
 }
 

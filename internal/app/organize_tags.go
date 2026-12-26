@@ -131,10 +131,8 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		ctx = context.Background()
 	}
 	isAlive := func() bool {
-		if len(alive) == 0 || alive[0] == nil {
-			return true
-		}
-		return alive[0]()
+		fn := firstLeaseAlive(alive)
+		return fn == nil || fn()
 	}
 	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
 	clean := make([]string, 0, len(srcs))
@@ -157,25 +155,22 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 			res.Canceled = true
 			break
 		}
-		var err error
-		if len(tb.Cover) > 0 {
-			err = media.WriteAudioTagsWithCover(src, tb.Updates, tb.Cover, nil, false)
-		} else {
-			err = media.WriteAudioTags(src, tb.Updates, nil, false)
-		}
+		err := writeOrganizeTagBatchOne(src, tb)
 		if err != nil {
-			name := filepath.Base(src)
-			detail := TagDetail(err)
-			detail.Name = name
-			res.Errors = append(res.Errors, name+"："+err.Error())
-			res.Items = append(res.Items, OrganizeTagBatchErrorItem{
-				ErrorCode: "batch_tag_write_failed",
-				Params:    tagParamsJSON(detail),
-				Error:     name + "：" + err.Error(),
-			})
+			appendOrganizeTagBatchError(&res, src, err)
+			if !isAlive() {
+				res.Canceled = true
+				break
+			}
 			continue
 		}
 		res.Updated++
+		if !isAlive() {
+			// 单个大文件在慢盘上写标签耗时可能超过租约上限；写完当前文件后
+			// 不再继续碰后面的文件，并如实标记为中止。
+			res.Canceled = true
+			break
+		}
 	}
 	res.Failed = len(res.Errors)
 	if res.Canceled {
@@ -185,6 +180,25 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		}
 	}
 	return res, nil
+}
+
+func writeOrganizeTagBatchOne(src string, tb OrganizeTagBatch) error {
+	if len(tb.Cover) > 0 {
+		return media.WriteAudioTagsWithCover(src, tb.Updates, tb.Cover, nil, false)
+	}
+	return media.WriteAudioTags(src, tb.Updates, nil, false)
+}
+
+func appendOrganizeTagBatchError(res *OrganizeTagBatchResult, src string, err error) {
+	name := filepath.Base(src)
+	detail := TagDetail(err)
+	detail.Name = name
+	res.Errors = append(res.Errors, name+"："+err.Error())
+	res.Items = append(res.Items, OrganizeTagBatchErrorItem{
+		ErrorCode: "batch_tag_write_failed",
+		Params:    tagParamsJSON(detail),
+		Error:     name + "：" + err.Error(),
+	})
 }
 
 // organizeTagInInbox 判断 src 是否既在词法上的 inbox 内，解析软链后的真实路径
@@ -221,10 +235,16 @@ type OrganizeTagCommand struct {
 	Inbox   string
 	// SyncIndex 在已入库曲目写完标签后刷新索引；待整理文件不调用。
 	SyncIndex func() error
+	// Alive 可选的手动写入租约检查；失效时不再写盘/刷新索引。
+	Alive func() bool
 }
 
 // ApplyOrganizeTag 校验来源/格式并写标签；返回是否命中入库账本。
 func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
+	if cmd.Alive != nil && !cmd.Alive() {
+		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
+			Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+	}
 	src := strings.TrimSpace(cmd.Src)
 	if src == "" {
 		return false, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
@@ -252,9 +272,17 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
 	if len(cmd.Updates) == 0 {
 		return false, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
 	}
+	if cmd.Alive != nil && !cmd.Alive() {
+		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
+			Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+	}
 	if err := media.WriteAudioTags(src, cmd.Updates, nil, false); err != nil {
 		return false, &TagEditFail{Status: 500, Code: "tag_write_failed",
 			Msg: "写标签失败：" + err.Error(), Params: TagDetail(err)}
+	}
+	if cmd.Alive != nil && !cmd.Alive() {
+		return libTarget, &TagEditFail{Status: 409, Code: "manual_write_lease_expired",
+			Msg: "手动写入占用超时已回收，标签可能已写入，请检查后重试"}
 	}
 	if libTarget && cmd.SyncIndex != nil {
 		if err := cmd.SyncIndex(); err != nil {

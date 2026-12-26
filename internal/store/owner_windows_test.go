@@ -5,16 +5,77 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
+// setPermissiveTestDACL 模拟升级前数据目录的宽松继承权限：给目录加上 Users
+// 可读的继承 ACE，之后创建的文件会把它复制到自己的 DACL 里。
+func setPermissiveTestDACL(t *testing.T, dir string) {
+	t.Helper()
+	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	usersSID, err := windows.StringToSid("S-1-5-32-545")
+	if err != nil {
+		t.Fatal(err)
+	}
+	systemSID, err := windows.StringToSid("S-1-5-18")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminsSID, err := windows.StringToSid("S-1-5-32-544")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sids := []*windows.SID{tu.User.Sid, systemSID, adminsSID, usersSID}
+	var pinner runtime.Pinner
+	defer pinner.Unpin()
+	entries := make([]windows.EXPLICIT_ACCESS, 0, len(sids))
+	for _, sid := range sids {
+		pinner.Pin(sid)
+		entries = append(entries, windows.EXPLICIT_ACCESS{
+			AccessPermissions: windows.STANDARD_RIGHTS_REQUIRED | windows.SYNCHRONIZE | 0x1FF,
+			AccessMode:        windows.SET_ACCESS,
+			Inheritance:       windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+			Trustee: windows.TRUSTEE{
+				TrusteeForm:  windows.TRUSTEE_IS_SID,
+				TrusteeType:  windows.TRUSTEE_IS_WELL_KNOWN_GROUP,
+				TrusteeValue: windows.TrusteeValueFromSID(sid),
+			},
+		})
+	}
+	acl, err := windows.ACLFromEntries(entries, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // 数据目录的受保护 DACL 必须只保留当前账户、SYSTEM、Administrators 三项，并被新文件继承。
+// 升级前已经存在的文件/子目录也必须一起收紧，不能保留 Users 等旧继承 ACE。
 func TestSecureDirACLProtectsDataDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	setPermissiveTestDACL(t, dir)
+	oldChild := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(oldChild, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldDir := filepath.Join(dir, "covers")
+	if err := os.MkdirAll(oldDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldDir, "old.jpg"), []byte("jpg"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := secureDirACL(dir); err != nil {
@@ -61,10 +122,19 @@ func TestSecureDirACLProtectsDataDir(t *testing.T) {
 		}
 	}
 	checkDACL(dir, true)
+	// 升级前已存在的根目录文件与子目录必须已被收紧，不能保留旧 Users ACE。
+	checkDACL(oldChild, true)
+	checkDACL(oldDir, true)
 
-	child := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(child, []byte("{}"), 0o600); err != nil {
+	newChild := filepath.Join(dir, "new-config.json")
+	if err := os.WriteFile(newChild, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	checkDACL(child, false)
+	checkDACL(newChild, false)
+	// 旧子目录里之后新建的缓存文件也要继承新的受保护权限，而不是旧 Users ACE。
+	newInOldDir := filepath.Join(oldDir, "new.jpg")
+	if err := os.WriteFile(newInOldDir, []byte("jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkDACL(newInOldDir, false)
 }

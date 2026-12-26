@@ -63,6 +63,7 @@ type OrganizeOneCommand struct {
 	Config         OrganizeOneConfig
 	CheckIntegrity func(src string) IngestIntegrityResult
 	RequestRescan  func(dir string)
+	Alive          func() bool
 }
 
 // OrganizeOneResult 是成功落位后的账本/完整性告警。
@@ -86,8 +87,16 @@ type OrganizeOneFail struct {
 	Params json.RawMessage
 }
 
+func organizeOneLeaseFail() *OrganizeOneFail {
+	return &OrganizeOneFail{Status: 409, Code: "manual_write_lease_expired",
+		Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+}
+
 // ApplyOrganizeOne 执行一次手动入库；校验失败时不会碰文件。
 func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneFail) {
+	if cmd.Alive != nil && !cmd.Alive() {
+		return nil, organizeOneLeaseFail()
+	}
 	src := strings.TrimSpace(cmd.Src)
 	dst := strings.TrimSpace(cmd.Dst)
 	if src == "" || dst == "" {
@@ -110,26 +119,17 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 			Msg: "源文件必须位于待整理目录或音乐目录内"}
 	}
 	res := &OrganizeOneResult{Dst: dst}
-	if cmd.CheckIntegrity != nil {
-		check := cmd.CheckIntegrity(src)
-		if !check.OK {
-			msg := check.Msg
-			if msg == "" {
-				msg = "文件未通过完整性校验"
-			}
-			return nil, &OrganizeOneFail{Status: 400, Code: check.Code, Msg: msg, Params: marshalParams(check.Params)}
-		}
-		if check.Warning != nil {
-			res.IntegrityWarning = check.Warning.Text
-			res.IntegrityWarningCode = check.Warning.Code
-			res.IntegrityWarnParams = check.Warning.Params
-		}
+	if fail := applyOrganizeOneIntegrity(cmd, src, res); fail != nil {
+		return nil, fail
 	}
 	lyric, cover := organize.SidecarsFor(src)
 	res.Outcome = organizeOneExecute(organize.Item{
 		Src: src, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric, Cover: cover,
-	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite})
+	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite, Alive: cmd.Alive})
+	if outcomeHasNoteCode(res.Outcome, "manual_write_lease_expired") {
+		return nil, organizeOneLeaseFail()
+	}
 	switch res.Outcome.Status {
 	case organize.ExecPlaced:
 		res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneLedger(cmd, src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
@@ -142,6 +142,28 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		}
 	}
 	return res, nil
+}
+
+// applyOrganizeOneIntegrity 在调用方提供完整性校验时执行校验；失败返回 400，
+// 降级告警写入 res。
+func applyOrganizeOneIntegrity(cmd OrganizeOneCommand, src string, res *OrganizeOneResult) *OrganizeOneFail {
+	if cmd.CheckIntegrity == nil {
+		return nil
+	}
+	check := cmd.CheckIntegrity(src)
+	if !check.OK {
+		msg := check.Msg
+		if msg == "" {
+			msg = "文件未通过完整性校验"
+		}
+		return &OrganizeOneFail{Status: 400, Code: check.Code, Msg: msg, Params: marshalParams(check.Params)}
+	}
+	if check.Warning != nil {
+		res.IntegrityWarning = check.Warning.Text
+		res.IntegrityWarningCode = check.Warning.Code
+		res.IntegrityWarnParams = check.Warning.Params
+	}
+	return nil
 }
 
 // marshalParams 把可选错误参数编码成 JSON；空值/空结构体返回 nil 以便上层省略字段。

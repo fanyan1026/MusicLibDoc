@@ -273,6 +273,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
+		Alive:     manualWriteAlive(false, token),
 	})
 	if fail != nil {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
@@ -344,9 +345,7 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 	if !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, func() bool {
-		return jobs.ScanSlotLeaseValid("manual-write", token)
-	})
+	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, manualWriteAlive(false, token))
 	if fail != nil {
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return

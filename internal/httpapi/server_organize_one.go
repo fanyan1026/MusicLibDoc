@@ -60,6 +60,7 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 			return out
 		},
 		RequestRescan: func(dir string) { jobs.RequestRescan(dir) },
+		Alive:         manualWriteAlive(false, token),
 	})
 	if fail != nil {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)

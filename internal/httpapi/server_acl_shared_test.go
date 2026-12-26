@@ -89,6 +89,30 @@ func TestSharedRootListPassesContext(t *testing.T) {
 	}
 }
 
+// 请求 ctx 已取消时 getSharedFolders 返回的降级结果只能用于本次请求，
+// 不能写进全局缓存，否则后续 5 分钟内其他用户会被误判 403。
+func TestSharedRootListCanceledContextDoesNotCacheFallback(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	share := filepath.ToSlash(t.TempDir())
+	getSharedFolders = func(ctx context.Context) ([]string, error) { return nil, ctx.Err() }
+	authorizedPathEnv = func() []string { return []string{share} }
+	resetACLGate(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	roots := sharedRootList(ctx)
+	if len(roots) != 1 || roots[0] != share {
+		t.Fatalf("取消请求应能看到本次降级目录，实际 %v", roots)
+	}
+	sharedRootsCache.Lock()
+	loaded := sharedRootsCache.loaded
+	sharedRootsCache.Unlock()
+	if loaded {
+		t.Fatal("取消请求的降级结果不应写入共享目录缓存")
+	}
+}
+
 // 共享授权目录下的文件：checkUserACL 返回兜底 false，但应用进程 OS 层可读 → 应放行。
 // 这正是飞牛「共享授权目录不区分用户、ACL 按用户误判」的场景。
 func TestACLSharedRootFallsBackToOSRead(t *testing.T) {

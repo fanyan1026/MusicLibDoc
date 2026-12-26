@@ -44,6 +44,10 @@ const (
 // 已是新文件、被挤出的文件仍在 r.part，必须保留两处路径交人工确认，不能删 part。
 var errOverwriteExchangeUndoFailed = errors.New("覆盖发布交换未能回退")
 
+// ErrLeaseExpired 表示手动写入槽位的租约已失效：长文件复制必须停止并丢弃
+// 半成品，不能在没有互斥保护的情况下继续发布到曲库。
+var ErrLeaseExpired = errors.New("手动写入占用超时已回收")
+
 var (
 	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产直接用平台原语。
 	overwritePublish func(src, dst, backup string) error = publishOverwrite
@@ -68,6 +72,9 @@ type ExecOptions struct {
 	// 整理/自动入库；skip/dup/unknown 冲突不会被放行。
 	// 替换顺序是「旧文件改名为备份 → 新文件就位 → 删备份」，任一步失败都回滚。
 	Overwrite bool
+	// Alive 可选的手动写入租约检查回调；返回 false 表示槽位已被心跳回收，
+	// 长复制会中止并删除半成品，不会在失去互斥保护后继续提交。
+	Alive func() bool
 }
 
 // NotePart 是一条可本地化的执行说明；Text 始终保留中文兜底。
@@ -136,15 +143,30 @@ func ExecuteItem(it Item, opt ExecOptions) Outcome {
 	unlock := lockItemPaths(it)
 	defer unlock()
 	r.snapshotLyric()
-	if !r.checkTarget() || !r.checkRoot() || !r.makePart() {
+	if !r.checkTarget() || !r.checkRoot() {
 		return r.out
 	}
-	if !r.checkSourceStable() || !r.commit() {
+	if !r.checkLease() || !r.makePart() {
+		return r.out
+	}
+	if !r.checkSourceStable() || !r.checkLease() || !r.commit() {
 		return r.out
 	}
 	r.placeSidecars()
 	r.deleteSource()
 	return r.out
+}
+
+// checkLease 在手动写入槽位失效后中止执行并清理中间文件。
+func (r *execRun) checkLease() bool {
+	if r.opt.Alive == nil || r.opt.Alive() {
+		return true
+	}
+	if r.part != "" {
+		_ = os.Remove(r.part)
+		r.part = ""
+	}
+	return r.fail("manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
 }
 
 // fail/skip/unknown 写结论并返回 false，省掉每个分支里三行重复赋值。
@@ -289,8 +311,11 @@ func (r *execRun) makePart() bool {
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.part = part
-	if err := copyFileWithModeChecked(r.it.Src, part, r.before.Mode(), r.before); err != nil {
+	if err := copyFileWithModeCheckedAlive(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive); err != nil {
 		_ = os.Remove(part)
+		if errors.Is(err, ErrLeaseExpired) {
+			return r.fail("manual_write_lease_expired", "手动写入占用超时已回收，操作已中止，请确认文件状态后重试", nil)
+		}
 		var se *srcReadError
 		if errors.As(err, &se) {
 			// 源文件读不了和「目标目录不可写」修法完全不同，必须分开说。
@@ -333,6 +358,9 @@ func (r *execRun) checkSourceStable() bool {
 // 绝不覆盖发布瞬间才出现的同名目标；覆盖路径先把旧文件挪成备份，让 rename
 // 面对的位置是空的，Windows 上 rename 不能直接顶替已存在的文件，靠这个顺序跨平台一致。
 func (r *execRun) commit() bool {
+	if !r.checkLease() {
+		return false
+	}
 	if _, serr := os.Stat(r.it.Dst); serr == nil && !r.targetExists {
 		_ = os.Remove(r.part)
 		return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)

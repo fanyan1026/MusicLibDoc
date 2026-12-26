@@ -6,7 +6,6 @@ package media
 // 并用 5 分钟内存标记避免每个请求重复扫描。
 
 import (
-	"bytes"
 	"os"
 	"sync"
 	"time"
@@ -72,22 +71,16 @@ func coverFileValid(path string, st os.FileInfo, data []byte) bool {
 	return valid
 }
 
-var (
-	coverJPEGMagic = []byte{0xFF, 0xD8, 0xFF}
-	coverPNGMagic  = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}
-	coverPNGEnd    = []byte{0x00, 0x00, 0x00, 0x00, 'I', 'E', 'N', 'D', 0xAE, 0x42, 0x60, 0x82}
-)
-
-// coverImageBytesValid 只检查格式魔数与尾部结束标记，不整图解码；缓存文件
-// 由本应用生成，正常总是规范 JPEG，覆盖 PNG 兼容历史缓存。
+// coverImageBytesValid 只检查格式魔数与尾部结束标记，不整图解码。
+// 内嵌封面 ≤1MiB 会原样落盘，可能是 JPEG/PNG/GIF/WebP（也可能是带尾部
+// 填充字节的 JPEG），必须复用与封面上传/内嵌完全一致的结构校验，不能另
+// 写只认 JPEG/PNG 的窄规则，否则合法的 GIF/WebP 封面会被误删。
 func coverImageBytesValid(data []byte) bool {
-	if len(data) >= 4 && bytes.HasPrefix(data, coverJPEGMagic) {
-		return len(data) >= 4 && data[len(data)-2] == 0xFF && data[len(data)-1] == 0xD9
+	mime := EmbeddedCoverMIME(data)
+	if mime == "" {
+		return false
 	}
-	if bytes.HasPrefix(data, coverPNGMagic) {
-		return bytes.HasSuffix(data, coverPNGEnd)
-	}
-	return false
+	return coverBytesComplete(data, mime)
 }
 
 // deleteCorruptCoverFile 在写锁下删除损坏缓存并等待同路径删除结束，避免与

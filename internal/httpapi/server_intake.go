@@ -141,7 +141,7 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	if !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res, fail := app.RevertIntake(id, confirm)
+	res, fail := app.RevertIntakeWithLease(id, confirm, manualWriteAlive(false, token))
 	if fail != nil {
 		writeIntakeError(w, fail)
 		return
@@ -216,7 +216,7 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	if !manualWriteLeaseOK(w, token) {
 		return
 	}
-	res, fail := app.MoveIntake(id, dst)
+	res, fail := app.MoveIntake(id, dst, manualWriteAlive(false, token))
 	if fail != nil {
 		writeIntakeError(w, fail)
 		return

@@ -64,6 +64,21 @@ type IntakeMoveResult struct {
 // （缺少 size/mtime）撤销，指纹不符的记录仍然拒绝。
 func RevertIntake(id string, confirmLegacy ...bool) (IntakeRevertResult, *IntakeError) {
 	confirm := len(confirmLegacy) > 0 && confirmLegacy[0]
+	return revertIntake(id, confirm, nil)
+}
+
+// RevertIntakeWithLease 与 RevertIntake 相同，但把手动写入租约检查传进
+// 文件搬运/内容比对过程；槽位失效时中止并返回 409，不继续写账本。
+func RevertIntakeWithLease(id string, confirmLegacy bool, alive func() bool) (IntakeRevertResult, *IntakeError) {
+	return revertIntake(id, confirmLegacy, alive)
+}
+
+func intakeLeaseExpiredError() *IntakeError {
+	return &IntakeError{Status: 409, Code: "manual_write_lease_expired",
+		Msg: "手动写入占用超时已回收，操作已中止，请确认文件状态后重试"}
+}
+
+func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResult, *IntakeError) {
 	if id == "" {
 		return IntakeRevertResult{}, &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
 	}
@@ -75,7 +90,13 @@ func RevertIntake(id string, confirmLegacy ...bool) (IntakeRevertResult, *Intake
 	if fail != nil {
 		return IntakeRevertResult{}, fail
 	}
-	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm); err != nil {
+	if alive != nil && !alive() {
+		return IntakeRevertResult{}, intakeLeaseExpiredError()
+	}
+	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm, alive); err != nil {
+		if errors.Is(err, organize.ErrLeaseExpired) {
+			return IntakeRevertResult{}, intakeLeaseExpiredError()
+		}
 		if errors.Is(err, organize.ErrRevertLegacyNoFingerprint) {
 			return IntakeRevertResult{}, &IntakeError{Status: 409, Code: "revert_needs_confirm", Msg: err.Error(),
 				Params: model.NoteParams{"detail": err.Error(), "confirmable": true}}
@@ -91,7 +112,13 @@ func RevertIntake(id string, confirmLegacy ...bool) (IntakeRevertResult, *Intake
 		}
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_failed", Msg: "撤销失败：" + err.Error()}
 	}
-	moved, kept, shared, leftover := organize.RevertSidecars(e.Sidecars, filepath.Dir(e.Src), allowed...)
+	if alive != nil && !alive() {
+		return IntakeRevertResult{}, intakeLeaseExpiredError()
+	}
+	moved, kept, shared, leftover := organize.RevertSidecarsWithLease(e.Sidecars, filepath.Dir(e.Src), allowed, alive)
+	if alive != nil && !alive() {
+		return IntakeRevertResult{}, intakeLeaseExpiredError()
+	}
 	note, parts := intakeRevertNotes(e.Src, moved, kept, shared, leftover)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	revertedAt := time.Now().Unix()
@@ -252,7 +279,15 @@ func MarkIntake(id, review string) *IntakeError {
 	return nil
 }
 
-func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
+func firstLeaseAlive(alive []func() bool) func() bool {
+	if len(alive) > 0 {
+		return alive[0]
+	}
+	return nil
+}
+
+func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *IntakeError) {
+	aliveFn := firstLeaseAlive(alive)
 	if id == "" || dst == "" {
 		return IntakeMoveResult{}, &IntakeError{Status: 400, Code: "intake_move_fields_missing", Msg: "缺少记录 id 或新路径"}
 	}
@@ -289,8 +324,11 @@ func MoveIntake(id, dst string) (IntakeMoveResult, *IntakeError) {
 	out := organize.ExecuteItem(organize.Item{
 		Src: e.Dst, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric,
-	}, organize.ExecOptions{DeleteSource: true, Root: root})
+	}, organize.ExecOptions{DeleteSource: true, Root: root, Alive: aliveFn})
 	if out.Status != organize.ExecPlaced {
+		if outcomeHasNoteCode(out, "manual_write_lease_expired") {
+			return IntakeMoveResult{}, intakeLeaseExpiredError()
+		}
 		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out)}, nil
 	}
 	sidecars := RepathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
@@ -428,6 +466,15 @@ func PathWithin(root, p string) bool {
 	switch store.RelateLexical(p, root) {
 	case store.PathInside, store.PathSame:
 		return true
+	}
+	return false
+}
+
+func outcomeHasNoteCode(out organize.Outcome, code string) bool {
+	for _, n := range out.Notes {
+		if n.Code == code {
+			return true
+		}
 	}
 	return false
 }

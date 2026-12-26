@@ -312,6 +312,13 @@ func copyFileWithMode(srcPath, dstPath string, mode os.FileMode) error {
 // （inode 身份、大小、mtime 一致），避免规划后源路径被替换却仍把新文件
 // 当成旧文件复制/在收尾时删掉。expect 为 nil 时只做普通复制。
 func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo) error {
+	return copyFileWithModeCheckedAlive(srcPath, dstPath, mode, expect, nil)
+}
+
+// copyFileWithModeCheckedAlive 与 copyFileWithModeChecked 相同，并在逐块复制
+// 期间检查租约是否仍有效。手动写入槽位超过上限被回收后，大文件复制会停止并
+// 删除半成品，而不是继续发布一个已经没有互斥保护的文件。
+func copyFileWithModeCheckedAlive(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo, alive func() bool) error {
 	if mode == 0 {
 		mode = 0o644
 	}
@@ -338,13 +345,11 @@ func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect o
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(dst, src); err != nil {
+	buf := make([]byte, 64<<10)
+	if err := copyOpenFileChecked(dst, src, buf, alive); err != nil {
 		_ = dst.Close()
-		// io.Copy 的读错误来自源文件（*fs.PathError Op=read），必须按源目录提示，
-		// 否则调用方会误报成「目标目录不可写」。
-		var pe *fs.PathError
-		if errors.As(err, &pe) && pe.Op == "read" {
-			return &srcReadError{err: err}
+		if errors.Is(err, ErrLeaseExpired) {
+			_ = os.Remove(dstPath)
 		}
 		return err
 	}
@@ -359,4 +364,33 @@ func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect o
 	// 复制时间戳会变成“新文件”而被误判。部分文件系统不支持改时间，失败静默。
 	_ = os.Chtimes(dstPath, st.ModTime(), st.ModTime())
 	return nil
+}
+
+// copyOpenFileChecked 按块复制已打开的源到目标，每轮读写前检查租约。
+func copyOpenFileChecked(dst, src *os.File, buf []byte, alive func() bool) error {
+	for {
+		if alive != nil && !alive() {
+			return ErrLeaseExpired
+		}
+		n, rerr := src.Read(buf)
+		if n > 0 {
+			if alive != nil && !alive() {
+				return ErrLeaseExpired
+			}
+			if _, werr := dst.Write(buf[:n]); werr != nil {
+				return werr
+			}
+		}
+		if rerr == io.EOF {
+			return nil
+		}
+		if rerr != nil {
+			// 读错误来自源文件，必须按源目录提示，否则调用方会误报成目标目录不可写。
+			var pe *fs.PathError
+			if errors.As(rerr, &pe) && pe.Op == "read" {
+				return &srcReadError{err: rerr}
+			}
+			return rerr
+		}
+	}
 }
