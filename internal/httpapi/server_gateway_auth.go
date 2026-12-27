@@ -153,6 +153,50 @@ var postOnlyAPIs = map[string]bool{
 	"/api/config/restore-corrupt": true,
 }
 
+// getOnlyAPIs 是不产生写副作用的 /api/ 接口：页面读取、播放取流、诊断查询。
+// 与 postOnlyAPIs 对称：路由层（GuardedHandler）统一拒绝非 GET/HEAD，返回
+// 405 method_get_only，不再依赖每个 handler 各自记得调用 requireGetOnly。
+// 新增纯只读路由必须同步登记在这里（授权的分类测试会强制对齐）。
+var getOnlyAPIs = map[string]bool{
+	"/api/album/tag/preview":  true,
+	"/api/artist-regions":     true,
+	"/api/audio":              true,
+	"/api/audit":              true,
+	"/api/cache":              true,
+	"/api/cover":              true,
+	"/api/cover/gc/status":    true,
+	"/api/cue/list":           true,
+	"/api/diag/audio":         true,
+	"/api/diag/cover":         true,
+	"/api/dirprobe":           true,
+	"/api/dirprobe/failed":    true,
+	"/api/health":             true,
+	"/api/intake/recent":      true,
+	"/api/job":                true,
+	"/api/jobs":               true,
+	"/api/library":            true,
+	"/api/library/album":      true,
+	"/api/library/stats":      true,
+	"/api/library/top-dirs":   true,
+	"/api/logs":               true,
+	"/api/lrc/edit":           true,
+	"/api/lyrics":             true,
+	"/api/organize/preview":   true,
+	"/api/organize/style":     true,
+	"/api/preview":            true,
+	"/api/report":             true,
+	"/api/scan/skipped":       true,
+	"/api/scan/skipped/list":  true,
+	"/api/sources":            true,
+	"/api/status":             true,
+	"/api/track":              true,
+	"/api/track/cover":        true,
+	"/api/track/fullspectrum": true,
+	"/api/track/spectrum":     true,
+	"/api/tracks":             true,
+	"/api/tracks/page":        true,
+}
+
 // sameOriginWrite 对写请求做 Origin/Referer 同源校验（AUTH-04）：
 // 仅在浏览器确实带来 Origin 或 Referer 且其 host 与 r.Host 不一致时拒绝。
 // 不强制要求这些头，避免影响 CLI、脚本与测试。

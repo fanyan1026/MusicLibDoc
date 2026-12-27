@@ -14,7 +14,7 @@ package httpapi
 // 所以这里不再抽查几个路径，而是把「每个 /api/ 路由属于哪一类」写成显式清单：
 //   - postOnlyAPIs（生产代码里那份）：只接受 POST 的写接口
 //   - apiDualMethodAPIs：GET 读状态、POST 写，处理器自己查方法
-//   - apiGetOnlyAPIs：纯只读
+//   - getOnlyAPIs（生产代码里那份）：纯只读，路由层拦非 GET/HEAD
 // 新增路由而不登记，测试就失败 —— 强制在改动时就回答「它能不能改曲库」。
 
 import (
@@ -32,47 +32,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 )
-
-// apiGetOnlyAPIs 是不产生写副作用的 /api/ 接口：页面读取、播放取流、诊断查询。
-var apiGetOnlyAPIs = map[string]bool{
-	"/api/album/tag/preview":  true,
-	"/api/artist-regions":     true,
-	"/api/audio":              true,
-	"/api/audit":              true,
-	"/api/cache":              true,
-	"/api/cover":              true,
-	"/api/cover/gc/status":    true,
-	"/api/cue/list":           true,
-	"/api/diag/audio":         true,
-	"/api/diag/cover":         true,
-	"/api/dirprobe":           true,
-	"/api/dirprobe/failed":    true,
-	"/api/health":             true,
-	"/api/intake/recent":      true,
-	"/api/job":                true,
-	"/api/jobs":               true,
-	"/api/library":            true,
-	"/api/library/album":      true,
-	"/api/library/stats":      true,
-	"/api/library/top-dirs":   true,
-	"/api/logs":               true,
-	"/api/lrc/edit":           true,
-	"/api/lyrics":             true,
-	"/api/organize/preview":   true,
-	"/api/organize/style":     true,
-	"/api/preview":            true,
-	"/api/report":             true,
-	"/api/scan/skipped":       true,
-	"/api/scan/skipped/list":  true,
-	"/api/sources":            true,
-	"/api/status":             true,
-	"/api/track":              true,
-	"/api/track/cover":        true,
-	"/api/track/fullspectrum": true,
-	"/api/track/spectrum":     true,
-	"/api/tracks":             true,
-	"/api/tracks/page":        true,
-}
 
 // apiDualMethodAPIs 是同一路径上 GET 读、POST 写的接口：GET 必须保持只读，
 // 写分支由处理器自己检查方法。GET 读配置、POST 存配置就属于这一类。
@@ -192,14 +151,14 @@ func TestEveryAPIRouteIsClassified(t *testing.T) {
 	for _, r := range routes {
 		registered[r.path] = true
 		kinds := 0
-		for _, m := range []map[string]bool{postOnlyAPIs, apiDualMethodAPIs, apiGetOnlyAPIs} {
+		for _, m := range []map[string]bool{postOnlyAPIs, apiDualMethodAPIs, getOnlyAPIs} {
 			if m[r.path] {
 				kinds++
 			}
 		}
 		switch kinds {
 		case 0:
-			t.Errorf("%s（%s）没有登记授权类别：写接口进 postOnlyAPIs，GET 读 POST 写的进 apiDualMethodAPIs，纯只读进 apiGetOnlyAPIs", r.path, r.handler)
+			t.Errorf("%s（%s）没有登记授权类别：写接口进 postOnlyAPIs，GET 读 POST 写的进 apiDualMethodAPIs，纯只读进 getOnlyAPIs", r.path, r.handler)
 		case 1:
 		default:
 			t.Errorf("%s 同时登记在多个清单里，只能属于一类", r.path)
@@ -208,7 +167,7 @@ func TestEveryAPIRouteIsClassified(t *testing.T) {
 	for name, m := range map[string]map[string]bool{
 		"postOnlyAPIs":      postOnlyAPIs,
 		"apiDualMethodAPIs": apiDualMethodAPIs,
-		"apiGetOnlyAPIs":    apiGetOnlyAPIs,
+		"getOnlyAPIs":       getOnlyAPIs,
 	} {
 		var stale []string
 		for p := range m {
@@ -355,6 +314,47 @@ func TestPostOnlyAPIsRejectEveryNonPostMethod(t *testing.T) {
 			}
 			if got := rec.Header().Get("Allow"); got != http.MethodPost {
 				t.Errorf("%s %s 的 405 响应必须带 Allow: POST，实际 %q", method, p, got)
+			}
+		}
+	}
+}
+
+// TestGetOnlyAPIsRejectNonGetMethods 覆盖整张 getOnlyAPIs：
+// 纯只读接口被 POST/PUT/DELETE/PATCH/OPTIONS 命中时，必须在路由层 405 method_get_only，
+// 口径与 /api/logs 的 requireGetOnly 一致；GET/HEAD 正常放行。
+func TestGetOnlyAPIsRejectNonGetMethods(t *testing.T) {
+	paths := make([]string, 0, len(getOnlyAPIs))
+	for p := range getOnlyAPIs {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	for _, method := range []string{
+		http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch, http.MethodOptions,
+	} {
+		for _, p := range paths {
+			called := false
+			h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(method, p, nil))
+			if called || rec.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s 应被 405 拦下，实际 code=%d called=%v", method, p, rec.Code, called)
+			}
+			if got := rec.Header().Get("Allow"); got != http.MethodGet {
+				t.Errorf("%s %s 的 405 响应必须带 Allow: GET，实际 %q", method, p, got)
+			}
+			if !strings.Contains(rec.Body.String(), "method_get_only") {
+				t.Errorf("%s %s 的错误码应为 method_get_only，实际 %s", method, p, rec.Body.String())
+			}
+		}
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, p := range paths {
+			called := false
+			h := GuardedHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(method, p, nil))
+			if !called || rec.Code != http.StatusOK {
+				t.Errorf("%s %s 应放行，实际 code=%d called=%v", method, p, rec.Code, called)
 			}
 		}
 	}

@@ -436,6 +436,14 @@ func GuardedHandler(next http.Handler) http.Handler {
 			WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
 			return
 		}
+		// 只读接口统一在路由层拦非 GET/HEAD：与写接口的 postOnlyAPIs 对称，
+		// 不依赖每个 handler 自己记得调用 requireGetOnly（此前 POST /api/status
+		// 会直接 200，口径与 /api/logs 的 405 不一致）。
+		if getOnlyAPIs[r.URL.Path] && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET")
+			WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "请用 GET", nil)
+			return
+		}
 		if !sameOriginWrite(r) {
 			WriteErrC(w, http.StatusForbidden, "csrf_rejected", "跨站请求已被拒绝", nil)
 			return
