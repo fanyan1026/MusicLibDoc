@@ -5,6 +5,7 @@ package scan
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -156,104 +157,68 @@ func SigMatchesStored(stored string, sig interface{}) bool {
 	return legacySigTextMatches(stored, sig)
 }
 
-type sigTextNode struct {
-	isArr bool
-	arr   []sigTextNode
-	raw   string
-}
-
 func legacySigTextMatches(stored string, sig interface{}) bool {
-	node, ok := parseSigText(stored)
-	if !ok {
-		return false
-	}
 	want, ok := normalizeSigNumbers(sig).([]interface{})
 	if !ok {
 		return false
 	}
-	return sigNodeMatches(node, want)
-}
-
-func parseSigText(s string) (sigTextNode, bool) {
 	pos := 0
-	node, ok := parseSigTextNode(s, &pos)
-	if !ok {
-		return sigTextNode{}, false
-	}
-	for pos < len(s) && s[pos] == ' ' {
-		pos++
-	}
-	if pos != len(s) {
-		return sigTextNode{}, false
-	}
-	return node, true
+	return matchSigText(stored, &pos, want) && pos == len(stored)
 }
 
-func parseSigTextNode(s string, pos *int) (sigTextNode, bool) {
-	for *pos < len(s) && s[*pos] == ' ' {
-		*pos = *pos + 1
-	}
-	if *pos >= len(s) {
-		return sigTextNode{}, false
-	}
-	if s[*pos] == '[' {
-		*pos = *pos + 1
-		node := sigTextNode{isArr: true}
-		for {
-			for *pos < len(s) && s[*pos] == ' ' {
-				*pos = *pos + 1
-			}
-			if *pos < len(s) && s[*pos] == ']' {
-				*pos = *pos + 1
-				return node, true
-			}
-			child, ok := parseSigTextNode(s, pos)
-			if !ok {
-				return sigTextNode{}, false
-			}
-			node.arr = append(node.arr, child)
-			if *pos >= len(s) {
-				return sigTextNode{}, false
-			}
-			if s[*pos] == ']' {
-				*pos = *pos + 1
-				return node, true
-			}
-			if s[*pos] != ' ' {
-				return sigTextNode{}, false
-			}
-		}
-	}
-	start := *pos
-	for *pos < len(s) && s[*pos] != ' ' && s[*pos] != '[' && s[*pos] != ']' {
-		*pos = *pos + 1
-	}
-	if start == *pos {
-		return sigTextNode{}, false
-	}
-	return sigTextNode{raw: s[start:*pos]}, true
-}
-
-func sigNodeMatches(node sigTextNode, want interface{}) bool {
-	if arr, ok := want.([]interface{}); ok {
-		if !node.isArr || len(node.arr) != len(arr) {
+// matchSigText 按期望结构匹配旧版 fmt.Sprint 文本。fmt 对字符串不加引号，
+// 空字符串元素会表现为连续空格（如 [0 0 ]），不能先按空格分词再比结构；
+// 这里按期望数组的元素个数逐个消费，空串消费零个字符，保留元素位置。
+func matchSigText(s string, pos *int, want interface{}) bool {
+	switch w := want.(type) {
+	case []interface{}:
+		if !matchSigByte(s, pos, '[') {
 			return false
 		}
-		for i := range arr {
-			if !sigNodeMatches(node.arr[i], arr[i]) {
+		for i, elem := range w {
+			if i > 0 && !matchSigByte(s, pos, ' ') {
+				return false
+			}
+			if !matchSigText(s, pos, elem) {
 				return false
 			}
 		}
+		return matchSigByte(s, pos, ']')
+	case string:
+		if !strings.HasPrefix(s[*pos:], w) {
+			return false
+		}
+		*pos += len(w)
+		return true
+	case float64:
+		start := *pos
+		for *pos < len(s) && s[*pos] != ' ' && s[*pos] != '[' && s[*pos] != ']' {
+			*pos++
+		}
+		if start == *pos {
+			return false
+		}
+		got, err := strconv.ParseFloat(s[start:*pos], 64)
+		return err == nil && got == w
+	default:
+		raw := "<nil>"
+		if want != nil {
+			raw = core.Str(want)
+		}
+		if !strings.HasPrefix(s[*pos:], raw) {
+			return false
+		}
+		*pos += len(raw)
 		return true
 	}
-	if node.isArr {
+}
+
+func matchSigByte(s string, pos *int, b byte) bool {
+	if *pos >= len(s) || s[*pos] != b {
 		return false
 	}
-	if f, ok := want.(float64); ok {
-		got, err := strconv.ParseFloat(node.raw, 64)
-		return err == nil && got == f
-	}
-	return node.raw == core.Str(want)
+	*pos++
+	return true
 }
 
 // legacySecondsSig 从当前纳秒签名反推出等价的旧秒级签名，用于识别

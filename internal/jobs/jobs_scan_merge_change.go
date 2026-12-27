@@ -161,7 +161,14 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 			}
 		}
 		if trackKeepsWhole(c, n, startedAt, fileExists) {
-			next[id] = c
+			kept := c
+			if ko := c.Obj(); scan.MigrateAutoBaselines(ko, co["sig"], co["sig"]) {
+				kept = model.TrackFromObj(ko)
+				next[id] = kept
+				markScanDirty(dirty, id)
+				continue
+			}
+			next[id] = kept
 			delete(dirty, id)
 			continue
 		}

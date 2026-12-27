@@ -47,7 +47,7 @@ func (m *Manager) RunAutoScrapeCycle() {
 	if autoJob == nil {
 		return
 	}
-	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
+	if _, timedOut := waitJobOutcome(m, autoJob, autoScrapeCycleWait); timedOut {
 		msg := fmt.Sprintf("全自动整理超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
 		setAutoScrapeState("auto_error", msg, autoStatePart("auto_cycle_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return
@@ -63,9 +63,14 @@ func (m *Manager) autoScrapePhaseScan() bool {
 		setAutoScrapeState("scan_busy", msg, autoStatePart("auto_scan_busy", msg, nil))
 		return false
 	}
-	if !waitJobWithManager(m, scanJob, autoScrapeScanWait) {
+	done, timedOut := waitJobOutcome(m, scanJob, autoScrapeScanWait)
+	if timedOut {
 		msg := fmt.Sprintf("扫描超过 %d 分钟没有完成，已终止", int(autoScrapeScanWait/time.Minute))
 		setAutoScrapeState("scan_error", msg, autoStatePart("auto_scan_timeout", msg, model.NoteParams{"minutes": int(autoScrapeScanWait / time.Minute)}))
+		return false
+	}
+	if !done {
+		setAutoScrapeState("scan_error", jobStopMessage("扫描", scanJob.Snapshot()))
 		return false
 	}
 	return true
@@ -509,40 +514,8 @@ func waitJob(j *Job, timeout time.Duration) bool {
 }
 
 func waitJobWithManager(m *Manager, j *Job, timeout time.Duration) bool {
-	if j == nil {
-		return true
-	}
-	deadline := time.Now().Add(timeout)
-	// 指数退避：2s → 30s。固定 2 秒轮询在 3 小时上限下要唤醒约 5400 次，
-	// 每次都取任务锁读状态；任务通常几分钟内结束，前几次 2 秒足够灵敏。
-	interval := waitJobInitialInterval
-	const maxInterval = waitJobMaxInterval
-	for {
-		switch j.GetStatus() {
-		case "done", "error", "cancelled":
-			return j.GetStatus() == "done"
-		}
-		remain := time.Until(deadline)
-		if remain <= 0 {
-			break
-		}
-		if interval > remain {
-			interval = remain
-		}
-		time.Sleep(interval)
-		if interval < maxInterval {
-			interval *= 2
-			if interval > maxInterval {
-				interval = maxInterval
-			}
-		}
-	}
-	// 超时不能只 return，也不能立刻 finish：任务可能仍卡在 SMB/NFS 的
-	// Read 里，旧 goroutine 没退出就释放槽位，下一轮扫描/自动任务会和它
-	// 并发写同一批文件。这里标记僵尸并中断在途请求，槽位保留到原 goroutine
-	// 真正 defer finish 为止；调用方拿到 false 会跳过本轮。
-	m.markZombie(j, "任务超过 "+timeout.String()+" 没有完成，已标记取消并等待原任务退出")
-	return false
+	done, _ := waitJobOutcome(m, j, timeout)
+	return done
 }
 
 // 注意：这里不再有 interval_minutes。常驻定时轮询早已移除（改由实时监控触发），

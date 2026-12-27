@@ -196,6 +196,25 @@ func TestSigMatchesStoredAcrossNumberRendering(t *testing.T) {
 	if !SigMatchesStored("s1", "s1") || SigMatchesStored("s2", "s1") {
 		t.Fatal("纯字符串签名仍应保持精确比较")
 	}
+
+	// 无歌词时歌词签名末位是空串，fmt.Sprint 会产出连续空格和尾部空格；
+	// 旧内存 int64 文本与数据库 float64 签名之间也必须匹配。
+	noLrc := []interface{}{
+		[]interface{}{int64(14), int64(1798344434123456789)},
+		[]interface{}{int64(0), int64(0), ""},
+		RulesVer, "std",
+	}
+	noLrcDB := jsonRoundTripForSig(t, noLrc)
+	for _, cur := range []interface{}{noLrc, noLrcDB} {
+		for _, stored := range []string{fmt.Sprint(noLrc), fmt.Sprint(noLrcDB), SigKey(noLrc), SigText(noLrc)} {
+			if !SigMatchesStored(stored, cur) {
+				t.Fatalf("无歌词旧基线 %q 应匹配当前签名 %T", stored, cur)
+			}
+		}
+	}
+	if SigMatchesStored("[[14 1798344434123456789] [0 0] "+RulesVer+" std]", noLrcDB) {
+		t.Fatal("缺少空字符串元素的旧文本不应误判命中")
+	}
 }
 
 func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {

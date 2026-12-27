@@ -3,6 +3,7 @@ package jobs
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,11 +101,18 @@ func TestWatchAutoBatchSuppressesPerJobNotify(t *testing.T) {
 	if len(notice.views) != 1 || notice.status != "error" {
 		t.Fatalf("批次结果未记入汇总：views=%d status=%q", len(notice.views), notice.status)
 	}
+	snap := Default.AutoScrapeSnapshot()
+	if snap.LastSummary == "" || strings.Contains(snap.LastSummary, "超过") || strings.Contains(snap.LastSummary, "完成") {
+		t.Fatalf("普通失败不应记成超时：status=%q summary=%q", snap.LastStatus, snap.LastSummary)
+	}
 	notice.send()
 	select {
 	case n := <-got:
 		if n.Kind != "auto" || n.Title != "自动刮削（实时监控 1 首）" {
 			t.Fatalf("汇总通知内容不对：%#v", n)
+		}
+		if n.Status != "error" || n.Summary.Error == "" {
+			t.Fatalf("失败汇总通知应带真实状态和原因：%#v", n)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("汇总通知未发出")
@@ -115,6 +123,68 @@ func TestWatchAutoBatchSuppressesPerJobNotify(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	freeAutoSlots(t)
+}
+
+func TestWaitJobOutcomeDistinguishesFailureAndTimeout(t *testing.T) {
+	m := &Manager{}
+	for _, st := range []string{"error", "cancelled"} {
+		j := &Job{ID: st, Status: st, Logs: []model.JobLog{}}
+		done, timedOut := waitJobOutcome(m, j, time.Hour)
+		if done || timedOut || j.GetStatus() != st {
+			t.Fatalf("%s 任务应判为失败终态而非超时：done=%v timedOut=%v status=%q", st, done, timedOut, j.GetStatus())
+		}
+	}
+	doneJob := &Job{ID: "done", Status: "done", Logs: []model.JobLog{}}
+	if done, timedOut := waitJobOutcome(m, doneJob, time.Hour); !done || timedOut {
+		t.Fatalf("done 任务应正常返回：%v/%v", done, timedOut)
+	}
+	stuck := &Job{ID: "stuck", Status: "running", Logs: []model.JobLog{}}
+	done, timedOut := waitJobOutcome(m, stuck, time.Millisecond)
+	if done || !timedOut || stuck.GetStatus() != "cancelling" {
+		t.Fatalf("超时任务应区分并标记 cancelling：done=%v timedOut=%v status=%q", done, timedOut, stuck.GetStatus())
+	}
+}
+
+func TestCombineWatchAutoNoticeFallbackError(t *testing.T) {
+	m := NewManager()
+	var got []*notify.JobNotice
+	m.notifyJob = func(n *notify.JobNotice) { got = append(got, n) }
+	tr := newWatchAutoNotice(m, 2)
+	tr.recordFailure(model.JobSnapshot{Status: "error"}, "error", "批次失败原因")
+	tr.send()
+	if len(got) != 1 || got[0].Summary.Error != "批次失败原因" {
+		t.Fatalf("汇总通知缺少回退失败原因：%#v", got)
+	}
+}
+
+// mergeTrackState 不能把刚迁移好的基线和 dirty 丢掉：扫描期间被编辑过的曲目
+// 会走 trackKeepsWhole 整条保留分支，也必须在保留记录上完成基线规范化。
+func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {
+	oldText := fmt.Sprint([]interface{}{
+		[]interface{}{int64(5), int64(1700000000)},
+		[]interface{}{int64(14), int64(1700000000), "md5"},
+		scan.RulesVer, "std",
+	})
+	newSig := []interface{}{
+		[]interface{}{int64(5), int64(1700000000123000000)},
+		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
+		scan.RulesVer, "std",
+	}
+	newDB := roundTripTestSig(t, newSig)
+	touched := model.TrackFromObj(map[string]any{
+		"id": "t1", "path": "/m/a.flac", "sig": newDB, "title": "扫描期间刚编辑",
+		"auto_sig": oldText, "auto_try_sig": oldText, "edited_at": 200,
+	})
+	next := model.TrackFromObj(map[string]any{"id": "t1", "path": "/m/a.flac", "sig": newDB})
+	dirty := map[string]bool{}
+	got := mergeScanWithCurrentFiles([]model.Track{touched}, []model.Track{next}, 100, nil, dirty)
+	want := scan.SigKey(newSig)
+	if len(got) != 1 || got[0].Extra["auto_sig"] != want || got[0].Extra["auto_try_sig"] != want {
+		t.Fatalf("整条保留分支也应迁移旧基线：%#v", got[0].Extra)
+	}
+	if !dirty["t1"] || got[0].Title != "扫描期间刚编辑" {
+		t.Fatalf("迁移结果需落库且保留编辑内容：dirty=%v title=%q", dirty["t1"], got[0].Title)
+	}
 }
 
 func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {

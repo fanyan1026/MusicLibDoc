@@ -250,6 +250,7 @@ type watchAutoNotice struct {
 	m      *Manager
 	total  int
 	status string
+	err    string
 	views  []model.JobSnapshot
 }
 
@@ -264,9 +265,19 @@ func (n *watchAutoNotice) record(view model.JobSnapshot, status string) {
 	}
 }
 
+func (n *watchAutoNotice) recordFailure(view model.JobSnapshot, status, reason string) {
+	n.record(view, status)
+	if n.err == "" {
+		n.err = reason
+	}
+}
+
 func (n *watchAutoNotice) markIncomplete() {
 	if n.status == "done" {
 		n.status = "error"
+	}
+	if n.err == "" {
+		n.err = "实时监控自动刮削未能启动下一批任务"
 	}
 }
 
@@ -274,7 +285,11 @@ func (n *watchAutoNotice) send() {
 	if len(n.views) == 0 {
 		return
 	}
-	n.m.sendJobNotification(combineWatchAutoNotice(n.views, n.total, n.status))
+	out := combineWatchAutoNotice(n.views, n.total, n.status)
+	if out.Summary.Error == "" {
+		out.Summary.Error = n.err
+	}
+	n.m.sendJobNotification(out)
 }
 
 func combineWatchAutoNotice(views []model.JobSnapshot, total int, status string) *notify.JobNotice {
@@ -353,42 +368,96 @@ func runWatchAutoBatch(m *Manager, cfg map[string]any, part []string, notice *wa
 	}
 	// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
 	// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
-	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
-		notice.record(autoJob.Snapshot(), "error")
+	_, timedOut := waitJobOutcome(m, autoJob, autoScrapeCycleWait)
+	if timedOut {
 		msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+		notice.recordFailure(autoJob.Snapshot(), "error", msg)
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
 		return false
 	}
-	if !settleWatchAutoScrape(autoJob, part) {
+	if ok, reason := settleWatchAutoScrape(autoJob, part); !ok {
 		view := autoJob.Snapshot()
 		status := view.Status
 		if status == "done" {
 			status = "error"
 		}
-		notice.record(view, status)
+		notice.recordFailure(view, status, reason)
 		return false
 	}
 	notice.record(autoJob.Snapshot(), "done")
 	return true
 }
 
-func settleWatchAutoScrape(autoJob *Job, ids []string) bool {
+func settleWatchAutoScrape(autoJob *Job, ids []string) (bool, string) {
 	view := autoJob.Snapshot()
 	st := view.Status
 	if st != "done" {
-		setAutoScrapeState(st, "实时监控自动刮削完成")
-		return false
+		msg := jobStopMessage("实时监控自动刮削", view)
+		setAutoScrapeState(st, msg)
+		return false, msg
 	}
 	if saveFailed := autoSaveFailedCount(view); saveFailed > 0 {
 		msg := fmt.Sprintf("实时监控刮削曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_save_failed", msg, model.NoteParams{"n": saveFailed}))
-		return false
+		return false, msg
 	}
 	if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
 		msg := "实时监控刮削结果保存失败：" + err.Error()
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
-		return false
+		return false, msg
 	}
 	setAutoScrapeState(st, "实时监控自动刮削完成")
-	return true
+	return true, ""
+}
+
+func jobStopMessage(prefix string, view model.JobSnapshot) string {
+	if view.Status == "cancelled" {
+		return prefix + "已取消"
+	}
+	if reason := core.Str(view.Summary["error"]); reason != "" {
+		return prefix + "失败：" + reason
+	}
+	if view.Message != "" {
+		return prefix + "失败：" + view.Message
+	}
+	return prefix + "失败"
+}
+
+// waitJobOutcome 区分「任务正常完成」「任务失败/取消」与「等待超时」。
+// waitJobWithManager 的 bool 返回值无法区分后两者，自动刮削流程必须分开处理，
+// 否则几秒内正常报错/取消的任务会被误记成超时。
+func waitJobOutcome(m *Manager, j *Job, timeout time.Duration) (done, timedOut bool) {
+	if j == nil {
+		return true, false
+	}
+	deadline := time.Now().Add(timeout)
+	interval := waitJobInitialInterval
+	for {
+		switch j.GetStatus() {
+		case "done":
+			return true, false
+		case "error", "cancelled":
+			return false, false
+		}
+		remain := time.Until(deadline)
+		if remain <= 0 {
+			break
+		}
+		if interval > remain {
+			interval = remain
+		}
+		time.Sleep(interval)
+		if interval < waitJobMaxInterval {
+			interval *= 2
+			if interval > waitJobMaxInterval {
+				interval = waitJobMaxInterval
+			}
+		}
+	}
+	// 超时不能只 return，也不能立刻 finish：任务可能仍卡在 SMB/NFS 的
+	// Read 里，旧 goroutine 没退出就释放槽位，下一轮扫描/自动任务会和它
+	// 并发写同一批文件。这里标记僵尸并中断在途请求，槽位保留到原 goroutine
+	// 真正 defer finish 为止；调用方拿到 timedOut 后跳过本轮。
+	m.markZombie(j, "任务超过 "+timeout.String()+" 没有完成，已标记取消并等待原任务退出")
+	return false, true
 }
