@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func allowMusicDir(t *testing.T, dir string) {
@@ -23,6 +24,9 @@ func allowMusicDir(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
 		cfg := store.LoadConfig()
 		cfg["music_dirs"] = oldDirs
 		_ = store.SaveConfig(cfg)

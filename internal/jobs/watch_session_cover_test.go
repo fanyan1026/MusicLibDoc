@@ -182,6 +182,9 @@ func newWatchSessionForTest(t *testing.T, root string) *watchSession {
 // 事件路由：纯 Chmod 是噪音，Create/Remove 目录要补订阅并按目录防抖重扫。
 func TestWatchSessionEventRouting(t *testing.T) {
 	root := t.TempDir()
+	// 后续断言订阅键与事件路径：用解析后的真实路径（Windows 上会展开 8.3 短名），
+	// 与 fsnotify 实际回报的监听路径一致。
+	root = watchRealRoot(root)
 	runBodyEnv(t, root)
 	s := newWatchSessionForTest(t, root)
 
@@ -213,7 +216,9 @@ func TestWatchSessionEventRouting(t *testing.T) {
 	if !s.pending[filepath.Clean(sub)] {
 		t.Fatalf("新目录必须纳入重扫：%v", s.pending)
 	}
-	if !s.watched[filepath.Clean(sub)] {
+	// 订阅键是解析软链后的真实路径（Windows 下还会展开 8.3 短名），
+	// 不能拿逻辑路径直接查表：GitHub Windows runner 的临时目录就是短名。
+	if !s.watched[watchRealRoot(sub)] {
 		t.Fatalf("新目录必须补订阅，否则后续文件事件会丢：%v", s.watched)
 	}
 

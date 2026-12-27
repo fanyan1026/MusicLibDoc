@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -17,6 +18,12 @@ func initFixTagsTestDB(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)
 	store.InitPathsForTest()
+	// SaveConfig 触发的后台目录探测可能落在 t.TempDir 清理窗口里，先等它收敛。
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 }
 
 // 标签不符的修复必须以平台刮削的真实值为准，不能拿文件夹名覆盖。

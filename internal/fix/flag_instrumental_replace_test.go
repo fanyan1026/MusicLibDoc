@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 
@@ -23,6 +24,12 @@ func initInstrumentalTest(t *testing.T, audioPath string) map[string]any {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+	// 目录写权限探测在后台往音乐目录写探针文件，必须等它收敛后再让 t.TempDir 清理。
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 	return map[string]any{
 		"id": "t1", "path": audioPath, "name": filepath.Base(audioPath),
 		"title": "测试曲", "artist": "测试歌手", "album": "测试专辑",

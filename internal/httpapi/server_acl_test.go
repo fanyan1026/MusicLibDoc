@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
@@ -146,9 +146,26 @@ func TestACLAllowsDeniesSymlinkRealTarget(t *testing.T) {
 	}
 
 	// 逻辑路径（root 内）放行、真实目标（outside 内）拒绝：必须拦截。
+	// Windows 8.3 短名临时目录下，EvalSymlinks 返回的长名与 outside 字面不同，
+	// 模拟网关时要同时按短名与展开后的真实路径判断。
+	outsideReal, err := filepath.EvalSymlinks(outside)
+	if err != nil {
+		outsideReal = outside
+	}
+	underOutside := func(p string) bool {
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			p = abs
+		}
+		for _, base := range []string{outside, outsideReal} {
+			if core.SamePath(p, base) || core.PathHasPrefix(p, base) {
+				return true
+			}
+		}
+		return false
+	}
 	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		p := paths[0]
-		return []trimapi.ACL{{Path: p, Readable: !strings.HasPrefix(p, outside)}}, nil
+		return []trimapi.ACL{{Path: p, Readable: !underOutside(p)}}, nil
 	}
 	resetACLGate(t)
 	if aclAllows(newReq(), link) {

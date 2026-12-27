@@ -27,9 +27,25 @@ func TestOrganizePreviewACLScopesSummary(t *testing.T) {
 	trimAPIAvailable = func() bool { return true }
 	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
 	authorizedPathEnv = func() []string { return nil }
+	// ACL 会先查逻辑路径再查解析后的真实路径；Windows 8.3 短名临时目录下
+	// 两者字面不同，模拟网关时要同时认这两个写法。
+	variants := func(p string) []string {
+		out := []string{filepath.Clean(p)}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			out = append(out, filepath.Clean(real))
+		}
+		return out
+	}
+	inboxPaths := append(variants(env.inbox), variants(allowed)...)
 	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
 		p := filepath.Clean(paths[0])
-		allow := strings.EqualFold(p, filepath.Clean(env.inbox)) || strings.EqualFold(p, filepath.Clean(allowed))
+		allow := false
+		for _, cand := range inboxPaths {
+			if strings.EqualFold(p, cand) {
+				allow = true
+				break
+			}
+		}
 		return []trimapi.ACL{{Path: paths[0], Readable: allow}}, nil
 	}
 	resetACLGate(t)
