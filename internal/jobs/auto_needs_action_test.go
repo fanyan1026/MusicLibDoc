@@ -1,10 +1,55 @@
 package jobs
 
 import (
+	"encoding/json"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
+
+// auto_sig 基线必须跨内存 int64 与 SQLite 读回 float64 保持稳定匹配；
+// 升级前已存的旧格式文本也要认，不能让整库重新入队。
+func TestAutoSigMatchesNumberKindsAndLegacyText(t *testing.T) {
+	sigMem := []interface{}{
+		[]interface{}{int64(14), int64(1798344434123456789)},
+		[]interface{}{[]interface{}{int64(14), int64(1798344434123456791), "md5"}},
+		"r", "std",
+	}
+	raw, err := json.Marshal(sigMem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sigDB interface{}
+	if err := json.Unmarshal(raw, &sigDB); err != nil {
+		t.Fatal(err)
+	}
+	key := normalizeAutoSig(sigMem)
+	if key == "" || key != normalizeAutoSig(sigDB) {
+		t.Fatalf("int64/float64 的自动刮削签名键不一致：%q vs %q", key, normalizeAutoSig(sigDB))
+	}
+	legacyFromDB := core.Str(sigDB)
+	for _, stored := range []string{key, legacyFromDB} {
+		if !autoSigMatches(stored, sigMem) || !autoSigMatches(stored, sigDB) {
+			t.Fatalf("基线 %q 应同时匹配 int64 与 float64 签名", stored)
+		}
+	}
+	if !autoSigMatches(core.Str(sigMem), sigMem) {
+		t.Fatal("旧版按内存 int64 文本写入的基线也应认得当前 int64 签名")
+	}
+	if autoSigMatches("", sigMem) || autoSigMatches("other", sigMem) {
+		t.Fatal("空基线或不同签名不能误判为已处理")
+	}
+
+	track := model.TrackFromObj(map[string]any{"id": "t1", "sig": sigDB, "auto_sig": key, "path": "/m/a.flac"})
+	if cand, seen := autoScrapePickModels([]model.Track{track}, 10); len(cand) != 0 || len(seen) != 0 {
+		t.Fatalf("数据库 float64 签名命中 canonical 基线时不应重新入队：cand=%v seen=%v", cand, seen)
+	}
+	legacyTrack := model.TrackFromObj(map[string]any{"id": "t2", "sig": sigDB, "auto_sig": legacyFromDB, "path": "/m/b.flac"})
+	if cand, seen := autoScrapePickModels([]model.Track{legacyTrack}, 10); len(cand) != 0 || len(seen) != 0 {
+		t.Fatalf("旧格式基线也应认得当前签名：cand=%v seen=%v", cand, seen)
+	}
+}
 
 func issue(code, level, fix string, manual bool) map[string]any {
 	o := map[string]any{"code": code, "level": level, "fix": fix}

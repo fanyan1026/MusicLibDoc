@@ -76,7 +76,8 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 		RulesVer, "std",
 	}
 	id := TrackID(audio)
-	old := Obj{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题"}
+	old := Obj{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
+		"auto_sig": SigText(oldSig), "auto_try_sig": SigKey(oldSig)}
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: cfg, markDirty: func(id string) { dirty[id] = true }}
 	rec := c.reuseOldTrack(scanJob{path: audio}, old, curSig)
@@ -88,6 +89,10 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	}
 	if coreStr(rec["title"]) != "旧标题" {
 		t.Fatalf("复用应保留旧记录字段：%v", rec)
+	}
+	wantKey := SigKey(curSig)
+	if coreStr(rec["auto_sig"]) != wantKey || coreStr(rec["auto_try_sig"]) != wantKey {
+		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec["auto_sig"], rec["auto_try_sig"], wantKey)
 	}
 	if !dirty[id] {
 		t.Fatal("签名升级必须标脏，否则新签名不会落库，下次还要再迁移")
@@ -120,4 +125,35 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 func coreStr(v interface{}) string {
 	s, _ := v.(string)
 	return s
+}
+
+// SigKey 必须让内存 int64 签名与 SQLite 读回的 float64 签名得到同一键；
+// 非数组签名保持旧字符串口径，避免破坏只有字符串签名的旧记录/测试。
+func TestSigKeyStableAcrossNumberKinds(t *testing.T) {
+	mem := []interface{}{
+		[]interface{}{int64(14), int64(1798344434123456789)},
+		[]interface{}{[]interface{}{int64(14), int64(1798344434123456791), "md5"}},
+		RulesVer, "std",
+	}
+	raw, err := json.Marshal(mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var db interface{}
+	if err := json.Unmarshal(raw, &db); err != nil {
+		t.Fatal(err)
+	}
+	if !SameSig(mem, db) {
+		t.Fatal("测试前提：归一后签名应判为同一个")
+	}
+	memKey, dbKey := SigKey(mem), SigKey(db)
+	if memKey == "" || memKey != dbKey {
+		t.Fatalf("int64 与 float64 的稳定签名键必须一致：%q vs %q", memKey, dbKey)
+	}
+	if SigKey("s1") != "s1" || SigText("s1") != "s1" {
+		t.Fatalf("字符串签名应保持原文：%q / %q", SigKey("s1"), SigText("s1"))
+	}
+	if got := SigText(mem); got != SigText(db) {
+		t.Fatalf("旧格式文本也应跨数字类型一致：%q vs %q", got, SigText(db))
+	}
 }

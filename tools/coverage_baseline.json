@@ -13,12 +13,14 @@
     "internal/fix": 70.0,
     "internal/httpapi": 57.6,
     "internal/intake": 80.88,
+    "internal/intent": 68.45,
     "internal/jobs": 52.7,
     "internal/library": 90.38,
     "internal/lossless": 59.7,
     "internal/lyrics": 98.11,
     "internal/match": 82.21,
     "internal/media": 76.9,
+    "internal/model": 70.4,
     "internal/naming": 87.0,
     "internal/notify": 79.5,
     "internal/organize": 74.0,
@@ -30,8 +32,7 @@
     "internal/store": 69.9,
     "internal/sysids": 100.0,
     "internal/tagio": 88.0,
-    "internal/trimapi": 95.0,
-    "internal/model": 70.4
+    "internal/trimapi": 95.0
   },
   "targets": {
     "internal/cue": 87.18,

@@ -214,6 +214,7 @@ func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v inte
 	w.Header().Add("Vary", "Cookie")
 	w.Header().Add("Vary", "X-Trim-Userid")
 	w.Header().Add("Vary", "X-Trim-Isadmin")
+	w.Header().Add("Vary", "X-Trim-Username")
 	if r != nil && ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
 		w.Header().Set("Cache-Control", cachePrivateNoCache)
 		w.WriteHeader(http.StatusNotModified)

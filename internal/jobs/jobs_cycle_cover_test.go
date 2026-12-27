@@ -9,6 +9,7 @@ package jobs
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -211,16 +212,21 @@ func TestAutoIngestRevertedCollectsLatestPerSource(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("撤销集合应只含 a.mp3，实际 %v", got)
 	}
-	// 同一份记录在 Windows 上大小写写法不同也必须命中同一个键。
+	// 同一份记录在 Windows 上大小写写法不同也必须命中同一个键；Linux 大小写敏感，
+	// 按不同源路径各保留一条（SourceKey 只在 Windows 做小写折叠）。
 	if _, err := led.Add(intake.Entry{Src: `c:\INBOX\A.MP3`, Status: intake.StatusReverted, At: 250}); err != nil {
 		t.Fatal(err)
 	}
 	got = autoIngestReverted(led)
-	if len(got) != 1 {
-		t.Fatalf("大小写不同仍是同一源，撤销集合应只含一条，实际 %v", got)
-	}
-	if at := got[intake.SourceKey(`C:\inbox\a.mp3`)]; at != 250 {
-		t.Fatalf("同一源路径应取较晚的撤销时间，实际 %d", at)
+	if runtime.GOOS == "windows" {
+		if len(got) != 1 {
+			t.Fatalf("大小写不同仍是同一源，撤销集合应只含一条，实际 %v", got)
+		}
+		if at := got[intake.SourceKey(`C:\inbox\a.mp3`)]; at != 250 {
+			t.Fatalf("同一源路径应取较晚的撤销时间，实际 %d", at)
+		}
+	} else if len(got) != 2 || got[intake.SourceKey(`c:\INBOX\A.MP3`)] != 250 {
+		t.Fatalf("Linux 上大小写不同应作为两条独立源路径保留，实际 %v", got)
 	}
 
 	// 文件还在且不比撤销时间新 → 视为「用户明确撤销过」，不再自动入库。

@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -217,9 +218,9 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 func collectWatchAutoIDs(tmap []model.Track) []string {
 	ids := []string{}
 	for _, t := range tmap {
-		sig := core.Str(t.Extra["sig"])
+		sig := t.Extra["sig"]
 		seen := core.Str(t.Extra["auto_sig"])
-		if seen == sig && seen != "" {
+		if autoSigMatches(seen, sig) {
 			continue
 		}
 		if AutoNeedsAction(t) {
@@ -227,6 +228,21 @@ func collectWatchAutoIDs(tmap []model.Track) []string {
 		}
 	}
 	return ids
+}
+
+// normalizeAutoSig 把签名转成存库用的稳定键，保证内存 int64 与数据库读回
+// float64 写出的 auto_sig/auto_try_sig 完全一致。
+func normalizeAutoSig(sig interface{}) string {
+	return scan.SigKey(sig)
+}
+
+// autoSigMatches 判断已存的自动刮削基线是否对应当前签名。新数据按规范 JSON
+// 键写入；旧版本已存的 fmt 文本也认，升级后不会让整库基线一次性失配。
+func autoSigMatches(stored string, sig interface{}) bool {
+	if stored == "" {
+		return false
+	}
+	return stored == scan.SigKey(sig) || stored == scan.SigText(sig) || stored == core.Str(sig)
 }
 
 func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap []model.Track) {
@@ -240,45 +256,52 @@ func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap [
 	if batch < 1 {
 		batch = 1
 	}
-	if len(ids) > batch {
-		ids = ids[:batch]
+	for start := 0; start < len(ids); start += batch {
+		end := start + batch
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(part))
+		autoJob := m.StartAuto(AutoRequest{
+			IDs: part, Download: boolRef(true), LocalFix: boolRef(true),
+			AlbumMatch: boolRef(true), Instrumental: boolRef(true),
+			TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
+			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(part)}),
+		}, title)
+		if autoJob == nil {
+			return
+		}
+		// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
+		// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
+		if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
+			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
+			return
+		}
+		if !settleWatchAutoScrape(autoJob, part) {
+			return
+		}
 	}
-	title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(ids))
-	autoJob := m.StartAuto(AutoRequest{
-		IDs: ids, Download: boolRef(true), LocalFix: boolRef(true),
-		AlbumMatch: boolRef(true), Instrumental: boolRef(true),
-		TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
-		TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(ids)}),
-	}, title)
-	if autoJob == nil {
-		return
-	}
-	// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
-	// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
-	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
-		msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-		setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
-		return
-	}
-	settleWatchAutoScrape(autoJob, ids)
 }
 
-func settleWatchAutoScrape(autoJob *Job, ids []string) {
+func settleWatchAutoScrape(autoJob *Job, ids []string) bool {
 	view := autoJob.Snapshot()
 	st := view.Status
 	if st != "done" {
 		setAutoScrapeState(st, "实时监控自动刮削完成")
-		return
+		return false
 	}
 	if saveFailed := autoSaveFailedCount(view); saveFailed > 0 {
 		msg := fmt.Sprintf("实时监控刮削曲库保存失败 %d 首，本轮不记账，下一轮重试", saveFailed)
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_save_failed", msg, model.NoteParams{"n": saveFailed}))
-		return
+		return false
 	}
 	if err := markAutoResult(completedAutoIDs(autoJob, ids)); err != nil {
 		msg := "实时监控刮削结果保存失败：" + err.Error()
 		setAutoScrapeState("error", msg, autoStatePart("auto_watch_result_save_failed", msg, nil))
-		return
+		return false
 	}
 	setAutoScrapeState(st, "实时监控自动刮削完成")
+	return true
 }

@@ -30,7 +30,7 @@ func evalSymlinks(p string) (string, bool, bool) {
 	if err == nil {
 		return filepath.Clean(real), true, false
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if IsPathAbsentError(err) {
 		if pathBlocksFallback(p) {
 			return "", false, true
 		}
@@ -39,13 +39,13 @@ func evalSymlinks(p string) (string, bool, bool) {
 	return "", false, true // 解析失败：调用方必须拒绝
 }
 
-// pathBlocksFallback 判断 ErrNotExist 之后的 Lstat/Readlink 结果是否必须失败关闭。
-// 只有「确实不存在」才允许继续向上找祖先；看到软链、junction（Windows 上
-// Lstat 只显示普通目录）或无法确认都拒绝。
+// pathBlocksFallback 判断「末级不存在」之后的 Lstat/Readlink 结果是否必须失败关闭。
+// 只有确实不存在（ENOENT / 父路径是普通文件的 ENOTDIR）才允许继续向上找祖先；
+// 看到软链、junction（Windows 上 Lstat 只显示普通目录）或无法确认都拒绝。
 func pathBlocksFallback(p string) bool {
 	fi, lerr := os.Lstat(p)
 	if lerr != nil {
-		return !errors.Is(lerr, fs.ErrNotExist)
+		return !IsPathAbsentError(lerr)
 	}
 	if fi.Mode()&os.ModeSymlink != 0 {
 		return true

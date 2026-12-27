@@ -221,8 +221,7 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 		_ = gwSrv.Shutdown(shCtx)
 	}
 	_ = srv.Shutdown(shCtx)
-	if ctx.Err() != nil {
-		waitJobsIdle(jobsIdleGrace)
-	}
+	// 正常停止与监听器异常退出都要等在途写任务落盘，避免半截写入留给下次启动。
+	waitJobsIdle(jobsIdleGrace)
 	return exitCode
 }

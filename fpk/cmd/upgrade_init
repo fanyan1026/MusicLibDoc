@@ -57,4 +57,23 @@ if [ -x "$CMD_DIR/main" ]; then
         fi
     fi
 fi
+
+# 旧进程停下后备份会被新版本原地升级的数据。只备份曲库数据库、旧 JSON、配置和
+# SQLite 边上可能残留的 WAL/SHM；启动失败回滚旧二进制时一并恢复，避免旧程序读到
+# 新 schema 的数据库起不来。备份目录整体重建，不混入上一次升级的旧文件。
+if [ -n "$PKGVAR" ] && [ -d "$PKGVAR" ]; then
+    DATA_PREV="$PKGVAR/backups/data.prev"
+    mkdir -p "$PKGVAR/backups" && rm -rf "$DATA_PREV" && mkdir -p "$DATA_PREV" || {
+        echo "升级失败：无法准备数据备份目录 $DATA_PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
+    }
+    for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json; do
+        if [ -f "$PKGVAR/$f" ]; then
+            cp -p "$PKGVAR/$f" "$DATA_PREV/$f" || {
+                echo "升级失败：备份数据文件 $f 失败，已终止升级以免无法回滚" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+                exit 1
+            }
+        fi
+    done
+fi
 exit 0

@@ -248,12 +248,13 @@ func markAutoResult(ids []string) error {
 			}
 			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
 			next := tracks[i].Clone()
-			sig := core.Str(next.Extra["sig"])
+			rawSig := next.Extra["sig"]
+			sig := normalizeAutoSig(rawSig)
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
 			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
 			try := 1
-			if core.Str(next.Extra["auto_try_sig"]) == sig && sig != "" {
+			if sig != "" && autoSigMatches(core.Str(next.Extra["auto_try_sig"]), rawSig) {
 				try = int(core.NumOr(next.Extra["auto_try"], 0)) + 1
 			} else {
 				next.SetExtra("auto_sig", "")
@@ -362,7 +363,7 @@ func markAutoSeen(ids []string) error {
 			}
 			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
 			next := tracks[i].Clone()
-			next.SetExtra("auto_sig", core.Str(next.Extra["sig"]))
+			next.SetExtra("auto_sig", normalizeAutoSig(next.Extra["sig"]))
 			next.SetExtra("auto_at", now)
 			ch.SetTrack(next.ID, next)
 		}
@@ -448,9 +449,9 @@ func autoScrapePickModels(tracks []model.Track, batch int) (candidates, markSeen
 	for i := range tracks {
 		t := tracks[i]
 		order[t.ID] = t.Path + "|" + t.ID
-		sig := core.Str(t.Extra["sig"])
+		sig := t.Extra["sig"]
 		seen := core.Str(t.Extra["auto_sig"])
-		if seen == sig && seen != "" {
+		if autoSigMatches(seen, sig) {
 			continue
 		}
 		// 签名变化 ≠ 需要处理。整库或大批文件的 mtime/sig 会一起变：搬库换盘、

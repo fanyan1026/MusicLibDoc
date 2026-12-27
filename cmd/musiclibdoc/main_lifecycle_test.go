@@ -52,8 +52,8 @@ func TestInitDataDirCreatesOrWarnsWithoutBlocking(t *testing.T) {
 		t.Setenv("TRIM_PKGVAR", filepath.Join(blocker, "data"))
 		store.InitPathsForTest()
 		initDataDir() // 父路径是文件时失败只告警，不 panic、不退出
-		if _, err := os.Stat(filepath.Join(blocker, "data")); !os.IsNotExist(err) {
-			t.Fatalf("创建失败时不应出现目录：%v", err)
+		if _, err := os.Stat(filepath.Join(blocker, "data")); err == nil {
+			t.Fatal("创建失败时不应出现数据目录")
 		}
 	})
 }

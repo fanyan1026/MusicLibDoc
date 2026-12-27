@@ -51,13 +51,14 @@ func lowerScanPriority(nice int) func() {
 			return func() {}
 		}
 		prioBaseline = base
-		prioStop = make(chan struct{})
-		prioDone = make(chan struct{})
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		prioStop, prioDone = stop, done
 		go func() {
 			// keepThreadsNice 自己 defer close(done)，panic 时也会先关掉 done，
 			// 这里的兜底只负责不让 panic 溢出到进程。
 			defer store.RecoverLog("扫描线程降权", nil)
-			keepThreadsNice(prioStop, prioDone, nice)
+			keepThreadsNice(stop, done, nice)
 		}()
 	}
 	// 已有降权在进行（嵌套任务）：沿用外层目标，只加引用计数。

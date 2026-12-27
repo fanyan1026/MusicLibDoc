@@ -226,6 +226,7 @@ start)
     fi
 
     echo "$pid" > "$PID_FILE"
+    exited=0
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 1
         if [ -z "${app_pid:-}" ]; then
@@ -235,10 +236,16 @@ start)
                 echo "$pid" > "$PID_FILE"
             fi
         fi
-        if [ -n "${app_pid:-}" ] && pid_is_app "$app_pid"; then
-            # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
-            [ -S "$SOCK" ] && exit 0
-        elif [ -z "${app_pid:-}" ] && ! kill -0 "$pid" 2>/dev/null; then
+        if [ -n "${app_pid:-}" ]; then
+            if pid_is_app "$app_pid"; then
+                # 网关 Socket 没建出来时页面会 502，继续等一会儿再报错
+                [ -S "$SOCK" ] && exit 0
+            else
+                exited=1
+                break
+            fi
+        elif ! kill -0 "$pid" 2>/dev/null; then
+            exited=1
             break
         fi
     done
@@ -261,7 +268,11 @@ start)
     if ! socket_alive "$SOCK"; then
         rm -f "$SOCK"
     fi
-    echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    if [ "$exited" = 1 ]; then
+        echo "启动失败：进程已退出，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    else
+        echo "启动超时，请查看日志：$LOG_FILE" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    fi
     exit 1
     ;;
 stop)

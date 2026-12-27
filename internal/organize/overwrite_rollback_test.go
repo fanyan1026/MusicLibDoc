@@ -7,6 +7,7 @@ package organize
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,7 +76,11 @@ func TestOverwritePublishFailureTargetExistsMarksTargetMayBeNew(t *testing.T) {
 	oldPublish, oldRestore := overwritePublish, overwriteRestore
 	t.Cleanup(func() { overwritePublish, overwriteRestore = oldPublish, oldRestore })
 	overwritePublish = func(_, dst, _ string) error {
-		// 模拟新文件已就位但发布调用返回失败。
+		// 模拟新文件已就位但发布调用返回失败。Linux 上旧目标备份是硬链接，
+		// 必须删掉目标再写新文件（替换 inode），否则原地截断会连备份一起改掉。
+		if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("remove old target: %v", err)
+		}
 		if err := os.WriteFile(dst, []byte("new-target-possibly-placed"), 0o644); err != nil {
 			t.Errorf("write new target: %v", err)
 		}
