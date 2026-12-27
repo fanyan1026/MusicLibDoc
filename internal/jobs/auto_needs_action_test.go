@@ -88,3 +88,62 @@ func TestAutoNeedsActionInlineOnlyStillWantsLrc(t *testing.T) {
 		t.Fatal("有内嵌歌词但无 .lrc 应触发自动补歌词")
 	}
 }
+
+// 自动刮削固定用默认歌词选项（bi=std、zh=off），双语整理/简繁转换不会执行。
+// 这类问题算待处理会让曲目每次签名变化都被选中却修不动，写封面后实时监控
+// 还会再选一轮，形成空转和重复通知。
+func TestAutoNeedsActionIgnoresLyricFormatActions(t *testing.T) {
+	cases := []struct {
+		name string
+		code string
+		fix  string
+	}{
+		{"疑似双语弱提醒", "bilingual_suspect", "merge_bilingual"},
+		{"双语未统一", "bilingual_unmerged", "merge_bilingual"},
+		{"歌词重复", "lyric_duplicated", "merge_bilingual"},
+		{"繁体字提醒", "traditional_text", "to_simplified"},
+		{"繁体转简体动作", "traditional_text", "to_traditional"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tr := map[string]any{
+				"status":   "warn",
+				"lrc_path": "/vol1/music/a.lrc",
+				"issues":   []interface{}{issue(c.code, "low", c.fix, false)},
+			}
+			if AutoNeedsAction(model.TrackFromObj(tr)) {
+				t.Fatalf("%s(%s) 不会被自动刮削执行，不应触发", c.code, c.fix)
+			}
+		})
+	}
+	// 同时带可执行的本地修复时仍应入队。
+	tr := map[string]any{
+		"status":   "warn",
+		"lrc_path": "/vol1/music/a.lrc",
+		"issues": []interface{}{
+			issue("bilingual_suspect", "low", "merge_bilingual", false),
+			issue("lrc_meta_missing", "low", "fix_lrc_meta", false),
+		},
+	}
+	if !AutoNeedsAction(model.TrackFromObj(tr)) {
+		t.Fatal("仍有可执行修复时应触发自动刮削")
+	}
+}
+
+func TestLyricFormatOnlyNotAutoCandidate(t *testing.T) {
+	track := model.TrackFromObj(map[string]any{
+		"id": "a", "path": "/lib/a.flac", "lrc_path": "/lib/a.lrc",
+		"sig": "s-new", "auto_sig": "s-old", "status": "warn",
+		"issues": []interface{}{issue("bilingual_suspect", "low", "merge_bilingual", false)},
+	})
+	cands, seen := autoScrapePickModels([]model.Track{track}, 10)
+	if len(cands) != 0 {
+		t.Fatalf("只有歌词格式提醒不应进入自动候选，实际：%v", cands)
+	}
+	if len(seen) != 1 || seen[0] != "a" {
+		t.Fatalf("应只更新基线签名，实际：%v", seen)
+	}
+	if ids := collectWatchAutoIDs([]model.Track{track}); len(ids) != 0 {
+		t.Fatalf("实时监控也不应因只有歌词格式提醒入队，实际：%v", ids)
+	}
+}

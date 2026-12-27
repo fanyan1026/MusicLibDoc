@@ -323,9 +323,26 @@ func hasAutoActionableIssue(t model.Track) bool {
 				continue
 			}
 		}
+		if !autoScrapeFixAllowed(is.Fix) {
+			continue
+		}
 		return true
 	}
 	return false
+}
+
+// autoScrapeFixAllowed 判断一个本地修复动作会不会在自动刮削里真正执行。
+// 自动刮削的歌词选项固定沿用默认值（zh=off、bi=std），jobs_auto_fix.go 的
+// actionAllowed 会跳过 merge_bilingual / to_simplified / to_traditional。
+// 这类问题（如弱提醒 bilingual_suspect、traditional_text）如果算作待处理，
+// 曲目会在每次签名变化时被选中却修不动；同一轮写封面等真实修复还会改变
+// 签名，实时监控接着再选一轮。双语/简繁整理仍保留给手动修复入口。
+func autoScrapeFixAllowed(fix string) bool {
+	switch fix {
+	case "merge_bilingual", "to_simplified", "to_traditional":
+		return false
+	}
+	return true
 }
 
 // markAutoSeen 只记录当前文件签名；写失败/没处理完的曲目在下一轮仍会因签名未变而保留。
