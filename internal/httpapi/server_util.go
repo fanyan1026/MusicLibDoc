@@ -229,11 +229,14 @@ func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v inte
 const cachePrivateNoCache = "private, no-cache"
 
 // errorResponse 是统一错误响应体。params 仅在确实有内容时输出，保持旧协议。
+// kind 是「界面怎么处理」的分类（transient/manual/fatal），与 code 并列；
+// 未登记分类的码不输出该字段，前端据此仍按 code 走原有分支。
 type errorResponse struct {
 	OK      bool   `json:"ok"`
 	Error   string `json:"error"`
 	Message string `json:"message"`
 	Code    string `json:"code"`
+	Kind    string `json:"kind,omitempty"`
 	Params  any    `json:"params,omitempty"`
 }
 
@@ -242,6 +245,11 @@ type errorResponse struct {
 // 所有错误响应都必须带 code；不再提供只写中文的 WriteErr，避免新代码绕过本地化。
 func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) {
 	resp := errorResponse{OK: false, Error: msg, Message: msg, Code: code}
+	// kind 只对已复核过语义的错误码输出：它决定界面给不给「重试」，
+	// 猜测分类比不给更糟，未登记的码保持旧行为（只看 code）。
+	if kind, ok := core.ErrKindOf(code); ok {
+		resp.Kind = string(kind)
+	}
 	switch p := params.(type) {
 	case nil:
 	case app.TagEditFailParams:
