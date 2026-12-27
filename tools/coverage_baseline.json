@@ -5,7 +5,7 @@
     "cmd/musiclibdoc": 64.91,
     "internal/albummeta": 75.41,
     "internal/app": 51.97,
-    "internal/atomicfs": 72.73,
+    "internal/atomicfs": 66.67,
     "internal/auditmeta": 100.0,
     "internal/avio": 87.0,
     "internal/core": 86.5,

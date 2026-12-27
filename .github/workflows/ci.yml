@@ -25,6 +25,9 @@ jobs:
       # proxy.golang.org 在部分网络（IPv6 不通）下拉包超时，goproxy.cn 兜底；
       # 已缓存的模块不受影响，direct 兜住私有/被代理漏掉的路径。
       GOPROXY: https://goproxy.cn,direct
+      # Windows runner 管道下的 Python 默认按本地代码页（en-US 为 cp1252）编码输出，
+      # 门禁脚本打印中文时直接 UnicodeEncodeError 假红。强制 UTF-8 模式。
+      PYTHONUTF8: "1"
 
     steps:
       - name: Checkout
