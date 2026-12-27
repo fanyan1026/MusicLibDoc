@@ -85,7 +85,7 @@ func (s *Server) handleAlbumMetaEdit(w http.ResponseWriter, r *http.Request) {
 		// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
 		if res.TagsChanged {
 			recsObj := model.TracksToObj(res.Recs)
-			recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recsObj)
+			recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recsObj), recsObj)
 			// 重算会就地改写 rec 的 album_id/artist_id，同步回 typed 结果，
 			// 后续 SaveAlbumMeta 才能按新 album_id 落元数据并清理旧卡。
 			res.Recs = model.TracksFromObj(recsObj)

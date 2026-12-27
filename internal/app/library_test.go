@@ -115,6 +115,43 @@ func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
 	}
 }
 
+// compact 骨架与普通骨架必须各有独立缓存，且投影结果确实去掉重复字段。
+func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
+	album := map[string]any{
+		"id": "a1", "name": "专辑", "dir": "/vol1/music/a1", "path": "/vol1/music/a1",
+		"track_ids": []string{"t1", "t2"}, "merged_ids": []string{"m1"},
+		"tracks": []interface{}{map[string]any{"id": "t1", "path": "/vol1/music/a1/01.flac"}},
+	}
+	withLibrary(t, map[string]any{
+		"albums":  []map[string]any{album},
+		"artists": []map[string]any{{"id": "ar1", "name": "歌手", "album_ids": []string{"a1"}, "albums": []map[string]any{album}}},
+	})
+	s := New()
+	full := s.LibrarySnapshot(false, true)
+	small := s.LibrarySnapshot(false, true, true)
+	if full == small {
+		t.Fatal("compact 与非 compact 骨架不能共用缓存")
+	}
+	if len(full.Albums[0].TrackIDs) != 2 || len(full.Albums[0].MergedIDs) != 1 {
+		t.Fatalf("普通骨架应保留 track_ids/merged_ids：%v / %v", full.Albums[0].TrackIDs, full.Albums[0].MergedIDs)
+	}
+	if len(full.Artists[0].AlbumIDs) != 1 || len(full.Artists[0].Albums) != 1 {
+		t.Fatal("普通骨架应保留艺人 album_ids/albums")
+	}
+	if len(small.Albums[0].TrackIDs) != 0 || len(small.Albums[0].MergedIDs) != 0 {
+		t.Fatalf("compact 骨架应去掉 track_ids/merged_ids：%v / %v", small.Albums[0].TrackIDs, small.Albums[0].MergedIDs)
+	}
+	if len(small.Artists[0].AlbumIDs) != 0 || len(small.Artists[0].Albums) != 0 {
+		t.Fatal("compact 骨架应去掉艺人 album_ids/albums")
+	}
+	if small.Albums[0].ID != "a1" || small.Artists[0].Name != "歌手" {
+		t.Fatal("compact 骨架应保留列表页展示字段")
+	}
+	if again := s.LibrarySnapshot(false, true, true); again != small {
+		t.Fatal("同参数 compact 骨架应命中缓存")
+	}
+}
+
 // 单专辑：命中、缺失、访客脱敏三条路径。
 func TestAlbumRead(t *testing.T) {
 	withLibrary(t, fixtureLibrary())

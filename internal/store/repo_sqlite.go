@@ -41,6 +41,9 @@ type sqliteRepo struct {
 	// loadSkipped 记录最近一次 Load 因单行损坏而跳过的条数（受 opMu 保护）。
 	// 全量重写会清空四张表，这些被跳过的行若被静默覆盖就永久丢失，必须先拒绝。
 	loadSkipped int
+	// ftsState 缓存曲库检索 FTS 索引是否可用（0 未探测 / 1 可用 / 2 回退 LIKE）。
+	// 连接每次用完即关，但 FTS 表与触发器持久化在库文件里，进程内只需探测一次。
+	ftsState atomic.Int32
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }

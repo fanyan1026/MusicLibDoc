@@ -110,11 +110,11 @@ func (d *downloadRun) prepare() bool {
 	}
 	if len(d.targets) == 0 {
 		// 只有完全没给范围（既没有 album_ids 也没有 ids）时才允许全库缺歌词。
-		for _, t := range d.j.tracks().ListTracks() {
+		d.j.tracks().Each(func(t model.Track) {
 			if t.LrcPath == "" {
 				d.targets = append(d.targets, t.ID)
 			}
-		}
+		})
 	}
 	d.j.SetTotal(len(d.targets))
 	return true

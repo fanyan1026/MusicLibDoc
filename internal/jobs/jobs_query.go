@@ -307,17 +307,34 @@ func dbScanSnapshot() *model.Library {
 
 func parseStringList(v interface{}) []string { return core.ParseStringList(v) }
 
+func stringSetOf(list []string) map[string]bool {
+	set := make(map[string]bool, len(list))
+	for _, s := range list {
+		set[s] = true
+	}
+	return set
+}
+
 func saveTracks(repo library.TrackRepository, recs, bases []model.Track) error {
 	return repo.SaveTracks(recs, bases)
 }
 
 func idsInAlbums(repo library.TrackRepository, albumIDs []string) []string {
+	if len(albumIDs) == 0 {
+		return nil
+	}
+	want := make(map[string]bool, len(albumIDs))
+	for _, id := range albumIDs {
+		want[id] = true
+	}
 	var out []string
-	for _, t := range repo.ListTracks() {
-		if core.Contains(albumIDs, t.AlbumID) {
+	// 用 Each 只读遍历，避免为筛选范围把整库深拷贝一份；集合查找把
+	// 大范围批量操作从 O(曲目数 × 选中专辑数) 降到 O(曲目数)。
+	repo.Each(func(t model.Track) {
+		if want[t.AlbumID] {
 			out = append(out, t.ID)
 		}
-	}
+	})
 	return out
 }
 

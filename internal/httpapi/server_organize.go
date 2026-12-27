@@ -343,22 +343,21 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
 func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, repo library.TrackRepository) error {
-	all := repo.ListTracks()
 	var cur model.Track
 	found := false
-	for _, t := range all {
-		if filepath.Clean(t.Path) == filepath.Clean(src) {
-			cur, found = t, true
-			break
+	srcClean := filepath.Clean(src)
+	repo.Each(func(t model.Track) {
+		if !found && filepath.Clean(t.Path) == srcClean {
+			cur, found = t.Clone(), true
 		}
-	}
+	})
 	if !found {
 		// 账本命中但曲库索引里没有（文件刚移入、还没扫描）：没有可同步的记录。
 		return nil
 	}
 	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfig(cfg))
 	freshObj := fresh.Obj()
-	reid := recomputeAlbumIDsForRecs(model.TracksToObj(all), []map[string]any{freshObj})
+	reid := recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, []map[string]any{freshObj}), []map[string]any{freshObj})
 	fresh = model.TrackFromObj(freshObj)
 	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
 		return err

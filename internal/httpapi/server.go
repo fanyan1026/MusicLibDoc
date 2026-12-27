@@ -44,26 +44,65 @@ func tagEditCoverIntent(body RequestBody, cover []byte, dryRun bool) bool {
 	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
 }
 
+func tagEditTargetSelected(t model.Track, dirNorm string, idSet map[string]bool) bool {
+	if idSet != nil && !idSet[t.ID] {
+		return false
+	}
+	// 与前端 buildDirTree/tracksInDir 同一套兜底：album_dir 为空的老曲目
+	// 用 path 父目录归属目录，否则树里可见、列表和批量写永远选不中。
+	ad := t.AlbumDir
+	if ad == "" && t.Path != "" {
+		ad = filepath.Dir(t.Path)
+	}
+	if ad == "" {
+		return false
+	}
+	return albumDirInside(filepath.Clean(ad), dirNorm)
+}
+
 func selectTagEditTargets(all []model.Track, dirNorm string, idSet map[string]bool) []model.Track {
 	var targets []model.Track
 	for _, t := range all {
-		if idSet != nil && !idSet[t.ID] {
-			continue
-		}
-		// 与前端 buildDirTree/tracksInDir 同一套兜底：album_dir 为空的老曲目
-		// 用 path 父目录归属目录，否则树里可见、列表和批量写永远选不中。
-		ad := t.AlbumDir
-		if ad == "" && t.Path != "" {
-			ad = filepath.Dir(t.Path)
-		}
-		if ad == "" {
-			continue
-		}
-		if albumDirInside(filepath.Clean(ad), dirNorm) {
+		if tagEditTargetSelected(t, dirNorm, idSet) {
 			targets = append(targets, t)
 		}
 	}
 	return targets
+}
+
+// trackAlbumDirClean 与 scan.AlbumDirOf 同口径：优先 album_dir，空时退回 path 父目录。
+func trackAlbumDirClean(t model.Track) string {
+	ad := t.AlbumDir
+	if ad == "" && t.Path != "" {
+		ad = filepath.Dir(t.Path)
+	}
+	if ad == "" {
+		return ""
+	}
+	return filepath.Clean(ad)
+}
+
+// collectTracksForRecompute 只收集本次重算涉及的目录下的曲目并转成视图副本。
+// 以前每次改专辑名/标签都 ListTracks + TracksToObj 复制整库，十万首时单次保存
+// 要分配整库对象；recomputeAlbumIDsForRecs 本身只按受影响目录分组，这里提前
+// 用不克隆的 Each 过滤，分配量只跟当前专辑大小相关。
+func collectTracksForRecompute(repo library.TrackRepository, recs []map[string]any) []map[string]any {
+	dirs := map[string]bool{}
+	for _, rec := range recs {
+		if ad := scan.AlbumDirOf(rec); ad != "" {
+			dirs[ad] = true
+		}
+	}
+	if len(dirs) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0)
+	repo.Each(func(t model.Track) {
+		if dirs[trackAlbumDirClean(t)] {
+			out = append(out, t.Obj())
+		}
+	})
+	return out
 }
 
 // albumMetaHasPlatform 判断元数据是否带平台映射。同一 platform id / 封面 /

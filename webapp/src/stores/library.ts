@@ -46,7 +46,7 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
     set({ loading: true, error: null });
     try {
       // skeleton=1：只拉专辑骨架，曲目列表由页面按需分页查询。
-      const lib = await get<Library>("/api/library?skeleton=1");
+      const lib = await get<Library>("/api/library?skeleton=1&compact=1");
       if (seq !== libReqSeq) return;
       set({ albums: lib.albums || [], artists: lib.artists || [], loaded: true });
     } catch (e) {

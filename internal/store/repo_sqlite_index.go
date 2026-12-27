@@ -34,5 +34,59 @@ func (r *sqliteRepo) ensureQueryIndexes() error {
 			return err
 		}
 	}
+	return r.ensureSearchFTS()
+}
+
+// ensureSearchFTS 维护关键词检索的 FTS5 trigram 索引与同步触发器。
+// 只给 >=3 个字符的关键词加速（trigram 的最小匹配长度），1~2 字仍走 LIKE；
+// 万级库不需要它，但十万级里稀有关键词可从全表扫描降到毫秒级。
+// 极端环境没有 FTS5/trigram 时记录 WARN 并回退 LIKE，不阻止应用启动。
+func (r *sqliteRepo) ensureSearchFTS() error {
+	var ver, ready int
+	if err := r.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return err
+	}
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE (type='table' AND name='tracks_fts')
+		   OR (type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au'))`).Scan(&ready); err != nil {
+		return err
+	}
+	if ver >= sqliteSchemaVersion && ready == 4 {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	ddls := []string{
+		`CREATE VIRTUAL TABLE IF NOT EXISTS tracks_fts USING fts5(
+			search_norm,
+			content='tracks',
+			content_rowid='rowid',
+			tokenize='trigram'
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS tracks_fts_ai AFTER INSERT ON tracks BEGIN
+			INSERT INTO tracks_fts(rowid, search_norm) VALUES (new.rowid, new.search_norm);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS tracks_fts_ad AFTER DELETE ON tracks BEGIN
+			INSERT INTO tracks_fts(tracks_fts, rowid, search_norm) VALUES('delete', old.rowid, old.search_norm);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS tracks_fts_au AFTER UPDATE OF search_norm ON tracks BEGIN
+			INSERT INTO tracks_fts(tracks_fts, rowid, search_norm) VALUES('delete', old.rowid, old.search_norm);
+			INSERT INTO tracks_fts(rowid, search_norm) VALUES (new.rowid, new.search_norm);
+		END`,
+		`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`,
+	}
+	for _, ddl := range ddls {
+		if _, err := tx.Exec(ddl); err != nil {
+			Logf("WARN", "SQLite FTS5 检索索引不可用，已回退 LIKE 扫描: "+err.Error())
+			return nil
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.ftsState.Store(0)
 	return nil
 }

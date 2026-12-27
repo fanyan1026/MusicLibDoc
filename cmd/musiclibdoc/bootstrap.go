@@ -39,7 +39,16 @@ func init() {
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
 	scan.ApplyCompare = fix.ApplyCompare
-	trackList := func() []map[string]any { return model.TracksToObj(library.Tracks.ListTracks()) }
+	// trackListObjs 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝
+	// 后再 TracksToObj 二次复制：十万首库每次视图构建能省掉一整份全库克隆。
+	trackListObjs := func() []map[string]any {
+		var out []map[string]any
+		library.Tracks.Each(func(t model.Track) {
+			out = append(out, t.Obj())
+		})
+		return out
+	}
+	trackList := trackListObjs
 	scan.TrackList = trackList
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 

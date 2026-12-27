@@ -262,11 +262,11 @@ func (r *verifyRun) resolveTargets() bool {
 		return false
 	}
 	if len(targets) == 0 && !scopeByAlbum {
-		for _, t := range r.j.tracks().ListTracks() {
+		r.j.tracks().Each(func(t model.Track) {
 			if t.LrcPath != "" {
 				targets = append(targets, t.ID)
 			}
-		}
+		})
 	}
 	r.targets = targets
 	return true

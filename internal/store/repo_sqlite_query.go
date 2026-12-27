@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -156,6 +157,56 @@ func escapeLike(s string) string {
 	return s
 }
 
+// trackFTSReady 探测当前库是否具备完整的 FTS5 表与三个同步触发器。
+// 结果按 sqliteRepo 缓存；旧库迁移/写连接每次关闭重开都复用这份判断。
+func (r *sqliteRepo) trackFTSReady() bool {
+	switch r.ftsState.Load() {
+	case 1:
+		return true
+	case 2:
+		return false
+	}
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE (type='table' AND name='tracks_fts')
+		   OR (type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au'))`).Scan(&n)
+	if err == nil && n == 4 {
+		r.ftsState.Store(1)
+		return true
+	}
+	r.ftsState.Store(2)
+	return false
+}
+
+// ftsMatchArg 把 >=3 个字符的关键词转成 FTS5 短语查询。1~2 个字符低于
+// trigram 最小长度，仍走原来的 LIKE 全表扫描；目录+关键词已有目录索引先收窄，
+// 也保持 LIKE，避免两种过滤计划打架。
+func (r *sqliteRepo) ftsMatchArg(q TrackPageQuery) (string, bool) {
+	if normDir(q.Dir) != "" || !r.trackFTSReady() {
+		return "", false
+	}
+	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
+	if utf8.RuneCountInString(needle) < 3 {
+		return "", false
+	}
+	return `"` + strings.ReplaceAll(needle, `"`, `""`) + `"`, true
+}
+
+// pageFilterFor 为分页查询生成过滤条件；十万级曲库的裸关键词且长度够 3 时
+// 先用 FTS5 trigram 子查询拿到候选 rowid，再回表排序分页。
+func (r *sqliteRepo) pageFilterFor(q TrackPageQuery, includeLossless bool) pageFilter {
+	match, ok := r.ftsMatchArg(q)
+	if !ok {
+		return buildTrackFilter(q, includeLossless)
+	}
+	base := buildTrackFilter(TrackPageQuery{Dir: q.Dir, Lossless: q.Lossless}, includeLossless)
+	cond := `rowid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)`
+	if base.where == "" {
+		return pageFilter{where: " WHERE " + cond, args: []interface{}{match}}
+	}
+	return pageFilter{where: base.where + " AND " + cond, args: append(base.args, match)}
+}
+
 func losslessCond(raw string) (string, []interface{}) {
 	lv := strings.ToLower(strings.TrimSpace(raw))
 	switch lv {
@@ -233,8 +284,8 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	if q.IDsOnly {
 		return r.queryTrackIDs(q, res)
 	}
-	base := buildTrackFilter(q, false)
-	flt := buildTrackFilter(q, true)
+	base := r.pageFilterFor(q, false)
+	flt := r.pageFilterFor(q, true)
 	if q.WithLossless {
 		counts, err := r.queryLosslessCounts(base)
 		if err != nil {
@@ -289,8 +340,9 @@ func (r *sqliteRepo) warnSkippedTrackRows(n int) {
 }
 
 func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (TrackPageResult, error) {
-	flt := buildTrackFilter(q, true)
-	rows, err := r.db.Query(`SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM `+trackScanFrom(q, flt)+flt.where+trackOrderSQL, flt.args...) // #nosec G202 -- where/排序列/表名只由固定片段拼装，值全走占位符
+	flt := r.pageFilterFor(q, true)
+	query := `SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM ` + trackScanFrom(q, flt) + flt.where + trackOrderSQL
+	rows, err := r.db.Query(query, flt.args...) // #nosec G202 -- where/排序列/表名只由固定片段拼装，值全走占位符
 	if err != nil {
 		return res, fmt.Errorf("query track ids: %w", err)
 	}

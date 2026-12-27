@@ -135,7 +135,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.TagsChanged {
 		recsObj := model.TracksToObj(recs)
-		reid = recomputeAlbumIDsForRecs(model.TracksToObj(s.repo().ListTracks()), recsObj)
+		reid = recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recsObj), recsObj)
 		recs = model.TracksFromObj(recsObj)
 	}
 	if !req.dryRun && len(recs) > 0 {
@@ -330,7 +330,13 @@ func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
 
 // selectTagEditTargetsOrFail 只认曲库里真实存在的目录，杜绝传任意路径写盘。
 func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo library.TrackRepository) ([]model.Track, bool) {
-	targets := selectTagEditTargets(repo.ListTracks(), filepath.Clean(req.dir), req.idSet)
+	dirNorm := filepath.Clean(req.dir)
+	var targets []model.Track
+	repo.Each(func(t model.Track) {
+		if tagEditTargetSelected(t, dirNorm, req.idSet) {
+			targets = append(targets, t.Clone())
+		}
+	})
 	if len(targets) > 0 {
 		return targets, true
 	}

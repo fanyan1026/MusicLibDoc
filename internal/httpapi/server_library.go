@@ -52,11 +52,13 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	// 再用 /api/library/album?id= 单独拉。不带这个参数时保持原样，
 	// 导出、第三方这类需要整份数据的调用方不受影响。
 	skel := r.URL.Query().Get("skeleton") == "1"
-	lib := s.App.LibrarySnapshot(viewer, skel)
+	// compact=1 进一步去掉列表页不用的重复字段，旧 skeleton=1 调用方保持原协议。
+	compact := skel && r.URL.Query().Get("compact") == "1"
+	lib := s.App.LibrarySnapshot(viewer, skel, compact)
 	// ETag 同时带上投影缓存的 revision 与库数据版本：revision 只在进程内递增，
 	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
 	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。
-	WriteJSONCacheable(w, r, 200, lib, weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), boolMark(skel), etagUser(r)))
+	WriteJSONCacheable(w, r, 200, lib, weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), boolMark(skel), boolMark(compact), etagUser(r)))
 }
 
 func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {

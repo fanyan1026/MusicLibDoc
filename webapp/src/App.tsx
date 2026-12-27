@@ -156,6 +156,9 @@ function RailTools({ q, setQ, sort, toggleSort, placeholder }: { q: string; setQ
   );
 }
 
+/** 大库左栏先渲染前 N 项，其余点「显示全部」再展开，避免首屏生成上万个 DOM 节点。 */
+const RAIL_ROW_LIMIT = 200;
+
 /** 左侧列表：按当前路由决定显示什么，列表吃掉栏内剩余高度，超出滚动。 */
 function RailList() {
   const { pathname } = useLocation();
@@ -167,6 +170,46 @@ function RailList() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"count" | "name">("count");
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
+  const needle = q.trim().toLowerCase();
+  // 展开状态绑定当前路径/筛选/排序；条件一变就同步回到前 200 项，避免旧的大上限
+  // 在新关键词第一次渲染时先把整份匹配结果塞进 DOM，再等 effect 收回。
+  const filterKey = `${pathname}\u0000${needle}\u0000${sort}`;
+  const [artistLimit, setArtistLimit] = useState({ key: filterKey, n: RAIL_ROW_LIMIT });
+  const [dirLimit, setDirLimit] = useState({ key: filterKey, n: RAIL_ROW_LIMIT });
+  const artistShownLimit = artistLimit.key === filterKey ? artistLimit.n : RAIL_ROW_LIMIT;
+  const dirShownLimit = dirLimit.key === filterKey ? dirLimit.n : RAIL_ROW_LIMIT;
+  const hit = (s: string) => !needle || s.toLowerCase().includes(needle);
+
+  const artistRows = useMemo(
+    () =>
+      artists.length
+        ? artists.map((a) => ({ id: a.id, name: a.name || a.id, n: a.album_count || 0 }))
+        : Array.from(
+            albums.reduce((m, al) => m.set(al.artist_id, { id: al.artist_id, name: al.artist || "未知艺术家", n: (m.get(al.artist_id)?.n || 0) + 1 }), new Map<string, { id: string; name: string; n: number }>()),
+          ).map(([, v]) => v),
+    [albums, artists],
+  );
+  const artistMatches = useMemo(
+    () =>
+      artistRows
+        .filter((r) => !needle || r.name.toLowerCase().includes(needle))
+        .sort((a, b) => (sort === "count" ? b.n - a.n || a.name.localeCompare(b.name, "zh-CN") : a.name.localeCompare(b.name, "zh-CN"))),
+    [artistRows, needle, sort],
+  );
+  const dirTree = useMemo(() => buildDirTree(albums, cfg?.music_dirs || []), [albums, cfg?.music_dirs]);
+  const dirFlat = useMemo(() => {
+    if (pathname !== "/dirs") return [];
+    const flat: Array<{ path: string; name: string; depth: number; count: number; kids: number }> = [];
+    const walk = (nodes: ReturnType<typeof buildDirTree>, depth: number, forceOpen = false) => {
+      nodes.forEach((n) => {
+        flat.push({ path: n.path, name: n.name, depth, count: n.albumCount, kids: n.children.length });
+        if (forceOpen || !collapsedDirs.has(n.path)) walk(n.children, depth + 1, forceOpen);
+      });
+    };
+    // 搜索时自动展开所有层级，避免命中的子目录被折叠状态藏起来。
+    walk(dirTree, 0, !!needle);
+    return flat.filter((n) => !needle || n.path.toLowerCase().includes(needle));
+  }, [pathname, dirTree, collapsedDirs, needle]);
 
   const toggleDir = (path: string) => {
     setCollapsedDirs((prev) => {
@@ -188,19 +231,11 @@ function RailList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  const needle = q.trim().toLowerCase();
-  const hit = (s: string) => !needle || s.toLowerCase().includes(needle);
-
   if (pathname === "/albums") {
     const current = params.get("artist") || "";
-    const rows = artists.length
-      ? artists.map((a) => ({ id: a.id, name: a.name || a.id, n: a.album_count || 0 }))
-      : Array.from(
-          albums.reduce((m, al) => m.set(al.artist_id, { id: al.artist_id, name: al.artist || "未知艺术家", n: (m.get(al.artist_id)?.n || 0) + 1 }), new Map<string, { id: string; name: string; n: number }>()),
-        ).map(([, v]) => v);
-    const shown = rows
-      .filter((r) => hit(r.name))
-      .sort((a, b) => (sort === "count" ? b.n - a.n || a.name.localeCompare(b.name, "zh-CN") : a.name.localeCompare(b.name, "zh-CN")));
+    const rows = artistRows;
+    const matched = artistMatches;
+    const shown = matched.slice(0, artistShownLimit);
     return (
       <>
         <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder={__t("筛选歌手")} />
@@ -230,25 +265,22 @@ function RailList() {
               <span className="muted">{r.n}</span>
             </button>
           ))}
-          {!shown.length && rows.length ? <p className="rail-tip">{__t("没有匹配的歌手")}</p> : null}
+          {matched.length > shown.length ? (
+            <button className="rail-row rail-more" onClick={() => setArtistLimit({ key: filterKey, n: matched.length })}>
+              <span>{__t("显示全部")}</span>
+              <span className="muted">{matched.length}</span>
+            </button>
+          ) : null}
+          {!matched.length && rows.length ? <p className="rail-tip">{__t("没有匹配的歌手")}</p> : null}
         </nav>
       </>
     );
   }
 
   if (pathname === "/dirs") {
-    const tree = buildDirTree(albums, cfg?.music_dirs || []);
     const current = params.get("dir") || "";
-    const flat: Array<{ path: string; name: string; depth: number; count: number; kids: number }> = [];
-    const walk = (nodes: ReturnType<typeof buildDirTree>, depth: number, forceOpen = false) => {
-      nodes.forEach((n) => {
-        flat.push({ path: n.path, name: n.name, depth, count: n.albumCount, kids: n.children.length });
-        if (forceOpen || !collapsedDirs.has(n.path)) walk(n.children, depth + 1, forceOpen);
-      });
-    };
-    // 搜索时自动展开所有层级，避免命中的子目录被折叠状态藏起来。
-    walk(tree, 0, !!needle);
-    const shown = flat.filter((n) => hit(n.path));
+    const flat = dirFlat;
+    const shown = flat.slice(0, dirShownLimit);
     return (
       <>
         <RailTools q={q} setQ={setQ} placeholder={__t("筛选目录")} />
@@ -261,7 +293,7 @@ function RailList() {
             }}
           >
             <span>{__t("全部目录")}</span>
-            <span className="muted">{__t("{n} 个根", { n: tree.length })}</span>
+            <span className="muted">{__t("{n} 个根", { n: dirTree.length })}</span>
           </button>
           {shown.map((n) => (
             <button
@@ -291,7 +323,13 @@ function RailList() {
               <span className="muted">{n.count}</span>
             </button>
           ))}
-          {!shown.length && flat.length ? <p className="rail-tip">{__t("没有匹配的目录")}</p> : null}
+          {flat.length > shown.length ? (
+            <button className="rail-row rail-more" onClick={() => setDirLimit({ key: filterKey, n: flat.length })}>
+              <span>{__t("显示全部")}</span>
+              <span className="muted">{flat.length}</span>
+            </button>
+          ) : null}
+          {!flat.length && dirTree.length ? <p className="rail-tip">{__t("没有匹配的目录")}</p> : null}
         </nav>
       </>
     );

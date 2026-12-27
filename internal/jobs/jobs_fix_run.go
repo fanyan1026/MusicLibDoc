@@ -120,9 +120,9 @@ func (r *fixRun) prepare() bool {
 		return false
 	}
 	if len(r.targets) == 0 {
-		for _, t := range r.j.tracks().ListTracks() {
+		r.j.tracks().Each(func(t model.Track) {
 			r.targets = append(r.targets, t.ID)
-		}
+		})
 	}
 	r.j.SetTotal(len(r.targets))
 	return true

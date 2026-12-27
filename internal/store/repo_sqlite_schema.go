@@ -13,9 +13,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// sqliteSchemaVersion 7：关键词检索列 search_norm 的口径补了全半角折叠（v6 是
-// search_norm 列本身，v5 是目录/排序索引，v4 是扫描断点表）。
-const sqliteSchemaVersion = 7
+// sqliteSchemaVersion 8：关键词检索补 FTS5 trigram 索引（v7 是 search_norm 全半角折叠，
+// v6 是 search_norm 列本身，v5 是目录/排序索引，v4 是扫描断点表）。
+const sqliteSchemaVersion = 8
 const sqliteSchemaLossless = 3
 const sqliteSchemaCheckpoint = 4
 const sqliteSchemaSearchWidth = 7

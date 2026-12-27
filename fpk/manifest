@@ -14,7 +14,7 @@ os_min_version        = 1.1.3100
 desktop_uidir         = ui
 desktop_applaunchname = MusicLibDoc.main
 ctl_stop              = true
-changelog             = 2.3.21：界面重做为 React 单页并加入主题皮肤；新增扫描节流、歌词对比、试听核对和诊断面板；修复扫描、入库、只读访客与安全等一批问题。
+changelog             = 2.3.21：界面重做为 React 单页并加入主题皮肤；新增扫描节流、歌词对比、试听核对和诊断面板；优化十万级大曲库检索与列表性能；修复扫描、入库、只读访客与安全等一批问题。
 checksum              = 00000000000000000000000000000000
 
 

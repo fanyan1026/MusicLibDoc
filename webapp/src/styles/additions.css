@@ -724,3 +724,10 @@
   height: 28px;
   font-size: 12px;
 }
+
+/* 大曲库左栏截断后的「显示全部」入口。 */
+.rail-row.rail-more {
+  justify-content: center;
+  gap: 6px;
+  color: var(--accent);
+}

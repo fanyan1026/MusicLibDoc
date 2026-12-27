@@ -269,6 +269,75 @@ func TestSkeletonStripsTracks(t *testing.T) {
 	}
 }
 
+func TestSkeletonCompactStripsListFields(t *testing.T) {
+	al := map[string]any{
+		"id": "a1", "name": "专辑", "dir": "/m/a1", "path": "/m/a1",
+		"tracks":    []interface{}{map[string]any{"id": "t1"}},
+		"track_ids": []string{"t1"}, "merged_ids": []string{"m1"},
+	}
+	ar := map[string]any{
+		"id": "ar1", "name": "歌手", "album_count": 1,
+		"album_ids": []string{"a1"}, "albums": []map[string]any{al},
+	}
+	lib := map[string]any{"albums": []map[string]any{al}, "artists": []map[string]any{ar}}
+
+	full := skeletonObj(lib)
+	fullAlbum := full["albums"].([]map[string]any)[0]
+	if _, ok := fullAlbum["dir"]; !ok {
+		t.Fatal("管理端普通骨架应保留 dir 供目录树使用")
+	}
+	if _, ok := fullAlbum["track_ids"]; !ok {
+		t.Fatal("普通骨架应保留 track_ids 以兼容旧接口")
+	}
+	if _, ok := fullAlbum["merged_ids"]; !ok {
+		t.Fatal("普通骨架应保留 merged_ids 以兼容旧接口")
+	}
+	fullArtist := full["artists"].([]map[string]any)[0]
+	if _, ok := fullArtist["album_ids"]; !ok {
+		t.Fatal("普通骨架应保留艺人 album_ids")
+	}
+	if _, ok := fullArtist["albums"]; !ok {
+		t.Fatal("普通骨架应保留艺人 albums")
+	}
+
+	compact := skeletonObj(lib, true)
+	compactAlbum := compact["albums"].([]map[string]any)[0]
+	for _, k := range []string{"tracks", "track_ids", "merged_ids"} {
+		if _, ok := compactAlbum[k]; ok {
+			t.Fatalf("compact 骨架不应保留专辑字段 %s", k)
+		}
+	}
+	if core.Str(compactAlbum["dir"]) != "/m/a1" {
+		t.Fatalf("管理端 compact 骨架仍应保留 dir：%q", core.Str(compactAlbum["dir"]))
+	}
+	if core.Str(compactAlbum["name"]) != "专辑" {
+		t.Fatalf("compact 骨架应保留专辑名：%q", core.Str(compactAlbum["name"]))
+	}
+	compactArtist := compact["artists"].([]map[string]any)[0]
+	for _, k := range []string{"albums", "album_ids"} {
+		if _, ok := compactArtist[k]; ok {
+			t.Fatalf("compact 骨架不应保留艺人字段 %s", k)
+		}
+	}
+	// 访客 compact 还要额外脱敏掉 dir/path。
+	viewerCompact := viewerSkeletonObj(lib, true)
+	viewerAlbum := viewerCompact["albums"].([]map[string]any)[0]
+	for _, k := range []string{"dir", "path", "tracks", "track_ids", "merged_ids"} {
+		if _, ok := viewerAlbum[k]; ok {
+			t.Fatalf("访客 compact 骨架不应保留专辑字段 %s", k)
+		}
+	}
+	if _, ok := viewerCompact["artists"].([]map[string]any)[0]["albums"]; ok {
+		t.Fatal("访客 compact 骨架不应保留艺人 albums")
+	}
+	if core.Str(compactArtist["name"]) != "歌手" {
+		t.Fatalf("compact 骨架应保留歌手名：%q", core.Str(compactArtist["name"]))
+	}
+	if _, ok := al["track_ids"]; !ok || len(ar["albums"].([]map[string]any)) != 1 {
+		t.Fatal("compact 骨架不应修改原始曲库对象")
+	}
+}
+
 func TestAlbumByIDFindsFullAlbum(t *testing.T) {
 	al := map[string]any{"id": "a1", "tracks": []interface{}{map[string]any{"id": "t1"}}}
 	lib := map[string]any{"albums": []map[string]any{al}}

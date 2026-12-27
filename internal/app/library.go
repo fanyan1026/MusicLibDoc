@@ -10,20 +10,23 @@ import (
 
 // LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
 // 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
-func (s *Service) LibrarySnapshot(viewer, skel bool) *LibraryView {
+// 可选 compact 仅在 skeleton 模式下生效：去掉前端列表页不用的重复字段
+// （artists[].albums / album_ids、专辑的 track_ids / merged_ids），显著减小大库首屏 JSON。
+func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryView {
+	small := skel && len(compact) > 0 && compact[0]
 	// 同一次读取里拿到原始曲库和对应 revision，避免两次读取之间发生写入，
 	// 把旧投影按新 revision 缓存下来。
 	raw, rev := scan.LibraryCache.GetWithRevision()
-	if obj, ok := s.lib.get(rev, viewer, skel); ok {
+	if obj, ok := s.lib.get(rev, viewer, skel, small); ok {
 		return obj
 	}
 	var out map[string]any
 	switch {
 	case skel && viewer:
 		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-		out = viewerSkeletonObj(raw)
+		out = viewerSkeletonObj(raw, small)
 	case skel:
-		out = skeletonObj(raw)
+		out = skeletonObj(raw, small)
 	case viewer:
 		out = libraryForViewerObj(raw)
 	default:
@@ -36,7 +39,7 @@ func (s *Service) LibrarySnapshot(viewer, skel bool) *LibraryView {
 		}
 	}
 	view := libraryViewFromObj(out)
-	s.lib.put(rev, viewer, skel, view)
+	s.lib.put(rev, viewer, skel, small, view)
 	return view
 }
 

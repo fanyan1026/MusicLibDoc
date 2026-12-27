@@ -47,26 +47,27 @@ func (s *Service) repo() library.TrackRepository {
 // 和它们的艺人子树。曲库没变化（Revision 相同）且视图参数相同，就直接复用同一份。
 // 只留一条，避免按 (viewer, skeleton, user) 组合无限增长。
 type libCache struct {
-	mu     sync.RWMutex
-	rev    string
-	viewer bool
-	skel   bool
-	obj    *LibraryView
-	valid  bool
+	mu      sync.RWMutex
+	rev     string
+	viewer  bool
+	skel    bool
+	compact bool
+	obj     *LibraryView
+	valid   bool
 }
 
-func (c *libCache) get(rev string, viewer, skel bool) (*LibraryView, bool) {
+func (c *libCache) get(rev string, viewer, skel, compact bool) (*LibraryView, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if !c.valid || c.rev != rev || c.viewer != viewer || c.skel != skel {
+	if !c.valid || c.rev != rev || c.viewer != viewer || c.skel != skel || c.compact != compact {
 		return nil, false
 	}
 	return c.obj, true
 }
 
-func (c *libCache) put(rev string, viewer, skel bool, obj *LibraryView) {
+func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView) {
 	c.mu.Lock()
-	c.rev, c.viewer, c.skel, c.obj, c.valid = rev, viewer, skel, obj, true
+	c.rev, c.viewer, c.skel, c.compact, c.obj, c.valid = rev, viewer, skel, compact, obj, true
 	c.mu.Unlock()
 }
 

@@ -399,6 +399,39 @@ describe("App 左侧列表与手机抽屉", () => {
     expect(screen.getByTitle("打开目录树侧栏")).toBeTruthy();
   });
 
+  it("大库左栏首屏只渲染 200 项，点显示全部展开，筛选变化后重置", async () => {
+    const manyArtists = Array.from({ length: 205 }, (_, i) => ({ id: `ar${i}`, name: `Artist ${String(i).padStart(3, "0")}`, album_count: i + 1 }));
+    const manyAlbums = Array.from({ length: 205 }, (_, i) => ({
+      id: `al${i}`,
+      name: `Album ${i}`,
+      artist: `Artist ${String(i).padStart(3, "0")}`,
+      artist_id: `ar${i}`,
+      dir: `/vol/music/r${String(i).padStart(3, "0")}`,
+      state: "none",
+      stats: { tracks: 1 },
+    }));
+    useLibrary.setState({ config: { music_dirs: ["/vol/music"] } as never, artists: manyArtists as never, albums: manyAlbums as never });
+    await renderApp("/albums");
+    const nav = screen.getByRole("navigation", { name: "歌手列表" });
+    expect(within(nav).getAllByTitle(/^Artist /)).toHaveLength(200);
+    const more = within(nav).getByRole("button", { name: /显示全部/ });
+    expect(more.textContent).toContain("205");
+    fireEvent.click(more);
+    expect(within(nav).getAllByTitle(/^Artist /)).toHaveLength(205);
+    expect(within(nav).queryByRole("button", { name: /显示全部/ })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("筛选歌手"), { target: { value: "Artist" } });
+    expect(within(nav).getAllByTitle(/^Artist /)).toHaveLength(200);
+    expect(within(nav).getByRole("button", { name: /显示全部/ })).toBeTruthy();
+
+    cleanup();
+    useLibrary.setState({ config: { music_dirs: ["/vol/music"] } as never, albums: manyAlbums as never, artists: [] });
+    await renderApp("/dirs");
+    const dirNav = screen.getByRole("navigation", { name: "目录列表" });
+    expect(within(dirNav).getAllByTitle(/^vol\/music/)).toHaveLength(200);
+    fireEvent.click(within(dirNav).getByRole("button", { name: /显示全部/ }));
+    expect(within(dirNav).getAllByTitle(/^vol\/music/)).toHaveLength(206);
+  });
+
   it("待整理项：文件夹聚合、搜索、空态/加载/错误态与选择文件夹", async () => {
     useTools.setState({
       pending: {

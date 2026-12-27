@@ -47,6 +47,15 @@ func CoverHashOfTrack(t Obj) string {
 	return CoverHashOfPath(core.Str(t["cover_embedded_path"]))
 }
 
+// coverHashOfModelTrack 直接读类型化曲目的 Extra，避免为拿一个哈希把整条
+// 曲目 Obj() 复制成 map；十万首建封面索引时这能让 GC 压力小一个量级。
+func coverHashOfModelTrack(t model.Track) string {
+	if h := core.Str(t.Extra["cover_hash"]); media.IsCoverHash(h) {
+		return h
+	}
+	return CoverHashOfPath(core.Str(t.Extra["cover_embedded_path"]))
+}
+
 var (
 	albumHashMu  sync.Mutex
 	albumHashIdx map[string]string
@@ -76,12 +85,11 @@ func AlbumCoverHash(albumID string) string {
 	chosenKey := map[string]string{}
 	coverIndexDBRead(func(lib *model.Library) {
 		for key, tr := range lib.Tracks {
-			t := tr.Obj()
-			aid := core.Str(t["album_id"])
+			aid := tr.AlbumID
 			if aid == "" {
 				continue
 			}
-			h := CoverHashOfTrack(t)
+			h := coverHashOfModelTrack(tr)
 			if h == "" {
 				continue
 			}
@@ -110,12 +118,11 @@ func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 	legacyRefs = map[string]bool{}
 	store.DbRead(func(lib *model.Library) {
 		for _, tr := range lib.Tracks {
-			t := tr.Obj()
-			if h := CoverHashOfTrack(t); h != "" {
+			if h := coverHashOfModelTrack(tr); h != "" {
 				refs[h] = true
 			}
 			// 旧版曲库可能只存 cover_embedded_path，文件名是 embedded-<64hex>.jpg
-			if p := core.Str(t["cover_embedded_path"]); p != "" {
+			if p := core.Str(tr.Extra["cover_embedded_path"]); p != "" {
 				base := filepath.Base(p)
 				if strings.HasPrefix(base, "embedded-") {
 					legacyRefs[base] = true

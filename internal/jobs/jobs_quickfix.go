@@ -103,35 +103,44 @@ func (m *Manager) blockedFixSubmit(msg, code string) *Job {
 	})
 }
 
+// collectQuickFixIDs 用集合筛选遍历曲库，收集命中范围且有目标问题的曲目 id。
+// 十万级曲库不能克隆整库再线性 Contains，这里 Each 不复制、集合判定 O(1)。
+func (m *Manager) collectQuickFixIDs(req QuickFixRequest, codes []string) []string {
+	explicit, albumIDs, artistIDs := req.IDs, req.AlbumIDs, req.ArtistIDs
+	explicitSet := stringSetOf(explicit)
+	albumSet := stringSetOf(albumIDs)
+	artistSet := stringSetOf(artistIDs)
+	codeSet := stringSetOf(codes)
+	var ids []string
+	m.repo().Each(func(t model.Track) {
+		if len(explicit) > 0 && !explicitSet[t.ID] {
+			return
+		}
+		if len(albumIDs) > 0 && !albumSet[t.AlbumID] {
+			return
+		}
+		if len(artistIDs) > 0 && !artistSet[t.ArtistID] {
+			return
+		}
+		for _, is := range t.Issues {
+			if len(codes) == 0 || codeSet[is.Code] {
+				ids = append(ids, t.ID)
+				break
+			}
+		}
+	})
+	return ids
+}
+
 func (m *Manager) StartQuickFix(req QuickFixRequest) *Job {
 	codes := req.Codes
 	if req.Code != "" && len(codes) == 0 {
 		codes = []string{req.Code}
 	}
-	var ids []string
-	albumIDs := req.AlbumIDs
-	artistIDs := req.ArtistIDs
-	explicit := req.IDs // 曲目列表中勾选后一键修复：只动这些曲目
-	if len(explicit) == 0 && len(albumIDs) == 0 && len(artistIDs) == 0 {
+	if len(req.IDs) == 0 && len(req.AlbumIDs) == 0 && len(req.ArtistIDs) == 0 {
 		return m.blockedFixSubmit("没有指定曲目、专辑或歌手范围，已拒绝全库修复", "fix_no_scope")
 	}
-	for _, t := range m.repo().ListTracks() {
-		if len(explicit) > 0 && !core.Contains(explicit, t.ID) {
-			continue
-		}
-		if len(albumIDs) > 0 && !core.Contains(albumIDs, t.AlbumID) {
-			continue
-		}
-		if len(artistIDs) > 0 && !core.Contains(artistIDs, t.ArtistID) {
-			continue
-		}
-		for _, is := range t.Issues {
-			if core.Contains(codes, is.Code) || len(codes) == 0 {
-				ids = append(ids, t.ID)
-				break
-			}
-		}
-	}
+	ids := m.collectQuickFixIDs(req, codes)
 	if len(ids) == 0 {
 		return m.blockedFixSubmit("所选范围内没有匹配的问题，未执行修复（不会回退到全库）", "fix_no_matches")
 	}

@@ -39,7 +39,7 @@ describe("useLibrary 曲库与配置加载", () => {
   it("loadLibrary 拉取骨架并写入专辑、艺人，缺省字段回落为空数组", async () => {
     api.get.mockResolvedValueOnce({ albums: [{ id: "a1" }], artists: [{ name: "歌手" }] });
     await useLibrary.getState().loadLibrary();
-    expect(api.get).toHaveBeenCalledWith("/api/library?skeleton=1");
+    expect(api.get).toHaveBeenCalledWith("/api/library?skeleton=1&compact=1");
     expect(useLibrary.getState().albums).toHaveLength(1);
     expect(useLibrary.getState().artists).toHaveLength(1);
     expect(useLibrary.getState().loaded).toBe(true);
@@ -99,7 +99,7 @@ describe("useLibrary 曲库与配置加载", () => {
 
   it("refresh 拉曲库与统计并递增 revision，状态接口失败时保留曲库错误", async () => {
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/library?skeleton=1") return { albums: [{ id: "a1" }], artists: [] };
+      if (url === "/api/library?skeleton=1&compact=1") return { albums: [{ id: "a1" }], artists: [] };
       if (url === "/api/status") return { stats: { tracks: 5 } };
       return {};
     });
@@ -109,7 +109,7 @@ describe("useLibrary 曲库与配置加载", () => {
     expect(useLibrary.getState().error).toBeNull();
 
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/library?skeleton=1") return { albums: [], artists: [] };
+      if (url === "/api/library?skeleton=1&compact=1") return { albums: [], artists: [] };
       throw new Error("状态接口失败");
     });
     await useLibrary.getState().refresh();
@@ -120,7 +120,7 @@ describe("useLibrary 曲库与配置加载", () => {
   it("并发 refresh 只采用最后一次的状态统计与 revision", async () => {
     const statusResolvers: Resolver[] = [];
     api.get.mockImplementation((url: string) => {
-      if (url === "/api/library?skeleton=1") return Promise.resolve({ albums: [], artists: [] });
+      if (url === "/api/library?skeleton=1&compact=1") return Promise.resolve({ albums: [], artists: [] });
       return new Promise((res) => statusResolvers.push(res as Resolver));
     });
     const p1 = useLibrary.getState().refresh();
@@ -141,7 +141,7 @@ describe("useLibrary 曲库与配置加载", () => {
     api.get.mockResolvedValue({ albums: [{ id: "a1" }], artists: [] });
     await useLibrary.getState().refresh({ tracks: 8, missing: 2 });
     expect(api.get).toHaveBeenCalledTimes(1);
-    expect(api.get).toHaveBeenCalledWith("/api/library?skeleton=1");
+    expect(api.get).toHaveBeenCalledWith("/api/library?skeleton=1&compact=1");
     expect(useLibrary.getState().stats).toEqual({ tracks: 8, missing: 2 });
     expect(useLibrary.getState().revision).toBe(1);
     expect(useLibrary.getState().albums[0]).toEqual({ id: "a1" });

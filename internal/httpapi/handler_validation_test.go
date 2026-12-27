@@ -243,9 +243,17 @@ func TestReadEndpointsSucceed(t *testing.T) {
 		t.Fatalf("ETag 命中应 304 且无正文，实际 %d/%d", rec2.Code, rec2.Body.Len())
 	}
 
-	// skeleton=1 只下发专辑骨架，仍然 200。
-	if skel := serveAdmin(t, http.MethodGet, "/api/library?skeleton=1", ""); skel.Code != http.StatusOK {
+	// skeleton=1 只下发专辑骨架；compact=1 是进一步精简版，但仍然 200 且 ETag 独立。
+	skel := serveAdmin(t, http.MethodGet, "/api/library?skeleton=1", "")
+	if skel.Code != http.StatusOK {
 		t.Fatalf("骨架视图应 200，实际 %d", skel.Code)
+	}
+	compact := serveAdmin(t, http.MethodGet, "/api/library?skeleton=1&compact=1", "")
+	if compact.Code != http.StatusOK {
+		t.Fatalf("compact 骨架视图应 200，实际 %d：%s", compact.Code, compact.Body.String())
+	}
+	if skel.Header().Get("ETag") == compact.Header().Get("ETag") {
+		t.Fatal("普通骨架与 compact 骨架的 ETag 不能相同")
 	}
 }
 

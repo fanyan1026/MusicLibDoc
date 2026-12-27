@@ -274,17 +274,18 @@ func libraryForViewerObj(lib map[string]any) map[string]any {
 // viewerSkeletonObj 同时做「只读访客脱敏」和「骨架剥离曲目」，一次复制完成。
 // 以前先 libraryForViewer 复制整份曲库（每张专辑都复制一遍），再 Skeleton
 // 又逐张专辑复制一遍，大库首屏要多付一整轮对象分配。
-func viewerSkeletonObj(lib map[string]any) map[string]any {
+func viewerSkeletonObj(lib map[string]any, compact ...bool) map[string]any {
 	if lib == nil {
 		return nil
 	}
+	small := len(compact) > 0 && compact[0]
 	out := core.CopyObj(lib)
 	// 专辑骨架按 id 也能被艺人名下的同一张专辑复用，所以索引要跨两段共享。
 	byID := map[string]map[string]any{}
-	if sk, ok := skeletonAlbums(lib["albums"], byID); ok {
+	if sk, ok := skeletonAlbums(lib["albums"], byID, small); ok {
 		out["albums"] = sk
 	}
-	if sk, ok := skeletonArtists(lib["artists"], byID); ok {
+	if sk, ok := skeletonArtists(lib["artists"], byID, small); ok {
 		out["artists"] = sk
 	}
 	if v, ok := lib["orphans"]; ok {
@@ -294,22 +295,26 @@ func viewerSkeletonObj(lib map[string]any) map[string]any {
 }
 
 // skeletonAlbum 去掉本地路径与曲目，只留列表页需要的字段。
-func skeletonAlbum(a map[string]any) map[string]any {
+func skeletonAlbum(a map[string]any, compact bool) map[string]any {
 	c := core.CopyObj(a)
 	delete(c, "dir")
 	delete(c, "path")
 	delete(c, "tracks")
+	if compact {
+		delete(c, "track_ids")
+		delete(c, "merged_ids")
+	}
 	return c
 }
 
 // skeletonAlbums 复制专辑列表并回填 id → 骨架 的索引（供艺人段复用同一份副本）。
 // 第二个返回值表示列表类型是已知的两种之一：都不是就原样保留，不动 out["albums"]。
-func skeletonAlbums(v interface{}, byID map[string]map[string]any) (interface{}, bool) {
+func skeletonAlbums(v interface{}, byID map[string]map[string]any, compact bool) (interface{}, bool) {
 	switch list := v.(type) {
 	case []map[string]any:
 		sk := make([]map[string]any, 0, len(list))
 		for _, a := range list {
-			c := skeletonAlbum(a)
+			c := skeletonAlbum(a, compact)
 			sk = append(sk, c)
 			byID[core.Str(a["id"])] = c
 		}
@@ -318,7 +323,7 @@ func skeletonAlbums(v interface{}, byID map[string]map[string]any) (interface{},
 		sk := make([]interface{}, 0, len(list))
 		for _, it := range list {
 			if a, ok := it.(map[string]any); ok {
-				c := skeletonAlbum(a)
+				c := skeletonAlbum(a, compact)
 				sk = append(sk, c)
 				byID[core.Str(a["id"])] = c
 				continue
@@ -331,13 +336,19 @@ func skeletonAlbums(v interface{}, byID map[string]map[string]any) (interface{},
 }
 
 // skeletonArtists 复制艺人列表，名下的专辑换成已算好的骨架。
-func skeletonArtists(v interface{}, byID map[string]map[string]any) (interface{}, bool) {
+// compact 时前端列表页只需要歌手 id/name/album_count，去掉整份 albums/album_ids 副本。
+func skeletonArtists(v interface{}, byID map[string]map[string]any, compact bool) (interface{}, bool) {
 	switch list := v.(type) {
 	case []map[string]any:
 		as := make([]map[string]any, 0, len(list))
 		for _, ar := range list {
 			c := core.CopyObj(ar)
-			c["albums"] = skeletonArtistAlbums(ar["albums"], byID)
+			if compact {
+				delete(c, "albums")
+				delete(c, "album_ids")
+			} else {
+				c["albums"] = skeletonArtistAlbums(ar["albums"], byID)
+			}
 			as = append(as, c)
 		}
 		return as, true
@@ -346,7 +357,12 @@ func skeletonArtists(v interface{}, byID map[string]map[string]any) (interface{}
 		for _, it := range list {
 			if ar, ok := it.(map[string]any); ok {
 				c := core.CopyObj(ar)
-				c["albums"] = skeletonArtistAlbums(ar["albums"], byID)
+				if compact {
+					delete(c, "albums")
+					delete(c, "album_ids")
+				} else {
+					c["albums"] = skeletonArtistAlbums(ar["albums"], byID)
+				}
 				as = append(as, c)
 				continue
 			}
@@ -368,7 +384,7 @@ func skeletonArtistAlbums(v interface{}, byID map[string]map[string]any) interfa
 				res = append(res, c)
 				continue
 			}
-			res = append(res, skeletonAlbum(al))
+			res = append(res, skeletonAlbum(al, false))
 		}
 		return res
 	case []interface{}:
@@ -379,7 +395,7 @@ func skeletonArtistAlbums(v interface{}, byID map[string]map[string]any) interfa
 					res = append(res, c)
 					continue
 				}
-				res = append(res, skeletonAlbum(al))
+				res = append(res, skeletonAlbum(al, false))
 				continue
 			}
 			res = append(res, it)
@@ -392,10 +408,11 @@ func skeletonArtistAlbums(v interface{}, byID map[string]map[string]any) interfa
 // skeletonObj 返回曲库视图的「专辑骨架」：结构完全一致，只把每张专辑的
 // tracks（曲目明细视图）剥掉。albums 和 artists[].albums 引用的是同一批
 // map，不能原地删键，必须逐层复制，避免破坏缓存里的完整视图。
-func skeletonObj(lib map[string]any) map[string]any {
+func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 	if lib == nil {
 		return nil
 	}
+	small := len(compact) > 0 && compact[0]
 	out := core.CopyObj(lib)
 	albums, _ := lib["albums"].([]map[string]any)
 	byID := make(map[string]map[string]any, len(albums))
@@ -404,6 +421,10 @@ func skeletonObj(lib map[string]any) map[string]any {
 		for _, a := range albums {
 			c := core.CopyObj(a)
 			delete(c, "tracks")
+			if small {
+				delete(c, "track_ids")
+				delete(c, "merged_ids")
+			}
 			sk = append(sk, c)
 			byID[core.Str(a["id"])] = c
 		}
@@ -414,7 +435,10 @@ func skeletonObj(lib map[string]any) map[string]any {
 		as := make([]map[string]any, 0, len(artists))
 		for _, ar := range artists {
 			c := core.CopyObj(ar)
-			if list, ok := ar["albums"].([]map[string]any); ok {
+			if small {
+				delete(c, "albums")
+				delete(c, "album_ids")
+			} else if list, ok := ar["albums"].([]map[string]any); ok {
 				sub := make([]map[string]any, 0, len(list))
 				for _, al := range list {
 					if s, ok := byID[core.Str(al["id"])]; ok {

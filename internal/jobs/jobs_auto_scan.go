@@ -17,11 +17,11 @@ func (a *autoRun) loadSelected() bool {
 	j := a.j
 	// 选中范围不重扫全库：读取现有入库记录，后续阶段全部只作用于这个范围。
 	j.SetStage("读取", "正在读取选中曲目…")
-	for _, t := range a.j.tracks().ListTracks() {
+	a.j.tracks().Each(func(t model.Track) {
 		if a.inScopeTrack(t) {
-			a.source = append(a.source, t)
+			a.source = append(a.source, t.Clone())
 		}
-	}
+	})
 	if a.stopped() {
 		a.cancel()
 		return false

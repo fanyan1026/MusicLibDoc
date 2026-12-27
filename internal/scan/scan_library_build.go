@@ -467,15 +467,16 @@ func trackIDs(tr []Obj) []interface{} {
 
 // buildArtists 汇总每张专辑到它的歌手节点，并按名字排序、算歌手统计。
 func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
+	// 先按 artist_id 分桶，避免「每个歌手遍历全部专辑」的 O(专辑 × 歌手) 扫描。
+	byArtist := make(map[string][]Obj, len(lb.artistsMap))
+	for _, al := range albums {
+		aid := core.Str(al["artist_id"])
+		byArtist[aid] = append(byArtist[aid], al)
+	}
 	var artists []Obj
 	for _, v := range lb.artistsMap {
 		a := v.(Obj)
-		var albs []Obj
-		for _, al := range albums {
-			if core.Str(al["artist_id"]) == core.Str(a["id"]) {
-				albs = append(albs, al)
-			}
-		}
+		albs := byArtist[core.Str(a["id"])]
 		a["albums"] = albs
 		a["album_count"] = len(albs)
 		cover := ""
