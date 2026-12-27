@@ -3,8 +3,10 @@ package httpapi
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -404,6 +406,15 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 func GuardedHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// handler 崩溃时 net/http 只会断开连接，前端拿到的是「请求失败」这种网络错误，
+		// 日志里的栈也对不上是哪一次点击。这里补一条带方法与路径的崩溃记录：不改响应、
+		// 不包 ResponseWriter，试听/下载的 Flush/ReadFrom 不受影响。
+		defer func() {
+			if rec := recover(); rec != nil {
+				store.Logf("ERROR", fmt.Sprintf("HTTP 处理崩溃 %s %s：%v\n%s",
+					r.Method, r.URL.Path, rec, debug.Stack()))
+			}
+		}()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		// 禁止被第三方站点嵌入 iframe 做点击劫持；同源网关路径仍可正常嵌入。
