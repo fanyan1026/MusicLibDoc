@@ -88,4 +88,20 @@ describe("API error localization", () => {
       message: "The lyrics file did not match after writing (wrote 12 bytes, read back 34).",
     });
   });
+  it("部分撤销 I/O 失败英文提示不回落成通用内部错误句", async () => {
+    setLang("en");
+    const fetchMock = vi.fn(async () => jsonResponse(500, {
+      error: "撤销失败：撤销部分完成，但核对文件状态失败：open song.flac: permission denied",
+      code: "intake_revert_partial_io",
+      params: { detail: "撤销部分完成，但核对文件状态失败：open song.flac: permission denied", detail_code: "internal_error", retryable: true },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await post("/api/intake/revert", {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toContain("No files were deleted");
+    expect(message).toContain("retry undo");
+    expect(message).not.toContain("internal error");
+  });
 });

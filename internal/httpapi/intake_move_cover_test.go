@@ -248,3 +248,34 @@ func TestHandleIntakeMoveSuccess(t *testing.T) {
 		t.Fatalf("改路径不该改状态，实际 %q", e.Status)
 	}
 }
+
+// 文件落位后账本保存失败仍要返回错误，但曲库索引同步分支必须执行，
+// 不能因账本失败把旧路径条目留在曲库里。
+func TestHandleIntakeMoveLedgerFailureStillReturnsError(t *testing.T) {
+	fx := moveEnv(t, true)
+	newDst := filepath.Join(fx.root, "周杰伦", "叶惠美", "01 以父之名（账本失败）.mp3")
+	blocker := filepath.Join(store.DataDir(), "intake.json")
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(blocker, "held"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postMove(t, map[string]any{"id": fx.track, "dst": newDst})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("账本保存失败应 500，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrCode(t, rec); code != "intake_move_ledger_failed" {
+		t.Fatalf("code=%q，应为 intake_move_ledger_failed", code)
+	}
+	if _, err := os.Stat(newDst); err != nil {
+		t.Fatalf("文件应已落位到新路径：%v", err)
+	}
+	if _, err := os.Stat(fx.dst); !os.IsNotExist(err) {
+		t.Fatalf("旧位置文件应已删除：%v", err)
+	}
+	if e, ok := fx.led.FindByID(fx.track); !ok || !strings.EqualFold(filepath.Clean(e.Dst), filepath.Clean(fx.dst)) {
+		t.Fatalf("账本保存失败后应保持旧路径：ok=%v dst=%q", ok, e.Dst)
+	}
+}

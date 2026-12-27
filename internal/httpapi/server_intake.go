@@ -218,6 +218,11 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	}
 	res, fail := app.MoveIntake(id, dst, manualWriteAlive(false, token))
 	if fail != nil {
+		// 文件可能已落位但账本保存/状态核对失败：仍要忘掉旧路径并补扫新目录，
+		// 避免曲库索引停留在已经不存在的旧路径上。
+		if res.OldDst != "" && res.Dst != "" {
+			syncIntakeMoveIndex(res)
+		}
 		writeIntakeError(w, fail)
 		return
 	}
@@ -228,9 +233,15 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 	// 账本已经指向新路径：先忘掉旧路径索引，再登记需要补扫的目录。
 	// 旧文件被保留时不能再扫旧目录（否则会把残留旧文件重新登记成重复曲目）；
 	// 同目录改名时新目录补扫仍会看到旧文件，只能靠前端警告提示手动删除。
+	syncIntakeMoveIndex(res)
+	WriteJSON(w, 200, intakeMovePlacedReply(res, viewerPath(r, res.Dst)))
+}
+
+// syncIntakeMoveIndex 在音频已经落位后同步曲库索引：先删除旧路径的曲目记录，
+// 再按旧文件是否保留决定补扫目录。
+func syncIntakeMoveIndex(res app.IntakeMoveResult) {
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(intakeMoveRescanDirs(res)...)
-	WriteJSON(w, 200, intakeMovePlacedReply(res, viewerPath(r, res.Dst)))
 }
 
 // intakeMoveRescanDirs 决定改路径成功后要补扫的目录：旧文件已删除时新旧都要

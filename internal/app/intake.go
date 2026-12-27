@@ -59,7 +59,8 @@ type IntakeMoveResult struct {
 	Placed   bool
 	NeedScan bool
 	// OldKept 表示音频已落到新路径，但旧位置文件仍在（例如落位后租约超时、
-	// 删除源失败或源文件被替换保留），调用方不能把旧目录重新补扫成重复曲目。
+	// 删除源失败或源文件被替换保留），调用方不能把旧目录重新补扫成重复曲目；
+	// 同目录改名时新旧目录相同，补扫仍会看到旧文件，只能靠前端提示手动删除。
 	OldKept bool
 }
 
@@ -361,11 +362,11 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 	note, parts := intakeMoveNotes(e, out, dst)
 	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
 	if serr != nil {
-		return IntakeMoveResult{}, &IntakeError{Status: 500, Code: "intake_move_ledger_failed",
+		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, OldKept: oldKept}, &IntakeError{Status: 500, Code: "intake_move_ledger_failed",
 			Msg: "文件已移动，但入库账本保存失败：" + serr.Error() + "；请刷新列表后核对"}
 	}
 	if !hit {
-		return IntakeMoveResult{}, &IntakeError{Status: 409, Code: "intake_ledger_changed",
+		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, OldKept: oldKept}, &IntakeError{Status: 409, Code: "intake_ledger_changed",
 			Msg: "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对"}
 	}
 	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true, OldKept: oldKept}, nil

@@ -200,6 +200,70 @@ func TestMoveIntakeReportsOldSourceKeptWhenLeaseExpiresAfterCommit(t *testing.T)
 	}
 }
 
+// 账本保存失败或状态已变化时文件已经移动，失败结果仍要带回旧/新路径与
+// OldKept，供 HTTP 层同步曲库索引，不能留下指向旧路径的失效曲目。
+func TestMoveIntakeLedgerFailureStillReturnsMovedPaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	root := filepath.Join(dir, "music")
+	oldDir := filepath.Join(root, "旧专辑")
+	newDir := filepath.Join(root, "新专辑")
+	oldPath := filepath.Join(oldDir, "song.flac")
+	newPath := filepath.Join(newDir, "song.flac")
+	if err := os.MkdirAll(oldDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(newDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFLAC(t, oldPath)
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	org, ok := cfg["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", cfg["organize"])
+	}
+	org["root"] = root
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(intake.Entry{
+		Source: "manual", Src: filepath.Join(dir, "inbox", "song.flac"), Dst: oldPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 把账本文件换成同名目录，让移动落位后的 RepathedParts 写盘失败。
+	blocker := filepath.Join(dir, "intake.json")
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(blocker, "held"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, fail := MoveIntake(e.ID, newPath)
+	if fail == nil || fail.Code != "intake_move_ledger_failed" {
+		t.Fatalf("应返回账本保存失败：res=%+v fail=%+v", res, fail)
+	}
+	if res.OldDst != oldPath || res.Dst != newPath || res.OldKept {
+		t.Fatalf("失败结果应带回已落位路径且旧文件已删除：%+v", res)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Fatalf("新位置文件应已落位：%v", err)
+	}
+	if _, err := os.Stat(oldPath); !os.IsNotExist(err) {
+		t.Fatalf("旧位置文件应已删除：%v", err)
+	}
+	if got, ok := led.FindByID(e.ID); !ok || got.Dst != oldPath {
+		t.Fatalf("写盘失败后账本应回滚为旧路径：ok=%v dst=%q", ok, got.Dst)
+	}
+}
+
 func TestIntakeCommandValidation(t *testing.T) {
 	if _, fail := RevertIntake(""); fail == nil || fail.Code != "intake_record_id_missing" {
 		t.Fatalf("撤销缺 id 应失败：%#v", fail)

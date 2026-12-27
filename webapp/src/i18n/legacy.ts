@@ -811,7 +811,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "@api/config_nothing_to_save": "No changes to save.",
     "@api/intake_undo_ledger_failed": "The file was returned to its source directory, but the intake ledger could not be saved: {detail_text}. After restart the record may still show as imported; retry undo or edit data/intake.json manually",
     "@api/intake_undo_failed": "Undo failed: {detail_text}",
-    "@api/intake_revert_partial_io": "Undo is partially complete, but the file state could not be checked: {detail_text}. No files were deleted; after resolving the read/write error, retry undo, or verify both files and ignore this record.",
+    "@api/intake_revert_partial_io": "Undo is partially complete, but the file state could not be checked. No files were deleted; after resolving the read/write error, retry undo, or verify both files and ignore this record.",
     "@api/manual_write_busy": "A scan, organize, or another write task is running. Please try again after it finishes.",
     "@api/revert_needs_confirm": "Automatic undo stopped for safety: the file in the library no longer matches this intake record or the record is missing file details.",
     "@api/intake_revert_partial": "Undo was only partially completed, so the intake record was kept: {detail_text}. Retry undo only if the cause is transient; otherwise verify the files, handle any conflict manually, or ignore this record.",
