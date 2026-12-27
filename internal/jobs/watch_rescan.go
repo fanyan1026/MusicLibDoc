@@ -392,8 +392,8 @@ func settleWatchAutoScrape(autoJob *Job, ids []string) (bool, string) {
 	view := autoJob.Snapshot()
 	st := view.Status
 	if st != "done" {
-		msg := jobStopMessage("实时监控自动刮削", view)
-		setAutoScrapeState(st, msg)
+		msg, part := jobStopSummary("auto_watch", "实时监控自动刮削", view)
+		setAutoScrapeState(st, msg, part)
 		return false, msg
 	}
 	if saveFailed := autoSaveFailedCount(view); saveFailed > 0 {
@@ -421,6 +421,17 @@ func jobStopMessage(prefix string, view model.JobSnapshot) string {
 		return prefix + "失败：" + view.Message
 	}
 	return prefix + "失败"
+}
+
+// jobStopSummary 返回终止文案及对应的结构化摘要段，供前端按 code 本地化；
+// 失败与取消分开给码，避免英文界面回退到中文 last_summary。
+func jobStopSummary(codePrefix, prefix string, view model.JobSnapshot) (string, autoscrapePart) {
+	msg := jobStopMessage(prefix, view)
+	code := codePrefix + "_failed"
+	if view.Status == "cancelled" {
+		code = codePrefix + "_cancelled"
+	}
+	return msg, autoStatePart(code, msg, nil)
 }
 
 // waitJobOutcome 区分「任务正常完成」「任务失败/取消」与「等待超时」。

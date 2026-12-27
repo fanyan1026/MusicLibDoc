@@ -70,7 +70,8 @@ func (m *Manager) autoScrapePhaseScan() bool {
 		return false
 	}
 	if !done {
-		setAutoScrapeState("scan_error", jobStopMessage("扫描", scanJob.Snapshot()))
+		msg, part := jobStopSummary("auto_scan", "扫描", scanJob.Snapshot())
+		setAutoScrapeState("scan_error", msg, part)
 		return false
 	}
 	return true

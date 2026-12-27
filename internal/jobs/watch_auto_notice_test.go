@@ -105,6 +105,10 @@ func TestWatchAutoBatchSuppressesPerJobNotify(t *testing.T) {
 	if snap.LastSummary == "" || strings.Contains(snap.LastSummary, "超过") || strings.Contains(snap.LastSummary, "完成") {
 		t.Fatalf("普通失败不应记成超时：status=%q summary=%q", snap.LastStatus, snap.LastSummary)
 	}
+	if part := singleAutoSummaryPart(t, snap.LastSummaryParts); core.Str(part["code"]) != "auto_watch_failed" ||
+		core.Str(part["message"]) != snap.LastSummary {
+		t.Fatalf("实时监控失败摘要应带结构化段：%v", part)
+	}
 	notice.send()
 	select {
 	case n := <-got:
@@ -142,6 +146,55 @@ func TestWaitJobOutcomeDistinguishesFailureAndTimeout(t *testing.T) {
 	done, timedOut := waitJobOutcome(m, stuck, time.Millisecond)
 	if done || !timedOut || stuck.GetStatus() != "cancelling" {
 		t.Fatalf("超时任务应区分并标记 cancelling：done=%v timedOut=%v status=%q", done, timedOut, stuck.GetStatus())
+	}
+}
+
+func singleAutoSummaryPart(t *testing.T, parts []interface{}) map[string]any {
+	t.Helper()
+	if len(parts) != 1 {
+		t.Fatalf("应恰好有一段结构化摘要：%v", parts)
+	}
+	part, _ := parts[0].(map[string]any)
+	if part == nil {
+		t.Fatalf("摘要段格式不对：%#v", parts[0])
+	}
+	return part
+}
+
+func TestJobStopSummaryCodes(t *testing.T) {
+	for _, tc := range []struct {
+		codePrefix, prefix, status, wantCode, wantMsg string
+	}{
+		{"auto_scan", "扫描", "error", "auto_scan_failed", "扫描失败：网络错误"},
+		{"auto_scan", "扫描", "cancelled", "auto_scan_cancelled", "扫描已取消"},
+		{"auto_watch", "实时监控自动刮削", "error", "auto_watch_failed", "实时监控自动刮削失败：网络错误"},
+		{"auto_watch", "实时监控自动刮削", "cancelled", "auto_watch_cancelled", "实时监控自动刮削已取消"},
+	} {
+		msg, part := jobStopSummary(tc.codePrefix, tc.prefix, model.JobSnapshot{
+			Status: tc.status, Summary: model.NoteParams{"error": "网络错误"},
+		})
+		if msg != tc.wantMsg || part.Code != tc.wantCode || part.Message != msg {
+			t.Fatalf("%s/%s 摘要不对：msg=%q part=%#v", tc.codePrefix, tc.status, msg, part)
+		}
+	}
+}
+
+func TestSettleWatchAutoScrapeCancelledHasSummaryPart(t *testing.T) {
+	useTempStore(t)
+	resetAutoStateThrottle()
+	t.Cleanup(resetAutoStateThrottle)
+	j := &Job{ID: "watch-cancel", Status: "cancelled"}
+	ok, reason := settleWatchAutoScrape(j, []string{"t1"})
+	if ok || reason != "实时监控自动刮削已取消" {
+		t.Fatalf("取消应返回失败及原因：ok=%v reason=%q", ok, reason)
+	}
+	snap := Default.AutoScrapeSnapshot()
+	if snap.LastStatus != "cancelled" || snap.LastSummary != reason {
+		t.Fatalf("取消状态落盘不对：%#v", snap)
+	}
+	if part := singleAutoSummaryPart(t, snap.LastSummaryParts); core.Str(part["code"]) != "auto_watch_cancelled" ||
+		core.Str(part["message"]) != reason {
+		t.Fatalf("取消摘要应带结构化段：%v", part)
 	}
 }
 
