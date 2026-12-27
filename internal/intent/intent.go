@@ -1,9 +1,9 @@
 // Package intent 记录跨介质多步写入的「意图」，供中断后只读核对。
 //
-// 一次手动入库或改路径要动几样各自完全原子的东西：目标音频文件、随行文件、
-// 入库账本、曲库索引。它们之间没有事务，进程正好停在「文件已经搬走、账本还没
-// 写」的窗口里时，重启后只能靠人回忆当时点了什么。这里在动文件之前追加一条
-// begin 记录，链路走完再追加 done / failed，于是这个窗口变成了可读的日志。
+// 一次手动入库、改路径或撤销入库要动几样各自完全原子的东西：目标音频文件、
+// 随行文件、入库账本、曲库索引。它们之间没有事务，进程正好停在「文件已经搬走、
+// 账本还没写」的窗口里时，重启后只能靠人回忆当时点了什么。这里在动文件之前
+// 追加一条 begin 记录，链路走完再追加 done / failed，于是这个窗口变成了可读的日志。
 //
 // 本包只做记账和只读核对，绝不搬文件、绝不改曲库：自动补写需要反向调用索引
 // 与账本接口，跨层耦合和误改风险都比收益大。核对结果由调用方写进启动日志，
@@ -49,6 +49,8 @@ const (
 	KindOrganize Kind = "organize"
 	// KindIntakeMove 入库记录改路径：库内文件改名 + 账本改路径。
 	KindIntakeMove Kind = "intake_move"
+	// KindIntakeRevert 撤销入库：文件退回原目录 + 随行文件 + 账本标记已撤销。
+	KindIntakeRevert Kind = "intake_revert"
 )
 
 // Stage 是意图的阶段。只写了 begin 的条目就是「没走完」的那一次。
@@ -379,4 +381,14 @@ func Compact() error {
 		return err
 	}
 	return j.Compact()
+}
+
+// SettleDone 给一条从日志里读出来的记录补收尾：核对阶段确认它其实已经走完时用
+// （例如收尾那一行写失败），只写意图日志，不碰曲库。
+func SettleDone(e *Entry, note string) error {
+	j, err := Default()
+	if err != nil {
+		return err
+	}
+	return j.Mark(e, StageDone, note)
 }

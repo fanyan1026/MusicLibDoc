@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/intent"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -83,5 +84,54 @@ func TestOrganizeOneUnknownRecordsFailureWithoutLeftover(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"stage":"failed"`) || !strings.Contains(string(b), "结果不明") {
 		t.Fatalf("意图日志应留下失败原因：%s", b)
+	}
+}
+
+func TestRevertIntakeSettlesIntent(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	root, inbox, cfg := organizeOneCfg(t)
+	src := filepath.Join(inbox, "r.mp3")
+	writeTestFile(t, src, "\xff\xfb\x90\x64\x00\x00\x00\x00")
+	res, fail := ApplyOrganizeOne(OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out", "r.mp3"), Config: cfg})
+	if fail != nil {
+		t.Fatalf("入库失败：%+v", fail)
+	}
+	// 撤销按配置里的 organize.root/inbox 判定允许范围，测试配置要写进去。
+	conf := store.LoadConfig()
+	conf["music_dirs"] = []interface{}{root}
+	org, ok := conf["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", conf["organize"])
+	}
+	org["root"], org["inbox"] = root, inbox
+	if err := store.SaveConfig(conf); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := led.FindByDst(res.Dst)
+	if !ok {
+		t.Fatalf("账本里找不到刚落的文件：%s", res.Dst)
+	}
+	if _, rfail := RevertIntake(rec.ID); rfail != nil {
+		t.Fatalf("撤销失败：%+v", rfail)
+	}
+
+	left, err := intent.Reconcile()
+	if err != nil {
+		t.Fatalf("核对意图失败：%v", err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("撤销成功后不该留下未完成意图：%+v", left)
+	}
+	b, err := os.ReadFile(filepath.Join(store.DataDir(), "intent.jsonl"))
+	if err != nil {
+		t.Fatalf("读取意图日志失败：%v", err)
+	}
+	if !strings.Contains(string(b), `"kind":"intake_revert"`) {
+		t.Fatalf("撤销也应记账：%s", b)
 	}
 }

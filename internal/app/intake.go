@@ -136,14 +136,19 @@ func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResul
 	if alive != nil && !alive() {
 		return IntakeRevertResult{}, intakeLeaseExpiredError()
 	}
+	// 撤销同样是「文件先退回、账本后写」，中途断了没人知道点了什么；先记意图。
+	ticket := intentTicket(intent.KindIntakeRevert, e.Dst, e.Src)
 	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm, alive); err != nil {
+		intentSettle(ticket, false, "撤销未完成")
 		return IntakeRevertResult{}, revertIntakeError(err)
 	}
 	if alive != nil && !alive() {
+		intentSettle(ticket, false, "撤销中写入租约失效")
 		return IntakeRevertResult{}, intakeLeaseExpiredError()
 	}
 	moved, kept, shared, leftover := organize.RevertSidecarsWithLease(e.Sidecars, filepath.Dir(e.Src), allowed, alive)
 	if alive != nil && !alive() {
+		intentSettle(ticket, false, "随行文件退回中写入租约失效")
 		return IntakeRevertResult{}, intakeLeaseExpiredError()
 	}
 	note, parts := intakeRevertNotes(e.Src, moved, kept, shared, leftover)
@@ -153,9 +158,11 @@ func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResul
 		revertedAt = st.ModTime().Unix()
 	}
 	if _, serr := led.MarkReverted(e.ID, revertedAt, note, parts); serr != nil {
+		intentSettle(ticket, false, "文件已退回，账本保存失败："+serr.Error())
 		return IntakeRevertResult{}, &IntakeError{Status: 500, Code: "intake_undo_ledger_failed",
 			Msg: "文件已退回原目录，但入库账本保存失败：" + serr.Error() + "；重启后记录可能仍显示为已入库，请重试撤销或手改 data/intake.json"}
 	}
+	intentSettle(ticket, true, "")
 	return IntakeRevertResult{OldDst: e.Dst, SidecarsMoved: len(moved), SidecarsKept: len(kept), Note: note, NoteParts: parts}, nil
 }
 
