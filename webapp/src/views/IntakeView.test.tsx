@@ -328,4 +328,50 @@ describe("IntakeView 改路径结果反馈", () => {
     expect(screen.getAllByText("晨曲")).toHaveLength(1);
     expect(screen.getByText(/Showing 2 of 3/)).toBeTruthy();
   });
+
+  it("服务端标了 transient 的失败补一句可重试", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.startsWith("/api/intake/recent")) {
+        return jsonResponse(200, { items: [item], total: 1, queue: 1, confirmed: 0 });
+      }
+      if (url === "/api/intake/move" && method === "POST") {
+        return jsonResponse(409, { error: "organize busy", code: "organize_busy", kind: "transient" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<IntakeView />);
+    await submitMove("/music/new.flac");
+
+    await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
+    const toast = useUi.getState().toasts[0];
+    expect(toast.kind).toBe("err");
+    expect(toast.text.endsWith(t("，稍后可重试"))).toBe(true);
+  });
+
+  it("未登记分类的失败不加可重试提示", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.startsWith("/api/intake/recent")) {
+        return jsonResponse(200, { items: [item], total: 1, queue: 1, confirmed: 0 });
+      }
+      if (url === "/api/intake/move" && method === "POST") {
+        return jsonResponse(400, { error: "organize target outside root", code: "organize_target_outside_root" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<IntakeView />);
+    await submitMove("/outside/new.flac");
+
+    await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
+    const toast = useUi.getState().toasts[0];
+    expect(toast.kind).toBe("err");
+    expect(toast.text).not.toContain(t("，稍后可重试"));
+  });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setLang } from "../i18n/legacy";
-import { get, post, waitJob } from "./client";
+import { errorKind, get, post, waitJob } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -103,5 +103,32 @@ describe("API error localization", () => {
     expect(message).toContain("No files were deleted");
     expect(message).toContain("retry undo");
     expect(message).not.toContain("internal error");
+  });
+});
+
+describe("错误处理分类 kind", () => {
+  it("服务端给的 kind 挂在 ApiError 上，errorKind 可读", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(409, { error: "整理任务忙", code: "organize_busy", kind: "transient" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const err = await post("/api/intake/move", {}).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409, code: "organize_busy", kind: "transient" });
+    expect(errorKind(err)).toBe("transient");
+  });
+
+  it("未登记分类或非法值时 kind 为 undefined，保持旧行为", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(400, { error: "目标不在库内", code: "organize_target_outside_root" }))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "目标不在库内", code: "organize_target_outside_root", kind: "weird" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await post("/api/intake/move", {}).catch((e: unknown) => e);
+    const second = await post("/api/intake/move", {}).catch((e: unknown) => e);
+    expect(errorKind(first)).toBeUndefined();
+    expect(errorKind(second)).toBeUndefined();
+    expect(errorKind(new Error("boom"))).toBeUndefined();
   });
 });

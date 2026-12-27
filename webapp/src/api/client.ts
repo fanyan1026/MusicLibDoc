@@ -38,19 +38,45 @@ export function mediaUrl(path: string | undefined | null): string {
   return u;
 }
 
+/** 服务端给的错误处理分类：transient 重试即可、manual 需人核对、fatal 不可恢复。 */
+type ApiErrKind = "transient" | "manual" | "fatal";
+
+const API_ERR_KINDS: readonly string[] = ["transient", "manual", "fatal"];
+
+/** 只接受服务端明确给出的三类分类；未登记的码没有 kind，保持旧行为。 */
+function parseKind(raw: unknown): ApiErrKind | undefined {
+  const v = typeof raw === "string" ? raw : "";
+  return API_ERR_KINDS.includes(v) ? (v as ApiErrKind) : undefined;
+}
+
+/** 从任意抛出物里读处理分类，不是 ApiError 或未分类时返回 undefined。 */
+export function errorKind(e: unknown): ApiErrKind | undefined {
+  return (e as { kind?: ApiErrKind } | null)?.kind;
+}
+
 class ApiError extends Error {
   status: number;
   code: string;
   params: Record<string, unknown>;
   /** 服务端返回的原文（未本地化），保留给日志/排查使用。 */
   rawMessage: string;
-  constructor(message: string, status: number, code: string, params: Record<string, unknown>, rawMessage?: string) {
+  /** 服务端给的处理分类；undefined 表示该错误码还没登记分类。 */
+  kind?: ApiErrKind;
+  constructor(
+    message: string,
+    status: number,
+    code: string,
+    params: Record<string, unknown>,
+    rawMessage?: string,
+    kind?: ApiErrKind,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.params = params;
     this.rawMessage = rawMessage ?? message;
+    this.kind = kind;
   }
 }
 
@@ -202,13 +228,13 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
       const msg = data.error
         ? localizedApiMessage(raw, code, params)
         : t("服务端出错（HTTP {status}）：{path}", { status: res.status, path });
-      throw new ApiError(msg, res.status, code, params, raw);
+      throw new ApiError(msg, res.status, code, params, raw, parseKind(data.kind));
     }
     if (!res.ok || (typeof data.error === "string" && data.error)) {
       const raw = String(data.error || `HTTP ${res.status}`);
       const code = String(data.code || "");
       const params = (data.params as Record<string, unknown>) || {};
-      throw new ApiError(localizedApiMessage(raw, code, params), res.status, code, params, raw);
+      throw new ApiError(localizedApiMessage(raw, code, params), res.status, code, params, raw, parseKind(data.kind));
     }
     return data as T;
   } finally {

@@ -25,6 +25,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "入库失败": "Import failed",
     "移动失败": "Move failed",
     "移动结果不明，请刷新列表核对": "Move result unclear; refresh the list to verify",
+    "，稍后可重试": " - retry in a moment",
     "无损检测": "Lossless check",
     "任务列表": "Jobs",
     "设置面板": "Settings",

@@ -5,7 +5,7 @@
  * 因此危险动作（撤销 / 忽略）都二次确认。
  */
 import { useState } from "react";
-import { post } from "../api/client";
+import { errorKind, post } from "../api/client";
 import { Badge, Empty, Modal } from "../components";
 import { intakeItemKey, useTools } from "../stores/tools";
 import { useUi } from "../stores/ui";
@@ -13,6 +13,15 @@ import { useAuth } from "../stores/auth";
 import type { IntakeItem, OrganizeOutcomeReply } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
 import { t, t as __t, trOrganizeNote } from "../i18n";
+
+/**
+ * 服务端标了 kind=transient 的失败是「重试即可」的那一类（租约被占、I/O 抖动、
+ * 可续作的部分状态），补一句提示，避免和需要人工核对的失败混在一起。
+ * 未登记分类的旧错误码没有 kind，保持原来的文案。
+ */
+function withRetryHint(msg: string, e: unknown): string {
+  return errorKind(e) === "transient" ? msg + __t("，稍后可重试") : msg;
+}
 
 export default function IntakeView() {
   const viewer = useAuth((s) => s.viewer);
@@ -40,7 +49,7 @@ export default function IntakeView() {
       useUi.getState().toastOk(ok);
       await loadIntake();
     } catch (e) {
-      useUi.getState().toastErr((e as Error).message);
+      useUi.getState().toastErr(withRetryHint((e as Error).message, e));
     } finally {
       setBusy("");
     }
@@ -68,7 +77,7 @@ export default function IntakeView() {
         await revert(it, true);
         return;
       }
-      useUi.getState().toastErr(err.message || __t("撤销失败"));
+      useUi.getState().toastErr(withRetryHint(err.message || __t("撤销失败"), e));
     } finally {
       setBusy("");
     }
@@ -100,7 +109,7 @@ export default function IntakeView() {
       }
       await loadIntake();
     } catch (e) {
-      useUi.getState().toastErr((e as Error).message);
+      useUi.getState().toastErr(withRetryHint((e as Error).message || __t("移动失败"), e));
     } finally {
       setBusy("");
     }
