@@ -20,9 +20,15 @@ const (
 // intake_undo_*、scan_done 等）不是错误，不登记。
 //
 // 归类口径（改表时按这三条判断，不要逐码拍脑袋）：
-//  1. 忙 / 租约 / 限流 / 500 的读失败与保存失败 → transient
-//  2. 「已经写了一半，需要人核对」、缺依赖、缺权限、状态需重扫 → manual
+//  1. 忙 / 租约 / 限流 / 500 的读失败与保存失败 / 重试一次就能好的暂时态（缓存丢失、
+//     I/O 抖动）→ transient
+//  2. 「已经写了一半，需要人核对」、缺依赖、缺权限、缺资源（没有歌词文件、封面缓存
+//     写不进去、缺 ffmpeg）、状态需重扫 → manual
 //  3. 请求不成立、未找到、未认证无权限、状态终局 → fatal
+//
+// 第 2 条与第 3 条容易混：「找不到这条记录 / 路径越界 / 参数缺失」是 fatal（换个请求
+// 才有意义）；「文件或依赖不在位、但用户能补上或能重来」是 manual（见第 2 条）。同理
+// 「格式不支持写标签」这类能力边界归 manual，它要换工具处理，不是请求写错了。
 var errKindTable = map[string]ErrKind{
 	// ————————————————— transient：重试即可 —————————————————
 	// 并发槽位、租约与限流
@@ -47,6 +53,7 @@ var errKindTable = map[string]ErrKind{
 	"album_meta_save_failed":      ErrKindTransient,
 	"config_read_failed":          ErrKindTransient,
 	"config_save_failed":          ErrKindTransient,
+	"cover_cache_missing":         ErrKindTransient,
 	"cue_dir_read_failed":         ErrKindTransient,
 	"intake_confirm_save_failed":  ErrKindTransient,
 	"intake_ledger_unavailable":   ErrKindTransient,
@@ -93,7 +100,6 @@ var errKindTable = map[string]ErrKind{
 	"audio_read_denied":              ErrKindManual,
 	"audio_stat_denied":              ErrKindManual,
 	"batch_tag_write_failed":         ErrKindManual,
-	"cover_cache_missing":            ErrKindManual,
 	"cover_cache_write_failed":       ErrKindManual,
 	"cover_gc_db_corrupt":            ErrKindManual,
 	"cover_gc_viewer_denied":         ErrKindFatal,

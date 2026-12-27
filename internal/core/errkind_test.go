@@ -28,6 +28,8 @@ func TestErrKindOfKnownCodes(t *testing.T) {
 		{"manual_write_lease_expired", ErrKindTransient},
 		{"intake_revert_partial_io", ErrKindTransient},
 		{"intake_ledger_unavailable", ErrKindTransient},
+		// 缓存丢了重抽一次就有，文案本身就是「请重试」：分类必须是瞬时
+		{"cover_cache_missing", ErrKindTransient},
 		// 需人工：副作用已产生
 		{"intake_revert_partial", ErrKindManual},
 		{"revert_needs_confirm", ErrKindManual},
