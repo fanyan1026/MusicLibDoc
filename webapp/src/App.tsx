@@ -4,7 +4,7 @@
  * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
  * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
  */
-import { cloneElement, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, isValidElement, Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchParams } from "react-router-dom";
 import { JobBar, Toasts } from "./components";
@@ -27,6 +27,12 @@ import { t as __t, trJobMessage } from "./i18n";
 import { placeAnchoredMenu } from "./ui/anchoredMenu";
 
 type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
+
+/** 手机底部导航每项只有半屏六分之一宽：英文全称太长会互相压字，底栏用短标签，侧栏仍用全称。 */
+const MOBILE_SHORT_EN: Record<string, string> = {
+  "/dirs": "Library",
+  "/pending": "Pending",
+};
 
 /** CUE 路径统一成 `/` 分隔后取所在目录（不含文件名）。 */
 function cueDirOf(p: unknown): string {
@@ -365,11 +371,22 @@ export function shouldRedirectViewer(loaded: boolean, role: string, pathname: st
   return loaded && role === "viewer" && VIEWER_HIDDEN_NAV.has(pathname);
 }
 
+/** 路由器把 outlet 子树缓存在同一个元素引用上；只 cloneElement 最外层 Provider
+ *  时 React 会跳过引用没变的页面元素，导致切语言后当前页不重渲染（要切页才刷新）。
+ *  逐层克隆到叶子，强制当前页面用新语言重渲染，同时保持组件类型和内部状态不变。 */
+function cloneOutletTree(node: ReactNode): ReactNode {
+  if (Array.isArray(node)) return node.map(cloneOutletTree);
+  if (!isValidElement(node)) return node;
+  const children = (node.props as { children?: ReactNode }).children;
+  if (children === undefined) return cloneElement(node);
+  return cloneElement(node, undefined, cloneOutletTree(children));
+}
+
 /** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。 */
 function LangOutlet() {
   useUi((s) => s.lang);
   const outlet = useOutlet();
-  return outlet ? cloneElement(outlet) : null;
+  return outlet ? (cloneOutletTree(outlet) as ReactElement) : null;
 }
 
 function Shell() {
@@ -481,6 +498,7 @@ function Shell() {
     [],
   );
 
+  const tabLabel = (n: NavItem) => (lang === "en" ? MOBILE_SHORT_EN[n.to] || __t(n.label) : __t(n.label));
   const scanning = !!scanJob && (scanJob.status === "running" || scanJob.status === "cancelling");
   const scanPct = jobPercent(scanJob);
   const scanNote = (scanJob ? trJobMessage(scanJob) : "") || __t("正在扫描音乐库");
@@ -628,7 +646,7 @@ function Shell() {
         {primaryNav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `tab-item ${isActive ? "active" : ""}`}>
             <span className="rail-ico">{n.icon}</span>
-            <span>{__t(n.label)}</span>
+            <span>{tabLabel(n)}</span>
           </NavLink>
         ))}
         <button className={`tab-item ${moreActive ? "active" : ""}`} onClick={() => setSheet("more")}>

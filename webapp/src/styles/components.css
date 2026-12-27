@@ -451,8 +451,13 @@ a.btn {
 
 .album-actions .btn {
   width: 100%;
+  min-width: 0;
   padding: 4px 6px;
   font-size: 11.5px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .album-actions .span2 {
