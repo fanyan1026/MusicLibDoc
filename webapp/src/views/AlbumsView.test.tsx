@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import type { Album } from "../api/types";
 import { t } from "../i18n";
 import { useAuth } from "../stores/auth";
@@ -52,10 +52,16 @@ const albums = [
   },
 ] as unknown as Album[];
 
+function SearchProbe() {
+  const loc = useLocation();
+  return <div data-testid="search">{loc.search}</div>;
+}
+
 function renderAlbums(initial = "/albums") {
   return render(
     <MemoryRouter initialEntries={[initial]}>
       <AlbumsView />
+      <SearchProbe />
     </MemoryRouter>,
   );
 }
@@ -242,5 +248,79 @@ describe("AlbumsView 乐库专辑", () => {
     expect(posts[0].body.album_ids?.[0]).toBe("bulk-1");
     expect(posts[0].body.album_ids?.[304]).toBe("bulk-305");
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text.includes("已提交 305 张专辑"))).toBe(true);
+  });
+
+  it("筛选、搜索与页码写入 URL，刷新后按 URL 恢复", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...albums[0],
+      id: `url-${i + 1}`,
+      name: `分页专辑${i + 1}`,
+      artist: "分页歌手",
+      artist_id: "artist-url",
+    })) as unknown as Album[];
+    useLibrary.setState({ albums: many, loading: false, error: null, loaded: true, revision: 0 });
+
+    renderAlbums("/albums?page=2");
+    expect(screen.getByText("第 2 / 2 页")).toBeTruthy();
+    expect(screen.getByText("分页专辑25")).toBeTruthy();
+    expect(screen.queryByText("分页专辑1")).toBeNull();
+
+    cleanup();
+    // 刷新时曲库还没加载完：不能先按空库把 page=2 从 URL 夹掉。
+    useLibrary.setState({ albums: [], loading: true, error: null, loaded: false, revision: 0 });
+    renderAlbums("/albums?page=2");
+    expect(screen.getByTestId("search").textContent).toContain("page=2");
+    cleanup();
+    useLibrary.setState({ albums: many, loading: false, error: null, loaded: true, revision: 0 });
+    renderAlbums("/albums?page=2");
+
+    fireEvent.click(screen.getByRole("button", { name: t("上一页") }));
+    expect(screen.getByText("第 1 / 2 页")).toBeTruthy();
+    expect(screen.getByTestId("search").textContent).not.toContain("page=");
+
+    fireEvent.change(screen.getByPlaceholderText(t("搜索专辑 / 歌手")), { target: { value: "分页专辑3" } });
+    expect(screen.getByTestId("search").textContent).toContain("q=");
+    fireEvent.click(screen.getByRole("button", { name: t("缺歌词") }));
+    expect(screen.getByTestId("search").textContent).toContain("filter=missing");
+
+    cleanup();
+    useLibrary.setState({ albums, loading: false, error: null, loaded: true, revision: 0 });
+    renderAlbums("/albums?filter=missing&q=" + encodeURIComponent("未匹配"));
+    expect((screen.getByPlaceholderText(t("搜索专辑 / 歌手")) as HTMLInputElement).value).toBe("未匹配");
+    expect(screen.getByText("未匹配专辑")).toBeTruthy();
+    expect(screen.queryByText("晨曲专辑")).toBeNull();
+    expect(screen.getByRole("button", { name: t("缺歌词") }).className).toContain("active");
+    expect(screen.getByTestId("search").textContent).toContain("filter=missing");
+  });
+
+  it("勾选专辑后无损检测只提交所选专辑，未勾选仍按整库提交", async () => {
+    const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/status") return jsonResponse(200, { stats: {}, job: null, running: [], queued: [] });
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        return jsonResponse(200, { id: "job-lossless", status: "queued" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderAlbums();
+    expect(screen.getByRole("button", { name: t("无损检测") })).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getByRole("button", { name: `${t("无损检测所选")}（1）` }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0]).toEqual({ url: "/api/lossless", body: { force: false, album_ids: ["a1"] } });
+    expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text.includes("所选 1 张专辑"))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: `${t("重新检测所选")}（1）` }));
+    await waitFor(() => expect(posts.length).toBe(2));
+    expect(posts[1]).toEqual({ url: "/api/lossless", body: { force: true, album_ids: ["a1"] } });
+
+    fireEvent.click(screen.getByRole("button", { name: t("取消全选") }));
+    fireEvent.click(screen.getByRole("button", { name: t("无损检测") }));
+    await waitFor(() => expect(posts.length).toBe(3));
+    expect(posts[2]).toEqual({ url: "/api/lossless", body: { force: false } });
   });
 });

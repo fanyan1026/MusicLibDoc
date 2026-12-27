@@ -8,7 +8,7 @@
  * 顶部对勾选的专辑做批量（匹配、下载歌词、整理、核对、刮削、无损检测），
  * 勾选和全选只作用于当前筛选结果，不动全库。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { AlbumCover, Empty } from "../components";
 import { jobVerdict, post, waitJob } from "../api/client";
@@ -61,12 +61,26 @@ export default function AlbumsView() {
   const viewer = useAuth((s) => s.viewer);
   const albums = useLibrary((s) => s.albums);
   const loading = useLibrary((s) => s.loading);
+  const loaded = useLibrary((s) => s.loaded);
   const error = useLibrary((s) => s.error);
   const loadLibrary = useLibrary((s) => s.loadLibrary);
   const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
+  const rawFilter = params.get("filter") || "";
+  const filter: Filter = FILTERS.some((f) => f.key === rawFilter) ? (rawFilter as Filter) : "all";
+  const query = params.get("q") || "";
+  const rawPage = Math.max(0, (Number.parseInt(params.get("page") || "1", 10) || 1) - 1);
+  /** 筛选、搜索词、页码统一写进 URL（replace 避免每敲一个字多一条历史），刷新/后退可恢复。 */
+  const updateParams = (patch: Record<string, string | null>, push = false) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || v === "") next.delete(k);
+      else next.set(k, v);
+    }
+    setParams(next, { replace: !push });
+  };
+  const setFilter = (f: Filter) => updateParams({ filter: f === "all" ? null : f, page: null });
+  const setQuery = (q: string) => updateParams({ q, page: null });
+  const setPage = (next: number) => updateParams({ page: next > 0 ? String(next + 1) : null });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
@@ -97,15 +111,24 @@ export default function AlbumsView() {
     });
   }, [albums, artist, dir, filter, query]);
 
-  useEffect(() => setPage(0), [artist, dir, filter, query]);
+  const scopeKey = `${artist}\u0000${dir}`;
+  const scopeRef = useRef(scopeKey);
+  useEffect(() => {
+    // 左栏切换歌手/目录属于外部 URL 变化，换范围时回到第一页（保留筛选与搜索词）。
+    if (scopeRef.current !== scopeKey) {
+      scopeRef.current = scopeKey;
+      if (params.get("page")) updateParams({ page: null });
+    }
+  }, [scopeKey]);
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  // 结果收缩后当前页可能越界：先夹到有效范围，再同步 state，避免出现空白页。
-  const safePage = Math.min(page, pages - 1);
+  // 结果收缩后当前页可能越界：先夹到有效范围，再把 URL 里的页码夹回有效值，避免出现空白页。
+  const safePage = Math.min(rawPage, pages - 1);
   const shown = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   useEffect(() => {
-    if (page !== safePage) setPage(safePage);
-  }, [page, safePage]);
+    // 曲库还没加载完时不能按空结果把 URL 页码夹掉，否则刷新恢复第 2 页会先被删成第 1 页。
+    if (loaded && rawPage !== safePage) updateParams({ page: safePage > 0 ? String(safePage + 1) : null });
+  }, [loaded, rawPage, safePage]);
 
   // 筛选变了就把选择收回当前结果里，避免「选中了却看不见」。
   useEffect(() => {
@@ -179,13 +202,17 @@ export default function AlbumsView() {
 
   const tagBody = { local_fix: false, download: false, tag_fix: true, album_match: true, instrumental: false, fill_meta: true };
 
-  /** 真假无损检测是整库任务（接口只吃 force），选了专辑也只提示一次口径。 */
+  /** 真假无损检测：勾选专辑时只测所选，未勾选时仍是整库任务。 */
   const runLossless = async (force: boolean) => {
-    const label = force ? "重新检测" : "无损检测";
+    const ids = Array.from(sel);
+    const scoped = ids.length > 0;
+    const label = scoped ? (force ? "重新检测所选" : "无损检测所选") : (force ? "重新检测" : "无损检测");
     setBusy(label);
     try {
-      await post<Job>("/api/lossless", { force });
-      useUi.getState().toastOk(`${label}：已提交，整库按需检测，进度见任务条`);
+      await post<Job>("/api/lossless", scoped ? { force, album_ids: ids } : { force });
+      const scope = scoped ? `所选 ${ids.length} 张专辑` : "整库";
+      const mode = force ? "强制重测" : "按需检测";
+      useUi.getState().toastOk(`${label}：已提交，${scope}${mode}，进度见任务条`);
       void useStatus.getState().refresh();
     } catch (e) {
       useUi.getState().toastErr(`${label}失败：${(e as Error).message}`);
@@ -249,10 +276,20 @@ export default function AlbumsView() {
               >
                 {__t("刮削标签")}</button>
               <span className="sep" />
-              <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(false)} title={__t("整库按需检测：只测还没测过的")}>
-                {__t("无损检测")}</button>
-              <button className="btn ghost" disabled={!!busy} onClick={() => void runLossless(true)} title={__t("整库强制重测，已测过的也重来")}>
-                {__t("重新检测")}</button>
+              <button
+                className="btn ghost"
+                disabled={!!busy}
+                onClick={() => void runLossless(false)}
+                title={__t(selCount ? "只检测所选专辑里还没测过的曲目" : "整库按需检测：只测还没测过的")}
+              >
+                {selCount ? `${__t("无损检测所选")}（${selCount}）` : __t("无损检测")}</button>
+              <button
+                className="btn ghost"
+                disabled={!!busy}
+                onClick={() => void runLossless(true)}
+                title={__t(selCount ? "强制重测所选专辑，已测过的也重来" : "整库强制重测，已测过的也重来")}
+              >
+                {selCount ? `${__t("重新检测所选")}（${selCount}）` : __t("重新检测")}</button>
             </>
           ) : null}
           <button className="btn ghost" onClick={() => void loadLibrary()}>
@@ -261,9 +298,11 @@ export default function AlbumsView() {
             <button
               className="btn ghost"
               onClick={() => {
-                params.delete("artist");
-                params.delete("dir");
-                setParams(params);
+                const next = new URLSearchParams(params);
+                next.delete("artist");
+                next.delete("dir");
+                next.delete("page");
+                setParams(next);
               }}
             >
               {__t("清除筛选")}</button>
@@ -369,10 +408,10 @@ export default function AlbumsView() {
 
       {pages > 1 ? (
         <nav className="pager">
-          <button className="btn tiny" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          <button className="btn tiny" disabled={safePage === 0} onClick={() => setPage(Math.max(0, safePage - 1))}>
             {__t("上一页")}</button>
           <span className="muted">{__t(`第 ${safePage + 1} / ${pages} 页`)}</span>
-          <button className="btn tiny" disabled={safePage >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
+          <button className="btn tiny" disabled={safePage >= pages - 1} onClick={() => setPage(Math.min(pages - 1, safePage + 1))}>
             {__t("下一页")}</button>
         </nav>
       ) : null}

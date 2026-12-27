@@ -149,6 +149,7 @@ func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
+	invalidateOrganizePreview()
 	WriteJSON(w, 200, intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
 		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)})
 }

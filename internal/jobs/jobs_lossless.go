@@ -70,6 +70,13 @@ type LosslessVerdict struct {
 // StartLossless 启动全库/增量检测。force 为真时忽略已有结论全部重算；
 // limit > 0 时只处理前 limit 首（给「先拿一小批试试」用）。
 func (m *Manager) StartLossless(force bool, limit int) *Job {
+	return m.StartLosslessAlbums(force, limit, nil)
+}
+
+// StartLosslessAlbums 启动检测；albumIDs 非空时只处理这些专辑里的曲目（专辑页「检测所选」），
+// 为空等价于整库。limit 仍按过滤后的队列截断。
+func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) *Job {
+	scope := albumIDSet(albumIDs)
 	// 无损检测属于会重写曲库索引的任务，必须先抢到扫描槽位再建任务；
 	// 否则 kind=lossless 的任务结束时会把正在跑的扫描/整理槽位一起清掉。
 	if !ScanJobBusy.CompareAndSwap(false, true) {
@@ -87,7 +94,7 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 	})
 	j.claimScanSlotLease()
 	out := m.Submit(j, func(j *Job) {
-		runLossless(j, force, limit)
+		runLosslessScoped(j, force, limit, scope)
 	})
 	if out == nil {
 		// 队列满时 Submit 已调用 ReleaseQueuedSlots（带 lease token 校验）释放扫描槽位，
@@ -95,6 +102,20 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 		losslessJobRunning.Store(false)
 	}
 	return out
+}
+
+// albumIDSet 把专辑 id 列表整理成集合；空列表或全是空白时返回 nil（整库语义）。
+func albumIDSet(albumIDs []string) map[string]bool {
+	set := map[string]bool{}
+	for _, id := range albumIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			set[id] = true
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return set
 }
 
 // losslessItem 是一首待检测曲目在任务内的快照。
@@ -106,6 +127,10 @@ type losslessItem struct {
 }
 
 func runLossless(j *Job, force bool, limit int) {
+	runLosslessScoped(j, force, limit, nil)
+}
+
+func runLosslessScoped(j *Job, force bool, limit int, scope map[string]bool) {
 	cfg := store.LoadConfig()
 	org := organize.ConfigFrom(cfg)
 	ffmpegPath, err := resolveFFmpeg(org.FFmpegPath)
@@ -116,7 +141,7 @@ func runLossless(j *Job, force bool, limit int) {
 	}
 	ffprobePath := resolveFFprobe(ffmpegPath, org)
 
-	items := collectLosslessItems(j, force, limit)
+	items := collectLosslessItemsScoped(j, force, limit, scope)
 	if items == nil {
 		return
 	}
@@ -136,7 +161,7 @@ func runLossless(j *Job, force bool, limit int) {
 	unsaved := sink.finish()
 	// 全库分析完之后再做一遍专辑层的一致性标记：这一步要看同专辑其它曲目的
 	// 结论，必须等它们都落库。
-	albumHinted, albumFailed := applyAlbumConsistency(j)
+	albumHinted, albumFailed := applyAlbumConsistency(j, scope)
 
 	sum := sink.summary(len(items))
 	sum["album_hinted"] = albumHinted
@@ -314,12 +339,20 @@ func (s *losslessSink) summary(total int) model.NoteParams {
 // collectLosslessItems 选出这次要检测的曲目：只看无损扩展名，按签名跳过已有结论。
 // 返回 nil 表示任务已取消（调用方直接返回，不要再往下写库）。
 func collectLosslessItems(j *Job, force bool, limit int) []losslessItem {
+	return collectLosslessItemsScoped(j, force, limit, nil)
+}
+
+// collectLosslessItemsScoped 同 collectLosslessItems；scope 非空时只选这些专辑的曲目。
+func collectLosslessItemsScoped(j *Job, force bool, limit int, scope map[string]bool) []losslessItem {
 	lib := dbSnapshot()
 	items := make([]losslessItem, 0, len(lib.Tracks))
 	skipped := 0
 	for _, t := range lib.TrackList() {
 		if j.stopRequested() {
 			return nil
+		}
+		if scope != nil && !scope[t.AlbumID] {
+			continue
 		}
 		path := t.Path
 		if path == "" || !losslessExts[strings.ToLower(filepath.Ext(path))] {

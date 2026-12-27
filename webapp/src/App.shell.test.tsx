@@ -40,12 +40,15 @@ function lastToast() {
 const toolsInitial = useTools.getState();
 const statusInitial = useStatus.getState();
 
-function renderApp(path = "/albums") {
-  return render(
+async function renderApp(path = "/albums") {
+  const result = render(
     <MemoryRouter initialEntries={[path]}>
       <App />
     </MemoryRouter>,
   );
+  // 页面改为路由懒加载：等当前路由的第一个页面 chunk 渲染出来再断言。
+  await screen.findByTestId(/^view-/);
+  return result;
 }
 
 beforeEach(() => {
@@ -115,7 +118,7 @@ describe("App 权限分流与顶栏", () => {
 
   it("只读访客访问设置页重定向到专辑页，隐藏目录/设置入口与写操作按钮", async () => {
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
-    renderApp("/settings");
+    await renderApp("/settings");
     expect(await screen.findByTestId("view-albums")).toBeTruthy();
     expect(screen.queryByTestId("view-settings")).toBeNull();
     const nav = screen.getByRole("navigation", { name: "功能入口" });
@@ -127,19 +130,19 @@ describe("App 权限分流与顶栏", () => {
     expect(screen.queryByTitle("更多扫描选项")).toBeNull();
   });
 
-  it("未探明身份时访问设置页不提前重定向", () => {
+  it("未探明身份时访问设置页不提前重定向", async () => {
     useAuth.setState({ role: "unknown", viewer: true, loaded: false });
-    renderApp("/settings");
+    await renderApp("/settings");
     expect(screen.getByTestId("view-settings")).toBeTruthy();
     expect(screen.queryByTestId("view-albums")).toBeNull();
   });
 
-  it("顶栏展示统计、离线提示、语言与主题切换", () => {
+  it("顶栏展示统计、离线提示、语言与主题切换", async () => {
     useStatus.setState({
       online: false,
       stats: { tracks: 10, missing: 2, bad: 1, warn: 3, info: 4, ok: 5 },
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     expect(screen.getByText("连接中断，正在重试…")).toBeTruthy();
     const statLabels = Array.from(document.querySelectorAll(".stats dt")).map((x) => x.textContent);
     const statValues = Array.from(document.querySelectorAll(".stats dd")).map((x) => x.textContent);
@@ -173,7 +176,7 @@ describe("App 扫描与全自动整理", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/albums");
+    await renderApp("/albums");
     fireEvent.click(screen.getByRole("button", { name: "扫描音乐库" }));
     await waitFor(() => expect(lastToast()).toMatchObject({
       kind: "ok",
@@ -226,11 +229,11 @@ describe("App 扫描与全自动整理", () => {
     await waitFor(() => expect(lastToast()).toMatchObject({ kind: "err", text: "扫描启动失败" }));
   });
 
-  it("扫描中显示进度条并禁用扫描按钮，取消中/自动任务也视为扫描中", () => {
+  it("扫描中显示进度条并禁用扫描按钮，取消中/自动任务也视为扫描中", async () => {
     useStatus.setState({
       running: [{ id: "s1", kind: "scan", status: "running", progress: 25, total: 100, message: "扫描中" }],
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     const btn = screen.getByRole("button", { name: "扫描中 25%" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(screen.getByTitle("更多扫描选项").hasAttribute("disabled")).toBe(true);
@@ -242,21 +245,21 @@ describe("App 扫描与全自动整理", () => {
     useStatus.setState({
       running: [{ id: "s2", kind: "auto", status: "cancelling", progress: 1, total: 2 }],
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     expect(screen.getByRole("button", { name: "扫描中 50%" })).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
   });
 
-  it("非扫描任务运行时仍显示任务条，但任务列表页隐藏顶部任务条", () => {
+  it("非扫描任务运行时仍显示任务条，但任务列表页隐藏顶部任务条", async () => {
     useStatus.setState({
       running: [{ id: "o1", kind: "organize", status: "running", progress: 1, total: 2 }],
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     expect(screen.getByTestId("jobbar")).toBeTruthy();
     expect(screen.getByRole("button", { name: "扫描音乐库" })).toBeTruthy();
 
     cleanup();
-    renderApp("/jobs");
+    await renderApp("/jobs");
     expect(screen.getByTestId("view-jobs")).toBeTruthy();
     expect(screen.queryByTestId("jobbar")).toBeNull();
   });
@@ -272,7 +275,7 @@ describe("App 扫描与全自动整理", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    renderApp("/albums");
+    await renderApp("/albums");
     fireEvent.click(screen.getByRole("button", { name: "全自动整理" }));
     expect(await screen.findByTestId("view-jobs")).toBeTruthy();
     await waitFor(() => expect(lastToast()).toMatchObject({ kind: "ok", text: "已开始全自动整理" }));
@@ -283,7 +286,7 @@ describe("App 扫描与全自动整理", () => {
 
     cleanup();
     fail = true;
-    renderApp("/albums");
+    await renderApp("/albums");
     fireEvent.click(screen.getByRole("button", { name: "全自动整理" }));
     await waitFor(() => expect(lastToast()).toMatchObject({ kind: "err", text: "自动整理启动失败" }));
     expect(screen.getByTestId("view-albums")).toBeTruthy();
@@ -302,7 +305,7 @@ describe("App 左侧列表与手机抽屉", () => {
         { id: "a4", name: "D", artist: "Beta", artist_id: "ar2", state: "none", stats: { tracks: 1 } },
       ] as unknown as Album[],
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     const nav = screen.getByRole("navigation", { name: "歌手列表" });
     const all = within(nav).getByRole("button", { name: /全部歌手/ });
     expect(all.className).toContain("active");
@@ -340,13 +343,13 @@ describe("App 左侧列表与手机抽屉", () => {
         { id: "x2", name: "Known", album_count: 2 },
       ] as never,
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     const nav2 = screen.getByRole("navigation", { name: "歌手列表" });
     expect(within(nav2).getByTitle("x1").textContent).toContain("0");
     expect(within(nav2).getByTitle("Known").textContent).toContain("2");
   });
 
-  it("目录页目录树：折叠/展开、搜索自动展开与筛选、选择目录/全部目录", () => {
+  it("目录页目录树：折叠/展开、搜索自动展开与筛选、选择目录/全部目录", async () => {
     useLibrary.setState({
       config: { music_dirs: ["/vol/music"] } as never,
       albums: [
@@ -355,7 +358,7 @@ describe("App 左侧列表与手机抽屉", () => {
         { id: "a3", name: "C", artist: "X", artist_id: "x", dir: "/vol/music/root2", state: "none", stats: { tracks: 1 } },
       ] as unknown as Album[],
     });
-    renderApp("/dirs");
+    await renderApp("/dirs");
     expect(screen.getByTestId("view-dirs")).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "目录列表" });
     expect(within(nav).getByTitle("vol/music/root1/sub")).toBeTruthy();
@@ -409,7 +412,7 @@ describe("App 左侧列表与手机抽屉", () => {
       pendingLoading: false,
       folder: "",
     });
-    renderApp("/pending");
+    await renderApp("/pending");
     const nav = screen.getByRole("navigation", { name: "待整理文件夹" });
     expect(within(nav).getByRole("button", { name: /全部文件夹/ }).textContent).toContain("4");
     expect(within(nav).getByTitle("/music/inbox").textContent).toContain("2");
@@ -431,13 +434,13 @@ describe("App 左侧列表与手机抽屉", () => {
     // 错误提示与加载/空态（pendingLoading 为 true 时不会自动请求）。
     cleanup();
     useTools.setState({ pending: null, pendingError: "预览接口失败", pendingLoading: true, folder: "" });
-    renderApp("/pending");
+    await renderApp("/pending");
     expect(screen.getByText("预览接口失败")).toBeTruthy();
     expect(screen.queryByText(/待整理目录是空的|正在读取…/)).toBeNull();
 
     cleanup();
     useTools.setState({ pending: null, pendingError: "", pendingLoading: true });
-    renderApp("/pending");
+    await renderApp("/pending");
     expect(screen.getByText("正在读取…")).toBeTruthy();
     act(() => {
       useTools.setState({ pendingLoading: false });
@@ -445,7 +448,7 @@ describe("App 左侧列表与手机抽屉", () => {
     expect(screen.getByText("待整理目录是空的")).toBeTruthy();
   });
 
-  it("音轨分割：目录分组、根目录、搜索与错误/加载/空态", () => {
+  it("音轨分割：目录分组、根目录、搜索与错误/加载/空态", async () => {
     useTools.setState({
       cueItems: [
         { cue: "/music/cue/a.cue" },
@@ -455,7 +458,7 @@ describe("App 左侧列表与手机抽屉", () => {
       cueLoading: false,
       cueError: "",
     });
-    renderApp("/cue");
+    await renderApp("/cue");
     const nav = screen.getByRole("navigation", { name: "CUE 目录" });
     expect(within(nav).getByTitle("/music/cue").textContent).toContain("1");
     expect(within(nav).getByTitle("C:/music/cue").textContent).toContain("1");
@@ -469,13 +472,13 @@ describe("App 左侧列表与手机抽屉", () => {
 
     cleanup();
     useTools.setState({ cueItems: [], cueError: "扫描失败", cueLoading: true });
-    renderApp("/cue");
+    await renderApp("/cue");
     expect(screen.getByText("扫描失败")).toBeTruthy();
     expect(screen.queryByText(/正在扫描…|没有发现整轨/)).toBeNull();
 
     cleanup();
     useTools.setState({ cueItems: [], cueError: "", cueLoading: true });
-    renderApp("/cue");
+    await renderApp("/cue");
     expect(screen.getByText("正在扫描…")).toBeTruthy();
     act(() => {
       useTools.setState({ cueLoading: false });
@@ -500,7 +503,7 @@ describe("App 左侧列表与手机抽屉", () => {
       intakeScope: "pending",
       intakeLoading: false,
     });
-    renderApp("/intake");
+    await renderApp("/intake");
     const nav = screen.getByRole("navigation", { name: "入库范围" });
     expect(within(nav).getByRole("button", { name: /待确认/ }).className).toContain("active");
     expect(within(nav).getByRole("button", { name: /已确认/ }).textContent).toContain("2");
@@ -523,7 +526,7 @@ describe("App 左侧列表与手机抽屉", () => {
       artists: [{ id: "x", name: "Known", album_count: 1 }] as never,
       albums: [] as Album[],
     });
-    renderApp("/albums");
+    await renderApp("/albums");
     const openList = screen.getByTitle("打开歌手侧栏");
     fireEvent.click(openList);
     const sheet = document.querySelector(".sheet") as HTMLElement;
@@ -550,15 +553,15 @@ describe("App 左侧列表与手机抽屉", () => {
     expect(document.querySelector(".sheet")).toBeNull();
   });
 
-  it("其它路由页不显示侧栏抽屉按钮，未知路由回落到专辑页", () => {
-    renderApp("/stats");
+  it("其它路由页不显示侧栏抽屉按钮，未知路由回落到专辑页", async () => {
+    await renderApp("/stats");
     expect(screen.getByTestId("view-stats")).toBeTruthy();
     expect(screen.queryByTitle(/打开.*侧栏/)).toBeNull();
     cleanup();
-    renderApp("/not-a-route");
+    await renderApp("/not-a-route");
     expect(screen.getByTestId("view-albums")).toBeTruthy();
     cleanup();
-    renderApp("/");
+    await renderApp("/");
     expect(screen.getByTestId("view-albums")).toBeTruthy();
     expect(screen.getByTitle("打开歌手侧栏")).toBeTruthy();
   });

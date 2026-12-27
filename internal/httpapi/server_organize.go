@@ -5,8 +5,11 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"net/http"
 
@@ -78,6 +81,57 @@ type organizeTagsBatchResponse struct {
 	ErrorItems []app.OrganizeTagBatchErrorItem `json:"error_items"`
 }
 
+// organizePreviewCache 缓存待整理预览的 Collect 结果：Collect 会遍历待整理目录并逐首
+// 读标签，页面重复打开/任务收尾刷新没必要反复扫盘。缓存存未脱敏的 CollectResult，
+// 响应时再按当前请求脱敏，因此 key 必须带用户身份与访客标记，避免把管理员路径发给访客。
+// 短 TTL 兜底目录内容变化；配置、曲库版本或地区缓存变化会直接换 key。
+var (
+	organizePreviewCache struct {
+		mu  sync.Mutex
+		key string
+		at  time.Time
+		res *organize.CollectResult
+	}
+	organizePreviewTTL = 5 * time.Second
+)
+
+func organizePreviewCacheKey(cfg map[string]any, r *http.Request) string {
+	raw, _ := json.Marshal(cfg)
+	return fmt.Sprintf("dv=%d|rc=%d|cfg=%s|user=%s|viewer=%t",
+		store.DataVersion(), organize.RegionCacheVersion(), core.Md5Hex(raw), etagUser(r), GatewayViewer(r))
+}
+
+// invalidateOrganizePreview 清空预览缓存（整理任务启动后调用，避免短时间命中旧规划）。
+func invalidateOrganizePreview() {
+	organizePreviewCache.mu.Lock()
+	organizePreviewCache.key = ""
+	organizePreviewCache.res = nil
+	organizePreviewCache.mu.Unlock()
+}
+
+// collectOrganizePreviewCached 命中未过期的同 key 缓存就直接返回，否则扫盘并写缓存。
+func collectOrganizePreviewCached(cfg map[string]any, orgCfg organize.Config, r *http.Request) (*organize.CollectResult, error) {
+	cacheKey := organizePreviewCacheKey(cfg, r)
+	organizePreviewCache.mu.Lock()
+	cached := organizePreviewCache.res
+	hit := cached != nil && organizePreviewCache.key == cacheKey &&
+		time.Since(organizePreviewCache.at) < organizePreviewTTL
+	organizePreviewCache.mu.Unlock()
+	if hit {
+		return cached, nil
+	}
+	res, err := organize.Collect(orgCfg, organize.DefaultLimit)
+	if err != nil {
+		return nil, err
+	}
+	organizePreviewCache.mu.Lock()
+	organizePreviewCache.key = cacheKey
+	organizePreviewCache.at = time.Now()
+	organizePreviewCache.res = res
+	organizePreviewCache.mu.Unlock()
+	return res, nil
+}
+
 // handleOrganizePreview 只算路径，不碰磁盘。
 func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	// 预览是纯只读查询，只接受 GET/HEAD；以前允许任意方法读 body 规划，
@@ -98,7 +152,8 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	// 把逐文件 ACL 交给收集阶段：过滤在 CUE 剔除和截断前完成，Total、截断
 	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
 	orgCfg.Allowed = func(p string) bool { return aclAllows(r, p) }
-	res, err := organize.Collect(orgCfg, organize.DefaultLimit)
+
+	res, err := collectOrganizePreviewCached(cfg, orgCfg, r)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
@@ -219,6 +274,7 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	invalidateOrganizePreview()
 	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
 		WriteErrC(w, 409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
@@ -279,6 +335,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
+	invalidateOrganizePreview()
 	WriteJSON(w, 200, organizeTagsResponse{OK: true, Src: viewerPath(r, src), InLibrary: libTarget})
 }
 
@@ -350,6 +407,7 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 		return
 	}
+	invalidateOrganizePreview()
 	WriteJSON(w, 200, organizeTagsBatchResponse{
 		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
 		Skipped: res.Skipped, Errors: res.Errors, ErrorItems: res.Items,

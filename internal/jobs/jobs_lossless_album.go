@@ -49,8 +49,8 @@ func (b *albumHintBatch) flush() bool {
 }
 
 // applyAlbumConsistency 给「同专辑里已有确定有损/升频曲目」的专辑打一条线索。
-// 返回持久化成功的首数，以及是否存在最终未落盘的线索。
-func applyAlbumConsistency(j *Job) (int, bool) {
+// scope 非空时只给这些专辑里的曲目加线索；返回持久化成功的首数，以及是否存在最终未落盘的线索。
+func applyAlbumConsistency(j *Job, scope map[string]bool) (int, bool) {
 	lib := dbSnapshot()
 	tracks := lib.TrackList()
 	albums, levels := albumLosslessStats(tracks)
@@ -59,6 +59,9 @@ func applyAlbumConsistency(j *Job) (int, bool) {
 	for _, t := range tracks {
 		if j.stopRequested() {
 			break
+		}
+		if scope != nil && !scope[t.AlbumID] {
+			continue
 		}
 		info, ok := albumsHintCandidate(t, albums, levels[t.ID])
 		if !ok {

@@ -66,6 +66,7 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
 		return
 	}
+	invalidateOrganizePreview()
 	resp := buildOrganizeOneResponse(*res)
 	WriteJSON(w, 200, resp)
 }

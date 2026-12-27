@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import type { Album, Track } from "../api/types";
 import { t } from "../i18n";
 import { useAuth } from "../stores/auth";
@@ -62,10 +62,16 @@ afterEach(() => {
   useStatus.setState({ stats: {}, job: null, running: [], queued: [], online: true });
 });
 
+function SearchProbe() {
+  const loc = useLocation();
+  return <div data-testid="search">{loc.search}</div>;
+}
+
 function renderDirs(initial = "/dirs") {
   return render(
     <MemoryRouter initialEntries={[initial]}>
       <DirsView />
+      <SearchProbe />
     </MemoryRouter>,
   );
 }
@@ -94,7 +100,7 @@ describe("DirsView 乐库目录", () => {
     const firstUrl = String(fetchMock.mock.calls[0][0]);
     expect(firstUrl).toContain("/api/tracks/page?");
     expect(firstUrl).toContain("page=1");
-    expect(firstUrl).toContain("page_size=200");
+    expect(firstUrl).toContain("page_size=100");
     expect(firstUrl).not.toContain("dir=");
 
     fireEvent.change(screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")), { target: { value: "不存在" } });
@@ -240,11 +246,11 @@ describe("DirsView 乐库目录", () => {
     await waitFor(() => expect(fetchCalls(fetchMock, "/api/tracks/page").length).toBeGreaterThan(listCallsBefore));
   });
 
-  it("超过 200 首时显示分页并加载下一页", async () => {
+  it("超过 100 首时显示分页并加载下一页", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes("page=2")) return jsonResponse(200, { tracks: [secondTrack], total: 201, skipped: 0 });
-      return jsonResponse(200, { tracks: [track], total: 201, skipped: 0 });
+      if (url.includes("page=2")) return jsonResponse(200, { tracks: [secondTrack], total: 101, skipped: 0 });
+      return jsonResponse(200, { tracks: [track], total: 101, skipped: 0 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -275,5 +281,30 @@ describe("DirsView 乐库目录", () => {
     expect(screen.queryByRole("button", { name: t("智能匹配") })).toBeNull();
     expect(screen.getByRole("button", { name: t("试听核对") })).toBeTruthy();
     expect(screen.getByRole("button", { name: t("刷新列表") })).toBeTruthy();
+  });
+
+  it("搜索词与页码写入 URL，刷新后按 URL 恢复并继续翻页", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("page=2")) return jsonResponse(200, { tracks: [secondTrack], total: 101, skipped: 0 });
+      return jsonResponse(200, { tracks: [track], total: 101, skipped: 0 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDirs("/dirs?q=" + encodeURIComponent("晨曲") + "&page=2");
+    expect((screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")) as HTMLInputElement).value).toBe("晨曲");
+    expect(await screen.findByText("第二页曲目")).toBeTruthy();
+    expect(screen.getAllByText("第 2 / 2 页").length).toBe(2);
+    const restored = fetchMock.mock.calls.map(([u]) => decodeURIComponent(String(u))).find((u) => u.includes("/api/tracks/page"));
+    expect(restored).toContain("q=晨曲");
+    expect(restored).toContain("page=2");
+
+    fireEvent.change(screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")), { target: { value: "第二页" } });
+    await waitFor(() => expect(decodeURIComponent(screen.getByTestId("search").textContent || "")).toContain("q=第二页"));
+    expect(screen.getByTestId("search").textContent).not.toContain("page=");
+
+    fireEvent.click(await screen.findByRole("button", { name: t("下一页") }));
+    expect(await screen.findByText("第二页曲目")).toBeTruthy();
+    expect(screen.getByTestId("search").textContent).toContain("page=2");
   });
 });

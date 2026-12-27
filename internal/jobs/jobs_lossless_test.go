@@ -75,6 +75,69 @@ func TestCollectLosslessStopsOnCancel(t *testing.T) {
 	}
 }
 
+func TestCollectLosslessScopedToSelectedAlbums(t *testing.T) {
+	tempLibrary(t)
+	dir := t.TempDir()
+	flacA := writeFake(t, dir, "a.flac")
+	flacB := writeFake(t, dir, "b.flac")
+	flacNoAlbum := writeFake(t, dir, "c.flac")
+	if err := saveTestTrackObjs([]map[string]any{
+		{"id": "a", "path": flacA, "album_id": "al-a"},
+		{"id": "b", "path": flacB, "album_id": "al-b"},
+		{"id": "c", "path": flacNoAlbum},
+	}, nil); err != nil {
+		t.Fatalf("写库失败：%v", err)
+	}
+
+	scope := albumIDSet([]string{" al-a ", "", "al-a"})
+	if len(scope) != 1 || !scope["al-a"] {
+		t.Fatalf("albumIDSet 应去空白去重，实际 %v", scope)
+	}
+	if albumIDSet([]string{"", "  "}) != nil {
+		t.Fatal("空专辑列表应按整库语义返回 nil")
+	}
+
+	j := Default.NewJob("t", "lossless")
+	got := collectLosslessItemsScoped(j, true, 0, scope)
+	if len(got) != 1 || got[0].id != "a" {
+		t.Fatalf("只应选中所属专辑 al-a 的曲目，实际 %+v", got)
+	}
+	if full := collectLosslessItems(j, true, 0); len(full) != 3 {
+		t.Fatalf("整库应选中 3 首，实际 %d", len(full))
+	}
+}
+
+func TestApplyAlbumConsistencyScopedToSelectedAlbums(t *testing.T) {
+	tempLibrary(t)
+	dir := t.TempDir()
+	recs := make([]map[string]any, 0, 8)
+	for _, album := range []string{"al-a", "al-b"} {
+		for i, level := range []string{lossless.LevelFake, lossless.LevelFake, lossless.LevelOK, lossless.LevelOK} {
+			id := album + string(rune('0'+i))
+			recs = append(recs, map[string]any{
+				"id": id, "path": writeFake(t, dir, id+".flac"), "album_id": album,
+				"lossless": map[string]any{"level": level},
+			})
+		}
+	}
+	if err := saveTestTrackObjs(recs, nil); err != nil {
+		t.Fatalf("写库失败：%v", err)
+	}
+	j := Default.NewJob("t", "lossless")
+	hinted, failed := applyAlbumConsistency(j, map[string]bool{"al-a": true})
+	if failed || hinted != 2 {
+		t.Fatalf("只给所选专辑 al-a 加线索应命中 2 首，实际 hinted=%d failed=%v", hinted, failed)
+	}
+	infoA, _ := losslessInfoFromObj(trackObjByID("al-a2")["lossless"])
+	infoB, _ := losslessInfoFromObj(trackObjByID("al-b2")["lossless"])
+	if !infoA.hasReason(lossless.ReasonAlbumMixedSource) {
+		t.Fatalf("所选专辑 al-a 的 ok 曲目应加一致性线索：%+v", infoA)
+	}
+	if infoB.hasReason(lossless.ReasonAlbumMixedSource) {
+		t.Fatalf("未选专辑 al-b 不应被改写：%+v", infoB)
+	}
+}
+
 func TestVerdictObjShape(t *testing.T) {
 	v := lossless.Verdict{
 		Level: lossless.LevelFake, CutoffHz: 19811.37, NyquistHz: 22050,

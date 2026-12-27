@@ -40,14 +40,14 @@ afterEach(() => {
 });
 
 describe("界面语言切换", () => {
-  it("在乐库专辑页切换英文立即生效，且保留页面内筛选输入", () => {
+  it("在乐库专辑页切换英文立即生效，且保留页面内筛选输入", async () => {
     render(
       <MemoryRouter initialEntries={["/albums"]}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("heading", { name: "乐库专辑" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "乐库专辑" })).toBeTruthy();
     const search = screen.getByPlaceholderText("搜索专辑 / 歌手") as HTMLInputElement;
     fireEvent.change(search, { target: { value: "Teeth" } });
 
@@ -69,7 +69,7 @@ describe("界面语言切换", () => {
     // 路由变化后缓存必须更新，不能因为复用上一份 outlet 停在旧页面。
     const rail = document.querySelector(".rail") as HTMLElement;
     fireEvent.click(within(rail).getByRole("link", { name: "Jobs" }));
-    expect(screen.getByRole("heading", { name: "Jobs" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Albums" })).toBeNull();
   });
 });

@@ -152,6 +152,13 @@
   flex-wrap: wrap;
 }
 
+/* 目录页每页 100 首，整页仍可能有上百张卡片；屏幕外的曲目块跳过布局与绘制，
+   滚动时浏览器按需补算，降低拖动和翻页时的渲染压力。 */
+.table.tracks tbody.track-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
 /* 手机端：曲目信息行 + 动作行合并成一张卡。
    tbody 按曲目分组，卡片样式挂在 tbody 上，行本身不再各自成卡。 */
 @media (max-width: 860px) {

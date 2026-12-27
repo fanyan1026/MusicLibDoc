@@ -4,7 +4,7 @@
  * 布局的所有权都在这里：哪个入口算选中、左侧列表显示哪个、内容区渲染哪个页面，
  * 全部由路由决定（HashRouter），页面组件不参与「显示/隐藏谁」的判断。
  */
-import { cloneElement, isValidElement, Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Route, Routes, useLocation, useNavigate, useOutlet, useSearchParams } from "react-router-dom";
 import { JobBar, Toasts } from "./components";
@@ -14,15 +14,16 @@ import { useAuth, useCanWrite } from "./stores/auth";
 import { useStatus, isScanJob, jobPercent } from "./stores/status";
 import { useTools, pendingFolders } from "./stores/tools";
 import { useUi, type Theme } from "./stores/ui";
-import AlbumsView from "./views/AlbumsView";
-import DirsView from "./views/DirsView";
-import PendingView from "./views/PendingView";
-import CueView from "./views/CueView";
-import IntakeView from "./views/IntakeView";
-import StatsView from "./views/StatsView";
-import LosslessView from "./views/LosslessView";
-import JobsView from "./views/JobsView";
-import SettingsView from "./views/SettingsView";
+// 页面按路由懒加载：首包只带外壳与当前页，其余页面访问时再拉对应 chunk。
+const AlbumsView = lazy(() => import("./views/AlbumsView"));
+const DirsView = lazy(() => import("./views/DirsView"));
+const PendingView = lazy(() => import("./views/PendingView"));
+const CueView = lazy(() => import("./views/CueView"));
+const IntakeView = lazy(() => import("./views/IntakeView"));
+const StatsView = lazy(() => import("./views/StatsView"));
+const LosslessView = lazy(() => import("./views/LosslessView"));
+const JobsView = lazy(() => import("./views/JobsView"));
+const SettingsView = lazy(() => import("./views/SettingsView"));
 import { t as __t, trJobMessage } from "./i18n";
 import { placeAnchoredMenu } from "./ui/anchoredMenu";
 

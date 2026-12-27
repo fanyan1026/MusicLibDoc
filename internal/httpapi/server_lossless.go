@@ -47,7 +47,8 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 	if v, ok := body["limit"]; ok {
 		limit = int(core.NumOr(v, 0))
 	}
-	j := s.manager().StartLossless(force, limit)
+	albumIDs := core.ParseStringList(body["album_ids"])
+	j := s.manager().StartLosslessAlbums(force, limit, albumIDs)
 	if j == nil {
 		WriteErrC(w, 409, "lossless_busy", "已有无损检测、扫描或写入任务在运行，等它结束再试", nil)
 		return

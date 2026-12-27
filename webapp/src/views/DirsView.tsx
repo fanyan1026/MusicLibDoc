@@ -7,7 +7,7 @@
  * 每首曲目行有「智能匹配 / 编辑 / 编辑标签 / 频谱 / 查看专辑」，
  * 顶部对勾选的曲目做批量（下载歌词、修复所选、刮削标签、核对所选），全选只作用于当前筛选结果。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useLibrary } from "../stores/library";
 import { ActionStrip, Badge, Empty, Modal, MoreMenu, SpectrumModal, TrackAudition } from "../components";
@@ -26,7 +26,7 @@ import type { Job, Track } from "../api/types";
 import { trIssue } from "../i18n";
 import { t as __t } from "../i18n";
 
-const PAGE_SIZE = 200;
+const PAGE_SIZE = 100;
 
 /** 目录与曲目路径统一成「无首尾斜杠、正斜杠」，方便前缀比较。 */
 const norm = (p?: string) => (p || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
@@ -48,8 +48,19 @@ export default function DirsView() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const dir = norm(params.get("dir") || "");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(0);
+  const q = params.get("q") || "";
+  const page = Math.max(0, (Number.parseInt(params.get("page") || "1", 10) || 1) - 1);
+  /** 搜索词与页码写进 URL（replace），刷新/切页返回不丢。 */
+  const updateParams = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || v === "") next.delete(k);
+      else next.set(k, v);
+    }
+    setParams(next, { replace: true });
+  };
+  const setQ = (value: string) => updateParams({ q: value, page: null });
+  const setPage = (next: number) => updateParams({ page: next > 0 ? String(next + 1) : null });
   const [items, setItems] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
   // 当前页因坏行被跳过的记录数：总数仍含这些行，不提示会让用户以为曲目丢了。
@@ -79,8 +90,12 @@ export default function DirsView() {
   const [previewTrack, setPreviewTrack] = useState<Track | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
 
+  const dirRef = useRef(dir);
   useEffect(() => {
-    setPage(0);
+    if (dirRef.current !== dir) {
+      dirRef.current = dir;
+      if (params.get("page")) updateParams({ page: null });
+    }
     setSel(new Set());
     setKnown({});
   }, [dir, q]);
@@ -124,7 +139,7 @@ export default function DirsView() {
   const selCount = sel.size;
 
   useEffect(() => {
-    if (total > 0 && page >= pages) setPage(pages - 1);
+    if (total > 0 && page >= pages) updateParams({ page: pages > 1 ? String(pages) : null });
   }, [total, pages, page]);
 
   const toggle = (id: string) => {
@@ -246,8 +261,10 @@ export default function DirsView() {
             <button
               className="btn ghost"
               onClick={() => {
-                params.delete("dir");
-                setParams(params);
+                const next = new URLSearchParams(params);
+                next.delete("dir");
+                next.delete("page");
+                setParams(next);
               }}
             >
               {__t("回到全部")}</button>
@@ -377,10 +394,10 @@ export default function DirsView() {
 
       {pages > 1 ? (
         <nav className="pager">
-          <button className="btn tiny" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
+          <button className="btn tiny" disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>
             {__t("上一页")}</button>
           <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
-          <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
+          <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage(Math.min(pages - 1, page + 1))}>
             {__t("下一页")}</button>
         </nav>
       ) : null}
