@@ -6,7 +6,7 @@ PYTHON ?= python3
 # 第三方 Go 包（flatted）也扫进来，导致本地 make 自检偏离 CI 甚至卡住。
 GO_PKGS ?= ./cmd/... ./internal/...
 
-.PHONY: all test vet hardcode web build fpk clean
+.PHONY: all test vet hardcode errkind web build fpk clean
 
 all: test build fpk
 
@@ -18,6 +18,9 @@ vet:
 
 hardcode:
 	$(PYTHON) tools/check_hardcode.py
+
+errkind:
+	$(PYTHON) tools/check_errkind.py
 
 # 前端源码在 webapp/src（React + Vite），产物落到 cmd/musiclibdoc/web/dist，
 # 由 go:embed 打进二进制。旧的 web-src/web/native 分段前端与 tools/build_web.py 已删除。

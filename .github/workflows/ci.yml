@@ -114,6 +114,10 @@ jobs:
       - name: Dead exports helper tests
         run: python -m unittest tools/test_check_dead_exports.py
 
+      - name: Error kind guard
+        # 错误码与分类表必须双向一致：漏登记会让界面丢「重试」，孤儿条目会误导后续接手的人。
+        run: python tools/check_errkind.py
+
       - name: Typed boundary guard
         # core.Obj 历史别名已删除；业务包公开面禁止重新引入，基线保持为空。
         run: python tools/check_typed_boundaries.py --strict
