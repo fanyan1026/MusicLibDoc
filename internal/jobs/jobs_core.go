@@ -453,7 +453,10 @@ type Job struct {
 	TitleCode   string
 	TitleParams model.NoteParams
 	Kind        string
-	Status      string // queued / running / cancelling / done / error / cancelled
+	// SuppressNotify 为 true 时任务收尾不单独发通知（实时监控分批任务由
+	// 外层汇总发一条）。只在创建期写入，收尾只读。
+	SuppressNotify bool
+	Status         string // queued / running / cancelling / done / error / cancelled
 	// stateEpoch 每次合法状态迁移递增，供异步收尾识别自己看到的是哪一轮状态。
 	stateEpoch uint64
 	// scanLease 是共享扫描槽位的 fencing token；0 表示旧路径/测试 Job。

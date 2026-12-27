@@ -134,6 +134,11 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}) {
 			markScanDirty(dirty, id)
 		}
+		// 当前库里的旧基线可能是秒级/旧文本格式；扫描拿到的新签名已经升级时
+		// 在这里同步改写，避免 mergeTrackState 把迁移结果又覆盖回旧文本。
+		if scan.MigrateAutoBaselines(no, co["sig"], no["sig"]) {
+			markScanDirty(dirty, id)
+		}
 		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
 		// 只有扫描结果没有做失效判定、或扫描期间确实被用户/后台改过的记录，才允许把
 		// 当前状态覆盖回去，否则旧标记会把扫描的失效判定重新复活成
@@ -279,6 +284,11 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 				no[k] = v
 				changed = true
 			}
+		}
+		// 旧秒级签名/旧文本基线迁移到新签名的规范键；只在签名等价时改写，
+		// 文件真的变了仍保留旧基线，让变更后的曲目正常进入自动刮削。
+		if scan.MigrateAutoBaselines(no, oo["sig"], no["sig"]) {
+			changed = true
 		}
 		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
 			carried := info.toObj()

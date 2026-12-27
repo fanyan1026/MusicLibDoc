@@ -75,24 +75,11 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old Obj, sig []interface{}) Obj
 	rec := core.CloneObj(old)
 	// 复用记录也要带上本次签名：旧库是秒级签名时，本次会把它升级成纳秒格式。
 	rec["sig"] = sig
-	if legacy {
-		// 旧签名迁移没有重读文件，但 sig 变了，必须让收尾阶段把这条记录写回；
-		// 否则新签名落不了库，下次增量还要再迁移一遍。
-		// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；这里同步迁移，
-		// 否则升级后旧基线失配：已放弃重试的曲目重新入队、重试次数重置为 1。
-		newKey := SigKey(sig)
-		oldKeys := map[string]bool{
-			SigKey(oldSig):   true,
-			SigText(oldSig):  true,
-			core.Str(oldSig): true,
-			core.Str(sig):    true,
-		}
-		for _, k := range []string{"auto_sig", "auto_try_sig"} {
-			stored := core.Str(old[k])
-			if stored != "" && oldKeys[stored] {
-				rec[k] = newKey
-			}
-		}
+	// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；不迁移的话升级后
+	// 旧基线失配：已放弃重试的曲目重新入队、重试次数重置。旧秒级签名迁移、
+	// 已是新纳秒签名但基线仍是旧文本渲染（int64/float64）两种情况都要处理。
+	migrated := MigrateAutoBaselines(rec, oldSig, sig)
+	if legacy || migrated {
 		id := core.Str(old["id"])
 		if id == "" {
 			id = TrackID(j.path)

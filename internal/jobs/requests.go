@@ -253,6 +253,9 @@ type AutoRequest struct {
 	Title        string          `json:"title,omitempty"`
 	TitleCode    string          `json:"title_code,omitempty"`
 	TitleParams  json.RawMessage `json:"title_params,omitempty"`
+	// SuppressNotify 为 true 时任务结束不发任务通知：实时监控按 max_batch
+	// 分批时每批都建独立任务，由外层全部结束后汇总发一条，避免一次事件连发多封。
+	SuppressNotify bool `json:"-"`
 }
 
 func (req AutoRequest) rawRequest() RequestParams {

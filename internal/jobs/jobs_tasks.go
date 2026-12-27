@@ -21,6 +21,7 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	j := m.newJobEx(core.OrDefault(title, "全自动整理"), "auto", true, func(j *Job) {
 		j.TitleCode = req.TitleCode
 		j.TitleParams = core.CloneObj(titleParams)
+		j.SuppressNotify = req.SuppressNotify
 		// 保存原始请求：被取消后「继续整理」要按同样的专辑范围和 full 重发，
 		// 否则会退化成整库全自动（下载/修复/写标签全开）。
 		j.Request = req.rawRequest()

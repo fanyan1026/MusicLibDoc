@@ -31,6 +31,8 @@ type Manager struct {
 
 	watchMu      sync.Mutex
 	watchRunning bool
+	// notifyJob 测试可注入的通知出口；生产为 nil，走 notify.SendJobNotification。
+	notifyJob func(*notify.JobNotice)
 }
 
 // NewManager 返回一个独立的 Manager，生产装配和测试隔离都走这里，不共享 Default。
@@ -408,17 +410,34 @@ func (m *Manager) finish(j *Job) {
 			mgr.Queue = kept
 		}
 		mgr.mu.Unlock()
-		if j.Kind == "download" || j.Kind == "auto" {
+		if jobShouldNotify(j) {
 			go func() {
 				// 通知失败（SMTP/Webhook 抖动）不能带崩进程，任务本身已经落盘。
 				defer store.RecoverLog("任务通知", nil)
-				notify.SendJobNotification(jobNoticeFromSnapshot(j.Snapshot()))
+				mgr.sendJobNotification(jobNoticeFromSnapshot(j.Snapshot()))
 			}()
 		}
 		if next != nil {
 			go mgr.Exec(next)
 		}
 	})
+}
+
+// jobShouldNotify 决定任务结束是否发任务级通知。实时监控的分批任务带
+// SuppressNotify，由 runWatchAutoScrape 汇总后统一发一条。
+func jobShouldNotify(j *Job) bool {
+	if j == nil || j.SuppressNotify {
+		return false
+	}
+	return j.Kind == "download" || j.Kind == "auto"
+}
+
+func (m *Manager) sendJobNotification(n *notify.JobNotice) {
+	if m != nil && m.notifyJob != nil {
+		m.notifyJob(n)
+		return
+	}
+	notify.SendJobNotification(n)
 }
 
 // activeByKind 返回同类任务里正在运行 / 排队 / 取消中的一个。

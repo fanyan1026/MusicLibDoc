@@ -4,6 +4,7 @@ package scan
 
 import (
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -135,4 +136,209 @@ func legacyLrcSigMatches(oldRaw, newRaw interface{}) bool {
 		return oldMT == newMT/int64(time.Second)
 	}
 	return sigMtimeMatches(oldLrc[1], newMT)
+}
+
+// SigMatchesStored 判断 auto_sig/auto_try_sig 已存的文本是否对应当前 sig。
+// 新版保存规范 JSON 键（SigKey）；旧版保存 fmt.Sprint 文本，内存 int64 与数据库
+// float64 的数字渲染不同（整数 / 科学计数法 / .0 后缀），这里按数值统一比较，
+// 避免升级重启后旧基线整库失配。
+func SigMatchesStored(stored string, sig interface{}) bool {
+	if stored == "" {
+		return false
+	}
+	if stored == SigKey(sig) || stored == SigText(sig) || stored == core.Str(sig) {
+		return true
+	}
+	// 非数组签名没有数值渲染差异，精确比较即可。
+	if _, ok := sig.([]interface{}); !ok {
+		return false
+	}
+	return legacySigTextMatches(stored, sig)
+}
+
+type sigTextNode struct {
+	isArr bool
+	arr   []sigTextNode
+	raw   string
+}
+
+func legacySigTextMatches(stored string, sig interface{}) bool {
+	node, ok := parseSigText(stored)
+	if !ok {
+		return false
+	}
+	want, ok := normalizeSigNumbers(sig).([]interface{})
+	if !ok {
+		return false
+	}
+	return sigNodeMatches(node, want)
+}
+
+func parseSigText(s string) (sigTextNode, bool) {
+	pos := 0
+	node, ok := parseSigTextNode(s, &pos)
+	if !ok {
+		return sigTextNode{}, false
+	}
+	for pos < len(s) && s[pos] == ' ' {
+		pos++
+	}
+	if pos != len(s) {
+		return sigTextNode{}, false
+	}
+	return node, true
+}
+
+func parseSigTextNode(s string, pos *int) (sigTextNode, bool) {
+	for *pos < len(s) && s[*pos] == ' ' {
+		*pos = *pos + 1
+	}
+	if *pos >= len(s) {
+		return sigTextNode{}, false
+	}
+	if s[*pos] == '[' {
+		*pos = *pos + 1
+		node := sigTextNode{isArr: true}
+		for {
+			for *pos < len(s) && s[*pos] == ' ' {
+				*pos = *pos + 1
+			}
+			if *pos < len(s) && s[*pos] == ']' {
+				*pos = *pos + 1
+				return node, true
+			}
+			child, ok := parseSigTextNode(s, pos)
+			if !ok {
+				return sigTextNode{}, false
+			}
+			node.arr = append(node.arr, child)
+			if *pos >= len(s) {
+				return sigTextNode{}, false
+			}
+			if s[*pos] == ']' {
+				*pos = *pos + 1
+				return node, true
+			}
+			if s[*pos] != ' ' {
+				return sigTextNode{}, false
+			}
+		}
+	}
+	start := *pos
+	for *pos < len(s) && s[*pos] != ' ' && s[*pos] != '[' && s[*pos] != ']' {
+		*pos = *pos + 1
+	}
+	if start == *pos {
+		return sigTextNode{}, false
+	}
+	return sigTextNode{raw: s[start:*pos]}, true
+}
+
+func sigNodeMatches(node sigTextNode, want interface{}) bool {
+	if arr, ok := want.([]interface{}); ok {
+		if !node.isArr || len(node.arr) != len(arr) {
+			return false
+		}
+		for i := range arr {
+			if !sigNodeMatches(node.arr[i], arr[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	if node.isArr {
+		return false
+	}
+	if f, ok := want.(float64); ok {
+		got, err := strconv.ParseFloat(node.raw, 64)
+		return err == nil && got == f
+	}
+	return node.raw == core.Str(want)
+}
+
+// legacySecondsSig 从当前纳秒签名反推出等价的旧秒级签名，用于识别
+// 已经升级到新 sig 的库里残留的旧 auto_sig/auto_try_sig 文本。
+func legacySecondsSig(sig interface{}) (interface{}, bool) {
+	arr, ok := sig.([]interface{})
+	if !ok || len(arr) < 2 {
+		return nil, false
+	}
+	audio, ok := legacyMtimePart(arr[0])
+	if !ok {
+		return nil, false
+	}
+	lrc, ok := legacyMtimePart(arr[1])
+	if !ok {
+		return nil, false
+	}
+	out := append([]interface{}{}, arr...)
+	out[0], out[1] = audio, lrc
+	return out, true
+}
+
+func legacyMtimePart(v interface{}) (interface{}, bool) {
+	arr, ok := v.([]interface{})
+	if !ok || len(arr) < 2 {
+		return nil, false
+	}
+	if _, nested := arr[0].([]interface{}); nested {
+		out := make([]interface{}, len(arr))
+		for i := range arr {
+			child, ok := arr[i].([]interface{})
+			if !ok {
+				out[i] = arr[i]
+				continue
+			}
+			conv, ok := legacyMtimePart(child)
+			if !ok {
+				return nil, false
+			}
+			out[i] = conv
+		}
+		return out, true
+	}
+	mt, ok := sigMtimeInt(arr[1])
+	if !ok {
+		return nil, false
+	}
+	out := append([]interface{}{}, arr...)
+	if mt >= legacySecMtimeMax {
+		out[1] = mt / int64(time.Second)
+	}
+	return out, true
+}
+
+// MigrateAutoBaselines 把 auto_sig/auto_try_sig 迁移为 newSig 的规范键。
+// 只有旧基线确实对应当前文件时才改写：oldSig 与 newSig 等价（SameSig 或旧秒级
+// 签名 migration），或者旧基线本来就是 newSig 的旧文本渲染。文件真的变更时
+// 不能把旧基线改写成新签名，否则新版本会被当成已处理跳过。返回是否改写。
+func MigrateAutoBaselines(rec Obj, oldSig, newSig interface{}) bool {
+	if rec == nil {
+		return false
+	}
+	newKey := SigKey(newSig)
+	if newKey == "" {
+		return false
+	}
+	equivalent := SameSig(oldSig, newSig) || legacySigMatches(oldSig, newSig)
+	legacyNew, hasLegacy := legacySecondsSig(newSig)
+	changed := false
+	for _, k := range []string{"auto_sig", "auto_try_sig"} {
+		stored := core.Str(rec[k])
+		if stored == "" || stored == newKey {
+			continue
+		}
+		match := SigMatchesStored(stored, newSig)
+		if !match && equivalent && oldSig != nil {
+			match = SigMatchesStored(stored, oldSig)
+		}
+		if !match && equivalent && hasLegacy {
+			match = SigMatchesStored(stored, legacyNew)
+		}
+		if match {
+			rec[k] = newKey
+			changed = true
+		}
+	}
+	return changed
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -237,12 +238,80 @@ func normalizeAutoSig(sig interface{}) string {
 }
 
 // autoSigMatches 判断已存的自动刮削基线是否对应当前签名。新数据按规范 JSON
-// 键写入；旧版本已存的 fmt 文本也认，升级后不会让整库基线一次性失配。
+// 键写入；旧版本已存的 fmt 文本也认（含 int64/float64 不同数字渲染），升级后
+// 不会让整库基线一次性失配。
 func autoSigMatches(stored string, sig interface{}) bool {
-	if stored == "" {
-		return false
+	return scan.SigMatchesStored(stored, sig)
+}
+
+// watchAutoNotice 把一次实时监控事件的所有批次汇总成一条任务通知：
+// 每批任务都带 SuppressNotify，避免超过 max_batch 时一次事件连发多封邮件。
+type watchAutoNotice struct {
+	m      *Manager
+	total  int
+	status string
+	views  []model.JobSnapshot
+}
+
+func newWatchAutoNotice(m *Manager, total int) *watchAutoNotice {
+	return &watchAutoNotice{m: m, total: total, status: "done"}
+}
+
+func (n *watchAutoNotice) record(view model.JobSnapshot, status string) {
+	n.views = append(n.views, view)
+	if status != "" && status != "done" {
+		n.status = status
 	}
-	return stored == scan.SigKey(sig) || stored == scan.SigText(sig) || stored == core.Str(sig)
+}
+
+func (n *watchAutoNotice) markIncomplete() {
+	if n.status == "done" {
+		n.status = "error"
+	}
+}
+
+func (n *watchAutoNotice) send() {
+	if len(n.views) == 0 {
+		return
+	}
+	n.m.sendJobNotification(combineWatchAutoNotice(n.views, n.total, n.status))
+}
+
+func combineWatchAutoNotice(views []model.JobSnapshot, total int, status string) *notify.JobNotice {
+	if status == "" {
+		status = "done"
+	}
+	out := &notify.JobNotice{
+		Status: status, Kind: "auto",
+		Title: fmt.Sprintf("自动刮削（实时监控 %d 首）", total),
+	}
+	out.Summary.Scope = fmt.Sprintf("选中 %d 首", total)
+	for _, v := range views {
+		n := jobNoticeFromSnapshot(v)
+		mergeJobSummary(&out.Summary, &n.Summary)
+	}
+	return out
+}
+
+func mergeJobSummary(dst, src *notify.JobSummary) {
+	dst.DryRun = dst.DryRun || src.DryRun
+	dst.Downloaded += src.Downloaded
+	dst.AxisDownloaded += src.AxisDownloaded
+	dst.Fixed += src.Fixed
+	dst.Formatted += src.Formatted
+	dst.Tagged += src.Tagged
+	dst.Covers += src.Covers
+	dst.AlbumResolved += src.AlbumResolved
+	dst.AlbumFailed += src.AlbumFailed
+	dst.SaveFailed += src.SaveFailed
+	dst.DownloadFailed += src.DownloadFailed
+	dst.FailedCount += src.FailedCount
+	if dst.FirstFailureReason == "" {
+		dst.FirstFailureReason = src.FirstFailureReason
+	}
+	if dst.Error == "" {
+		dst.Error = src.Error
+	}
 }
 
 func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap []model.Track) {
@@ -256,33 +325,51 @@ func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap [
 	if batch < 1 {
 		batch = 1
 	}
+	notice := newWatchAutoNotice(m, len(ids))
+	defer notice.send()
 	for start := 0; start < len(ids); start += batch {
 		end := start + batch
 		if end > len(ids) {
 			end = len(ids)
 		}
-		part := ids[start:end]
-		title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(part))
-		autoJob := m.StartAuto(AutoRequest{
-			IDs: part, Download: boolRef(true), LocalFix: boolRef(true),
-			AlbumMatch: boolRef(true), Instrumental: boolRef(true),
-			TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true), Title: title,
-			TitleCode: "watch_auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(part)}),
-		}, title)
-		if autoJob == nil {
-			return
-		}
-		// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
-		// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
-		if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
-			msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
-			setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
-			return
-		}
-		if !settleWatchAutoScrape(autoJob, part) {
+		if !runWatchAutoBatch(m, cfg, ids[start:end], notice) {
 			return
 		}
 	}
+}
+
+func runWatchAutoBatch(m *Manager, cfg map[string]any, part []string, notice *watchAutoNotice) bool {
+	title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(part))
+	autoJob := m.StartAuto(AutoRequest{
+		IDs: part, Download: boolRef(true), LocalFix: boolRef(true),
+		AlbumMatch: boolRef(true), Instrumental: boolRef(true),
+		TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true),
+		Title: title, TitleCode: "watch_auto_scrape_job",
+		TitleParams: autoTitleParams(model.NoteParams{"n": len(part)}), SuppressNotify: true,
+	}, title)
+	if autoJob == nil {
+		notice.markIncomplete()
+		return false
+	}
+	// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：
+	// 生产用独立的 jobs.NewManager()，排队任务超时时 Default.DropQueued 删不到 m 的队列。
+	if !waitJobWithManager(m, autoJob, autoScrapeCycleWait) {
+		notice.record(autoJob.Snapshot(), "error")
+		msg := fmt.Sprintf("实时监控刮削超过 %d 小时没有完成，已终止", int(autoScrapeCycleWait/time.Hour))
+		setAutoScrapeState("error", msg, autoStatePart("auto_watch_timeout", msg, model.NoteParams{"hours": int(autoScrapeCycleWait / time.Hour)}))
+		return false
+	}
+	if !settleWatchAutoScrape(autoJob, part) {
+		view := autoJob.Snapshot()
+		status := view.Status
+		if status == "done" {
+			status = "error"
+		}
+		notice.record(view, status)
+		return false
+	}
+	notice.record(autoJob.Snapshot(), "done")
+	return true
 }
 
 func settleWatchAutoScrape(autoJob *Job, ids []string) bool {

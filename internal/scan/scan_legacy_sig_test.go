@@ -2,6 +2,7 @@ package scan
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -155,5 +156,123 @@ func TestSigKeyStableAcrossNumberKinds(t *testing.T) {
 	}
 	if got := SigText(mem); got != SigText(db) {
 		t.Fatalf("旧格式文本也应跨数字类型一致：%q vs %q", got, SigText(db))
+	}
+}
+
+func jsonRoundTripForSig(t *testing.T, v interface{}) interface{} {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out interface{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestSigMatchesStoredAcrossNumberRendering(t *testing.T) {
+	mem := []interface{}{
+		[]interface{}{int64(14), int64(1798344434123456789)},
+		[]interface{}{int64(14), int64(1798344434123456791), "md5"},
+		RulesVer, "std",
+	}
+	db := jsonRoundTripForSig(t, mem)
+	storedMem := fmt.Sprint(mem)
+	storedDB := fmt.Sprint(db)
+	for _, cur := range []interface{}{mem, db} {
+		for _, stored := range []string{SigKey(mem), SigText(mem), storedMem, storedDB} {
+			if !SigMatchesStored(stored, cur) {
+				t.Fatalf("旧基线 %q 应匹配当前签名 %T", stored, cur)
+			}
+		}
+	}
+	for _, bad := range []string{"", "other", "[[14 1.79e+18] [14 1.79e+18 md5] " + RulesVer + " std", "[[14 x] [14 y md5] " + RulesVer + " std]"} {
+		if SigMatchesStored(bad, db) {
+			t.Fatalf("不匹配或损坏的基线不应误判命中：%q", bad)
+		}
+	}
+	if !SigMatchesStored("s1", "s1") || SigMatchesStored("s2", "s1") {
+		t.Fatal("纯字符串签名仍应保持精确比较")
+	}
+}
+
+func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
+	oldSig := []interface{}{
+		[]interface{}{int64(5), int64(1700000000)},
+		[]interface{}{int64(14), int64(1700000000), "md5"},
+		RulesVer, "std",
+	}
+	newSig := []interface{}{
+		[]interface{}{int64(5), int64(1700000000123000000)},
+		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
+		RulesVer, "std",
+	}
+	oldDB := jsonRoundTripForSig(t, oldSig)
+	newDB := jsonRoundTripForSig(t, newSig)
+	newKey := SigKey(newSig)
+	oldText := fmt.Sprint(oldSig)
+
+	rec := Obj{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)}
+	if !MigrateAutoBaselines(rec, oldDB, newSig) {
+		t.Fatal("旧秒级签名等价时基线应迁移")
+	}
+	if rec["auto_sig"] != newKey || rec["auto_try_sig"] != newKey {
+		t.Fatalf("基线未改写为当前规范键：%v", rec)
+	}
+
+	// 已经升级到纳秒 sig 的库：旧基线还是秒级文本，也必须迁移。
+	rec2 := Obj{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)}
+	if !MigrateAutoBaselines(rec2, newDB, newSig) {
+		t.Fatal("已升级库里的旧秒级基线文本也应迁移")
+	}
+	if rec2["auto_sig"] != newKey || rec2["auto_try_sig"] != newKey {
+		t.Fatalf("已升级库基线未改写：%v", rec2)
+	}
+
+	// 文件真的变了：不能把旧版本基线改写成新签名，否则变更会被跳过。
+	changed := []interface{}{
+		[]interface{}{int64(6), int64(1700000000123000000)},
+		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
+		RulesVer, "std",
+	}
+	rec3 := Obj{"auto_sig": oldText}
+	if MigrateAutoBaselines(rec3, oldDB, changed) {
+		t.Fatal("文件大小变化时不能迁移旧基线")
+	}
+	if rec3["auto_sig"] != oldText {
+		t.Fatalf("文件变化时应保留旧基线：%v", rec3["auto_sig"])
+	}
+
+	// 已经是当前新签名的旧文本渲染（只是数字格式不同）应规范化为 JSON 键。
+	rec4 := Obj{"auto_sig": fmt.Sprint(changed)}
+	if !MigrateAutoBaselines(rec4, oldDB, changed) || rec4["auto_sig"] != SigKey(changed) {
+		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4)
+	}
+}
+
+func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
+	mem := []interface{}{
+		[]interface{}{int64(14), int64(1798344434123456789)},
+		[]interface{}{int64(14), int64(1798344434123456791), "md5"},
+		RulesVer, "std",
+	}
+	db := jsonRoundTripForSig(t, mem)
+	path := filepath.Join("/music", "a.flac")
+	old := Obj{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
+		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"}
+	dirty := map[string]bool{}
+	c := &trackAnalyzer{cfg: Obj{"bi": "std"}, markDirty: func(id string) { dirty[id] = true }}
+	rec := c.reuseOldTrack(scanJob{path: path}, old, mem)
+	if rec == nil {
+		t.Fatal("同名新签名应复用旧记录")
+	}
+	want := SigKey(mem)
+	if rec["auto_sig"] != want || rec["auto_try_sig"] != want {
+		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec["auto_sig"], rec["auto_try_sig"])
+	}
+	if !dirty[TrackID(path)] {
+		t.Fatal("基线迁移后必须标脏，否则无法落库")
 	}
 }

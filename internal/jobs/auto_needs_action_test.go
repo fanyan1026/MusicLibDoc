@@ -29,13 +29,13 @@ func TestAutoSigMatchesNumberKindsAndLegacyText(t *testing.T) {
 		t.Fatalf("int64/float64 的自动刮削签名键不一致：%q vs %q", key, normalizeAutoSig(sigDB))
 	}
 	legacyFromDB := core.Str(sigDB)
-	for _, stored := range []string{key, legacyFromDB} {
-		if !autoSigMatches(stored, sigMem) || !autoSigMatches(stored, sigDB) {
-			t.Fatalf("基线 %q 应同时匹配 int64 与 float64 签名", stored)
+	legacyFromMem := core.Str(sigMem)
+	for _, cur := range []interface{}{sigMem, sigDB} {
+		for _, stored := range []string{key, legacyFromDB, legacyFromMem} {
+			if !autoSigMatches(stored, cur) {
+				t.Fatalf("基线 %q 应同时匹配内存 int64 与数据库 float64 签名", stored)
+			}
 		}
-	}
-	if !autoSigMatches(core.Str(sigMem), sigMem) {
-		t.Fatal("旧版按内存 int64 文本写入的基线也应认得当前 int64 签名")
 	}
 	if autoSigMatches("", sigMem) || autoSigMatches("other", sigMem) {
 		t.Fatal("空基线或不同签名不能误判为已处理")
