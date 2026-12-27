@@ -87,7 +87,8 @@ func intakeRevertPartialIOError(err error) *IntakeError {
 	return &IntakeError{
 		Status: 500,
 		Code:   "intake_revert_partial_io",
-		Msg:    "撤销失败：" + err.Error() + "；未删除任何文件，排除读写问题后可重试撤销，或核对两份文件后忽略记录",
+		// err 自身已说明「撤销部分完成」，再加「撤销失败：」会自相矛盾。
+		Msg: err.Error() + "；未删除任何文件，排除读写问题后可重试撤销，或核对两份文件后忽略记录",
 		Params: model.NoteParams{"detail": err.Error(), "retryable": true},
 	}
 }

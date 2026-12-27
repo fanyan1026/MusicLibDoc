@@ -119,6 +119,10 @@ func TestIntakeRevertPartialIOErrorKeepsRetryGuidance(t *testing.T) {
 	if !strings.Contains(fail.Msg, "未删除任何文件") || !strings.Contains(fail.Msg, "重试撤销") {
 		t.Fatalf("提示应说明文件未删除且可重试：%q", fail.Msg)
 	}
+	// err 自身已说「撤销部分完成」，不能再补「撤销失败：」前缀，否则同一句话自相矛盾。
+	if strings.Contains(fail.Msg, "撤销失败") {
+		t.Fatalf("部分完成不应表述为撤销失败：%q", fail.Msg)
+	}
 	if fail.Params["detail"] != "read fail" || fail.Params["retryable"] != true {
 		t.Fatalf("应保留原始细节和可重试标记：%#v", fail.Params)
 	}
