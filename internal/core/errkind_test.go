@@ -35,6 +35,8 @@ func TestErrKindOfKnownCodes(t *testing.T) {
 		{"revert_needs_confirm", ErrKindManual},
 		{"intake_target_exists", ErrKindManual},
 		{"intake_move_ledger_failed", ErrKindManual},
+		// 崩溃恢复待核对项只能确认或忽略，重试撤销/改路径永远还是 409，不是瞬时错误
+		{"intake_path_locked", ErrKindManual},
 		// 致命：请求不成立或状态终局
 		{"intake_record_not_found", ErrKindFatal},
 		{"intake_path_outside_root", ErrKindFatal},

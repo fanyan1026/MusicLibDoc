@@ -195,6 +195,17 @@ func maskAutoScrapeValue(v interface{}) interface{} {
 	}
 }
 
+// maskAutoScrapeParts 对自动刮削摘要的分段数组逐项脱敏。返回类型固定为
+// []interface{}，调用方不需要对 maskAutoScrapeValue 的 interface{} 结果做类型
+// 断言——断言失败就跳过赋值，会把未脱敏原文原样下发给只读访客（fail-open）。
+func maskAutoScrapeParts(parts []interface{}) []interface{} {
+	out := make([]interface{}, len(parts))
+	for i, e := range parts {
+		out[i] = maskAutoScrapeValue(e)
+	}
+	return out
+}
+
 func CurrentSession(r *http.Request) (session, bool) {
 	c, err := r.Cookie("ld_sess")
 	if err != nil {

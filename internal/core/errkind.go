@@ -58,7 +58,6 @@ var errKindTable = map[string]ErrKind{
 	"intake_confirm_save_failed":  ErrKindTransient,
 	"intake_ledger_unavailable":   ErrKindTransient,
 	"intake_ledger_update_failed": ErrKindTransient,
-	"intake_path_locked":          ErrKindTransient,
 	"intake_revert_partial_io":    ErrKindTransient,
 	"intake_undo_failed":          ErrKindTransient,
 	"lyrics_read_failed":          ErrKindTransient,
@@ -83,6 +82,8 @@ var errKindTable = map[string]ErrKind{
 	"revert_needs_confirm":         ErrKindManual,
 	"tags_saved_album_meta_failed": ErrKindManual,
 	"tags_saved_index_failed":      ErrKindManual,
+	// 崩溃恢复的待核对项：只能核对后确认或忽略，重试不能解决，先由人处理
+	"intake_path_locked": ErrKindManual,
 	// 目标被占用或源文件不见了，需要换位置、清理或重扫
 	"audio_not_found":              ErrKindManual,
 	"audio_path_stale":             ErrKindManual,

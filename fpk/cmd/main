@@ -284,14 +284,14 @@ stop)
         kill "$pid" 2>/dev/null
     done
     remaining=""
-    # 等待窗口必须覆盖程序内部的收尾时间：SIGTERM 之后它是「HTTP 30 秒等在途请求 +
-    # 后台任务 20 秒等空闲」，这里只等 5 秒就 kill -9，那套优雅关闭一步都走不到
-    # （正在扫描时升级会直接砍在半截写文件的路上）。正常停服仍然 1 秒内返回，
-    # 因为无请求、无任务时 Shutdown 与空闲检查都是即刻完成的。
-    # 用计数器而不是 $(seq 1 20)：seq 属于 coreutils，万一运行环境里没有，
-    # $(seq ...) 会展开成空列表、循环一次都不跑，直接掉到 kill -9——比原来更糟。
+    # 等待窗口必须覆盖程序内部的收尾时间：SIGTERM 之后它是「HTTP 最多 30 秒等在途
+    # 请求 + 后台任务最多 20 秒等空闲」，最坏 50 秒；这里留 5 秒余量，等 55 秒。
+    # 只等 5 秒（后来改到 20 秒）就 kill -9 时，正在扫描/写入的升级会被砍在半截。
+    # 正常停服仍然是 1 秒内返回：无请求、无任务时 Shutdown 与空闲检查都是即刻完成的。
+    # 用计数器而不是 $(seq 1 55)：seq 属于 coreutils，万一运行环境里没有，
+    # $(seq ...) 会展开成空列表、循环一次都不跑，直接掉到 kill -9——比不改更糟。
     waited=0
-    while [ "$waited" -lt 20 ]; do
+    while [ "$waited" -lt 55 ]; do
         remaining=""
         for pid in $stop_pids; do
             pid_is_app "$pid" && remaining="$remaining $pid"

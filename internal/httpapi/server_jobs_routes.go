@@ -330,11 +330,9 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		if GatewayViewer(r) {
 			// 管理员看原文便于排障；访客只能看脱敏后的摘要与分段。
 			snap.LastSummary = maskNoteText(snap.LastSummary)
-			// 屏蔽函数的返回类型是 interface{}（对 []string 入参会回 []string），
-			// 这里不能裸断言：字段类型哪天变了就会在这个访客路径上 panic。
-			if parts, ok := maskAutoScrapeValue(snap.LastSummaryParts).([]interface{}); ok {
-				snap.LastSummaryParts = parts
-			}
+			// 分段用定类型 helper 逐项脱敏，不需要对 interface{} 结果做断言：
+			// 断言失败就跳过赋值会把未脱敏原文直接下发给访客（fail-open）。
+			snap.LastSummaryParts = maskAutoScrapeParts(snap.LastSummaryParts)
 		}
 		WriteJSON(w, 200, snap)
 		return

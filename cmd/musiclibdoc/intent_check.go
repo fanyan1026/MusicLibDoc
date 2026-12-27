@@ -14,10 +14,11 @@ import (
 // logUnfinishedIntents 把上次没走完的跨介质写入列进启动日志。
 //
 // 「文件已搬、账本没写」这类窗口在进程被强杀时会留下一条只有 begin 的意图。
-// 核对分两步：先拿入库账本对照——目标在账本里已是 placed 说明那次其实走完了
-// （只是收尾那一行没写成功），补一条 done 就收口；剩下的才 stat 目标文件并
-// 如实说明现状，由用户去「最近入库」页决定撤不撤销。账本只读；自动补写账本或
-// 索引需要反向调用索引接口，误改风险大于收益，刻意不做。
+// 核对分两步：先拿入库账本对照——账本状态已经能证明那次走完了（落位/改路径看
+// 目标是否仍被可操作记录跟踪，撤销看是否已有对应的 reverted 记录；只是收尾
+// 那一行没写成功），补一条 done 就收口；剩下的才 stat 目标文件并如实说明现状，
+// 由用户去「最近入库」页决定撤不撤销。账本只读；自动补写账本或索引需要反向
+// 调用索引接口，误改风险大于收益，刻意不做。
 func logUnfinishedIntents() {
 	left, err := intent.Reconcile()
 	if err != nil {
@@ -31,9 +32,9 @@ func logUnfinishedIntents() {
 		led = l
 	}
 	for _, it := range left {
-		if led != nil && settledInLedger(led, it.Dst) {
-			store.Logf("INFO", "上次未收尾的"+intentKindText(it.Kind)+"其实已完成（账本已有该目标）："+it.Dst)
-			if merr := intent.SettleDone(&it.Entry, "账本已有该目标记录，核对时确认已完成"); merr != nil {
+		if led != nil && settledInLedger(led, it) {
+			store.Logf("INFO", "上次未收尾的"+intentKindText(it.Kind)+"其实已完成（账本已有对应记录）："+it.Dst)
+			if merr := intent.SettleDone(&it.Entry, "账本已有对应记录，核对时确认已完成"); merr != nil {
 				store.Logf("WARN", "收尾意图日志失败: "+merr.Error())
 			}
 			continue
@@ -45,21 +46,52 @@ func logUnfinishedIntents() {
 	}
 }
 
-// settledInLedger 判断账本里这个目标已经是「已落位」——文件与账本都写成了。
-// 改路径成功后账本里的 Dst 也会搬到新路径，所以这一类同样能被认出来。
-func settledInLedger(led *intake.Ledger, dst string) bool {
-	if dst == "" {
+// settledInLedger 判断这次未收尾的意图其实已经写成——文件与账本都落了定。
+//
+//   - 入库落位 / 改路径：账本里该目标仍被一条可撤销/改路径的记录占着（已落位、
+//     已扫描收录或已确认落位的崩溃恢复）。改路径成功后账本的 Dst 会搬到新路径、
+//     状态原样保留（可能已经从 placed 变成 scanned），所以不能只认 StatusPlaced。
+//   - 撤销入库：文件搬回了原 Src，账本那条记录已变成 reverted（Dst 仍是撤销前的
+//     库内路径）。意图记的是「旧库内路径 → 退回的源路径」，要反着对上那条记录。
+func settledInLedger(led *intake.Ledger, it intent.Leftover) bool {
+	if it.Dst == "" {
 		return false
 	}
-	rec, ok := led.FindByDst(dst)
-	return ok && rec.Status == intake.StatusPlaced
+	if it.Kind == intent.KindIntakeRevert {
+		return revertedInLedger(led, it)
+	}
+	rec, ok := led.FindByDst(it.Dst)
+	return ok && intake.IsPathActionable(rec)
+}
+
+// revertedInLedger 判断撤销是否已经落定：账本里有一条 reverted 记录，Src 正好是
+// 意图的 Dst（退回的源路径），Dst 是意图的 Src（撤销前的库内路径），且撤销时间
+// 不早于这条意图（避免被更早一次同源同目标的撤销记录顶包）。
+func revertedInLedger(led *intake.Ledger, it intent.Leftover) bool {
+	if it.Src == "" {
+		return false
+	}
+	for _, rec := range led.List(0, "", intake.StatusReverted) {
+		if intake.SourceKey(rec.Src) != intake.SourceKey(it.Dst) || intake.SourceKey(rec.Dst) != intake.SourceKey(it.Src) {
+			continue
+		}
+		if rec.At >= it.At {
+			return true
+		}
+	}
+	return false
 }
 
 // unfinishedIntentText 用人话说明这次没走完的操作停在哪。
 func unfinishedIntentText(it intent.Leftover) string {
-	state := "目标文件还不存在，可能没搬成"
+	what := "目标文件"
+	if it.Kind == intent.KindIntakeRevert {
+		// 撤销的 Dst 是退回的原位置，不是库内目标：措辞跟着换，免得看日志的人找错文件。
+		what = "原位置文件"
+	}
+	state := what + "还不存在，可能没搬成"
 	if it.DstExists {
-		state = "目标文件已存在，可能只差账本"
+		state = what + "已存在，可能只差账本"
 	}
 	return fmt.Sprintf("上次有未完成的%s：%s → %s（%s，记录于 %s）；请到「最近入库」核对后再操作",
 		intentKindText(it.Kind), it.Src, it.Dst, state,

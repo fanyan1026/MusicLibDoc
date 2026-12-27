@@ -176,6 +176,14 @@ func startServers(port int, bind, socketPath string) {
 	}
 }
 
+// 优雅关闭的时间预算：收到退出信号后，先给在途 HTTP 请求最多 shutdownGrace 收尾，
+// 再给后台任务最多 jobsIdleGrace 等空闲。最坏总耗时是两者之和，所以 FPK 的停服
+// 等待窗口必须覆盖它（见 fpk_launcher_test.go 的 TestFPKStopWaitCoversShutdownBudget）。
+const (
+	shutdownGrace = 30 * time.Second
+	jobsIdleGrace = 20 * time.Second
+)
+
 // runServers 阻塞运行监听器，直到 ctx 结束（收到退出信号）或某个监听器报错，
 // 返回进程退出码。拆成独立函数是为了让「优雅关闭」这条路径能进测试：
 // main 里的信号订阅不可注入，而这里只依赖传入的 ctx。
@@ -207,14 +215,14 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 		exitCode = 1
 	}
 
-	shCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	if gwSrv != nil {
 		_ = gwSrv.Shutdown(shCtx)
 	}
 	_ = srv.Shutdown(shCtx)
 	if ctx.Err() != nil {
-		waitJobsIdle(20 * time.Second)
+		waitJobsIdle(jobsIdleGrace)
 	}
 	return exitCode
 }

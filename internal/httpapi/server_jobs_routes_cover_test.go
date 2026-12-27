@@ -338,6 +338,30 @@ func TestAutoScrapeGetMasksViewerSummary(t *testing.T) {
 	}
 }
 
+// 访客快照的分段数组用定类型 helper 逐项脱敏：每一段都换成脱敏副本，
+// 不能因为类型断言对不上就跳过（那会把未脱敏原文发给访客），也不能改到
+// 调用方传入的快照数据。
+func TestMaskAutoScrapePartsMasksEveryPart(t *testing.T) {
+	parts := []interface{}{
+		map[string]any{"code": "auto_failed", "text": "打开 /vol1/1000/Music/01.flac 失败"},
+		"读取 /volume1/secret/02.flac 失败",
+	}
+	got := maskAutoScrapeParts(parts)
+	if len(got) != 2 {
+		t.Fatalf("分段数量应保持：%v", got)
+	}
+	first, _ := got[0].(map[string]any)
+	if txt := core.Str(first["text"]); txt == "" || strings.Contains(txt, "/vol1") {
+		t.Fatalf("对象分段的文本应脱敏且保留：%v", got[0])
+	}
+	if s, _ := got[1].(string); s == "" || strings.Contains(s, "/volume1") {
+		t.Fatalf("字符串分段应脱敏且保留：%v", got[1])
+	}
+	if orig, _ := parts[0].(map[string]any); !strings.Contains(core.Str(orig["text"]), "/vol1") {
+		t.Fatalf("脱敏不应改写调用方传入的快照数据：%v", parts[0])
+	}
+}
+
 // 通知测试：没启用任何通道时只回「未启用」，不能真的去连 SMTP/企微。
 func TestNotifyTestWithoutConfig(t *testing.T) {
 	httpapiEnv(t)
