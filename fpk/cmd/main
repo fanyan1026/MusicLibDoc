@@ -288,13 +288,17 @@ stop)
     # 后台任务 20 秒等空闲」，这里只等 5 秒就 kill -9，那套优雅关闭一步都走不到
     # （正在扫描时升级会直接砍在半截写文件的路上）。正常停服仍然 1 秒内返回，
     # 因为无请求、无任务时 Shutdown 与空闲检查都是即刻完成的。
-    for _ in $(seq 1 20); do
+    # 用计数器而不是 $(seq 1 20)：seq 属于 coreutils，万一运行环境里没有，
+    # $(seq ...) 会展开成空列表、循环一次都不跑，直接掉到 kill -9——比原来更糟。
+    waited=0
+    while [ "$waited" -lt 20 ]; do
         remaining=""
         for pid in $stop_pids; do
             pid_is_app "$pid" && remaining="$remaining $pid"
         done
         [ -z "$remaining" ] && break
         sleep 1
+        waited=$((waited + 1))
     done
     if [ -n "$remaining" ]; then
         echo "WARN: 等待优雅关闭超时（可能仍有扫描/写入在跑），强制终止：$remaining（$(date '+%F %T')）" >> "$LOG_FILE"

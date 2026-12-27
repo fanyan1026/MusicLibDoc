@@ -81,6 +81,11 @@ class EmittedRegexTest(unittest.TestCase):
         src = 'WriteErrC(w, 500, someCode, "x", nil)'
         self.assertEqual(c.RE_EMIT.findall(src), [])
 
+    def test_multiline_call_is_recognized(self) -> None:
+        # gofmt 会把参数多的调用折成多行；换行不能让发射点变回「看不见」。
+        src = 'WriteErrC(\n\tresp,\n\thttp.StatusConflict,\n\t"busy_code",\n\t"忙",\n\tnil,\n)'
+        self.assertEqual(c.RE_EMIT.findall(src), ["busy_code"])
+
 
 class GateBehaviourTest(unittest.TestCase):
     def test_passes_when_table_and_emitters_agree(self) -> None:
