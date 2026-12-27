@@ -284,7 +284,11 @@ stop)
         kill "$pid" 2>/dev/null
     done
     remaining=""
-    for _ in 1 2 3 4 5; do
+    # 等待窗口必须覆盖程序内部的收尾时间：SIGTERM 之后它是「HTTP 30 秒等在途请求 +
+    # 后台任务 20 秒等空闲」，这里只等 5 秒就 kill -9，那套优雅关闭一步都走不到
+    # （正在扫描时升级会直接砍在半截写文件的路上）。正常停服仍然 1 秒内返回，
+    # 因为无请求、无任务时 Shutdown 与空闲检查都是即刻完成的。
+    for _ in $(seq 1 20); do
         remaining=""
         for pid in $stop_pids; do
             pid_is_app "$pid" && remaining="$remaining $pid"
@@ -292,6 +296,9 @@ stop)
         [ -z "$remaining" ] && break
         sleep 1
     done
+    if [ -n "$remaining" ]; then
+        echo "WARN: 等待优雅关闭超时（可能仍有扫描/写入在跑），强制终止：$remaining（$(date '+%F %T')）" >> "$LOG_FILE"
+    fi
     for pid in $stop_pids; do
         if pid_is_app "$pid"; then
             kill -9 "$pid" 2>/dev/null

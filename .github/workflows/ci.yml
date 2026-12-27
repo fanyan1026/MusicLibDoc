@@ -118,6 +118,11 @@ jobs:
         # 错误码与分类表必须双向一致：漏登记会让界面丢「重试」，孤儿条目会误导后续接手的人。
         run: python tools/check_errkind.py
 
+      - name: Error kind helper tests
+        # 这两条规则都曾经「失效但照样通过」（孤儿检测扫到了表自己、发射点只认变量名 w），
+        # 用最小仓库跑 main() 把行为钉住，防止再退化成空转。
+        run: python -m unittest tools/test_check_errkind.py
+
       - name: Typed boundary guard
         # core.Obj 历史别名已删除；业务包公开面禁止重新引入，基线保持为空。
         run: python tools/check_typed_boundaries.py --strict

@@ -21,6 +21,7 @@ hardcode:
 
 errkind:
 	$(PYTHON) tools/check_errkind.py
+	$(PYTHON) -m unittest tools/test_check_errkind.py
 
 # 前端源码在 webapp/src（React + Vite），产物落到 cmd/musiclibdoc/web/dist，
 # 由 go:embed 打进二进制。旧的 web-src/web/native 分段前端与 tools/build_web.py 已删除。

@@ -29,7 +29,8 @@ NOTE_CODES = {
 }
 
 RE_TABLE = re.compile(r'"([a-z0-9_]+)":\s+ErrKind(?:Transient|Manual|Fatal)')
-RE_EMIT = re.compile(r'WriteErrC\(\s*w\s*,\s*[^,\n]+,\s*"([a-z0-9_]+)"')
+# 第一参数不限定变量名：helper 里把它叫 resp/rw/out 时也必须能被发现（曾经只认 w，漏检）。
+RE_EMIT = re.compile(r'WriteErrC\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*[^,\n]+,\s*"([a-z0-9_]+)"')
 RE_LITERAL = re.compile(r'"([a-z][a-z0-9_]{2,})"')
 
 
@@ -51,9 +52,11 @@ def emitted() -> set[str]:
 
 
 def all_literals() -> set[str]:
+    # 分类表自己不能算数：否则表里的每个码都能在表里匹配到自己，孤儿条目永远查不出来
+    # （曾经如此，等于这条规则空转）。
     literals: set[str] = set()
     for path in sorted(GO_ROOT.rglob("*.go")):
-        if path.name.endswith("_test.go"):
+        if path.name.endswith("_test.go") or path.resolve() == TABLE.resolve():
             continue
         literals.update(RE_LITERAL.findall(read_text(path)))
     return literals
