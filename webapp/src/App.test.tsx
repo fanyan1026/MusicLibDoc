@@ -65,5 +65,11 @@ describe("界面语言切换", () => {
     expect(within(tabbar).getByRole("link", { name: "Pending" })).toBeTruthy();
     expect(within(tabbar).queryByText("Music library directories")).toBeNull();
     expect(screen.getByRole("link", { name: "Music library directories" })).toBeTruthy();
+
+    // 路由变化后缓存必须更新，不能因为复用上一份 outlet 停在旧页面。
+    const rail = document.querySelector(".rail") as HTMLElement;
+    fireEvent.click(within(rail).getByRole("link", { name: "Jobs" }));
+    expect(screen.getByRole("heading", { name: "Jobs" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Albums" })).toBeNull();
   });
 });

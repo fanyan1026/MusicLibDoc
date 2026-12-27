@@ -382,11 +382,22 @@ function cloneOutletTree(node: ReactNode): ReactNode {
   return cloneElement(node, undefined, cloneOutletTree(children));
 }
 
-/** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。 */
+/** 订阅语言状态并克隆当前路由元素，切语言时重渲染页面且不丢失页面内部状态。
+ *  缓存最后一次克隆结果：轮询/状态变化导致 Shell 重渲染时直接复用同一元素，
+ *  只有语言或路由 outlet 真正变化才重新克隆，避免每 6 秒整页白渲染一遍。 */
 function LangOutlet() {
-  useUi((s) => s.lang);
+  const lang = useUi((s) => s.lang);
   const outlet = useOutlet();
-  return outlet ? (cloneOutletTree(outlet) as ReactElement) : null;
+  const child = outlet ? (outlet.props as { children?: ReactNode }).children : null;
+  const cache = useRef<{ lang: string; child: ReactNode; element: ReactElement } | null>(null);
+  if (!outlet) {
+    cache.current = null;
+    return null;
+  }
+  if (!cache.current || cache.current.lang !== lang || cache.current.child !== child) {
+    cache.current = { lang, child, element: cloneOutletTree(outlet) as ReactElement };
+  }
+  return cache.current.element;
 }
 
 function Shell() {
