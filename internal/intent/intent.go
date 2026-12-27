@@ -7,7 +7,7 @@
 //
 // 本包只做记账和只读核对，绝不搬文件、绝不改曲库：自动补写需要反向调用索引
 // 与账本接口，跨层耦合和误改风险都比收益大。核对结果由调用方写进启动日志，
-// 由人去「最近入库」页确认。
+// 由人去「最近入库」页确认；超过 30 天仍没收尾的记录不再核对也不再保留。
 //
 // 记账失败（数据目录只读、磁盘满）不影响主流程：调用方拿到 nil 就能继续。
 package intent
@@ -36,6 +36,10 @@ const fileName = "intent.jsonl"
 
 // maxKeepFinished 是收敛后保留的收尾记录条数：够事后追溯，不会无限增长。
 const maxKeepFinished = 50
+
+// staleAfter 之后仍未收尾的意图不再核对、也不再保留：入库账本的保留期同样是
+// 30 天，更早的半截操作已经无从核对，留着只会让每次启动都报同一条警告。
+const staleAfter = 30 * 24 * time.Hour
 
 // Kind 是被记账的多步写入类型。
 type Kind string
@@ -137,6 +141,9 @@ func (j *Journal) Reconcile() ([]Leftover, error) {
 	}
 	out := make([]Leftover, 0, len(unfinished))
 	for _, e := range unfinished {
+		if isStale(e) {
+			continue
+		}
 		exists := false
 		if e.Dst != "" {
 			if _, err := os.Stat(e.Dst); err == nil {
@@ -146,6 +153,11 @@ func (j *Journal) Reconcile() ([]Leftover, error) {
 		out = append(out, Leftover{Entry: e, DstExists: exists})
 	}
 	return out, nil
+}
+
+// isStale 判断一条记录是否已经过了还能核对的时限。
+func isStale(e Entry) bool {
+	return time.Since(time.Unix(e.At, 0)) > staleAfter
 }
 
 // Unfinished 返回只写了 begin、没有收尾的意图，最近的在前。
@@ -166,8 +178,8 @@ func (j *Journal) Unfinished() ([]Entry, error) {
 	return out, nil
 }
 
-// Compact 把日志收敛成「全部未收尾记录 + 最近 maxKeepFinished 条收尾记录」，
-// 避免这个只增不减的文件无限长。没有需要裁剪的内容时直接返回。
+// Compact 把日志收敛成「仍然可核对的未收尾记录 + 最近 maxKeepFinished 条收尾
+// 记录」，避免这个只增不减的文件无限长。没有需要裁剪的内容时直接返回。
 func (j *Journal) Compact() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -177,20 +189,31 @@ func (j *Journal) Compact() error {
 	}
 	latest := latestIndex(entries)
 	var pending, finished []Entry
+	dropped := 0
 	for i, e := range entries {
 		if latest[e.ID] != i {
 			continue
 		}
 		if e.Stage == StageBegin {
+			// 过了核对时限的未收尾记录一并收敛，否则每次启动都会重复报同一条。
+			if isStale(e) {
+				dropped++
+				continue
+			}
 			pending = append(pending, e)
 			continue
 		}
 		finished = append(finished, e)
 	}
-	if len(finished) <= maxKeepFinished {
+	if len(finished) <= maxKeepFinished && dropped == 0 {
 		return nil
 	}
-	keep := append(append([]Entry{}, pending...), finished[len(finished)-maxKeepFinished:]...)
+	// 收尾记录不足 maxKeepFinished 时不能按长度倒切，否则会切出负下标。
+	cut := 0
+	if len(finished) > maxKeepFinished {
+		cut = len(finished) - maxKeepFinished
+	}
+	keep := append(append([]Entry{}, pending...), finished[cut:]...)
 	return j.rewrite(keep)
 }
 

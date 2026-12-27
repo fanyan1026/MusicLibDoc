@@ -1,10 +1,12 @@
 package intent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newJournal(t *testing.T) *Journal {
@@ -202,5 +204,38 @@ func TestCompactNoopWhenSmall(t *testing.T) {
 func TestOpenRejectsEmptyDir(t *testing.T) {
 	if _, err := Open("  "); err == nil {
 		t.Fatal("空目录应当报错")
+	}
+}
+
+func TestStaleBeginIsNotReportedAndGetsCompacted(t *testing.T) {
+	j := newJournal(t)
+	old := Entry{
+		ID: "stale", Kind: KindOrganize, At: time.Now().Add(-staleAfter - time.Hour).Unix(),
+		Src: "a", Dst: "b", Stage: StageBegin,
+	}
+	line, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(j.Path(), append(line, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	left, err := j.Reconcile()
+	if err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("超过 30 天的半截记录不该再核对：%+v", left)
+	}
+	if err := j.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	b, err := os.ReadFile(j.Path())
+	if err != nil {
+		t.Fatalf("Compact 后日志应存在：%v", err)
+	}
+	if strings.TrimSpace(string(b)) != "" {
+		t.Fatalf("过期的未收尾记录应被收敛掉：%s", b)
 	}
 }
