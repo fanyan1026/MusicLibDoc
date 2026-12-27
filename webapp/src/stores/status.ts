@@ -39,6 +39,55 @@ function needsFastPoll(s: StatusState): boolean {
   );
 }
 
+function sameJSON(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  try {
+    return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  } catch {
+    return false;
+  }
+}
+
+// 轮询每 6 秒一拍，空库或空闲时大部分响应完全一样。逐字段比较后再决定是否 set，
+// 避免顶栏、任务条等订阅者因为新对象/新数组引用被无意义地重渲染。
+function sameJob(a: Job | null, b: Job | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (
+    a.id !== b.id ||
+    a.status !== b.status ||
+    a.kind !== b.kind ||
+    a.title !== b.title ||
+    a.stage !== b.stage ||
+    a.progress !== b.progress ||
+    a.total !== b.total ||
+    a.message !== b.message ||
+    a.message_code !== b.message_code ||
+    a.title_code !== b.title_code ||
+    a.full !== b.full ||
+    a.queue_pos !== b.queue_pos
+  ) {
+    return false;
+  }
+  // 已结束的快照不会再变：大日志/失败明细不必每拍重新序列化比较。
+  if (a.status !== "running" && a.status !== "cancelling" && a.status !== "queued") return true;
+  return (
+    a.event_seq === b.event_seq &&
+    sameJSON(a.summary, b.summary) &&
+    sameJSON(a.message_params, b.message_params) &&
+    sameJSON(a.title_params, b.title_params)
+  );
+}
+
+function sameJobList(a: Job[], b: Job[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!sameJob(a[i], b[i])) return false;
+  }
+  return true;
+}
+
 function schedulePoll(): void {
   if (!pollStarted || document.hidden || timer !== null) return;
   const delay = needsFastPoll(useStatus.getState()) ? POLL_ACTIVE_MS : POLL_IDLE_MS;
@@ -109,22 +158,34 @@ export const useStatus = create<StatusState>((set, getState) => ({
       const st = await get<{ stats: Stats; job?: Job | null; running?: Job[] | null; queued?: Job[] | null }>("/api/status");
       if (seq !== statusReqSeq) return;
       const job = st.job || null;
-      set({
+      const next = {
         stats: st.stats || {},
         job,
         running: st.running || [],
         queued: st.queued || [],
-        online: true,
-      });
+      };
+      const cur = getState();
+      if (
+        !cur.online ||
+        !sameJSON(cur.stats, next.stats) ||
+        !sameJob(cur.job, next.job) ||
+        !sameJobList(cur.running, next.running) ||
+        !sameJobList(cur.queued, next.queued)
+      ) {
+        set({ ...next, online: true });
+      }
       // 任务收尾时刷一次曲库：扫描/整理/入库/检测都会改数据。
       // /api/status 的 job 是最近一次结束的快照：它的 id 变化就代表有任务刚结束，
       // 旧逻辑比较同一个 id 的 running→终态，而快照永远已是终态，分支从不触发。
       if (job && job.id && job.id !== lastJobId && job.status !== "running") {
         lastJobId = job.id;
-        // 统一失效：曲库、待整理预览、最近入库都可能被后台任务改过。
-        void useLibrary.getState().refresh();
+        // 统一失效：曲库和已加载的工具数据都可能被后台任务改过。
+        // 统计已经在这一拍 /api/status 里拿到了，直接复用，避免再请求一次。
+        void useLibrary.getState().refresh(st.stats || {});
         const tools = useTools.getState();
-        void tools.loadPending();
+        // /api/organize/preview 会遍历待整理目录并读标签；没打开过待整理页时
+        // pending 还是 null，不要凭空触发一次全目录扫描。
+        if (tools.pending) void tools.loadPending();
         if (tools.intake) void tools.loadIntake();
       } else if (job && job.id && job.id !== lastJobId) {
         lastJobId = job.id;

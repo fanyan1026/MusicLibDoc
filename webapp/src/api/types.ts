@@ -125,10 +125,14 @@ export type Job = {
   message?: string;
   message_code?: string;
   message_params?: Record<string, unknown>;
+  title_code?: string;
+  title_params?: Record<string, unknown>;
   progress?: number;
   total?: number;
   done?: number;
   elapsed?: number;
+  event_seq?: number;
+  queue_pos?: number | null;
   events?: JobStage[];
   logs?: Array<{ l?: string; m?: string; t?: string }>;
   summary?: Record<string, unknown>;

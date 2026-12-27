@@ -5,6 +5,7 @@ const api = vi.hoisted(() => ({ get: vi.fn() }));
 const library = vi.hoisted(() => ({ refresh: vi.fn() }));
 const tools = vi.hoisted(() => ({
   intake: null as unknown,
+  pending: null as unknown,
   loadPending: vi.fn(),
   loadIntake: vi.fn(),
 }));
@@ -32,6 +33,7 @@ function job(id: string, status: string, kind = "scan", extra: Record<string, un
 beforeEach(() => {
   vi.clearAllMocks();
   tools.intake = null;
+  tools.pending = { items: [] };
   library.refresh.mockResolvedValue(undefined);
   tools.loadPending.mockResolvedValue(undefined);
   tools.loadIntake.mockResolvedValue(undefined);
@@ -93,10 +95,12 @@ describe("useStatus 轮询刷新与失效", () => {
     expect(useStatus.getState().running).toHaveLength(1);
     expect(useStatus.getState().queued).toHaveLength(1);
     expect(library.refresh).toHaveBeenCalledTimes(1);
+    expect(library.refresh).toHaveBeenCalledWith({ tracks: 10 });
     expect(tools.loadPending).toHaveBeenCalledTimes(1);
     expect(tools.loadIntake).not.toHaveBeenCalled();
 
     // 同一个结束任务不重复触发失效；新的运行中任务只记录 id。
+    tools.pending = null;
     api.get.mockResolvedValueOnce({ stats: { tracks: 10 }, job: job("j1", "done"), running: [], queued: [] });
     await useStatus.getState().refresh();
     expect(library.refresh).toHaveBeenCalledTimes(1);
@@ -109,6 +113,8 @@ describe("useStatus 轮询刷新与失效", () => {
     api.get.mockResolvedValueOnce({ stats: {}, job: job("j3", "failed") });
     await useStatus.getState().refresh();
     expect(library.refresh).toHaveBeenCalledTimes(2);
+    expect(library.refresh).toHaveBeenLastCalledWith({});
+    expect(tools.loadPending).toHaveBeenCalledTimes(1);
     expect(tools.loadIntake).toHaveBeenCalledTimes(1);
 
     // 缺省字段回落，状态接口异常仅标记离线。
@@ -119,6 +125,48 @@ describe("useStatus 轮询刷新与失效", () => {
     api.get.mockRejectedValueOnce(new Error("网络错误"));
     await useStatus.getState().refresh();
     expect(useStatus.getState().online).toBe(false);
+  });
+
+  it("快照内容完全相同时不重复写 state，进度或在线状态变化才更新", async () => {
+    const stats = { tracks: 3 };
+    const runningJob = job("r1", "running", "scan", { progress: 1, total: 10, event_seq: 1 });
+    api.get.mockResolvedValue({
+      stats,
+      job: job("d1", "done"),
+      running: [runningJob],
+      queued: [],
+    });
+    await useStatus.getState().refresh();
+    const firstStats = useStatus.getState().stats;
+    const firstJob = useStatus.getState().job;
+    const firstRunning = useStatus.getState().running;
+    const sub = vi.fn();
+    const unsub = useStatus.subscribe(sub);
+
+    // 同样内容的下一拍不应触发任何订阅更新，引用保持稳定。
+    await useStatus.getState().refresh();
+    expect(sub).not.toHaveBeenCalled();
+    expect(useStatus.getState().stats).toBe(firstStats);
+    expect(useStatus.getState().job).toBe(firstJob);
+    expect(useStatus.getState().running).toBe(firstRunning);
+
+    // 运行中任务进度变化必须更新。
+    const progressed = job("r1", "running", "scan", { progress: 2, total: 10, event_seq: 2 });
+    api.get.mockResolvedValueOnce({ stats, job: job("d1", "done"), running: [progressed], queued: [] });
+    await useStatus.getState().refresh();
+    expect(sub).toHaveBeenCalledTimes(1);
+    expect(useStatus.getState().running[0].progress).toBe(2);
+    unsub();
+
+    // 离线时即使数据相同，恢复也要把 online 改回 true。
+    useStatus.setState({ online: false });
+    const sub2 = vi.fn();
+    const unsub2 = useStatus.subscribe(sub2);
+    api.get.mockResolvedValueOnce({ stats, job: job("d1", "done"), running: [progressed], queued: [] });
+    await useStatus.getState().refresh();
+    expect(sub2).toHaveBeenCalledTimes(1);
+    expect(useStatus.getState().online).toBe(true);
+    unsub2();
   });
 
   it("并发刷新只接受最新响应，旧响应不覆盖在线状态和数据", async () => {

@@ -136,6 +136,23 @@ describe("useLibrary 曲库与配置加载", () => {
     expect(useLibrary.getState().stats).toEqual({ tracks: 2 });
     expect(useLibrary.getState().revision).toBe(1);
   });
+
+  it("refresh 传入已有统计时复用该统计，不再重复请求 /api/status", async () => {
+    api.get.mockResolvedValue({ albums: [{ id: "a1" }], artists: [] });
+    await useLibrary.getState().refresh({ tracks: 8, missing: 2 });
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledWith("/api/library?skeleton=1");
+    expect(useLibrary.getState().stats).toEqual({ tracks: 8, missing: 2 });
+    expect(useLibrary.getState().revision).toBe(1);
+    expect(useLibrary.getState().albums[0]).toEqual({ id: "a1" });
+
+    // 曲库骨架读取失败时保留错误，但仍采用传入的统计并推进版本。
+    api.get.mockRejectedValueOnce(new Error("骨架失败"));
+    await useLibrary.getState().refresh({ tracks: 9 });
+    expect(useLibrary.getState().error).toBe("骨架失败");
+    expect(useLibrary.getState().stats).toEqual({ tracks: 9 });
+    expect(useLibrary.getState().revision).toBe(2);
+  });
 });
 
 describe("buildDirTree 乐库目录树", () => {

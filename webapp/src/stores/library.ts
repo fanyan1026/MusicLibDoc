@@ -21,8 +21,8 @@ type LibraryState = {
   revision: number;
   loadLibrary: () => Promise<void>;
   loadConfig: () => Promise<void>;
-  /** 扫描 / 整理 / 入库之后调用：重新拉曲库与统计。 */
-  refresh: () => Promise<void>;
+  /** 扫描 / 整理 / 入库之后调用：重新拉曲库与统计。已有最新统计时可传入，避免重复请求 /api/status。 */
+  refresh: (stats?: Stats) => Promise<void>;
 };
 
 // 模块级请求序号：并发刷新时只让最后一次请求写回 store，避免旧响应覆盖新数据。
@@ -70,10 +70,17 @@ export const useLibrary = create<LibraryState>((set, getState) => ({
     }
   },
 
-  refresh: async () => {
+  refresh: async (stats?: Stats) => {
     const seq = ++refreshReqSeq;
     const s = getState();
     await s.loadLibrary();
+    // 任务收尾由状态轮询触发时，手里已经有同一拍 /api/status 的统计，直接复用，
+    // 不再额外请求一次接口。
+    if (stats) {
+      if (seq !== refreshReqSeq) return;
+      set((cur) => ({ stats, revision: cur.revision + 1 }));
+      return;
+    }
     try {
       const st = await get<{ stats: Stats }>("/api/status");
       if (seq !== refreshReqSeq) return;

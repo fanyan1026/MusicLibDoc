@@ -212,4 +212,35 @@ describe("AlbumsView 乐库专辑", () => {
     fireEvent.click(screen.getByRole("button", { name: t("清除筛选") }));
     expect(screen.getByText("3 张专辑 / 共 3 张")).toBeTruthy();
   });
+
+  it("全选超过 300 张时批量任务提交完整专辑列表，不静默截断", async () => {
+    const many = Array.from({ length: 305 }, (_, i) => ({
+      ...albums[0],
+      id: `bulk-${i + 1}`,
+      name: `批量专辑${i + 1}`,
+      artist: "批量歌手",
+      artist_id: "artist-bulk",
+    })) as unknown as Album[];
+    useLibrary.setState({ albums: many, loading: false, error: null, loaded: true, revision: 0 });
+    const posts: Array<{ url: string; body: { album_ids?: string[] } }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/status") return jsonResponse(200, { stats: {}, job: null, running: [], queued: [] });
+      if (init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        return jsonResponse(200, { id: "job-bulk", status: "queued" });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderAlbums();
+    fireEvent.click(screen.getByRole("button", { name: "全选专辑（305 张）" }));
+    fireEvent.click(screen.getByRole("button", { name: t("自动匹配所选") }));
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0].body.album_ids).toHaveLength(305);
+    expect(posts[0].body.album_ids?.[0]).toBe("bulk-1");
+    expect(posts[0].body.album_ids?.[304]).toBe("bulk-305");
+    expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text.includes("已提交 305 张专辑"))).toBe(true);
+  });
 });

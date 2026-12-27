@@ -143,8 +143,8 @@ export default function AlbumsView() {
     }
     setBusy(label);
     try {
-      await post<Job>(path, { ...body, album_ids: ids.slice(0, 300) });
-      useUi.getState().toastOk(`${label}：已提交 ${Math.min(ids.length, 300)} 张专辑`);
+      await post<Job>(path, { ...body, album_ids: ids });
+      useUi.getState().toastOk(`${label}：已提交 ${ids.length} 张专辑`);
       void useStatus.getState().refresh();
     } catch (e) {
       useUi.getState().toastErr(`${label}失败：${(e as Error).message}`);
