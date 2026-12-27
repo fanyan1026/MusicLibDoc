@@ -60,6 +60,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 2 状态/媒体/仓储 | `internal/media` | 标签读写（FLAC/MP3/M4A/OGG/DSF 等）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
+| 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
 | 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口、曲库视图 | `core`、`model`、`store`、`media`、`naming`、`seed` |
 | 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`naming`、`store` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |

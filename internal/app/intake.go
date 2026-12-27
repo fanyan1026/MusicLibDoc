@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/intent"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -88,7 +89,7 @@ func intakeRevertPartialIOError(err error) *IntakeError {
 		Status: 500,
 		Code:   "intake_revert_partial_io",
 		// err 自身已说明「撤销部分完成」，再加「撤销失败：」会自相矛盾。
-		Msg: err.Error() + "；未删除任何文件，排除读写问题后可重试撤销，或核对两份文件后忽略记录",
+		Msg:    err.Error() + "；未删除任何文件，排除读写问题后可重试撤销，或核对两份文件后忽略记录",
 		Params: model.NoteParams{"detail": err.Error(), "retryable": true},
 	}
 }
@@ -347,29 +348,41 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 		return IntakeMoveResult{}, fail
 	}
 	lyric, _ := organize.SidecarsFor(e.Dst)
+	// 改路径同样是「文件先搬、账本后写」，中间断了没人知道点了什么；先记意图。
+	ticket := intentTicket(intent.KindIntakeMove, e.Dst, dst)
 	out := organize.ExecuteItem(organize.Item{
 		Src: e.Dst, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric,
 	}, organize.ExecOptions{DeleteSource: true, Root: root, Alive: aliveFn})
 	if out.Status != organize.ExecPlaced {
+		intentSettle(ticket, false, "未落位")
 		if outcomeHasNoteCode(out, "manual_write_lease_expired") {
 			return IntakeMoveResult{}, intakeLeaseExpiredError()
 		}
 		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out)}, nil
 	}
+	return finishIntakeMove(led, id, e, dst, root, out, ticket)
+}
+
+// finishIntakeMove 处理「文件已经落到新路径」之后的一步：清理空目录、写账本、
+// 给意图收尾。账本没写成或状态已变都要如实返回错误，让用户刷新核对。
+func finishIntakeMove(led *intake.Ledger, id string, e intake.Entry, dst, root string, out organize.Outcome, ticket *intent.Entry) (IntakeMoveResult, *IntakeError) {
 	sidecars := RepathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	oldKept := intakeSourceStillExists(e.Dst)
 	note, parts := intakeMoveNotes(e, out, dst)
 	hit, serr := led.RepathedParts(id, dst, sidecars, note, parts)
 	if serr != nil {
+		intentSettle(ticket, false, "文件已移动，账本保存失败："+serr.Error())
 		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, OldKept: oldKept}, &IntakeError{Status: 500, Code: "intake_move_ledger_failed",
 			Msg: "文件已移动，但入库账本保存失败：" + serr.Error() + "；请刷新列表后核对"}
 	}
 	if !hit {
+		intentSettle(ticket, false, "文件已移动，但账本状态已变化")
 		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, OldKept: oldKept}, &IntakeError{Status: 409, Code: "intake_ledger_changed",
 			Msg: "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对"}
 	}
+	intentSettle(ticket, true, "")
 	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true, OldKept: oldKept}, nil
 }
 

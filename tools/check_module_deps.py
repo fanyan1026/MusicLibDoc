@@ -36,6 +36,7 @@ LAYERS = {
     "internal/media": 2,
     "internal/library": 2,
     "internal/intake": 3,
+    "internal/intent": 3,
     # 扫描/匹配/处理
     "internal/scan": 3,
     "internal/provider": 3,

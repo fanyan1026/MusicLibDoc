@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/intent"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -123,16 +124,32 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		return nil, fail
 	}
 	lyric, cover := organize.SidecarsFor(src)
+	// 动文件之前记一条意图：文件、账本、索引三处写入之间没有事务，中断后这条
+	// 日志就是“当时要做哪一次落位”的唯一线索。只记录，不自动补写。
+	ticket := intentTicket(intent.KindOrganize, src, dst)
 	res.Outcome = organizeOneExecute(organize.Item{
 		Src: src, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric, Cover: cover,
 	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite, Alive: cmd.Alive})
 	if outcomeHasNoteCode(res.Outcome, "manual_write_lease_expired") {
+		intentSettle(ticket, false, "手动写入租约失效，未落位")
 		return nil, organizeOneLeaseFail()
 	}
+	settleOrganizeOne(cmd, res, ticket, src, dst, fi)
+	return res, nil
+}
+
+// settleOrganizeOne 处理执行之后的两件事：落位成功就写账本并请求补扫，其余情况
+// 只给意图收尾——失败的响应会把原因直接带给用户，日志里留一条说明卡在哪一步。
+func settleOrganizeOne(cmd OrganizeOneCommand, res *OrganizeOneResult, ticket *intent.Entry, src, dst string, fi os.FileInfo) {
 	switch res.Outcome.Status {
 	case organize.ExecPlaced:
 		res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneLedger(cmd, src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
+		if res.LedgerWarning != "" {
+			intentSettle(ticket, false, res.LedgerWarningCode+": "+res.LedgerWarning)
+		} else {
+			intentSettle(ticket, true, "")
+		}
 		if cmd.RequestRescan != nil {
 			cmd.RequestRescan(filepath.Dir(dst))
 		}
@@ -140,8 +157,10 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		if res.Outcome.TargetMayBeNew {
 			res.LedgerWarning, res.LedgerWarningCode, res.LedgerWarningParams = recordOrganizeOneUnresolved(src, dst, fi.Size(), fi.ModTime().UnixNano(), res.Outcome)
 		}
+		intentSettle(ticket, false, "落位结果不明")
+	default:
+		intentSettle(ticket, false, "未落位")
 	}
-	return res, nil
 }
 
 // applyOrganizeOneIntegrity 在调用方提供完整性校验时执行校验；失败返回 400，

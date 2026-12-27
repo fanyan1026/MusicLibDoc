@@ -161,6 +161,7 @@ git push origin main
 | `internal/cue/` | CUE 分轨解析与切轨 |
 | `internal/organize/` | 待整理曲目规划与落位 |
 | `internal/intake/` | 入库账本 |
+| `internal/intent/` | 跨介质写入意图日志（只记账、启动只读核对） |
 | `internal/notify/` | 邮件与企业微信通知 |
 | `internal/seed/` | 内置歌手/别名清单 |
 | `internal/envkeys/` | 环境变量名常量 |

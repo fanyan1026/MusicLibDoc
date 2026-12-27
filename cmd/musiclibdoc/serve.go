@@ -132,6 +132,9 @@ func startServers(port int, bind, socketPath string) {
 	if err := cue.RecoverPending(); err != nil {
 		store.Logf("WARN", "恢复上次未完成的 CUE 切分备份失败: "+err.Error())
 	}
+	// 上次进程停在「文件已搬、账本没写」之间时，意图日志里会留下只有 begin 的
+	// 记录：列进日志供人工核对，不做任何自动补写。
+	logUnfinishedIntents()
 	httpapi.LoadLoginState()
 	jobsManager := jobs.NewManager()
 	h := httpapi.HandlerWithManager(webFS, jobsManager)
