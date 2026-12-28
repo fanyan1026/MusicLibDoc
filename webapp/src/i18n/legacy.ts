@@ -2771,6 +2771,8 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "已替换，确认无误后点「保存到 .lrc」": "Replaced. Click “Save to .lrc” after checking.",
     "歌词还没载入完成，不能保存": "Lyrics not loaded yet; cannot save",
     "预检通过": "Precheck passed",
+    "当前有未保存的修改，确定放弃并关闭？": "You have unsaved changes. Discard them and close?",
+    "当前有未保存的修改，从磁盘重新载入将丢弃这些修改，继续？": "You have unsaved changes. Reloading from disk will discard them. Continue?",
     "当前有未保存的修改。应用偏移会重新载入磁盘歌词，这些修改将被丢弃，继续？": "You have unsaved changes. Applying an offset reloads lyrics from disk and discards these changes. Continue?",
     "查找": "Find",
     "替换为（留空 = 删除）": "Replace with (blank = delete)",
@@ -3423,6 +3425,7 @@ const I18N_TEXT: Record<string, Record<string, string>> = {
     "确认强制恢复曲库": "Force-recover library",
     "大小未知": "Size unknown",
     "确认撤销": "Confirm undo",
+    "标签已写入，但写入排队超时，曲库索引未同步，请重新预检或扫描": "Tags were written, but timed out waiting for the write slot; the library index was not synced. Run precheck again or rescan.",
     "已写入 {changed} 首，但写入排队超时，曲库索引未同步，请重新预检或扫描{detail}":
       "Wrote {changed} tracks, but timed out waiting to write; the library index was not synced. Run precheck again or rescan.{detail}",
     "写入排队超时，曲库索引未同步，请重新预检或扫描{detail}":

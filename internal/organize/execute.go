@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -501,7 +502,7 @@ func (r *execRun) backupOld() bool {
 		r.backup = backup
 		return true
 	}
-	if err := os.Rename(r.it.Dst, backup); err != nil {
+	if err := atomicfs.RenameRetry(r.it.Dst, backup); err != nil {
 		_ = os.Remove(r.part)
 		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, model.NoteParams{"detail": detail})

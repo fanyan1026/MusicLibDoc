@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 )
 
 // 日志改成「攒够再写」。
@@ -45,7 +47,7 @@ func rotateLogLocked(p string) {
 	}
 	backup := p + ".1"
 	_ = os.Remove(backup)
-	if err := os.Rename(p, backup); err != nil {
+	if err := atomicfs.RenameRetry(p, backup); err != nil {
 		// 挪不动就继续往原文件写，宁可超限也不要丢日志。
 		// 这里持有 logMu，不能调 Logf（会自我死锁），直接往缓冲里补一行。
 		logBuf.WriteString(fmt.Sprintf("[%s] [WARN] Failed to rotate the runtime log (continuing to append): %s\n",

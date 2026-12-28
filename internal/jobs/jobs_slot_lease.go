@@ -40,8 +40,8 @@ var (
 	// scanSlotHeartbeatEvery 是非任务持有者（手动写入）的续租间隔；只影响
 	// StartScanSlotHeartbeat，测试可调短。
 	scanSlotHeartbeatEvery = time.Minute
-	// scanSlotHeartbeatMax 是单个手动写入租约的最长续租上限：SMB 挂死时
-	// handler 不会返回，到点后主动回收槽位，避免扫描/整理永久 409。
+	// scanSlotHeartbeatMax 是手动写入租约的无进展上限：调用方通过
+	// TouchScanSlotHeartbeat 上报进展，连续这么久没有进展才回收槽位。
 	scanSlotHeartbeatMax = 10 * time.Minute
 	scanSlotHeartbeats   = struct {
 		sync.Mutex
@@ -50,8 +50,8 @@ var (
 )
 
 type slotHeartbeat struct {
-	stop chan struct{}
-	done chan struct{}
+	stop, done   chan struct{}
+	lastProgress time.Time
 }
 
 func scanSlotNow() time.Time {
@@ -473,10 +473,9 @@ func (j *Job) renewScanSlotLease() {
 	renewScanSlotLeaseOwner(j.ID, token)
 }
 
-// StartScanSlotHeartbeat 为手动写入等长请求启动租约续租心跳：45 分钟 TTL
-// 不会在正常处理中被 janitor 静默清槽；最长续租 scanSlotHeartbeatMax（可用
-// 可变参数覆盖），超时后心跳会自动回收槽位，避免 handler 挂死永久占槽。
-// ReleaseScanSlot 会停止心跳。token 失效（被回收/接管）时心跳自动退出。
+// StartScanSlotHeartbeat 为手动写入等长请求续租并监控进展：连续无进展达到
+// scanSlotHeartbeatMax（可变参数可覆盖）即回收槽位，避免挂死永久占槽；
+// ReleaseScanSlot 停止心跳，token 失效时心跳自动退出。
 func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration) {
 	if token == 0 {
 		return
@@ -485,14 +484,13 @@ func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration
 	if len(maxHold) > 0 {
 		limit = maxHold[0]
 	}
-	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{})}
+	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{}), lastProgress: time.Now()}
 	stopScanSlotHeartbeat(token)
 	scanSlotHeartbeats.Lock()
 	scanSlotHeartbeats.m[token] = hb
 	scanSlotHeartbeats.Unlock()
 	go func() {
 		defer close(hb.done)
-		started := time.Now()
 		ticker := time.NewTicker(scanSlotHeartbeatEvery)
 		defer ticker.Stop()
 		for {
@@ -500,13 +498,17 @@ func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration
 			case <-hb.stop:
 				return
 			case <-ticker.C:
-				if limit > 0 && time.Since(started) >= limit {
-					scanSlotHeartbeats.Lock()
-					if scanSlotHeartbeats.m[token] == hb {
-						delete(scanSlotHeartbeats.m, token)
+				scanSlotHeartbeats.Lock()
+				expired := limit > 0 && time.Since(hb.lastProgress) >= limit
+				current := scanSlotHeartbeats.m[token] == hb
+				if expired && current {
+					delete(scanSlotHeartbeats.m, token)
+				}
+				scanSlotHeartbeats.Unlock()
+				if expired {
+					if current {
+						ReleaseScanSlot(owner, token)
 					}
-					scanSlotHeartbeats.Unlock()
-					ReleaseScanSlot(owner, token)
 					return
 				}
 				if !RenewScanSlot(owner, token) {
@@ -515,6 +517,18 @@ func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration
 			}
 		}
 	}()
+}
+
+// TouchScanSlotHeartbeat 标记手动写入仍在推进，刷新该 token 的无进展计时；失效 token 静默忽略。
+func TouchScanSlotHeartbeat(token uint64) {
+	if token == 0 {
+		return
+	}
+	scanSlotHeartbeats.Lock()
+	if hb := scanSlotHeartbeats.m[token]; hb != nil {
+		hb.lastProgress = time.Now()
+	}
+	scanSlotHeartbeats.Unlock()
 }
 
 func stopScanSlotHeartbeat(token uint64) {

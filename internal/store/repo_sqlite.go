@@ -18,6 +18,7 @@ import (
 
 	sqlite "modernc.org/sqlite" // 纯 Go 驱动，无 cgo，amd64/arm64 都能交叉编译
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -252,7 +253,7 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 		return nil, fmt.Errorf("%w: 迁移校验失败(期望 %d 行, got  %d)", ErrRepoReadFail, countDBRows(db), got)
 	}
 	bak := fmt.Sprintf("%s.migrated-%d", r.jsonPath, time.Now().Unix())
-	if rerr := os.Rename(r.jsonPath, bak); rerr != nil {
+	if rerr := atomicfs.RenameRetry(r.jsonPath, bak); rerr != nil {
 		Logf("WARN", "Library migration completed, but renaming the old file failed (migration will be skipped next start): "+rerr.Error())
 	} else {
 		Logf("INFO", "Library migrated from JSON to SQLite; old file kept as "+filepath.Base(bak))
@@ -501,7 +502,7 @@ func (r *sqliteRepo) BackupCorrupt() (string, error) {
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {
 		if _, jerr := os.Stat(r.jsonPath); jerr == nil {
 			bak := corruptBackupName(r.jsonPath)
-			return bak, os.Rename(r.jsonPath, bak)
+			return bak, atomicfs.RenameRetry(r.jsonPath, bak)
 		}
 	}
 	bak := corruptBackupName(r.path)
@@ -509,7 +510,7 @@ func (r *sqliteRepo) BackupCorrupt() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.Rename(r.path, bak); err != nil {
+	if err := atomicfs.RenameRetry(r.path, bak); err != nil {
 		restoreCorruptSidecars(r.path, bak, moved)
 		return "", err
 	}

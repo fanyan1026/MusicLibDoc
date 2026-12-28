@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -178,7 +179,7 @@ func (l *Ledger) load() error {
 		// 账本损坏不该拖垮启动：留档后从空账本继续。备份失败必须报错，
 		// 否则后续保存会直接覆盖损坏原文件，原始数据无法再恢复。
 		bak := l.path() + ".corrupt-" + newID()
-		if rerr := os.Rename(l.path(), bak); rerr != nil {
+		if rerr := atomicfs.RenameRetry(l.path(), bak); rerr != nil {
 			return core.NewDetailError("intake_corrupt_backup_failed", rerr, model.NoteParams{"detail": rerr.Error()})
 		}
 		return l.recoverPendingJournal()

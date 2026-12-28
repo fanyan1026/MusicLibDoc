@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -103,7 +104,7 @@ func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) err
 		return err
 	}
 	store.PreserveOwner(tmp, path)
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfs.RenameRetry(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

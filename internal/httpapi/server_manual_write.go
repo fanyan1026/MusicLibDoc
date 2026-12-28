@@ -56,10 +56,17 @@ func manualWriteLeaseOK(w http.ResponseWriter, token uint64) bool {
 	return false
 }
 
-// manualWriteAlive 返回逐首写入使用的租约检查回调；dry_run 不占槽位返回 nil。
+// manualWriteAlive 返回逐首写入使用的租约检查与进度上报回调；dry_run 不占槽位返回 nil。
+// 每次检查通过都算一次进展，刷新心跳的无进展计时，慢盘上的长批次因此不会被总时长截断。
 func manualWriteAlive(dryRun bool, token uint64) func() bool {
 	if dryRun {
 		return nil
 	}
-	return func() bool { return jobs.ScanSlotLeaseValid("manual-write", token) }
+	return func() bool {
+		if !jobs.ScanSlotLeaseValid("manual-write", token) {
+			return false
+		}
+		jobs.TouchScanSlotHeartbeat(token)
+		return true
+	}
 }

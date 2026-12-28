@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
@@ -200,7 +201,7 @@ func (c *Cache) publish(tmp, out string) error {
 	if err := syncFile(tmp); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, out); err != nil { // #nosec G304 G703 -- tmp/out 都在 playcache 下
+	if err := atomicfs.RenameRetry(tmp, out); err != nil { // #nosec G304 G703 -- tmp/out 都在 playcache 下
 		return err
 	}
 	c.syncDir(filepath.Dir(out))

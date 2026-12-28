@@ -50,6 +50,9 @@ type BatchResult = {
 type SingleResult = {
   ok?: boolean;
   in_library?: boolean;
+  written?: boolean;
+  partial?: boolean;
+  aborted?: string;
 };
 
 type Props = {
@@ -128,6 +131,12 @@ export default function TagEditorModal({
         }
       } else {
         const r = await post<SingleResult>("/api/organize/tags", { src, ...changed });
+        if (r.partial) {
+          // 标签已经写盘但索引未同步：刷新列表并保留弹窗，不能报成功或让人误以为完全没写。
+          toastErr(__t("标签已写入，但写入排队超时，曲库索引未同步，请重新预检或扫描"));
+          onSaved();
+          return;
+        }
         // 已进曲库的曲目后端会顺手刷新索引，提示要说清“已生效”，不要让人再点一次预览。
         toastOk(
           r.in_library

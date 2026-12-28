@@ -1,6 +1,10 @@
 package store
 
-import "os"
+import (
+	"os"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+)
 
 // moveCorruptSidecars 把 SQLite 主库的 -wal/-shm 随主库一起移到备份路径。
 // WAL 里可能有已提交但未 checkpoint 的数据，直接删除会让备份缺失这部分记录；
@@ -16,7 +20,7 @@ func moveCorruptSidecars(from, to string) ([]string, error) {
 			restoreCorruptSidecars(from, to, moved)
 			return nil, err
 		}
-		if err := os.Rename(src, dst); err != nil {
+		if err := atomicfs.RenameRetry(src, dst); err != nil {
 			restoreCorruptSidecars(from, to, moved)
 			return nil, err
 		}
@@ -27,6 +31,6 @@ func moveCorruptSidecars(from, to string) ([]string, error) {
 
 func restoreCorruptSidecars(from, to string, suffixes []string) {
 	for _, suffix := range suffixes {
-		_ = os.Rename(to+suffix, from+suffix)
+		_ = atomicfs.RenameRetry(to+suffix, from+suffix)
 	}
 }

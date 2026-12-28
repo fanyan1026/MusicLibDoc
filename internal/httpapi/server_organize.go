@@ -69,6 +69,10 @@ type organizeTagsResponse struct {
 	OK        bool   `json:"ok"`
 	Src       string `json:"src"`
 	InLibrary bool   `json:"in_library"`
+	Written   bool   `json:"written"`
+	// Partial 表示音频标签已写盘，但租约失效导致曲库索引未保存。
+	Partial bool   `json:"partial,omitempty"`
+	Aborted string `json:"aborted,omitempty"`
 }
 
 type organizeTagsBatchResponse struct {
@@ -326,7 +330,7 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 	if !manualWriteLeaseOK(w, token) {
 		return
 	}
-	libTarget, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
+	res, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
 		Alive:     manualWriteAlive(false, token),
@@ -336,7 +340,10 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invalidateOrganizePreview()
-	WriteJSON(w, 200, organizeTagsResponse{OK: true, Src: viewerPath(r, src), InLibrary: libTarget})
+	WriteJSON(w, 200, organizeTagsResponse{
+		OK: !res.Partial, Src: viewerPath(r, src), InLibrary: res.InLibrary,
+		Written: res.Written, Partial: res.Partial, Aborted: res.Aborted,
+	})
 }
 
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
@@ -230,7 +231,7 @@ func writeFlacWithoutPictures(src *os.File, blocks []flacBlock, audioAt int64, d
 		return false
 	}
 	if st, err := os.Stat(tmp); err == nil && st.Size() > 1024 { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
-		if err := os.Rename(tmp, dst); err == nil { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
+		if err := atomicfs.RenameRetry(tmp, dst); err == nil { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
 			if syncDir != nil {
 				syncDir(filepath.Dir(dst))
 			}

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
@@ -410,7 +411,7 @@ func quarantineCorruptConfig(cfgLocked bool, path string, raw []byte) bool {
 	backup := corruptBackupName(path)
 	configCorrupt.Store(true)
 	configCorruptBackup.Store("")
-	if renameErr := os.Rename(path, backup); renameErr != nil {
+	if renameErr := atomicfs.RenameRetry(path, backup); renameErr != nil {
 		Logf("WARN", "Config file corrupted and backup failed: "+renameErr.Error())
 	} else {
 		configCorruptBackup.Store(backup)

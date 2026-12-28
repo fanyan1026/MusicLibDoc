@@ -47,6 +47,29 @@ describe("TagEditorModal 入库前标签编辑", () => {
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "标签已写入，曲库索引已同步")).toBe(true);
   });
 
+  it("单首部分完成时提示索引未同步并刷新列表，不关闭弹窗", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(200, { ok: false, partial: true, written: true, in_library: true, aborted: "manual_write_lease_expired" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const onClose = vi.fn();
+    const onSaved = vi.fn();
+
+    render(<TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题" }} onClose={onClose} onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
+    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+
+    await waitFor(() =>
+      expect(
+        useUi.getState().toasts.some(
+          (x) => x.kind === "err" && x.text === "标签已写入，但写入排队超时，曲库索引未同步，请重新预检或扫描",
+        ),
+      ).toBe(true),
+    );
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("单首没有改动或缺少源文件时给出对应提示，不发送请求", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 )
 
 // doneMark 记录源整轨与时间轴指纹，外加这一轨实际写入的标签指纹。
@@ -61,7 +63,7 @@ func (r *splitRun) writeDoneMark(dst, audio string, t Track, dur float64) error 
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, mp); err != nil {
+	if err := atomicfs.RenameRetry(tmp, mp); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

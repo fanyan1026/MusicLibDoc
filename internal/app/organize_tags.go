@@ -243,68 +243,69 @@ type OrganizeTagCommand struct {
 	Alive func() bool
 }
 
-// ApplyOrganizeTag 校验来源/格式并写标签；返回是否命中入库账本。
-func ApplyOrganizeTag(cmd OrganizeTagCommand) (bool, *TagEditFail) {
+// OrganizeTagApplyResult 是单条改标签的完成状态。Partial 表示音频标签已写盘，
+// 但写入租约在同步曲库索引前失效；调用方应按 200 + partial 返回，不能当成完全未写。
+type OrganizeTagApplyResult struct {
+	InLibrary bool
+	Written   bool
+	Partial   bool
+	Aborted   string
+}
+
+// ApplyOrganizeTag 校验来源/格式并写标签；返回写盘与索引同步状态。
+func ApplyOrganizeTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditFail) {
 	if cmd.Alive != nil && !cmd.Alive() {
-		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
 	src := strings.TrimSpace(cmd.Src)
 	if src == "" {
-		return false, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
 	}
 	inbox := strings.TrimSpace(cmd.Inbox)
 	libTarget := IntakeTagTarget(src)
 	if inbox == "" && !libTarget {
-		return false, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
 	}
 	if !libTarget && !organizeTagInInbox(inbox, src) {
-		return false, &TagEditFail{Status: 400, Code: "organize_path_not_allowed",
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_path_not_allowed",
 			Msg: "只允许修改「待整理」目录里的文件，或本应用入库过的曲目"}
 	}
 	// Lstat 不跟随最后一级软链：父目录是软链的库内专辑仍可正常写，但文件
 	// 本身被替换成指向别处的软链时必须拒绝，不能沿软链写穿到目录之外。
 	st, err := os.Lstat(src)
 	if err != nil || !st.Mode().IsRegular() {
-		return false, &TagEditFail{Status: 400, Code: "file_not_regular",
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "file_not_regular",
 			Msg: "文件不存在或不是普通文件", Params: TagEditFailParams{Name: filepath.Base(src)}}
 	}
 	if !store.IsAudioExt(strings.ToLower(filepath.Ext(src))) {
-		return false, &TagEditFail{Status: 400, Code: "unsupported_audio_format",
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "unsupported_audio_format",
 			Msg: "不是支持的音频格式", Params: TagEditFailParams{Name: filepath.Base(src)}}
 	}
 	if len(cmd.Updates) == 0 {
-		return false, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_tags_empty", Msg: "没有要写入的标签"}
 	}
 	if cmd.Alive != nil && !cmd.Alive() {
-		return false, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
 	if err := media.WriteAudioTags(src, cmd.Updates, nil, false); err != nil {
-		return false, &TagEditFail{Status: 500, Code: "tag_write_failed",
+		return OrganizeTagApplyResult{}, &TagEditFail{Status: 500, Code: "tag_write_failed",
 			Msg: "写标签失败：" + err.Error(), Params: TagDetail(err)}
 	}
+	res := OrganizeTagApplyResult{InLibrary: libTarget, Written: true}
 	if cmd.Alive != nil && !cmd.Alive() {
-		if fail := tagWrittenLeaseFail(libTarget, cmd); fail != nil {
-			return libTarget, fail
+		// 待整理文件没有索引要同步，写完即成功；库内曲目不能无租约改索引，
+		// 返回显式部分完成，与专辑/批量改标签的 200+partial 口径保持一致。
+		if libTarget && cmd.SyncIndex != nil {
+			res.Partial = true
+			res.Aborted = "manual_write_lease_expired"
 		}
-		return libTarget, nil
+		return res, nil
 	}
 	if libTarget && cmd.SyncIndex != nil {
 		if err := cmd.SyncIndex(); err != nil {
-			return true, &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
+			return res, &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
 				Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: TagEditFailParams{Detail: err.Error(), DetailCode: core.InternalDetailCode}}
 		}
 	}
-	return libTarget, nil
-}
-
-// tagWrittenLeaseFail 处理标签已经成功写盘、随后发现租约失效的情况：
-// 待整理文件没有索引要同步，直接按成功返回；库内曲目不能继续无租约改索引，
-// 返回准确说明“标签已写入但索引未同步”，避免被当成文件未写入。
-func tagWrittenLeaseFail(libTarget bool, cmd OrganizeTagCommand) *TagEditFail {
-	if !libTarget || cmd.SyncIndex == nil {
-		return nil
-	}
-	return &TagEditFail{Status: 409, Code: "tags_saved_index_failed",
-		Msg:    "标签已写入，但" + core.ManualWriteLeaseShort + "，曲库索引未同步，请重新预检或扫描",
-		Params: TagEditFailParams{Detail: core.ManualWriteLeaseShort + "，本次未同步曲库索引", DetailCode: core.InternalDetailCode}}
+	return res, nil
 }

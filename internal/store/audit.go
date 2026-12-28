@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
@@ -59,14 +60,14 @@ func rotateAuditLog(oldPath string) error {
 	_ = os.Remove(prev)
 	hadOld := false
 	if _, err := os.Stat(oldPath); err == nil {
-		if err := os.Rename(oldPath, prev); err != nil {
+		if err := atomicfs.RenameRetry(oldPath, prev); err != nil {
 			return err
 		}
 		hadOld = true
 	}
-	if err := os.Rename(auditPath(), oldPath); err != nil {
+	if err := atomicfs.RenameRetry(auditPath(), oldPath); err != nil {
 		if hadOld {
-			_ = os.Rename(prev, oldPath)
+			_ = atomicfs.RenameRetry(prev, oldPath)
 		}
 		return err
 	}

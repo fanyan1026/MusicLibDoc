@@ -61,12 +61,12 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
 
   // 关闭/ESC/点遮罩都要先确认未保存修改，避免刚编辑的正文无提示丢失。
   const requestClose = useCallback(() => {
-    if (dirty && !window.confirm("当前有未保存的修改，确定放弃并关闭？")) return;
+    if (dirty && !window.confirm(__t("当前有未保存的修改，确定放弃并关闭？"))) return;
     onClose();
   }, [dirty, onClose]);
 
   const reloadFromDisk = () => {
-    if (dirty && !window.confirm("当前有未保存的修改，从磁盘重新载入将丢弃这些修改，继续？")) return;
+    if (dirty && !window.confirm(__t("当前有未保存的修改，从磁盘重新载入将丢弃这些修改，继续？"))) return;
     void loadFull().then((ok) => {
       if (ok) useUi.getState().toastOk("已从磁盘重新载入完整歌词");
       else useUi.getState().toastErr("重新载入失败，请看上方错误提示");
@@ -133,7 +133,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       return;
     }
     if (dirty) {
-      if (!window.confirm("当前有未保存的修改。应用偏移会重新载入磁盘歌词，这些修改将被丢弃，继续？")) return;
+      if (!window.confirm(__t("当前有未保存的修改。应用偏移会重新载入磁盘歌词，这些修改将被丢弃，继续？"))) return;
     }
     setBusy("offset");
     try {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -70,7 +71,7 @@ func (r *jsonRepo) SaveChange(base *model.Library, ch *Change) error {
 
 func (r *jsonRepo) BackupCorrupt() (string, error) {
 	corrupt := corruptBackupName(r.path)
-	if err := os.Rename(r.path, corrupt); err != nil {
+	if err := atomicfs.RenameRetry(r.path, corrupt); err != nil {
 		return "", err
 	}
 	return corrupt, nil

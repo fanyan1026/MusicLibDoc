@@ -119,7 +119,7 @@ func writeCueRecordFile(final string, rec cueRecoveryRecord) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, final); err != nil {
+	if err := atomicfs.RenameRetry(tmp, final); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -343,7 +343,7 @@ func restoreCueBackup(dst, bak string, bakInfo os.FileInfo, bakErr error) error 
 func quarantineCueRecord(dir, path, reason string) {
 	clearCueRetryWarn(path)
 	target := fmt.Sprintf("%s.bad-%d", path, time.Now().UnixNano())
-	if err := os.Rename(path, target); err != nil {
+	if err := atomicfs.RenameRetry(path, target); err != nil {
 		store.Logf("WARN", "隔离非法 CUE 恢复清单失败: "+path+" : "+err.Error())
 		return
 	}

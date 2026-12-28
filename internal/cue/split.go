@@ -424,7 +424,7 @@ func (r *splitRun) backupTargetForOverwrite(dst string, t Track, tmp string) (st
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("第 %d 轨写入恢复清单失败，未改动旧文件：%v", t.No, werr)
 	}
-	if rerr := os.Rename(dst, bak); rerr != nil {
+	if rerr := atomicfs.RenameRetry(dst, bak); rerr != nil {
 		_ = removeCueRecoveryRecord(dst)
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("第 %d 轨备份旧文件失败：%v", t.No, rerr)

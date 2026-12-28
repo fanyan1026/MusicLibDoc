@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -276,7 +277,7 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 		_ = os.Remove(name)
 		return false, err
 	}
-	if err := os.Rename(name, portFile); err != nil {
+	if err := atomicfs.RenameRetry(name, portFile); err != nil {
 		_ = os.Remove(name)
 		return false, err
 	}

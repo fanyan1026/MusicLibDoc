@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
@@ -185,14 +186,14 @@ func rollbackMoveBack(from, to string) (ok, conflict bool) {
 		return false, false
 	}
 	if terr != nil {
-		if err := os.Rename(from, to); err != nil {
+		if err := atomicfs.RenameRetry(from, to); err != nil {
 			return false, false
 		}
 		return true, false
 	}
 	if os.SameFile(ff, tf) {
 		if filepath.Clean(from) != filepath.Clean(to) && strings.EqualFold(filepath.Clean(from), filepath.Clean(to)) {
-			if err := os.Rename(from, to); err != nil {
+			if err := atomicfs.RenameRetry(from, to); err != nil {
 				return false, false
 			}
 		}

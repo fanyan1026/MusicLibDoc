@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -147,7 +148,7 @@ func saveRegionCacheLocked(m map[string]seed.RegionEntry) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfs.RenameRetry(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}

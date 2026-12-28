@@ -8,6 +8,7 @@
      `{var}` 模板（`t()` 的模板匹配是整句锚定的，`${x}` 会被当作数据代入，
      所以「固定中文后缀塞进模板变量」这种写法这里报出来并阻塞）；
      覆盖 `__t/t` 的三元/条件首参、`toast*` 裸模板以及 `setPreview/setDone`；
+     确认框 `window.confirm(...)` 的首参同样纳入，避免确认文案绕过词典；
   4. 后端审计动作码（internal/auditmeta/actions.go）与词典里的 `@audit/<code>`
      双向一一对应：缺词条英文界面会露中文，多词条是没人引用的死配置；
   5. 后端错误码（WriteErrC / WriteErrE 的 code 实参）与词典里的 `@api/<code>`
@@ -33,7 +34,7 @@ CALL_ZH = re.compile(r"\b(?:__t|t)\(\s*[\"'`]([^\"'`]*[\u4e00-\u9fff][^\"'`]*)[\
 # 其它会把中文直接交给界面/toast 的调用：首参可能是模板字符串或三元/条件表达式，
 # 需要把首参里所有中文字符串字面量都回查词典（CALL_ZH 看不到这类写法）。
 UI_CALL = re.compile(
-    r"(?<![\w$])(?:__t|t|tr|toastOk|toastErr|toastWarn|toastInfo|setPreview|setDone)\s*\("
+    r"(?<![\w$])(?:__t|t|tr|toastOk|toastErr|toastWarn|toastInfo|setPreview|setDone|window\.confirm)\s*\("
 )
 STRING_LITERAL = re.compile(
     r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`''', re.S

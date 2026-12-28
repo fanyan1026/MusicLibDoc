@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -96,26 +97,71 @@ func TestOrganizeTagLeaseExpiresAfterWrite(t *testing.T) {
 	src := filepath.Join(inbox, "a.flac")
 	writeTestFLAC(t, src)
 	calls := 0
-	libTarget, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
 		Src: src, Inbox: inbox, Updates: map[string]string{"album": "x"},
 		Alive: func() bool { calls++; return calls <= 2 },
 	})
-	if fail != nil || libTarget {
-		t.Fatalf("待整理文件标签已写完时租约过期不应报失败：lib=%v fail=%+v", libTarget, fail)
+	if fail != nil || !res.Written || res.InLibrary || res.Partial {
+		t.Fatalf("待整理文件标签已写完时租约过期应按成功返回：%+v fail=%+v", res, fail)
 	}
 }
 
-func TestTagWrittenLeaseFailSemantics(t *testing.T) {
-	if got := tagWrittenLeaseFail(false, OrganizeTagCommand{SyncIndex: func() error { return nil }}); got != nil {
-		t.Fatalf("待整理文件不需要同步索引：%+v", got)
+func TestOrganizeTagLeaseExpiredBeforeWrite(t *testing.T) {
+	inbox := t.TempDir()
+	src := filepath.Join(inbox, "a.flac")
+	writeTestFLAC(t, src)
+	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
+		Src: src, Inbox: inbox, Updates: map[string]string{"album": "x"},
+		Alive: func() bool { return false },
+	})
+	if fail == nil || fail.Status != 409 || fail.Code != "manual_write_lease_expired" || res.Written {
+		t.Fatalf("写盘前租约失效应返回 409 且标记未写入：%+v %+v", res, fail)
 	}
-	if got := tagWrittenLeaseFail(true, OrganizeTagCommand{}); got != nil {
-		t.Fatalf("没有 SyncIndex 时没有索引需要同步：%+v", got)
+}
+
+// 库内曲目标签已写盘但租约在同步索引前失效：返回显式部分完成，不再用 409
+// 把“已经写了一半”误报成完全没写；索引同步回调也不能再执行。
+func TestOrganizeTagPartialWhenLeaseExpiresBeforeIndexSync(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	root := t.TempDir()
+	inbox := t.TempDir()
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		cfg["organize"] = map[string]any{"root": root, "inbox": inbox}
+		cfg["music_dirs"] = []interface{}{root}
+		return nil
+	}); err != nil {
+		t.Fatalf("写配置失败：%v", err)
 	}
-	fail := tagWrittenLeaseFail(true, OrganizeTagCommand{SyncIndex: func() error { return nil }})
-	if fail == nil || fail.Status != 409 || fail.Code != "tags_saved_index_failed" ||
-		!strings.Contains(fail.Msg, "标签已写入") || !strings.Contains(fail.Msg, "索引未同步") {
-		t.Fatalf("库内曲目应返回“已写入但索引未同步”：%+v", fail)
+	src := filepath.Join(root, "歌手", "专辑", "a.flac")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFLAC(t, src)
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatalf("打开账本失败：%v", err)
+	}
+	if _, err := led.Add(intake.Entry{
+		Source: intake.SourceManual, Src: filepath.Join(inbox, "a.flac"), Dst: src, Status: intake.StatusPlaced,
+	}); err != nil {
+		t.Fatalf("写账本失败：%v", err)
+	}
+	calls := 0
+	syncCalled := false
+	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
+		Src: src, Updates: map[string]string{"album": "x"},
+		SyncIndex: func() error { syncCalled = true; return nil },
+		Alive:     func() bool { calls++; return calls <= 2 },
+	})
+	if fail != nil {
+		t.Fatalf("标签已写盘不应报失败：%+v", fail)
+	}
+	if !res.InLibrary || !res.Written || !res.Partial || res.Aborted != "manual_write_lease_expired" {
+		t.Fatalf("应返回显式部分完成：%+v", res)
+	}
+	if syncCalled {
+		t.Fatal("租约失效后不应继续同步曲库索引")
 	}
 }
 
