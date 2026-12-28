@@ -133,12 +133,12 @@ func ReadLrcText(path string) (string, string, error) {
 // ---------------- 各动作 ----------------
 
 func requireMusicPath(paths ...string) error {
-	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	policy := store.RootPolicyForConfig(store.LoadConfig())
 	for _, p := range paths {
 		if p == "" {
 			continue
 		}
-		if !store.SafeInsideLoose(p, dirs) {
+		if !policy.CheckLoose(p).Allow {
 			return errors.New("路径不在音乐目录内，已拒绝操作")
 		}
 	}

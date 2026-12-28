@@ -110,6 +110,11 @@ jobs:
         # 预算上限固定在脚本常量里，白名单只登记历史超限条目且只减不增。
         run: python tools/check_structure.py --strict
 
+      - name: Legacy path call guard
+        # 路径边界统一走 store.RootPolicy；SafeInside/SafeInsideLoose 仅保留在
+        # internal/store 兼容层与历史测试内，禁止在其它生产代码新增调用。
+        run: python tools/check_legacy_path_calls.py
+
       - name: FPK permission self-test
         # 打包脚本的 Unix 权限位/校验逻辑回归测试；不依赖 fnpack，可在 CI 直接跑。
         run: python tools/test_fpk_permissions.py

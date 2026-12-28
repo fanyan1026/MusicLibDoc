@@ -79,7 +79,7 @@ type dirProbeChild struct {
 // 不能让库内软链把写探测引到库外目录（扫描读取与体检写入的边界不同）。
 type dirProbeWalker struct {
 	p        *DirProbe
-	dirs     []string
+	policy   *RootPolicy
 	excludes map[string]bool
 	visited  []os.FileInfo
 	children []dirProbeChild
@@ -155,7 +155,7 @@ func (w *dirProbeWalker) walkEntries(phys, logical string, entries []os.DirEntry
 		if info == nil {
 			continue
 		}
-		if linked && !SafeInsideLoose(childLogical, w.dirs) {
+		if linked && !w.policy.CheckLoose(childLogical).Allow {
 			continue // 不跟随指向音乐库/授权软链目标之外的目录软链
 		}
 		if w.seen(info) {
@@ -216,7 +216,7 @@ func probeOneRootFull(root string, dirs []string, excludes map[string]bool) DirP
 	}
 	// 字典序：os.ReadDir 已按文件名排序，DFS 收集结果稳定可复现。排除判定与
 	// 扫描/watch 同口径：exclude_dirs 存目录名（basename），且跳过隐藏目录。
-	walker := &dirProbeWalker{p: &p, dirs: dirs, excludes: excludes}
+	walker := &dirProbeWalker{p: &p, policy: NewRootPolicy(dirs), excludes: excludes}
 	if rootInfo, err := os.Stat(walkRoot); err == nil {
 		walker.visited = append(walker.visited, rootInfo)
 	}

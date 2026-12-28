@@ -18,7 +18,7 @@ import (
 // （拦截库外软链），再按配置逻辑根做字面兜底（允许库内软链专辑目录，
 // 与扫描跟进软链的策略保持一致）。口径与 store.SafeInsideLoose 一致。
 func watchPathInsideDirs(path string, dirs []string) bool {
-	return store.SafeInsideLoose(path, dirs)
+	return store.NewRootPolicy(dirs).CheckLoose(path).Allow
 }
 
 // allowedSymlinkSig 把 allowed_symlink_dirs 归一成会话重建签名：授权变化后
@@ -81,6 +81,7 @@ func watchRetryAllowedRoots(dirs []string) []string {
 
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool, dirs []string) {
 	allowedRoots := watchRetryAllowedRoots(dirs)
+	policy := store.NewRootPolicy(allowedRoots)
 	for _, dir := range failedWatchDirs() {
 		if watched[dir] {
 			clearWatchFailed(dir)
@@ -98,7 +99,7 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 		}
 		// 失败目录可能是软链，也可能是软链树内的真实子目录；重试前统一复核
 		// 边界，白名单撤销后不能把之前失败的库外软链重新订阅回来。
-		if len(dirs) > 0 && !store.SafeInsideLoose(dir, allowedRoots) {
+		if len(dirs) > 0 && !policy.CheckLoose(dir).Allow {
 			clearWatchFailed(dir)
 			continue
 		}
@@ -124,15 +125,16 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 	// 递归由 watchWalkNode 负责：订阅键使用调用方传入的路径（可能是真实路径），
 	// 事件再由 roots.toLogicalAll 映射回配置里的逻辑路径。
 	allowedRoots := watchAllowedRoots(root, dirs)
+	policy := store.NewRootPolicy(allowedRoots)
 	visited := atomicfs.NewDirVisitSet()
-	watchWalkNode(watcher, root, true, watched, excludes, allowedRoots, visited)
+	watchWalkNode(watcher, root, true, watched, excludes, policy, visited)
 }
 
 // watchWalkNode 递归订阅一个目录节点。isRoot 时按 Lstat 不跟随软链根（调用方
 // 应先解析成真实路径）；子目录里的专辑软链用 Stat 跟进并按文件标识查重防环。
 // 子目录软链只有真实目标落在允许根或 allowed_symlink_dirs 内才订阅，未授权目标
 // 直接跳过且不递归，和扫描层保持同一访问边界。
-func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *atomicfs.DirVisitSet) {
+func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, policy *store.RootPolicy, visited *atomicfs.DirVisitSet) {
 	var st os.FileInfo
 	var err error
 	if isRoot {
@@ -159,7 +161,7 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 		}
 		// 目录软链/junction 必须指向已配置音乐根或显式授权的 allowed_symlink_dirs；
 		// 未授权目标（例如指向 / 或库外大目录）不订阅、不递归。
-		if watchIsDirLink(p) && !store.SafeInsideLoose(p, allowedRoots) {
+		if watchIsDirLink(p) && !policy.CheckLoose(p).Allow {
 			return
 		}
 	}
@@ -178,11 +180,11 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 			markWatchFailed(p, err)
 		}
 	}
-	watchChildren(watcher, p, watched, excludes, allowedRoots, visited)
+	watchChildren(watcher, p, watched, excludes, policy, visited)
 }
 
 // watchChildren 遍历目录的子目录节点，跳过隐藏项与排除项，软链目录按标识查重。
-func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *atomicfs.DirVisitSet) {
+func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, policy *store.RootPolicy, visited *atomicfs.DirVisitSet) {
 	ents, err := os.ReadDir(p)
 	if err != nil {
 		return
@@ -201,7 +203,7 @@ func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool,
 		child := filepath.Join(p, name)
 		// 目录统一在 watchWalkNode 里按文件标识查重：软链名先于真实目录被遍历时，
 		// 真实目录晚到也不能被 Add 第二遍，否则同一物理目录收到重复 inotify 事件。
-		watchWalkNode(watcher, child, false, watched, excludes, allowedRoots, visited)
+		watchWalkNode(watcher, child, false, watched, excludes, policy, visited)
 	}
 }
 

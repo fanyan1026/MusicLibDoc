@@ -203,11 +203,11 @@ func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
 	if inbox != "" {
 		allowed = append(allowed, inbox)
 	}
-	if !store.SafeInside(e.Src, allowed) {
+	if !store.NewRootPolicy(allowed).CheckStrict(e.Src).Allow {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_source_outside_roots",
 			Msg: "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销"}
 	}
-	if !store.SafeInside(e.Dst, intakeLibraryRoots(cfg)) {
+	if !store.NewRootPolicy(intakeLibraryRoots(cfg)).CheckStrict(e.Dst).Allow {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_outside_roots",
 			Msg: "这条记录的库内目标路径不在音乐目录内，已拒绝撤销"}
 	}
@@ -243,10 +243,11 @@ func intakeLibraryRoots(cfg map[string]any) []string {
 // 伪装成库内音频。库外脏账本路径仍会被拒绝。
 func intakeLooseLibraryPath(path string, roots []string) bool {
 	clean := filepath.Clean(strings.TrimSpace(path))
-	if clean == "" || clean == "." || !store.SafeInsideLoose(clean, roots) {
+	policy := store.NewRootPolicy(roots)
+	if clean == "" || clean == "." || !policy.CheckLoose(clean).Allow {
 		return false
 	}
-	if store.SafeInside(clean, roots) {
+	if policy.CheckStrict(clean).Allow {
 		return true
 	}
 	fi, err := os.Lstat(clean)

@@ -339,6 +339,7 @@ func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 		return scan.CanonicalRoots(cfg, configured)
 	}
 	excludes := store.ExcludeDirs(cfg)
+	policy := store.NewRootPolicy(configured)
 	valid := map[string]bool{}
 	for _, d := range configured {
 		valid[filepath.Clean(d)] = true
@@ -347,7 +348,7 @@ func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 	seen := map[string]bool{}
 	for _, d := range dirs {
 		d = filepath.Clean(d)
-		if !valid[d] && !store.SafeInsideLoose(d, configured) {
+		if !valid[d] && !policy.CheckLoose(d).Allow {
 			continue
 		}
 		if excludes[filepath.Base(d)] {

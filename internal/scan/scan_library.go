@@ -62,6 +62,7 @@ func iterFilesIn(root string, allowedRoots []string, skipHidden bool, excludes m
 	if len(allowedRoots) == 0 {
 		allowedRoots = []string{root}
 	}
+	policy := store.NewRootPolicy(allowedRoots)
 	err := WalkFiles(root, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return recordWalkError(p, rootClean, info, err, &skipped)
@@ -83,14 +84,14 @@ func iterFilesIn(root string, allowedRoots []string, skipHidden bool, excludes m
 			}
 			// 目录软链/junction 必须指向已配置音乐根或管理员显式授权的目标目录；
 			// 未授权软链在这里就停止递归，不能先读目录、也不能把库外曲目送进扫描池。
-			if sk, bad := unauthorizedDirSkip(p, allowedRoots); bad {
+			if sk, bad := unauthorizedDirSkip(p, policy); bad {
 				skipped = append(skipped, sk)
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		if strings.HasPrefix(name, ".") {
-			cleanupStaleTxStage(p, name, info, allowedRoots)
+			cleanupStaleTxStage(p, name, info, policy)
 			if skipHidden {
 				return nil
 			}
@@ -121,8 +122,8 @@ func recordWalkError(p, rootClean string, info os.FileInfo, err error, skipped *
 	return nil
 }
 
-func unauthorizedDirSkip(p string, allowedRoots []string) (skippedDir, bool) {
-	if !isDirLinkPath(p) || store.SafeInsideLoose(p, allowedRoots) {
+func unauthorizedDirSkip(p string, policy *store.RootPolicy) (skippedDir, bool) {
+	if !isDirLinkPath(p) || policy.CheckLoose(p).Allow {
 		return skippedDir{}, false
 	}
 	return skippedDir{path: p, err: errSymlinkDirUnauthorized.Error(), benign: true}, true
@@ -130,8 +131,8 @@ func unauthorizedDirSkip(p string, allowedRoots []string) (skippedDir, bool) {
 
 // 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件不参与扫描，
 // 随手清掉超过 1 小时的，避开正在写的；只清 txwrite 精确留底名，并核对路径归属。
-func cleanupStaleTxStage(p, name string, info os.FileInfo, allowedRoots []string) {
-	if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour && store.SafeInsideLoose(p, allowedRoots) {
+func cleanupStaleTxStage(p, name string, info os.FileInfo, policy *store.RootPolicy) {
+	if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour && policy.CheckLoose(p).Allow {
 		_ = os.Remove(p)
 	}
 }

@@ -58,10 +58,12 @@ func PlayCacheGC() (int, int64) { return playCache.GC() }
 // PlayCacheGCKeep 清理试听缓存但保留指定路径；端到端测试与维护动作使用。
 func PlayCacheGCKeep(keep string) (int, int64) { return playCache.GCKeep(keep) }
 
-// safeInside 判断路径是否属于授权音乐目录（实现已下沉到 internal/store）。
+// safeInside 判断路径是否属于授权音乐目录（统一走 store.RootPolicy）。
 // 先解析软链到真实路径拦截库外逃逸；库内软链专辑（真实目标在另一个卷）按
 // 逻辑路径兜底放行，与扫描跟进软链、实时监控的口径保持一致。
-func safeInside(path string, dirs []string) bool { return store.SafeInsideLoose(path, dirs) }
+func safeInside(path string, dirs []string) bool {
+	return store.NewRootPolicy(dirs).CheckLoose(path).Allow
+}
 
 // ServeAudio 提供带 Range 的音频流。
 func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {

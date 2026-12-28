@@ -90,11 +90,11 @@ func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (st
 		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
 		return "", "", false
 	}
-	if !store.SafeInsideLoose(dir, cueAllowedDirs(cfg)) {
+	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(dir).Allow {
 		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
 		return "", "", false
 	}
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 SafeInsideLoose 白名单校验
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 RootPolicy 白名单校验
 		if GatewayViewer(r) {
 			masked := viewerPath(r, dir)
 			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, model.NoteParams{"dir": masked})
@@ -418,9 +418,9 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := store.LoadConfig()
-	dirs := cueAllowedDirs(cfg)
+	policy := store.NewRootPolicy(cueAllowedDirs(cfg))
 	for _, p := range []string{cuePath, audio} {
-		if !store.SafeInsideLoose(p, dirs) {
+		if !policy.CheckLoose(p).Allow {
 			WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 			return
 		}
@@ -459,7 +459,7 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "cue_output_not_absolute", "输出目录必须是绝对路径", nil)
 		return
 	}
-	if !store.SafeInsideLoose(out, dirs) {
+	if !policy.CheckLoose(out).Allow {
 		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
 		return
 	}
@@ -500,8 +500,7 @@ func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := store.LoadConfig()
-	dirs := cueAllowedDirs(cfg)
-	if !store.SafeInsideLoose(cuePath, dirs) {
+	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(cuePath).Allow {
 		WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 		return
 	}

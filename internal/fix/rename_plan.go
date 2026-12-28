@@ -135,8 +135,8 @@ func planRenameAudio(out Obj, track Obj) error {
 		return errors.New("未开启「允许重命名音频文件」")
 	}
 	p := core.Str(track["path"])
-	dirs := core.ParseStringList(cfg["music_dirs"])
-	if !store.SafeInsideLoose(p, dirs) {
+	policy := store.RootPolicyForConfig(cfg)
+	if !policy.CheckLoose(p).Allow {
 		return errors.New("音频路径不在音乐目录内，已拒绝重命名")
 	}
 	expected := scan.AudioRenameTarget(track)
@@ -157,11 +157,11 @@ func planRenameAudio(out Obj, track Obj) error {
 		out["reason"] = "目标音频已存在：" + expected
 		return nil
 	}
-	return planAudioLyric(out, track, p, dirs, expected)
+	return planAudioLyric(out, track, p, policy, expected)
 }
 
 // planAudioLyric 算随音频改名的歌词：优先用曲目记录的 .lrc，没有就找同名旧歌词。
-func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected string) error {
+func planAudioLyric(out Obj, track Obj, audio string, policy *store.RootPolicy, expected string) error {
 	oldStem := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio))
 	newStem := strings.TrimSuffix(expected, filepath.Ext(expected))
 	curLrc := core.Str(track["lrc_path"])
@@ -173,7 +173,7 @@ func planAudioLyric(out Obj, track Obj, audio string, dirs []string, expected st
 	newLrc := filepath.Join(filepath.Dir(audio), newStem+".lrc")
 	out["old_lrc"] = curLrc
 	out["new_lrc"] = newLrc
-	if curLrc != "" && !store.SafeInsideLoose(curLrc, dirs) {
+	if curLrc != "" && !policy.CheckLoose(curLrc).Allow {
 		return errors.New("歌词路径不在音乐目录内，已拒绝重命名")
 	}
 	moveLrc, adoptLrc := false, false

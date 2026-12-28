@@ -300,7 +300,7 @@ func PathBlockedByFile(path string) bool {
 // 规划层的字符串拼接看不出来，越界一律不落位。库内软链专辑目录指向另一卷
 // 属于受支持布局，按逻辑路径仍在库根内放行；库外逻辑路径仍拒绝。
 func (r *execRun) checkRoot() bool {
-	if r.opt.Root == "" || store.SafeInsideLoose(r.it.Dst, []string{r.opt.Root}) {
+	if r.opt.Root == "" || store.NewRootPolicy([]string{r.opt.Root}).CheckLoose(r.it.Dst).Allow {
 		return true
 	}
 	return r.fail("organize_target_outside_root", "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位", nil)

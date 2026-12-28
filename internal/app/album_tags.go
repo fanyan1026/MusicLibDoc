@@ -190,8 +190,8 @@ func TagWriteTarget(t model.Track) (string, *TagEditFail) {
 	if path == "" {
 		return "", &TagEditFail{Code: "path_empty", Msg: "路径为空"}
 	}
-	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
-	if !store.SafeInsideLoose(path, dirs) {
+	policy := store.RootPolicyForConfig(store.LoadConfig())
+	if !policy.CheckLoose(path).Allow {
 		return "", &TagEditFail{Code: "path_outside_library", Msg: "曲目路径不在音乐目录内"}
 	}
 	return path, nil

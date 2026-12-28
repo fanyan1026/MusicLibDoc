@@ -29,7 +29,7 @@ type OrganizeOneConfig struct {
 // IntakeSourceAllowed 判断手动入库的源路径是否在允许范围内：
 // 待整理目录、目标音乐库、以及配置的所有音乐目录。
 // 与试听/标签等入口统一走 loose：库内专辑目录软链到另一卷时源文件仍允许，
-// 但末级文件软链会被 SafeInsideLoose 拒绝，避免沿软链读写库外文件。
+// 但末级文件软链会被 RootPolicy 拒绝，避免沿软链读写库外文件。
 func IntakeSourceAllowed(cfg OrganizeOneConfig, src string) bool {
 	allowed := append([]string{}, cfg.MusicDirs...)
 	if root := strings.TrimSpace(cfg.Root); root != "" {
@@ -38,7 +38,7 @@ func IntakeSourceAllowed(cfg OrganizeOneConfig, src string) bool {
 	if inbox := strings.TrimSpace(cfg.Inbox); inbox != "" {
 		allowed = append(allowed, inbox)
 	}
-	return store.SafeInsideLoose(src, allowed)
+	return store.NewRootPolicy(allowed).CheckLoose(src).Allow
 }
 
 // IngestIntegrityWarning 是完整性校验的降级提示。

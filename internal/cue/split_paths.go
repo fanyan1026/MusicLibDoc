@@ -69,6 +69,7 @@ func cueAudioInsideDir(dir, p string) bool {
 	if !withinDir(dir, p) {
 		return false
 	}
+	policy := store.NewRootPolicy([]string{dir})
 	fi, err := os.Lstat(p)
 	if err != nil {
 		if !store.IsPathAbsentError(err) {
@@ -77,9 +78,9 @@ func cueAudioInsideDir(dir, p string) bool {
 		// 尚不存在的回落路径（含 POSIX 下父路径为普通文件返回 ENOTDIR 的情况）
 		// 没有末级软链可跟随，但父路径仍可能是库外目录软链；改校验父路径真实位置，
 		// 通过后交由调用方后续 stat/报错处理，不能在 Linux/Windows 上分叉。
-		return store.SafeInside(filepath.Dir(p), []string{dir})
+		return policy.CheckStrict(filepath.Dir(p)).Allow
 	}
-	if !store.SafeInside(p, []string{dir}) {
+	if !policy.CheckStrict(p).Allow {
 		return false
 	}
 	return fi.Mode()&os.ModeSymlink == 0

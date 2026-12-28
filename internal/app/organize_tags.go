@@ -211,7 +211,7 @@ func organizeTagInInbox(inbox, src string) bool {
 	if strings.TrimSpace(inbox) == "" {
 		return false
 	}
-	return PathWithin(inbox, src) && store.SafeInside(src, []string{inbox})
+	return PathWithin(inbox, src) && store.NewRootPolicy([]string{inbox}).CheckStrict(src).Allow
 }
 
 func organizeTagBatchOne(inbox, src string) *TagEditFail {

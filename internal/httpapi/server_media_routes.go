@@ -109,13 +109,13 @@ func (s *Server) handleTrackCover(w http.ResponseWriter, r *http.Request) {
 }
 
 // pathInside 判断 p 是否落在 dir 里（任一侧为空、或不是绝对路径，都算不可判定）。
-// 走 store.SafeInside 是因为它解析软链后再比：只看字面 Rel 的话，专辑目录里一个
+// 走 RootPolicy 严格模式是因为它解析软链后再比：只看字面 Rel 的话，专辑目录里一个
 // 指向库外的软链就能把 /etc/shadow 当成「专辑目录里的封面」发出去。
 func pathInside(p, dir string) bool {
 	if p == "" || dir == "" || !filepath.IsAbs(p) || !filepath.IsAbs(dir) {
 		return false
 	}
-	return store.SafeInside(p, []string{dir})
+	return store.NewRootPolicy([]string{dir}).CheckStrict(p).Allow
 }
 
 // coverPathAllowed 限制封面源只能是两类位置：内容寻址缓存目录里的文件，

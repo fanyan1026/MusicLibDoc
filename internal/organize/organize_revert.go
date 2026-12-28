@@ -104,10 +104,11 @@ func validateRevertPaths(src, dst string, srcDirs []string) error {
 	if src == "" || dst == "" {
 		return errors.New("记录缺少源或目标路径")
 	}
-	if !store.SafeInside(src, srcDirs) {
+	policy := store.NewRootPolicy(srcDirs)
+	if !policy.CheckStrict(src).Allow {
 		return errors.New("记录里的源路径不在待整理目录或音乐目录内，已拒绝撤销")
 	}
-	if !store.SafeInside(dst, srcDirs) {
+	if !policy.CheckStrict(dst).Allow {
 		return errors.New("记录里的库内目标路径不在待整理目录或音乐目录内，已拒绝撤销")
 	}
 	return nil
@@ -266,7 +267,7 @@ func moveRevertItem(src, dst, root string, srcDirs []string, alive func() bool) 
 	// 源目录里选出真正包含 src 的那个根，让 ExecuteItem 在锁内再校验一次。
 	execRoot := ""
 	for _, d := range srcDirs {
-		if strings.TrimSpace(d) != "" && store.SafeInside(src, []string{d}) {
+		if strings.TrimSpace(d) != "" && store.NewRootPolicy([]string{d}).CheckStrict(src).Allow {
 			execRoot = d
 			break
 		}
@@ -312,6 +313,7 @@ func RevertSidecars(sidecars []string, srcDir string, allowedDirs ...string) (mo
 // RevertSidecarsWithLease 与 RevertSidecars 相同，但每处理一个随行文件前
 // 检查租约；失效时立即停在当前进度，由调用方返回租约失效错误。
 func RevertSidecarsWithLease(sidecars []string, srcDir string, allowedDirs []string, alive func() bool) (moved, kept, shared, leftover []string) {
+	policy := store.NewRootPolicy(allowedDirs)
 	for _, sc := range sidecars {
 		if !leaseAlive(alive) {
 			return moved, kept, shared, leftover
@@ -320,7 +322,7 @@ func RevertSidecarsWithLease(sidecars []string, srcDir string, allowedDirs []str
 			shared = append(shared, sc)
 			continue
 		}
-		if len(allowedDirs) > 0 && !store.SafeInside(sc, allowedDirs) {
+		if len(allowedDirs) > 0 && !policy.CheckStrict(sc).Allow {
 			kept = append(kept, sc)
 			continue
 		}
