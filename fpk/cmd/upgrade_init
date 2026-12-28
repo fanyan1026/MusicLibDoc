@@ -41,10 +41,14 @@ if "$CMD_DIR/main" status >/dev/null 2>&1; then
 fi
 # 再确认端口已释放：进程可能没有 PID 文件（手工启动/异常退出），
 # 只要旧监听还在，覆盖二进制后新版就起不来。
-PORT="${TRIM_SERVICE_PORT:-8899}"
+PORT="${TRIM_SERVICE_PORT:-${PORT:-8899}}"
+ENV_PORT="$PORT"
 if [ -n "$PKGVAR" ] && [ -f "$PKGVAR/port" ]; then
     PORT=$(tr -d '[:space:]' < "$PKGVAR/port")
 fi
+case "$PORT" in
+    ''|*[!0-9]*) PORT="$ENV_PORT" ;;
+esac
 case "$PORT" in
     ''|*[!0-9]*) PORT=8899 ;;
 esac

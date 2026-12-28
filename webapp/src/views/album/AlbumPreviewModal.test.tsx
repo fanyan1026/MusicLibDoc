@@ -104,7 +104,7 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
     expect((await screen.findAllByText("缺词曲")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(t("ui.common.lyrics_compare"))).toBeTruthy();
     expect(screen.getByText("晨曲专辑 · qq · QQ音乐")).toBeTruthy();
-    expect(screen.getByText("共 6 首 · 对比 5 首 · 可写 3 首 · 已选 1 首")).toBeTruthy();
+    expect(await screen.findByText("共 6 首 · 对比 5 首 · 可写 3 首 · 已选 1 首")).toBeTruthy();
     expect(screen.getByText(/缺歌词 1 · 差异大待确认 1 · 差异小跳过 1 · 锁定 1 · 无候选 1/)).toBeTruthy();
     expect(screen.getAllByText("已有词曲").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("补时间轴").length).toBeGreaterThanOrEqual(1);

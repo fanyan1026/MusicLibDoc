@@ -31,7 +31,7 @@ func (r perfTestRepo) Each(fn func(model.Track)) {
 }
 
 func (perfTestRepo) SaveTracks([]model.Track, []model.Track) error { return nil }
-func (perfTestRepo) LrcPathOK(model.Track) bool                     { return true }
+func (perfTestRepo) LrcPathOK(model.Track) bool                    { return true }
 func (perfTestRepo) CurrentLrcPaths(*model.Library) map[string]string {
 	return nil
 }

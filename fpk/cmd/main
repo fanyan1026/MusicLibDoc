@@ -121,12 +121,17 @@ start)
         exit 1
     fi
     PORT_FILE="${TRIM_PKGVAR}/port"
-    PORT="${TRIM_SERVICE_PORT:-8899}"
+    # 与 Go 的 resolvePort 对齐：TRIM_SERVICE_PORT 优先于 PORT，port 文件再覆盖环境变量。
+    PORT="${TRIM_SERVICE_PORT:-${PORT:-8899}}"
+    ENV_PORT="$PORT"
     if [ -f "$PORT_FILE" ]; then
         PORT=$(tr -d '[:space:]' < "$PORT_FILE")
     fi
     case "$PORT" in
-        ''|*[!0-9]*) PORT="${TRIM_SERVICE_PORT:-8899}" ;;
+        ''|*[!0-9]*) PORT="$ENV_PORT" ;;
+    esac
+    case "$PORT" in
+        ''|*[!0-9]*) PORT=8899 ;;
     esac
     if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
         PORT=8899
