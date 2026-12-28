@@ -62,7 +62,7 @@ internal/<module>/
 |---|---|---|---|
 | `core` | 与 IO/网络无关的歌词、匹配、通用取值算法 | `CfgStr`、`CfgInt`、候选打分 | 仅标准库；不读配置、不碰库 |
 | `naming` | 专辑名、数字、艺人名的字符串归一 | `CleanAlbumName`、`NumeralToDigits`、`NormArtistKey` | 仅标准库 |
-| `atomicfs` | 文件系统原子原语 | `RenameNoReplace` | 仅标准库/平台包 |
+| `atomicfs` | 文件系统原子原语与目录去重 | `RenameNoReplace`、`DirVisitSet` | 仅标准库/平台包 |
 | `auditmeta` | 操作审计动作码与中文展示文案 | 动作码表、`ActionLabel` | 仅标准库 |
 | `envkeys` | 运行环境变量名常量 | `TRIM_PKGVAR` 等常量 | 仅常量，无业务逻辑 |
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |

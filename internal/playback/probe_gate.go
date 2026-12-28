@@ -98,12 +98,18 @@ func (s *probeSlotState) finish(g *probeGate) {
 }
 
 // run 在并发槽保护下执行一次实际探测，等待槽位或执行超时即返回失败。
-func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool) {
+// 第三个返回值表示失败是否应写入短期失败缓存；熔断快速失败不应缓存，
+// 否则槽位恢复后相关曲目规格仍会空白到缓存过期。
+func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
 	if g == nil {
-		return fn()
+		info, ok := fn()
+		return info, ok, true
 	}
-	if g.allStuck() || !g.acquire() {
-		return ProbeInfo{}, false
+	if g.allStuck() {
+		return ProbeInfo{}, false, false
+	}
+	if !g.acquire() {
+		return ProbeInfo{}, false, true
 	}
 	state := &probeSlotState{}
 	result := make(chan probeResult, 1)
@@ -118,9 +124,9 @@ func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool) {
 	select {
 	case r := <-result:
 		state.finish(g)
-		return r.info, r.ok
+		return r.info, r.ok, true
 	case <-timer.C:
 		state.timeout(g)
-		return ProbeInfo{}, false
+		return ProbeInfo{}, false, true
 	}
 }

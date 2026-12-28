@@ -174,7 +174,7 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	p.inflight[ks] = call
 	p.mu.Unlock()
 
-	info, ok := p.probePath(path)
+	info, ok, cacheFailure := p.probePath(path)
 	p.mu.Lock()
 	sameCall := p.inflight[ks] == call
 	if sameCall {
@@ -183,7 +183,7 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	if sameCall {
 		if ok {
 			p.rememberLocked(ks, info, time.Time{})
-		} else {
+		} else if cacheFailure {
 			p.rememberLocked(ks, ProbeInfo{}, time.Now().Add(probeFailureTTL))
 		}
 	}
@@ -225,7 +225,7 @@ type probeResult struct {
 
 // probePath 在并发槽与超时保护下执行实际探测；挂起槽位占满后的熔断逻辑
 // 统一由 probeGate 负责，这里只负责把探测函数交进去。
-func (p *Prober) probePath(path string) (ProbeInfo, bool) {
+func (p *Prober) probePath(path string) (ProbeInfo, bool, bool) {
 	gate := p.gate
 	if gate == nil {
 		// 零值 Prober 也保留超时保护（旧实现 sem 为空时仍走计时等待）。

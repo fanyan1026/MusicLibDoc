@@ -53,7 +53,8 @@ func cleanAbsoluteRoot(p string) (string, bool) {
 }
 
 // inspectMusicRoot 一次解析音乐根：字面路径不能是根/卷根，解析软链后也不能
-// 落到根；已存在的路径必须是目录。离线目录保留字面值，供保存/恢复兼容。
+// 落到根；已存在的路径必须是目录。不存在或悬空软链按离线目录保留字面值，
+// 供保存/恢复兼容；运行时解析仍由 ValidMusicDir 拒绝并失败关闭。
 func inspectMusicRoot(p string) musicRootState {
 	clean, ok := cleanAbsoluteRoot(p)
 	if !ok {
@@ -61,6 +62,9 @@ func inspectMusicRoot(p string) musicRootState {
 	}
 	real, exists, failed := evalSymlinks(clean)
 	if failed {
+		if danglingOfflineRoot(clean) {
+			return musicRootState{class: musicRootOffline}
+		}
 		return musicRootState{}
 	}
 	if !exists {
@@ -74,6 +78,17 @@ func inspectMusicRoot(p string) musicRootState {
 		return musicRootState{}
 	}
 	return musicRootState{class: musicRootReady, real: filepath.Clean(real)}
+}
+
+// danglingOfflineRoot 识别路径本身是软链/junction、但目标暂时不存在的离线根。
+// 与成环/权限失败不同，这类项保存设置时保留字面值，待目标挂载后再重新解析
+// 与校验；SafeInside/白名单匹配等运行期入口仍按解析失败拒绝。
+func danglingOfflineRoot(p string) bool {
+	if _, err := os.Readlink(p); err != nil {
+		return false
+	}
+	_, err := os.Stat(p)
+	return IsPathAbsentError(err)
 }
 
 // unsafeRootPath 判断配置里的目录项是否是危险根：空值/字面根/卷根、解析后

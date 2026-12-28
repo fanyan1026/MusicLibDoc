@@ -9,6 +9,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -123,15 +124,15 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 	// 递归由 watchWalkNode 负责：订阅键使用调用方传入的路径（可能是真实路径），
 	// 事件再由 roots.toLogicalAll 映射回配置里的逻辑路径。
 	allowedRoots := watchAllowedRoots(root, dirs)
-	var visited []os.FileInfo
-	watchWalkNode(watcher, root, true, watched, excludes, allowedRoots, &visited)
+	visited := atomicfs.NewDirVisitSet()
+	watchWalkNode(watcher, root, true, watched, excludes, allowedRoots, visited)
 }
 
 // watchWalkNode 递归订阅一个目录节点。isRoot 时按 Lstat 不跟随软链根（调用方
 // 应先解析成真实路径）；子目录里的专辑软链用 Stat 跟进并按文件标识查重防环。
 // 子目录软链只有真实目标落在允许根或 allowed_symlink_dirs 内才订阅，未授权目标
 // 直接跳过且不递归，和扫描层保持同一访问边界。
-func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *[]os.FileInfo) {
+func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *atomicfs.DirVisitSet) {
 	var st os.FileInfo
 	var err error
 	if isRoot {
@@ -158,17 +159,15 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 		}
 		// 目录软链/junction 必须指向已配置音乐根或显式授权的 allowed_symlink_dirs；
 		// 未授权目标（例如指向 / 或库外大目录）不订阅、不递归。
-		if watchIsDirLink(p) {
-			if !store.SafeInsideLoose(p, allowedRoots) {
-				return
-			}
-			// 软链/junction 指向已遍历目录时跳过，避免环路和重复订阅。
-			if watchDirVisited(st, *visited) {
-				return
-			}
+		if watchIsDirLink(p) && !store.SafeInsideLoose(p, allowedRoots) {
+			return
 		}
 	}
-	*visited = append(*visited, st)
+	visit, dup := visited.Check(p, st)
+	if dup {
+		return
+	}
+	visited.Record(visit)
 	if !watched[p] {
 		if err := watcher.Add(p); err == nil {
 			watched[p] = true
@@ -183,7 +182,7 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 }
 
 // watchChildren 遍历目录的子目录节点，跳过隐藏项与排除项，软链目录按标识查重。
-func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *[]os.FileInfo) {
+func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *atomicfs.DirVisitSet) {
 	ents, err := os.ReadDir(p)
 	if err != nil {
 		return
@@ -198,22 +197,10 @@ func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool,
 		if cerr != nil || cst == nil || !cst.IsDir() {
 			continue
 		}
-		// 所有子目录都按文件标识查重，不只软链：软链名先于真实目录被遍历时，
+		// 目录统一在 watchWalkNode 里按文件标识查重：软链名先于真实目录被遍历时，
 		// 真实目录晚到也不能被 Add 第二遍，否则同一物理目录收到重复 inotify 事件。
-		if watchDirVisited(cst, *visited) {
-			continue
-		}
 		watchWalkNode(watcher, child, false, watched, excludes, allowedRoots, visited)
 	}
-}
-
-func watchDirVisited(st os.FileInfo, visited []os.FileInfo) bool {
-	for _, v := range visited {
-		if os.SameFile(st, v) {
-			return true
-		}
-	}
-	return false
 }
 
 func watchIsDirLink(p string) bool {

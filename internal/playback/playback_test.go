@@ -156,7 +156,9 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	oldProbe := probeExecutableFn
 	release := make(chan struct{})
 	entered := make(chan struct{}, probeMaxConcurrency)
+	var calls atomic.Int32
 	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+		calls.Add(1)
 		entered <- struct{}{}
 		<-release
 		return ProbeInfo{}, false
@@ -211,6 +213,9 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	if elapsed := time.Since(start); elapsed >= p.gate.timeout {
 		t.Fatalf("熔断后应快速失败，不应再等满超时：%v", elapsed)
 	}
+	if calls.Load() != probeMaxConcurrency {
+		t.Fatalf("熔断快速失败不应执行探测，实际调用 %d 次", calls.Load())
+	}
 	close(release)
 	closed = true
 	deadline := time.Now().Add(2 * time.Second)
@@ -219,6 +224,12 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	}
 	if p.gate.allStuck() {
 		t.Fatal("挂起探测结束后应释放槽位计数")
+	}
+	if got := p.Probe(extra); got != (ProbeInfo{}) {
+		t.Fatalf("恢复后探测应返回零规格（测试钩子返回失败），实际 %+v", got)
+	}
+	if calls.Load() != probeMaxConcurrency+1 {
+		t.Fatalf("熔断快速失败不应写入失败缓存，恢复后应重新执行探测，实际调用 %d 次", calls.Load())
 	}
 }
 

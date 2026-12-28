@@ -497,3 +497,21 @@ func TestAllowedSymlinkRootRejectsFilesystemRootLink(t *testing.T) {
 		t.Fatalf("保存配置时应过滤指向文件系统根的白名单项，实际 %v", dirs)
 	}
 }
+
+func TestPatchMusicDirsKeepsDanglingAllowedSymlink(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "offline-pool-link")
+	t.Cleanup(func() { _ = os.Remove(link) })
+	if err := os.Symlink(filepath.Join(dir, "not-mounted"), link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	if ValidMusicDir(link) {
+		t.Fatal("悬空软链不能作为当前可用的音乐目录")
+	}
+	out := Obj{}
+	patchMusicDirs(Obj{"allowed_symlink_dirs": []interface{}{link}}, out)
+	dirs := core.ParseStringList(out["allowed_symlink_dirs"])
+	if len(dirs) != 1 || dirs[0] != filepath.Clean(link) {
+		t.Fatalf("保存设置时应保留待挂载的悬空白名单软链，实际 %v", dirs)
+	}
+}

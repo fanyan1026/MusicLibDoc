@@ -1,4 +1,4 @@
-// Package atomicfs 封装跨平台原子文件操作（如不覆盖式改名）。
+// Package atomicfs 封装跨平台文件系统原语：不覆盖式改名、目录身份识别与遍历去重。
 package atomicfs
 
 // RenameNoReplace 是不覆盖式原子改名的统一入口。
