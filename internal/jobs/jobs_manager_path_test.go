@@ -28,7 +28,7 @@ func newTestManager(t *testing.T) {
 		AutoJobBusy.Store(false)
 		DownloadJobBusy.Store(false)
 		FixJobBusy.Store(false)
-		regionJobRunning.Store(false)
+		regionSlot.Revoke()
 		cueSlot.release(nil)
 	})
 }
@@ -292,10 +292,14 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	AutoJobBusy.Store(true)
 	DownloadJobBusy.Store(true)
 	FixJobBusy.Store(true)
-	regionJobRunning.Store(true)
+	regionLease, ok := regionSlot.TryAcquire("test-region")
+	if !ok {
+		t.Fatal("测试准备：region 槽位应可占用")
+	}
 	cueSlot.acquire()
 
 	j := &Job{ID: "j1", Kind: "auto", Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j.setSlotLease(regionLease)
 	j.HoldsScanSlot.Store(true)
 	j.HoldsAutoSlot.Store(true)
 	j.HoldsDownloadSlot.Store(true)
@@ -304,7 +308,7 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	j.HoldsRegionSlot.Store(true)
 	j.ReleaseQueuedSlots()
 
-	if ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() || regionJobRunning.Load() {
+	if ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() || regionSlot.Held() {
 		t.Fatal("所有槽位都应释放")
 	}
 	// 已释放过的任务再次释放不应清掉新任务刚抢到的槽位。

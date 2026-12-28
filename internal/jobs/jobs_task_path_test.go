@@ -160,7 +160,7 @@ func TestStartRegionCheckWithoutArtists(t *testing.T) {
 	if !containsStr(j.Message, "没有需要识别的艺人") {
 		t.Fatalf("应说明没有需要识别的艺人，实际 %q", j.Message)
 	}
-	if regionJobRunning.Load() {
+	if regionSlot.Held() {
 		t.Fatal("任务结束后必须放开地区识别锁，否则之后再点都是 409")
 	}
 }
@@ -168,13 +168,14 @@ func TestStartRegionCheckWithoutArtists(t *testing.T) {
 // 已有地区识别任务在跑时，第二次启动必须返回 nil（处理器据此回 409）。
 func TestStartRegionCheckBusy(t *testing.T) {
 	newTestManager(t)
-	if !regionJobRunning.CompareAndSwap(false, true) {
+	lease, ok := regionSlot.TryAcquire("test-busy")
+	if !ok {
 		t.Fatal("测试前置：锁应空闲")
 	}
+	defer lease.Release()
 	if j := Default.StartRegionCheckWithOptions(RegionOptions{}); j != nil {
 		t.Fatalf("已在运行时不应再启动任务：%#v", j)
 	}
-	regionJobRunning.Store(false)
 }
 
 // 整理入库的两道目录预检：目标根不存在、待整理目录不可读时都必须中止，

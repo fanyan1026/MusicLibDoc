@@ -11,10 +11,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -22,8 +22,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// regionJobRunning 防止重复点「识别」起两个联网任务。
-var regionJobRunning atomic.Bool
+// regionSlot 防止重复点「识别」起两个联网任务；由任务持有命名 Lease，
+// 取消/收尾按 token 释放，迟到释放不会清掉后来者刚获得的槽位。
+var regionSlot = jobruntime.NewSlot("region")
 
 // regionLookupTimeout 是单个艺人的 MusicBrainz 查询上限，避免一个慢请求
 // 拖住整批地区识别。
@@ -68,25 +69,27 @@ type regionRun struct {
 // StartRegionCheckWithOptions 启动歌手地区识别（可强制联网重查）。
 // 返回 nil 表示已有同类任务在跑。HTTP 入口是 POST /api/artist-regions/check。
 func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
-	if !regionJobRunning.CompareAndSwap(false, true) {
+	lease, ok := regionSlot.TryAcquire("region")
+	if !ok {
 		return nil
 	}
 	title := "识别歌手地区"
 	if opts.Force {
 		title = "联网重查歌手地区"
 	}
-	j := m.NewJob(title, "region")
-	j.HoldsRegionSlot.Store(true)
+	j := m.newJobEx(title, "region", true, func(j *Job) {
+		// 在任务暴露到任务表前绑定 lease，避免取消窗口里漏放槽位。
+		j.setSlotLease(lease)
+	})
 	r := &regionRun{j: j, force: opts.Force}
 	out := m.Submit(j, func(j *Job) {
-		// 不在闭包里 defer 释放 regionJobRunning：正常结束由 finish 的
-		// ReleaseQueuedSlots 统一释放（slotsReleased 保证只放一次）。在这里提前
-		// 放掉，等收尾再放一次时，可能把新任务刚抢到的槽位清掉，导致两个识别任务并发。
+		// 不在闭包里提前释放槽位：正常结束由 finish 的 ReleaseQueuedSlots 统一释放，
+		// 按 token 校验确保迟到收尾不会清掉新任务的槽位。
 		r.execute()
 	})
 	if out == nil {
-		// 提交失败（队列满）时闭包不会执行，别把锁留在里面。
-		regionJobRunning.Store(false)
+		// 提交失败（队列满）时按本次 token 幂等兜底释放，不会误清后来者。
+		lease.Release()
 	}
 	return out
 }

@@ -27,15 +27,19 @@ func TestCancelQueuedCueReleasesFlag(t *testing.T) {
 
 func TestCancelQueuedRegionReleasesFlag(t *testing.T) {
 	resetSlotFlags()
-	regionJobRunning.Store(true)
+	t.Cleanup(resetSlotFlags)
+	lease, ok := regionSlot.TryAcquire("test-region")
+	if !ok {
+		t.Fatal("测试准备：region 槽位应可占用")
+	}
 	j := Default.NewJob("识别歌手地区", "region")
-	j.HoldsRegionSlot.Store(true)
+	j.setSlotLease(lease)
 
 	if !j.RequestCancel() {
 		t.Fatal("排队任务应可取消")
 	}
-	if regionJobRunning.Load() {
-		t.Fatal("取消排队地区任务后必须释放 regionJobRunning")
+	if regionSlot.Held() {
+		t.Fatal("取消排队地区任务后必须释放 region 槽位")
 	}
 }
 
@@ -45,7 +49,7 @@ func resetSlotFlags() {
 	FixJobBusy.Store(false)
 	DownloadJobBusy.Store(false)
 	cueSlot.running.Store(false)
-	regionJobRunning.Store(false)
+	regionSlot.Revoke()
 }
 
 // 回归：watchscan 在 NewJob 暴露后、claimScanSlotLease 之前被取消（执行器已满、

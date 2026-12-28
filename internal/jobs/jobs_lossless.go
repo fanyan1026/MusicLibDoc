@@ -73,16 +73,16 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 	return m.StartLosslessAlbums(force, limit, nil)
 }
 
-func (j *Job) setLosslessLease(l jobruntime.Lease) {
+func (j *Job) setSlotLease(l jobruntime.Lease) {
 	j.mu.Lock()
-	j.losslessLease = l
+	j.slotLease = l
 	j.mu.Unlock()
 }
 
-func (j *Job) releaseLosslessLease() {
+func (j *Job) releaseSlotLease() {
 	j.mu.Lock()
-	l := j.losslessLease
-	j.losslessLease = jobruntime.Lease{}
+	l := j.slotLease
+	j.slotLease = jobruntime.Lease{}
 	j.mu.Unlock()
 	l.Release()
 }
@@ -107,7 +107,7 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 			j.TitleParams = model.NoteParams{"limit": limit}
 		}
 		// 在任务暴露到任务表前挂上槽位 lease，避免取消窗口里漏放槽位。
-		j.setLosslessLease(lease)
+		j.setSlotLease(lease)
 	})
 	j.claimScanSlotLease()
 	out := m.Submit(j, func(j *Job) {

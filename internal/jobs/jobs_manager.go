@@ -559,7 +559,7 @@ func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
 // 除了四个主槽位，还包括自动刮削、地区识别与无损检测这些独立单飞标志。
 func AnyJobBusy() bool {
 	return ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() ||
-		AutoScrapeBusy.Load() || regionJobRunning.Load() || losslessSlot.Held()
+		AutoScrapeBusy.Load() || regionSlot.Held() || losslessSlot.Held()
 }
 
 // snapshotListCount 读取任务摘要里的失败明细（[]map[string]any 或 []interface{}，
