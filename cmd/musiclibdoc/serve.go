@@ -56,10 +56,10 @@ func socketAlive(path string) (bool, error) {
 // waitJobsIdle 给后台任务一个收尾窗口：标签写入是「staging → rename」，
 // 扫描/整理还在写库或改名时直接退出会留下 .mltx 留底或中间态。
 // 只等有限时间，长扫描不必把停止流程拖到超时。
-func waitJobsIdle(limit time.Duration) {
+func waitJobsIdle(limit time.Duration, mgr *jobs.Manager) {
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
-		if !jobs.AnyJobBusy() {
+		if !jobs.AnyJobBusy() && (mgr == nil || !mgr.HasActiveJobs()) {
 			return
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -169,7 +169,7 @@ func startServers(port int, bind, socketPath string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	exitCode := runServers(ctx, srv, tcpLn, gwSrv, gwLn)
+	exitCode := runServers(ctx, srv, tcpLn, gwSrv, gwLn, jobsManager)
 	store.SyncLogs()
 	if exitCode != 0 {
 		os.Exit(exitCode)
@@ -187,7 +187,7 @@ const (
 // runServers 阻塞运行监听器，直到 ctx 结束（收到退出信号）或某个监听器报错，
 // 返回进程退出码。拆成独立函数是为了让「优雅关闭」这条路径能进测试：
 // main 里的信号订阅不可注入，而这里只依赖传入的 ctx。
-func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv *http.Server, gwLn net.Listener) int {
+func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv *http.Server, gwLn net.Listener, mgr *jobs.Manager) int {
 	// 启动后外接盘/NAS 目录才挂载到位时，周期重试保留的 CUE 恢复清单。
 	runCtx, stopRecovery := context.WithCancel(ctx)
 	defer stopRecovery()
@@ -222,6 +222,6 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 	}
 	_ = srv.Shutdown(shCtx)
 	// 正常停止与监听器异常退出都要等在途写任务落盘，避免半截写入留给下次启动。
-	waitJobsIdle(jobsIdleGrace)
+	waitJobsIdle(jobsIdleGrace, mgr)
 	return exitCode
 }

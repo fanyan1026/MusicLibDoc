@@ -4,13 +4,19 @@
  *
  * 只做可机械判定的事，不评判文案好坏：
  *   1. 词典自身：key 唯一、前缀规范、中英 UI 词典 key/占位符一一对应、英文值不残留中文；
- *   2. 组件里的 t()：首参必须是静态 ui.* key（中文字面量、动态拼串直接拒绝），
- *      带占位符的 key 必须有对应的 vars 实参；
+ *   2. 组件里的 t()：首参是模板字符串、拼接或 new 表达式直接拒绝；字面量 key 必须存在于
+ *      词典且带齐占位符变量，动态标识符/属性/条件表达式由 TS MessageKey 类型约束
+ *      （门禁不校验其 vars，避免误伤动态 t() 调用）；
  *   3. 兼容边界：__t/trText/toastXxx/setPreview/setDone/confirm 首参里的中文字面量
  *      必须在 enLegacyText 里有原文或等价的 {var} 模板兜底（测试文件跳过快照文案）；
- *   4. 后端审计动作码 ↔ audit.<code> 双向一致；
- *   5. 后端错误码（WriteErrC 第 3 参、WriteErrE 第 4 参字面量）↔ api.<code> 双向一致，
- *      且 api 词条在 Go/前端源码里确实被引用。
+ *   4. 后端审计动作码 ↔ audit.<code> 双向一致（位置式 {"中文", "code"} 与命名式 Code: "code" 都提取）；
+ *   5. 后端错误码（WriteErrC 第 3 参、WriteErrE 第 4 参、NewAppError 第 1 参、
+ *      httpapi 里 errorResponse 字面量的 Code 字段）↔ api.<code> 双向一致，
+ *      且 api 词条在 Go/前端源码里确实被引用；
+ *   6. Go 调用里 WriteErrC 的静态 params 字面量必须提供英文模板所需的占位符；
+ *      WriteErrE 的 fallback 模板只允许 detail 系列占位符；
+ *   7. UI 词典每个 key 必须在 webapp/src 非 i18n 源码（含测试）里被字符串字面量引用，
+ *      防止残留死词条。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -263,7 +269,9 @@ if (!fs.existsSync(AUDIT_GO)) {
 } else {
   const src = fs.readFileSync(AUDIT_GO, "utf8");
   const goCodes = new Set();
+  // 位置式 Action{"中文", "code"} 与命名式 Action{Label: "...", Code: "code"} 都提取。
   for (const m of src.matchAll(/\{"[^"]*",\s*"([a-z][a-z0-9_]*)"\}/g)) goCodes.add(m[1]);
+  for (const m of src.matchAll(/\bCode:\s*"([a-z][a-z0-9_]*)"/g)) goCodes.add(m[1]);
   for (const code of [...goCodes].sort()) {
     if (!auditDictCodes.has(code)) {
       problems.push(`审计动作码 ${code} 没有英文词条：请在 messages/en/audit.ts 加 "audit.${code}"`);
@@ -371,6 +379,90 @@ function splitGoArgs(src, start) {
 const ERRC_ARG_INDEX = { WriteErrC: 2, WriteErrE: 3 };
 const apiCallCodes = new Set();
 const goSources = goFiles();
+
+/** 读 errorResponse{...} 字面量里的 Code 字符串（跳过嵌套括号/字符串/注释）。 */
+function errorResponseLiteralCodes(src) {
+  const out = [];
+  let pos = 0;
+  while (true) {
+    const idx = src.indexOf("errorResponse{", pos);
+    if (idx < 0) break;
+    const open = idx + "errorResponse".length;
+    let depth = 0;
+    let i = open;
+    let quote = "";
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) {
+        if (quote === "`") {
+          if (ch === "`") quote = "";
+        } else if (ch === "\\") {
+          i++;
+        } else if (ch === quote) {
+          quote = "";
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        continue;
+      }
+      if (ch === "/" && src[i + 1] === "/") {
+        const nl = src.indexOf("\n", i);
+        if (nl < 0) break;
+        i = nl;
+        continue;
+      }
+      if (ch === "/" && src[i + 1] === "*") {
+        const end = src.indexOf("*/", i + 2);
+        if (end < 0) break;
+        i = end + 1;
+        continue;
+      }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    const m = src.slice(open + 1, i).match(/\bCode:\s*"([a-z][a-z0-9_]*)"/);
+    if (m) out.push(m[1]);
+    pos = i + 1;
+  }
+  return out;
+}
+
+// 只对「静态可判定」的 params 做实参与模板占位符对齐：
+// nil / 空字面量 = 什么都不提供；复合字面量按 key 集合判定；已知 detail 辅助函数
+// 视为提供 detail 系列字段（前端 trApiParams 会从 detail_code 派生 detail/detail_text）；
+// 其余标识符或复杂表达式无法静态判定，留给调用方与类型系统，门禁不猜测。
+const DETAIL_FAMILY = new Set(["detail", "detail_text", "detail_reason", "detail_reason_text", "detail_code"]);
+const DETAIL_HELPER_KEYS = new Set(DETAIL_FAMILY);
+function staticParamKeys(expr) {
+  const trimmed = expr.trim();
+  if (!trimmed || trimmed === "nil") return new Set();
+  if (/^(?:model\.)?NoteParams\s*\{/.test(trimmed) || /^map\[string\](?:any|interface\{\})\s*\{/.test(trimmed)) {
+    const brace = trimmed.indexOf("{");
+    const keys = new Set();
+    for (const m of trimmed.slice(brace).matchAll(/"([a-z][a-z0-9_]*)"\s*:/g)) keys.add(m[1]);
+    return keys;
+  }
+  if (/^viewerDetailParams\s*\(/.test(trimmed)) {
+    const keys = new Set(DETAIL_HELPER_KEYS);
+    // viewerDetailParams(inner) 会保留 inner 里的键，再把 detail 系列交给前端派生。
+    for (const m of trimmed.matchAll(/"([a-z][a-z0-9_]*)"\s*:/g)) keys.add(m[1]);
+    return keys;
+  }
+  if (/^(?:causeDetail|cueParseDetail|tagDetail|core\.DetailParams|core\.DetailTextParams)\s*\(/.test(trimmed)) {
+    return new Set(DETAIL_HELPER_KEYS);
+  }
+  return null;
+}
+
+function goLine(src, index) {
+  return src.slice(0, index).split("\n").length;
+}
+
 for (const file of goSources) {
   const src = fs.readFileSync(file, "utf8");
   const re = /\b(WriteErrC|WriteErrE)\s*\(/g;
@@ -382,8 +474,34 @@ for (const file of goSources) {
     const args = splitGoArgs(src, re.lastIndex);
     if (args.length <= idx) continue;
     const lit = args[idx].trim().match(/^"([a-z][a-z0-9_]*)"/);
-    if (lit) apiCallCodes.add(lit[1]);
+    if (!lit) continue;
+    const code = lit[1];
+    apiCallCodes.add(code);
+    const tpl = enApi.get("api." + code);
+    if (!tpl) continue;
+    const need = placeholders(tpl.value);
+    if (m[1] === "WriteErrC") {
+      if (need.length === 0) continue;
+      const paramsExpr = args.length > 4 ? args[4] : "";
+      const keys = staticParamKeys(paramsExpr);
+      if (keys == null) continue;
+      const missing = need.filter((k) => !keys.has(k));
+      if (missing.length > 0) {
+        problems.push(
+          `${rel(file)}:${goLine(src, m.index)} WriteErrC("${code}") 的英文模板需要占位符 {${missing.join("}, {")}}，但静态 params 未提供`,
+        );
+      }
+    } else {
+      const outside = need.filter((k) => !DETAIL_FAMILY.has(k));
+      if (outside.length > 0) {
+        problems.push(
+          `${rel(file)}:${goLine(src, m.index)} WriteErrE fallback 错误码 "${code}" 的英文模板只允许 detail 系列占位符，发现 {${outside.join("}, {")}}`,
+        );
+      }
+    }
   }
+  for (const nm of src.matchAll(/\bNewAppError\s*\(\s*"([a-z][a-z0-9_]*)"/g)) apiCallCodes.add(nm[1]);
+  for (const code of errorResponseLiteralCodes(src)) apiCallCodes.add(code);
 }
 
 const apiDictCodes = new Set();
@@ -513,6 +631,7 @@ const legacyCallNames = new Set([
   "confirm",
 ]);
 
+const uiRefs = new Set();
 for (const file of listWebFiles()) {
   counts.files++;
   const relPath = rel(file);
@@ -521,6 +640,9 @@ for (const file of listWebFiles()) {
   const sf = parseFile(file);
 
   const visit = (node) => {
+    if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text.startsWith("ui.")) {
+      uiRefs.add(node.text);
+    }
     if (ts.isCallExpression(node)) {
       const name = calleeName(node);
       // --- t(key, vars) ---
@@ -617,6 +739,14 @@ for (const file of listWebFiles()) {
     ts.forEachChild(node, visit);
   };
   visit(sf);
+}
+
+// UI 词典每个 key 必须在非 i18n 的源码/测试里被字符串字面量引用，防止残留死词条。
+// 只统计完整字面量（t("ui.x")、条件里的 "ui.x" 等）；动态拼接 key 无法静态判定，不计入。
+for (const [key, { loc: at }] of zhUI) {
+  if (!uiRefs.has(key)) {
+    fail(at, `UI 词条在 webapp/src 非 i18n 源码（含测试）里没有被引用（死词条）：${key}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

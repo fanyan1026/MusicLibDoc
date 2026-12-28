@@ -286,7 +286,7 @@ func TestAlbumSongsMetaReturnsNilWithoutAlbumID(t *testing.T) {
 func TestWaitJobsIdleReturnsImmediatelyWhenIdle(t *testing.T) {
 	withDataDir(t)
 	start := time.Now()
-	waitJobsIdle(50 * time.Millisecond)
+	waitJobsIdle(50*time.Millisecond, nil)
 	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
 		t.Fatalf("没有后台任务时应收手立即返回，实际耗时 %v", elapsed)
 	}
@@ -298,9 +298,31 @@ func TestWaitJobsIdleWaitsForBusyJobThenGivesUp(t *testing.T) {
 	defer jobs.ScanJobBusy.Store(false)
 
 	start := time.Now()
-	waitJobsIdle(100 * time.Millisecond)
+	waitJobsIdle(100*time.Millisecond, nil)
 	if elapsed := time.Since(start); elapsed < 100*time.Millisecond {
 		t.Fatalf("有后台任务时不应立刻退出，实际耗时 %v", elapsed)
+	}
+}
+
+func TestWaitJobsIdleWaitsForManagedJobWithoutBusyFlag(t *testing.T) {
+	withDataDir(t)
+	mgr := jobs.NewManager()
+	j := mgr.NewJob("verify", "verify")
+	j.SetStatus("running")
+	defer j.SetStatus("done")
+
+	start := time.Now()
+	waitJobsIdle(80*time.Millisecond, mgr)
+	if elapsed := time.Since(start); elapsed < 80*time.Millisecond {
+		t.Fatalf("有元数据任务运行时不应立刻退出，实际耗时 %v", elapsed)
+	}
+
+	// 任务结束后等待应立即返回，不能把已完成任务当作仍活跃。
+	j.SetStatus("done")
+	start = time.Now()
+	waitJobsIdle(200*time.Millisecond, mgr)
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("任务已结束后应立即返回，实际耗时 %v", elapsed)
 	}
 }
 
@@ -315,7 +337,7 @@ func TestRunServersServesThenShutsDownOnCancel(t *testing.T) {
 	})}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
-	go func() { done <- runServers(ctx, srv, ln, nil, nil) }()
+	go func() { done <- runServers(ctx, srv, ln, nil, nil, nil) }()
 
 	url := "http://" + ln.Addr().String() + "/"
 	client := &http.Client{Timeout: 2 * time.Second}
@@ -365,7 +387,7 @@ func TestRunServersReportsListenerError(t *testing.T) {
 	// 覆盖「服务异常退出」分支（真实场景是端口被外部释放、fd 失效）。
 	_ = ln.Close()
 	srv := &http.Server{Handler: http.NotFoundHandler()}
-	if code := runServers(context.Background(), srv, ln, nil, nil); code != 1 {
+	if code := runServers(context.Background(), srv, ln, nil, nil, nil); code != 1 {
 		t.Fatalf("监听器报错时应返回退出码 1，实际 %d", code)
 	}
 }
@@ -526,7 +548,7 @@ func TestRunServersShutsDownGatewayListener(t *testing.T) {
 	srv := &http.Server{Handler: http.NotFoundHandler()}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
-	go func() { done <- runServers(ctx, srv, tcpLn, gwSrv, gwLn) }()
+	go func() { done <- runServers(ctx, srv, tcpLn, gwSrv, gwLn, nil) }()
 	time.Sleep(100 * time.Millisecond)
 	cancel()
 	select {

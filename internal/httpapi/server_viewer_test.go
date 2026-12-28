@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func viewerReq(uid string, admin bool) *http.Request {
@@ -123,8 +124,15 @@ func TestTracksPageErrorMasksViewerDetail(t *testing.T) {
 	if err := json.Unmarshal(viewerRec.Body.Bytes(), &viewerBody); err != nil {
 		t.Fatalf("错误响应应为 JSON：%v", err)
 	}
-	if viewerBody.Code != "tracks_query_failed" || viewerBody.Params != nil {
-		t.Fatalf("访客应只拿固定错误码且不带 detail 参数：%+v", viewerBody)
+	if viewerBody.Code != "tracks_query_failed" {
+		t.Fatalf("访客应拿到稳定错误码，实际：%+v", viewerBody)
+	}
+	params, ok := viewerBody.Params.(map[string]interface{})
+	if !ok || len(params) != 1 || core.Str(params["detail_code"]) != core.InternalDetailCode {
+		t.Fatalf("访客只能拿到 detail_code 兜底，不能带底层错误参数：%+v", viewerBody)
+	}
+	if strings.Contains(viewerRec.Body.String(), "library.db") || strings.Contains(viewerRec.Body.String(), "/vol1") {
+		t.Fatalf("访客错误参数泄露内部诊断：%s", viewerRec.Body.String())
 	}
 
 	adminRec := httptest.NewRecorder()

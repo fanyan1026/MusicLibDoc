@@ -322,6 +322,17 @@ describe("App 左侧列表与手机抽屉", () => {
     expect(screen.getByTitle("在按数量 / 按名称之间切换").textContent).toBe("按数量");
     expect(rowNames()).toEqual(["Beta", "未知艺术家", "Alpha"]);
 
+    // 切换到英文：聚合兜底的艺人名必须随语言刷新，不能缓存中文或露出硬编码。
+    act(() => {
+      useUi.getState().setLang("en");
+    });
+    expect(rowNames()).toContain("Unknown artist");
+    expect(rowNames()).not.toContain("未知艺术家");
+    act(() => {
+      useUi.getState().setLang("zh-CN");
+    });
+    expect(rowNames()).toContain("未知艺术家");
+
     const search = screen.getByPlaceholderText("筛选歌手") as HTMLInputElement;
     fireEvent.change(search, { target: { value: "zzz" } });
     expect(within(nav).getByText("没有匹配的歌手")).toBeTruthy();

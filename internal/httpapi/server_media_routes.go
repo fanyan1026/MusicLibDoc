@@ -75,9 +75,9 @@ func writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, er
 	denied := os.IsPermission(err) || strings.Contains(diag, "权限")
 	if GatewayViewer(r) {
 		if denied {
-			WriteErrC(w, 403, "audio_read_denied", "应用账号无权读取该音频文件，请联系管理员检查应用目录权限", nil)
+			WriteErrC(w, 403, "audio_read_denied_viewer", "应用账号无权读取该音频文件，请联系管理员检查应用目录权限", nil)
 		} else {
-			WriteErrC(w, 404, "audio_path_stale", "音频文件不存在或库内路径已失效，请重新扫描音乐库以更新路径", nil)
+			WriteErrC(w, 404, "audio_path_stale_viewer", "音频文件不存在或库内路径已失效，请联系管理员重新扫描音乐库以更新路径", nil)
 		}
 		return
 	}

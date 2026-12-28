@@ -216,7 +216,9 @@ export function trApiParams(params?: AnyRecord): AnyRecord {
   if (code === "internal_error" && raw && !/[\u4e00-\u9fff]/.test(raw)) {
     p.detail_text = raw;
   }
-  if (hasDetail) p.detail = p.detail_text;
+  // detail_code 单独出现时（例如只读访客的 viewerDetailParams 不传 detail），
+  // 模板若需要 {detail} 也填入本地化的通用说明，避免把占位符原样漏给界面。
+  if (hasDetail || tpl) p.detail = p.detail_text;
   return p;
 }
 

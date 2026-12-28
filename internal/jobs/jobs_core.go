@@ -568,3 +568,28 @@ func (j *Job) finalStatusLocked() {
 		j.stateEpoch++
 	}
 }
+
+// HasActiveJobs 报告任务管理器里是否还有排队中、运行中或正在取消的任务。
+// 元数据解析/校验等任务不占用全局 busy 标志，优雅退出必须以这里的状态兜底，
+// 否则只有这类任务时 waitJobsIdle 会立即返回并中断写库。
+func (m *Manager) HasActiveJobs() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	jobs := make([]*Job, 0, len(m.Order)+len(m.Queue))
+	for _, id := range m.Order {
+		if j := m.Jobs[id]; j != nil {
+			jobs = append(jobs, j)
+		}
+	}
+	jobs = append(jobs, m.Queue...)
+	m.mu.Unlock()
+	for _, j := range jobs {
+		switch JobState(j.GetStatus()) {
+		case JobQueued, JobRunning, JobCancelling:
+			return true
+		}
+	}
+	return false
+}

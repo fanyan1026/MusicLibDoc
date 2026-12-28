@@ -166,6 +166,7 @@ function RailList() {
   const albums = useLibrary((s) => s.albums);
   const artists = useLibrary((s) => s.artists) || [];
   const cfg = useLibrary((s) => s.config);
+  const lang = useUi((s) => s.lang);
   const tools = useTools();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"count" | "name">("count");
@@ -185,9 +186,10 @@ function RailList() {
       artists.length
         ? artists.map((a) => ({ id: a.id, name: a.name || a.id, n: a.album_count || 0 }))
         : Array.from(
-            albums.reduce((m, al) => m.set(al.artist_id, { id: al.artist_id, name: al.artist || "未知艺术家", n: (m.get(al.artist_id)?.n || 0) + 1 }), new Map<string, { id: string; name: string; n: number }>()),
+            albums.reduce((m, al) => m.set(al.artist_id, { id: al.artist_id, name: al.artist || t("ui.album.unknown_artist"), n: (m.get(al.artist_id)?.n || 0) + 1 }), new Map<string, { id: string; name: string; n: number }>()),
           ).map(([, v]) => v),
-    [albums, artists],
+    // lang 必须参与依赖：t() 读取当前语言，切换语言后兜底艺人名要随之重新渲染。
+    [albums, artists, lang],
   );
   const artistMatches = useMemo(
     () =>

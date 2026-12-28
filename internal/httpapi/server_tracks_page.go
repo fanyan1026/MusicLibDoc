@@ -59,7 +59,7 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 func writeTracksPageError(w http.ResponseWriter, r *http.Request, err error) {
 	if GatewayViewer(r) {
 		store.Logf("WARN", "tracks page query failed: "+err.Error())
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败", nil)
+		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败", viewerDetailParams(nil))
 		return
 	}
 	WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), model.NoteParams{"detail": err.Error()})

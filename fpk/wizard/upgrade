@@ -8,7 +8,7 @@
             },
             {
                 "type": "tips",
-                "helpText": "<b>启动失败怎么办</b><br>1. 先看数据目录 /vol1/@appdata/MusicLibDoc 下 MusicLibDoc.log 的最后几行。<br>2. 端口被占用：修改同目录下 port 文件（默认 8899）后重启应用。<br>3. 提示数据目录不可写：执行 sudo chown -R musiclibdoc:musiclibdoc /vol1/@appdata/MusicLibDoc 后重新安装，配置与曲库索引不会丢。<br><br>注：写入采用「写临时文件 → 顶替 → 读回校验」，校验不过自动还原，不会产生备份批次，也没有单独的备份/还原页面。"
+                "helpText": "<b>启动失败怎么办</b><br>1. 先看应用数据目录（通常是 /vol1/@appdata/MusicLibDoc，以应用中心显示为准）下 server.log 和 MusicLibDoc.log 的最后几行：server.log 记录启动脚本的输出与优雅关闭超时，MusicLibDoc.log 记录应用内运行日志。<br>2. 端口被占用：修改数据目录下 port 文件（默认 8899）后重启应用。<br>3. 提示数据目录不可写：执行 sudo chown -R musiclibdoc:musiclibdoc <数据目录>（把 <数据目录> 换成实际路径）后重新安装，配置与曲库索引不会丢。<br><br>注：写入采用「写临时文件 → 顶替 → 读回校验」，校验不过自动还原，不会产生备份批次，也没有单独的备份/还原页面。"
             }
         ]
     }

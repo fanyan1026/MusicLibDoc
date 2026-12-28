@@ -2,7 +2,8 @@
 """前端 i18n 门禁入口（CI/本地通用）。
 
 真正的检查逻辑在 webapp/scripts/check-i18n.mjs（TypeScript AST 版）：
-词典一致性、t() 静态 key、兼容边界中文兜底、审计动作码/错误码双向对齐。
+词典一致性、t() 静态 key、兼容边界中文兜底、审计动作码/错误码双向对齐、
+WriteErrC 静态 params 占位符对齐与 UI 死词条。
 保留本脚本是为了让 CI 与历史命令 `python tools/check_i18n.py` 继续可用。
 """
 

@@ -88,6 +88,7 @@ var errKindTable = map[string]ErrKind{
 	// 目标被占用或源文件不见了，需要换位置、清理或重扫
 	"audio_not_found":              ErrKindManual,
 	"audio_path_stale":             ErrKindManual,
+	"audio_path_stale_viewer":      ErrKindManual,
 	"intake_source_file_missing":   ErrKindManual,
 	"intake_target_exists":         ErrKindManual,
 	"intake_target_parent_not_dir": ErrKindManual,
@@ -99,6 +100,7 @@ var errKindTable = map[string]ErrKind{
 	// 环境与权限待修
 	"audio_permission_denied":              ErrKindManual,
 	"audio_read_denied":                    ErrKindManual,
+	"audio_read_denied_viewer":             ErrKindManual,
 	"audio_stat_denied":                    ErrKindManual,
 	"batch_tag_write_failed":               ErrKindManual,
 	"cover_cache_write_failed":             ErrKindManual,

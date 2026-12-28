@@ -52,7 +52,7 @@ sudo runuser -u musiclibdoc -- test -w "/vol1/1000/音乐" && echo OK
 
 应用声明了 `trim.file.userAcl`：网关转发请求时，`/api/audio`、`/api/cover`、`/api/lyrics` 会按当前使用用户的 `uid` 调 `trim.file.checkUserACL`，只返回 `readable: true` 的内容；结果缓存 60 秒。开放 API 不可用（无 `TRIM_API_TOKEN` 或 socket）时自动降级为按 OS 权限处理并记一条 WARN，不影响自用。该能力依赖系统 ≥ `1.2.0401`、App ≥ `1.34.0`。
 
-飞牛网关按 `ui/config` 的相对 `gatewaySocket = app.sock` 查找 socket；绝对路径会被安装校验拒绝（`path must stay inside application target`）。真实 socket 在 `TRIM_PKGVAR/app.sock`，安装目录 `$TRIM_APPDEST/app.sock` 是指向它的软链。真机对照确认飞牛实际使用安装目录软链，不需要再往 `/var/apps` 写额外软链。如果桌面图标 502，先检查 `$TRIM_APPDEST/app.sock` 是否指向数据目录。
+飞牛网关按 `ui/config` 的相对 `gatewaySocket = app.sock` 查找 socket；绝对路径会被安装校验拒绝（`path must stay inside application target`）。实际位置取决于安装目录是否可写：`$TRIM_APPDEST` 可写时，真实 socket 直接建在 `$TRIM_APPDEST/app.sock`；部分版本 `@appcenter` 只读时，才退回 `TRIM_PKGVAR/app.sock`，并尝试把 `$TRIM_APPDEST/app.sock` 软链到它（软链失败会写 WARN 到 `server.log`）。如果桌面图标 502，先检查 `$TRIM_APPDEST/app.sock` 是否存在且可被网关访问；软链回退时还要确认它指向 `$TRIM_PKGVAR/app.sock`。
 
 ## 首次设置
 
@@ -71,7 +71,8 @@ config.json        配置
 tracks.sqlite      曲库索引（默认；SQLite）
 tracks.json        仅 MUSICLIB_STORE=json 时使用；首次启动会从这里迁移到 SQLite
 audit.jsonl        写操作记录（追加写入，不保存 Cookie / 密码 / 请求正文）
-MusicLibDoc.log    运行日志
+MusicLibDoc.log    应用内运行日志（Go 进程写入）
+server.log         FPK 启停脚本捕获的标准输出/标准错误（启动失败、优雅关闭超时等先看这里）
 setup-code.txt     首次设置码（设置完成后删除）
 ```
 
@@ -138,7 +139,7 @@ python3 tools/build_fpk.py --arch arm64 --build
 
 ### 直连端口打不开
 
-- 确认应用已启动，日志在数据目录 `MusicLibDoc.log`。
+- 确认应用已启动；启动失败或退出原因先看数据目录 `server.log`，应用内运行日志在 `MusicLibDoc.log`。
 - 确认防火墙 / 路由器没有拦截端口。
 - 如果改了端口，访问 `http://NAS_IP:新端口`，不要继续用 `8899`。
 

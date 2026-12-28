@@ -259,8 +259,8 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("错误响应应为 JSON：%v", err)
 	}
-	if body["code"] != "audio_path_stale" {
-		t.Fatalf("code 应为 audio_path_stale：%v", body)
+	if body["code"] != "audio_path_stale_viewer" {
+		t.Fatalf("code 应为 audio_path_stale_viewer：%v", body)
 	}
 	if _, ok := body["params"]; ok {
 		t.Fatalf("访客错误响应不应带 params 诊断路径：%v", body)

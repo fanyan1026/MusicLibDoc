@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { currentLang, formatText, initI18n, setLang, t, trApi, trAuditAction, trIssue } from "./index";
+import { currentLang, formatText, initI18n, setLang, t, trApi, trApiParams, trAuditAction, trIssue } from "./index";
 
 afterEach(() => {
   setLang("zh-CN");
@@ -68,5 +68,27 @@ describe("i18n 运行时入口", () => {
     expect(trApi(null)).toBe("");
     expect(trApi(undefined)).toBe("");
     expect(trApi({})).toBe("");
+  });
+
+  it("trApiParams 在仅有 detail_code 时也填充模板需要的 detail/detail_text", () => {
+    setLang("en");
+    const internal = trApiParams({ dir: "Music", detail_code: "internal_error" });
+    expect(internal.detail).toBe("The operation failed because of an internal error. Check the server or task log for details.");
+    expect(internal.detail_text).toBe(internal.detail);
+    expect(trApi({ code: "cue_dir_resolve_failed", params: { dir: "Music", detail_code: "internal_error" } })).toBe(
+      `Cannot resolve directory: Music: ${internal.detail}`,
+    );
+    expect(trApi({ code: "tracks_query_failed", params: { detail_code: "internal_error" } })).toBe(
+      `Failed to load the track page: ${internal.detail}`,
+    );
+    expect(trApi({ code: "intake_ledger_unavailable", params: { detail_code: "internal_error" } })).toBe(
+      `The intake ledger is unavailable: ${internal.detail}`,
+    );
+    expect(trApi({ code: "audio_read_denied_viewer" })).toBe(
+      "The app account cannot read this audio file. Ask the administrator to check the app's directory permissions for the music library.",
+    );
+    expect(trApi({ code: "cue_target_is_source", params: { track: 2, file: "a.flac" } })).toBe(
+      "Track 2 would overwrite the source audio file (a.flac). The operation was refused; choose another output directory or rename the track.",
+    );
   });
 });

@@ -114,11 +114,6 @@ jobs:
         # 打包脚本的 Unix 权限位/校验逻辑回归测试；不依赖 fnpack，可在 CI 直接跑。
         run: python tools/test_fpk_permissions.py
 
-      - name: i18n guard
-        # AST 门禁（webapp/scripts/check-i18n.mjs）：词典一致性、t() 静态 key、
-        # 兼容边界中文兜底、审计动作码/错误码双向对齐全部阻塞。
-        run: python tools/check_i18n.py
-
       - name: Dead exports guard
         # 导出了却没有其它模块引用：tsc 的 noUnusedLocals 只管文件内部，管不到这里。
         run: python tools/check_dead_exports.py
@@ -187,6 +182,12 @@ jobs:
       - name: Install webapp dependencies
         run: npm ci
         working-directory: webapp
+
+      - name: i18n guard
+        # AST 门禁（webapp/scripts/check-i18n.mjs）：词典一致性、t() 静态 key、
+        # 兼容边界中文兜底、审计动作码/错误码双向对齐全部阻塞。
+        # 该脚本 import typescript，必须在已安装 webapp 依赖的 frontend job 运行。
+        run: python tools/check_i18n.py
 
       - name: Test webapp with coverage report
         # 纯函数/请求层测试（设置页 buildPatch、菜单定位、API 重试与 detail_code 文案）

@@ -7,6 +7,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func (w *gatewayLocationWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -92,6 +95,17 @@ func viewerPath(r *http.Request, p string) string {
 		return p
 	}
 	return pathBaseName(p)
+}
+
+// viewerDetailParams 给只读访客的错误响应构造不含底层错误与绝对路径的 params。
+// 固定只带 detail_code=internal_error，由前端按 detail.<code> 本地化通用说明；
+// 模板需要 {detail}/{detail_text} 时由 trApiParams 用 detail_code 填充。
+func viewerDetailParams(params model.NoteParams) model.NoteParams {
+	out := model.NoteParams{"detail_code": core.InternalDetailCode}
+	for k, v := range params {
+		out[k] = v
+	}
+	return out
 }
 
 // maskViewerPaths 返回脱敏后的**新对象**，不再就地修改入参。

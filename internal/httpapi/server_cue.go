@@ -58,7 +58,7 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", model.NoteParams{"dir": viewerPath(r, dir)})
+			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
 			return
 		}
 		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
@@ -68,7 +68,7 @@ func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
 	walked, werr := cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) })
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "cue_dir_read_failed", "目录读取失败", model.NoteParams{"dir": viewerPath(r, dir), "detail": "读取失败"})
+			WriteErrC(w, 500, "cue_dir_read_failed", "目录读取失败", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
 			return
 		}
 		WriteErrC(w, 500, "cue_dir_read_failed", "读取 CUE 目录失败："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
