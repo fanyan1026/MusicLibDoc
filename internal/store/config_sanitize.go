@@ -25,10 +25,60 @@ func rootPathLiteral(p string) bool {
 	return vol != "" && (c == vol || c == vol+string(os.PathSeparator))
 }
 
-// unsafeConfiguredRoot 判断配置恢复源里的目录项是否是危险根：字面根/卷根、
-// 解析后落到根的软链，或已存在但无法解析的非目录。未挂载/跨平台字面路径
-// 保留，避免把离线目录或从其它系统恢复的合法路径误拒。
-func unsafeConfiguredRoot(p string) bool {
+// musicRootClass 是音乐根配置的三态结果：语法/解析非法、合法但暂时离线、
+// 合法且当前可用。扫描、监听、保存、恢复、白名单校验都从这一处取状态。
+type musicRootClass int
+
+const (
+	musicRootInvalid musicRootClass = iota
+	musicRootOffline
+	musicRootReady
+)
+
+type musicRootState struct {
+	class musicRootClass
+	real  string
+}
+
+func cleanAbsoluteRoot(p string) (string, bool) {
+	p = strings.TrimSpace(p)
+	if p == "" || !filepath.IsAbs(p) {
+		return "", false
+	}
+	c := filepath.Clean(p)
+	if rootPathLiteral(c) {
+		return "", false
+	}
+	return c, true
+}
+
+// inspectMusicRoot 一次解析音乐根：字面路径不能是根/卷根，解析软链后也不能
+// 落到根；已存在的路径必须是目录。离线目录保留字面值，供保存/恢复兼容。
+func inspectMusicRoot(p string) musicRootState {
+	clean, ok := cleanAbsoluteRoot(p)
+	if !ok {
+		return musicRootState{}
+	}
+	real, exists, failed := evalSymlinks(clean)
+	if failed {
+		return musicRootState{}
+	}
+	if !exists {
+		return musicRootState{class: musicRootOffline}
+	}
+	if !validMusicDirSyntax(real) {
+		return musicRootState{}
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return musicRootState{}
+	}
+	return musicRootState{class: musicRootReady, real: filepath.Clean(real)}
+}
+
+// unsafeRootPath 判断配置里的目录项是否是危险根：空值/字面根/卷根、解析后
+// 落到根或无法解析的已存在路径。非绝对路径保持历史宽松行为（跨平台字面值）。
+func unsafeRootPath(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" || rootPathLiteral(p) {
 		return true
@@ -36,85 +86,26 @@ func unsafeConfiguredRoot(p string) bool {
 	if !filepath.IsAbs(p) {
 		return false
 	}
-	real, exists, failed := evalSymlinks(filepath.Clean(p))
-	if failed {
-		return true
-	}
-	if !exists {
-		return false
-	}
-	if rootPathLiteral(real) {
-		return true
-	}
-	info, err := os.Stat(real)
-	return err != nil || !info.IsDir()
+	return inspectMusicRoot(p).class == musicRootInvalid
 }
 
 // validMusicDirSyntax 只校验路径写法是否合法，不触碰磁盘。已保存的音乐目录
 // 在 NAS 挂载/存储池离线时 os.Stat 会失败，若仍用 validMusicDir 去过滤配置，
 // 用户改一个无关设置就会把这些目录从 config.json 里静默删掉。
 func validMusicDirSyntax(p string) bool {
-	p = strings.TrimSpace(p)
-	if p == "" || !filepath.IsAbs(p) {
-		return false
-	}
-	c := filepath.Clean(p)
-	if c == string(os.PathSeparator) {
-		return false
-	}
-	if vol := filepath.VolumeName(c); vol != "" && (c == vol || c == vol+string(os.PathSeparator)) {
-		return false
-	}
-	return true
+	_, ok := cleanAbsoluteRoot(p)
+	return ok
 }
 
 func ValidMusicDir(p string) bool {
-	if !validMusicDirSyntax(p) {
-		return false
-	}
-	clean := filepath.Clean(strings.TrimSpace(p))
-	info, err := os.Stat(clean)
-	if err != nil || !info.IsDir() {
-		return false
-	}
-	// 不能只看字面路径：指向 /、卷根的软链通过 isAbs/语法校验后，
-	// 真实路径可能是整个磁盘，必须解析软链后再按根路径语法拒绝一次。
-	// 注意只拒绝文件系统/卷根，不拒绝普通挂载点（如 /vol1 或外接盘挂载的
-	// 音乐根目录本身），否则合法配置的音乐根会被误判为无效。
-	real, err := filepath.EvalSymlinks(clean)
-	if err != nil {
-		return false
-	}
-	return validMusicDirSyntax(real)
+	return inspectMusicRoot(p).class == musicRootReady
 }
 
-// validConfiguredRoot 校验保存配置/软链白名单里的根目录：字面路径不能是文件系统根
-// 或卷根；已存在的路径解析软链后也不能落到根，且必须是目录。尚未挂载的离线
-// 目录保留字面合法值，避免保存其他设置或恢复离线配置时被误删。
+// validConfiguredRoot 校验保存配置/软链白名单里的根目录：已存在路径必须
+// 解析后仍是合法目录，尚未挂载的离线目录保留字面合法值。
 func validConfiguredRoot(p string) bool {
-	p = strings.TrimSpace(p)
-	if !validMusicDirSyntax(p) {
-		return false
-	}
-	real, exists, failed := evalSymlinks(filepath.Clean(p))
-	if failed {
-		return false
-	}
-	if !exists {
-		return true
-	}
-	if !validMusicDirSyntax(real) {
-		return false
-	}
-	info, err := os.Stat(real)
-	return err == nil && info.IsDir()
-}
-
-// validAllowedSymlinkDir 校验白名单项：已存在的目录必须真实存在且不能指向
-// 文件系统根/卷根；尚未挂载的离线目录保留字面值，避免保存其他设置时被删掉，
-// 真正的边界核对由 SafeInside/symlinkTargetAllowed 在每次访问时按真实路径完成。
-func validAllowedSymlinkDir(p string) bool {
-	return validConfiguredRoot(p)
+	c := inspectMusicRoot(p).class
+	return c == musicRootReady || c == musicRootOffline
 }
 
 // SanitizeConfigPatch 只允许改设置页真正需要的字段。

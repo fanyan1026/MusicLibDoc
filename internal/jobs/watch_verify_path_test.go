@@ -176,13 +176,13 @@ func TestWatchSkipsFilesystemRootMusicDir(t *testing.T) {
 		t.Skipf("当前环境无法创建软链：%v", err)
 	}
 	t.Cleanup(func() { _ = os.Remove(link) })
-	if watchRootReady(link) {
+	if store.ValidMusicDir(link) {
 		t.Fatal("指向文件系统根的音乐根不得进入监听")
 	}
-	if !watchRootReady(t.TempDir()) {
+	if !store.ValidMusicDir(t.TempDir()) {
 		t.Fatal("普通音乐目录应允许监听")
 	}
-	if watchRootReady(filepath.Join(root, "missing")) {
+	if store.ValidMusicDir(filepath.Join(root, "missing")) {
 		t.Fatal("暂不存在的音乐根应等待挂载，不应视为已就绪")
 	}
 }

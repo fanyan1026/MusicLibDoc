@@ -308,7 +308,7 @@ func (s *watchSession) open() bool {
 // 而是保留会话让 configTick 重试（inotify 上限释放后即可自动恢复）。
 func (s *watchSession) subscribe() bool {
 	for _, d := range s.dirs {
-		if watchRootReady(d) {
+		if store.ValidMusicDir(d) {
 			addWatchTreeWithAllowed(s.watcher, s.roots.add(d), s.watched, s.excludes, s.dirs)
 		}
 	}
@@ -355,7 +355,7 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
 	// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
 	for _, d := range store.MusicDirs(cur) {
-		if !watchRootReady(d) {
+		if !store.ValidMusicDir(d) {
 			continue
 		}
 		dc := filepath.Clean(d)
@@ -459,7 +459,7 @@ func (s *watchSession) onNewPath(name string) {
 		if rerr != nil {
 			watchRoot = evReal
 		}
-		if !watchRootReady(watchRoot) {
+		if !store.ValidMusicDir(watchRoot) {
 			return
 		}
 		addWatchTreeWithAllowed(s.watcher, watchRoot, s.watched, s.excludes, s.dirs)

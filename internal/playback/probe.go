@@ -59,12 +59,8 @@ type Prober struct {
 	cache    map[string]*list.Element
 	order    *list.List
 	inflight map[string]*probeCall
-	sem      chan struct{}
 	ffprobe  func() string
-	// stuck 是已超时返回、但后台 goroutine 仍占用 sem 槽位的探测数。
-	stuck int
-	// timeout 仅测试可缩短；零值使用 probeTimeout。
-	timeout time.Duration
+	gate     *probeGate
 }
 
 func NewProber(ffprobe func() string) *Prober {
@@ -72,7 +68,7 @@ func NewProber(ffprobe func() string) *Prober {
 		cache:    make(map[string]*list.Element, probeCacheLimit),
 		order:    list.New(),
 		inflight: make(map[string]*probeCall),
-		sem:      make(chan struct{}, probeMaxConcurrency),
+		gate:     newProbeGate(probeMaxConcurrency),
 		ffprobe:  ffprobe,
 	}
 }
@@ -213,57 +209,10 @@ func (p *Prober) waitProbeCall(call *probeCall) ProbeInfo {
 }
 
 func (p *Prober) probeWait() time.Duration {
-	if p.timeout > 0 {
-		return p.timeout
+	if p.gate != nil {
+		return p.gate.wait()
 	}
 	return probeTimeout
-}
-
-// probeSlotState 记录一次探测是否已超时返回、是否已结束，用于精确维护
-// 「超时但仍占槽」的计数，避免并发完成/超时竞争导致计数泄漏。
-type probeSlotState struct {
-	mu       sync.Mutex
-	timedOut bool
-	released bool
-}
-
-func (s *probeSlotState) timeout(p *Prober) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.released || s.timedOut {
-		return
-	}
-	s.timedOut = true
-	p.addStuck(1)
-}
-
-func (s *probeSlotState) finish(p *Prober) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.released {
-		return
-	}
-	s.released = true
-	if s.timedOut {
-		p.addStuck(-1)
-	}
-}
-
-func (p *Prober) addStuck(delta int) {
-	p.mu.Lock()
-	p.stuck += delta
-	if p.stuck < 0 {
-		p.stuck = 0
-	}
-	p.mu.Unlock()
-}
-
-// allSlotsStuck 表示全部并发槽都被超时未归的探测占满；此时直接失败返回，
-// 不再让每个后续请求都在信号量上等满一个 probeTimeout。
-func (p *Prober) allSlotsStuck() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.sem != nil && p.stuck >= cap(p.sem)
 }
 
 // probeExecutableFn 供测试替换实际可执行探测；生产固定为 probeExecutable。
@@ -274,52 +223,12 @@ type probeResult struct {
 	ok   bool
 }
 
-// probePath 获取全局探测并发槽后执行实际探测；等待槽位或实际探测超过
-// probeTimeout 就返回失败，避免挂起的网络盘文件把 HTTP 请求永久拖住。
-// 被挂起的探测 goroutine 仍持有槽位，等底层 IO 返回后释放；全部槽位都被
-// 这类超时探测占满时熔断快速失败，不再让后续请求逐个白等 probeTimeout。
+// probePath 在并发槽与超时保护下执行实际探测；挂起槽位占满后的熔断逻辑
+// 统一由 probeGate 负责，这里只负责把探测函数交进去。
 func (p *Prober) probePath(path string) (ProbeInfo, bool) {
-	if p.allSlotsStuck() || !p.acquireProbeSlot() {
-		return ProbeInfo{}, false
-	}
-	state := &probeSlotState{}
-	result := make(chan probeResult, 1)
-	go func() {
-		defer p.releaseProbeSlot()
-		info, ok := p.probeOnce(path)
-		state.finish(p)
-		result <- probeResult{info: info, ok: ok}
-	}()
-	timer := time.NewTimer(p.probeWait())
-	defer timer.Stop()
-	select {
-	case r := <-result:
-		state.finish(p)
-		return r.info, r.ok
-	case <-timer.C:
-		state.timeout(p)
-		return ProbeInfo{}, false
-	}
-}
-
-func (p *Prober) acquireProbeSlot() bool {
-	if p.sem == nil {
-		return true
-	}
-	timer := time.NewTimer(p.probeWait())
-	defer timer.Stop()
-	select {
-	case p.sem <- struct{}{}:
-		return true
-	case <-timer.C:
-		return false
-	}
-}
-
-func (p *Prober) releaseProbeSlot() {
-	if p.sem != nil {
-		<-p.sem
-	}
+	return p.gate.run(func() (ProbeInfo, bool) {
+		return p.probeOnce(path)
+	})
 }
 
 func (p *Prober) probeOnce(path string) (info ProbeInfo, ok bool) {

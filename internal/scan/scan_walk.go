@@ -108,7 +108,7 @@ func walkResolve(p string, info os.FileInfo) (os.FileInfo, bool, error) {
 		// Windows 的目录 junction 不会被 Go 报成 ModeSymlink（也不算 IsDir），
 		// 只对带重解析点标记的条目再 Stat 一次；普通文件不再额外 stat。
 		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
-			info, isLink = ti, true
+			return ti, true, nil
 		}
 	}
 	if !isLink {

@@ -34,36 +34,29 @@ func allowedSymlinkSig(cfg map[string]any) string {
 	return strings.Join(cleaned, "\x00")
 }
 
-// watchRootReady 判断配置里的音乐根当前是否可订阅：不存在的根保持等待，
-// 已存在但解析后落到文件系统根/卷根的根（旧配置或手改配置里的根软链）
-// 必须和扫描层一样拒绝，否则监听会递归订阅整盘。
-func watchRootReady(dir string) bool {
-	st, err := os.Stat(dir)
-	if err != nil || st == nil || !st.IsDir() {
-		return false
+// appendUniqueRoot 清理并去重一个允许根路径，供监听遍历与失败重试共用
+// 同一套归一化口径（去空白、filepath.Clean、去重）。
+func appendUniqueRoot(out []string, seen map[string]bool, p string) []string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return out
 	}
-	return store.ValidMusicDir(dir)
+	p = filepath.Clean(p)
+	if seen[p] {
+		return out
+	}
+	seen[p] = true
+	return append(out, p)
 }
 
 // watchAllowedRoots 汇集监听目录软链允许指向的根：当前遍历根、配置音乐根；
-// 库外目标是否再被管理员 authorization allowed_symlink_dirs 放行由 SafeInsideLoose 判断。
+// 库外目标是否再被管理员 allowed_symlink_dirs 放行由 SafeInsideLoose 判断。
 func watchAllowedRoots(root string, dirs []string) []string {
 	out := make([]string, 0, len(dirs)+1)
 	seen := map[string]bool{}
-	add := func(p string) {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			return
-		}
-		p = filepath.Clean(p)
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
-	add(root)
+	out = appendUniqueRoot(out, seen, root)
 	for _, d := range dirs {
-		add(d)
+		out = appendUniqueRoot(out, seen, d)
 	}
 	return out
 }
@@ -75,23 +68,12 @@ func watchAllowedRoots(root string, dirs []string) []string {
 func watchRetryAllowedRoots(dirs []string) []string {
 	out := make([]string, 0, len(dirs)*2)
 	seen := map[string]bool{}
-	add := func(p string) {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			return
-		}
-		p = filepath.Clean(p)
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
-	}
 	for _, d := range dirs {
-		add(d)
-		add(watchRealRoot(d))
+		out = appendUniqueRoot(out, seen, d)
+		out = appendUniqueRoot(out, seen, watchRealRoot(d))
 	}
 	for _, d := range store.AllowedSymlinkRoots() {
-		add(d)
+		out = appendUniqueRoot(out, seen, d)
 	}
 	return out
 }

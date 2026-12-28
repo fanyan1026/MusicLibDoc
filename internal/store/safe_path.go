@@ -274,37 +274,6 @@ func relationWithinRoot(rel PathRelation) bool {
 	return rel == PathInside || rel == PathSame
 }
 
-// unsafeMusicRoot 过滤配置里指向文件系统根/卷根的音乐根（含软链解析结果）。
-// 手工改配置或旧备份里若出现 "/"，不先过滤就会让 Relate(path, "/") 对任意
-// 路径都判为库内；这里失败关闭，不信任原始配置值。
-func unsafeMusicRoot(d string) bool {
-	d = strings.TrimSpace(d)
-	if d == "" || rootPathLiteral(d) {
-		return true
-	}
-	if !filepath.IsAbs(d) {
-		return false
-	}
-	if !validMusicDirSyntax(d) {
-		return true
-	}
-	clean := filepath.Clean(d)
-	fi, err := os.Lstat(clean)
-	if err == nil && fi.IsDir() {
-		return false
-	}
-	// 不存在（离线目录）按字面值放行；软链/junction 或其它已存在节点解析后
-	// 再查一次是否为文件系统根/卷根，解析失败同样失败关闭。
-	if err != nil {
-		return false
-	}
-	real, ok, failed := evalSymlinks(clean)
-	if failed {
-		return true
-	}
-	return ok && !validMusicDirSyntax(real)
-}
-
 // SafeInside 判断路径是否在允许的音乐目录内。
 // 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
 // 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
@@ -313,7 +282,7 @@ func SafeInside(path string, dirs []string) bool {
 		return false
 	}
 	for _, d := range dirs {
-		if unsafeMusicRoot(d) {
+		if unsafeRootPath(d) {
 			continue
 		}
 		if relationWithinRoot(Relate(path, d)) {
@@ -331,7 +300,7 @@ func literalInside(path string, dirs []string) bool {
 		return false
 	}
 	for _, d := range dirs {
-		if unsafeMusicRoot(d) {
+		if unsafeRootPath(d) {
 			continue
 		}
 		if relationWithinRoot(RelateLexical(path, d)) {
@@ -350,19 +319,11 @@ var allowedSymlinkTargets atomic.Value // []string
 // resolveAllowedSymlinkRoot 解析白名单目录的真实路径；不存在、不是目录、
 // 或真实路径落到文件系统根/卷根时返回 false，不能拿来做越界目标的白名单。
 func resolveAllowedSymlinkRoot(p string) (string, bool) {
-	p = strings.TrimSpace(p)
-	if !validMusicDirSyntax(p) {
+	st := inspectMusicRoot(p)
+	if st.class != musicRootReady {
 		return "", false
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(p))
-	if err != nil || !validMusicDirSyntax(real) {
-		return "", false
-	}
-	fi, err := os.Stat(real)
-	if err != nil || fi == nil || !fi.IsDir() {
-		return "", false
-	}
-	return filepath.Clean(real), true
+	return st.real, true
 }
 
 // AllowedSymlinkRoots 返回解析后的软链白名单真实目录快照，供定时监听重试
@@ -388,14 +349,17 @@ func setAllowedSymlinkTargets(dirs []string) {
 			continue
 		}
 		literal := filepath.Clean(d)
-		if real, ok := resolveAllowedSymlinkRoot(literal); ok {
-			clean = append(clean, real)
+		st := inspectMusicRoot(literal)
+		if st.class == musicRootReady {
+			clean = append(clean, st.real)
 			continue
 		}
 		// 已存在但解析失败（如指向根目录/普通文件）的项直接丢弃；只有
 		// 暂时离线不存在的目录才保留字面值，等挂载后由 symlinkTargetAllowed 再解析。
-		if _, err := os.Stat(literal); err == nil {
-			continue
+		if st.class == musicRootInvalid {
+			if _, err := os.Stat(literal); err == nil {
+				continue
+			}
 		}
 		clean = append(clean, literal)
 	}

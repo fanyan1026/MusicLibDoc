@@ -48,7 +48,7 @@ func validateRestoredConfigPaths(parsed Obj) error {
 			continue
 		}
 		for _, p := range core.ParseStringList(v) {
-			if strings.TrimSpace(p) == "" || !unsafeConfiguredRoot(p) {
+			if strings.TrimSpace(p) == "" || !unsafeRootPath(p) {
 				continue
 			}
 			return core.NewAppError("config_restore_unsafe_path",

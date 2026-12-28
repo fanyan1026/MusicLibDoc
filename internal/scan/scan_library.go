@@ -21,15 +21,8 @@ func isDirLinkPath(p string) bool {
 	if err != nil {
 		return false
 	}
-	if li.Mode()&os.ModeSymlink != 0 {
-		return true
-	}
-	if !li.IsDir() && walkMaybeDirLink(li) {
-		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
-			return true
-		}
-	}
-	return false
+	_, isDirLink, err := walkResolve(p, li)
+	return err == nil && isDirLink
 }
 
 // errFileSymlinkSkipped 表示该软链指向文件、不纳入索引。它不是 IO 失败：上报后

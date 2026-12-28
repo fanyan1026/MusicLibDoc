@@ -31,7 +31,7 @@ func AuthorizedPaths() []string {
 		// 飞牛「访问权限」里授权整个存储池（/vol1）甚至根目录很常见。
 		// 直接当音乐目录会把池里其它应用的数据一起扫描，覆盖入库/改名/删源
 		// 都可能落到非音乐文件上，所以根与挂载根一律不采用。
-		if p == "/" || path.Dir(p) == "/" {
+		if isMountRootPath(p) {
 			Logf("WARN", "Ignoring fnOS-authorized path (root or mount root is too broad): "+p)
 			continue
 		}
@@ -76,6 +76,23 @@ func allDigits(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+func isMountRootPath(p string) bool {
+	return p == "/" || path.Dir(p) == "/"
+}
+
+// IsFnOSPoolRoot 判断路径是否正好是 fnOS 整池挂载根（/volN）。
+// 自动授权用 isMountRootPath 拒绝所有顶层根；手工保存只对 /volN 给告警，
+// 两处共用这里的路径解析口径，避免 HTTP 层再复制一份前缀/数字判断。
+func IsFnOSPoolRoot(p string) bool {
+	p = strings.TrimSpace(p)
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	p = path.Clean(p)
+	parts := strings.Split(strings.TrimPrefix(p, "/"), "/")
+	return len(parts) == 1 && strings.HasPrefix(parts[0], "vol") && allDigits(strings.TrimPrefix(parts[0], "vol"))
 }
 
 // MarkMusicDirsUserSet 标记音乐目录已由用户显式设置（包括主动清空）；

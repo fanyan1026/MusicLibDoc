@@ -170,7 +170,7 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	}()
 	dir := t.TempDir()
 	p := NewProber(func() string { return "ffprobe" })
-	p.timeout = 40 * time.Millisecond
+	p.gate.timeout = 40 * time.Millisecond
 	var wg sync.WaitGroup
 	for i := 0; i < probeMaxConcurrency; i++ {
 		path := filepath.Join(dir, strconv.Itoa(i)+".flac")
@@ -197,7 +197,7 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("超时探测未在期限后返回")
 	}
-	if !p.allSlotsStuck() {
+	if !p.gate.allStuck() {
 		t.Fatal("四个超时探测应全部标记为占槽挂起")
 	}
 	extra := filepath.Join(dir, "extra.flac")
@@ -208,16 +208,16 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	if got := p.Probe(extra); got != (ProbeInfo{}) {
 		t.Fatalf("熔断时应返回零规格，实际 %+v", got)
 	}
-	if elapsed := time.Since(start); elapsed >= p.timeout {
+	if elapsed := time.Since(start); elapsed >= p.gate.timeout {
 		t.Fatalf("熔断后应快速失败，不应再等满超时：%v", elapsed)
 	}
 	close(release)
 	closed = true
 	deadline := time.Now().Add(2 * time.Second)
-	for p.allSlotsStuck() && time.Now().Before(deadline) {
+	for p.gate.allStuck() && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if p.allSlotsStuck() {
+	if p.gate.allStuck() {
 		t.Fatal("挂起探测结束后应释放槽位计数")
 	}
 }

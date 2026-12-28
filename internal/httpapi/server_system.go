@@ -226,32 +226,12 @@ func broadMusicDirWarnings(body RequestBody) []string {
 	var warns []string
 	for _, raw := range core.ParseStringList(v) {
 		p := strings.TrimSpace(raw)
-		if !isFnOSPoolRoot(p) {
+		if !store.IsFnOSPoolRoot(p) {
 			continue
 		}
 		warns = append(warns, "音乐目录 "+p+" 是 fnOS 存储池挂载根，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录")
 	}
 	return warns
-}
-
-func isFnOSPoolRoot(p string) bool {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
-		return false
-	}
-	p = strings.TrimRight(p, "/")
-	if strings.Count(p, "/") != 1 || !strings.HasPrefix(p, "/vol") {
-		return false
-	}
-	digits := p[len("/vol"):]
-	if digits == "" {
-		return false
-	}
-	for _, r := range digits {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // configSaveWarnings 仅在本次确实提交并落盘了新端口、且与当前监听不同时
