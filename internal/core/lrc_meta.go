@@ -71,6 +71,10 @@ func SafeFilename(name string) string {
 	return name
 }
 func NormKey(text string) string {
+	trimmed := strings.TrimSpace(text)
+	if out, ok := normKeyASCII(trimmed); ok {
+		return out
+	}
 	// 先做 Unicode NFC：macOS 文件名/标签常是分解形式（e + 组合重音），
 	// 不合并的话 nonWordRe 会把组合附加符号删掉，和预组合形式对不上。
 	text = norm.NFC.String(strings.TrimSpace(width.Narrow.String(text)))
@@ -78,6 +82,37 @@ func NormKey(text string) string {
 	text = bracketContentsRe.ReplaceAllString(text, "")
 	text = nonWordRe.ReplaceAllString(text, "")
 	return text
+}
+
+// normKeyASCII 是纯 ASCII 的快速路径：全角折半角/NFC/繁转简都是恒等变换，
+// 直接按 bracketContentsRe + nonWordRe 的等价规则扫描，省掉 x/text 与正则开销。
+func normKeyASCII(s string) (string, bool) {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return "", false
+		}
+	}
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '(' || c == '[' {
+			end := i + 1
+			for end < len(s) && s[end] != '\n' && s[end] != ')' && s[end] != ']' {
+				end++
+			}
+			if end < len(s) && s[end] != '\n' {
+				i = end
+				continue
+			}
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			out = append(out, c)
+		}
+	}
+	return string(out), true
 }
 
 var trackNoPrefixRe = regexp.MustCompile(`(?i)^\s*(?:track|title|第|t)?\s*\d{1,3}\s*[.\-_、:）)]?\s*`)

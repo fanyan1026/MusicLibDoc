@@ -35,9 +35,9 @@ func coverURL(albumID, dir string, top bool, tracks []Obj, refs *legacyCoverRefB
 		// 内容寻址封面：用内容哈希做版本号，换封面后 URL 必然变化，
 		// 不会被浏览器按 immutable 长缓存锁在旧图上。
 		mt = h
-	} else if st, err := os.Stat(cover); err == nil {
+	} else if mod, ok := coverFileMod(cover); ok && mod != 0 {
 		// 纳秒级版本号：同一秒内替换封面时浏览器不会继续拿旧的缓存图。
-		mt = strconv.FormatInt(st.ModTime().UnixNano(), 10)
+		mt = strconv.FormatInt(mod, 10)
 	}
 	return "/api/cover?album=" + albumID + "&v=" + mt
 }

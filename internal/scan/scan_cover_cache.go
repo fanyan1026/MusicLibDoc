@@ -36,11 +36,27 @@ var coverExts = map[string]bool{
 }
 
 type coverCacheEntry struct {
-	path   string
-	dirMod int64
+	path      string
+	dirMod    int64
+	checkedAt time.Time
 }
 
-const coverReadFailedTTL = 60 * time.Second
+type coverFileModEntry struct {
+	mod       int64
+	checkedAt time.Time
+}
+
+const (
+	coverReadFailedTTL = 60 * time.Second
+	// 命中封面路径后短时间不再 os.Stat 目录：大库每次重建视图要查上千张专辑，
+	// 每次 stat 在 NAS 网络盘上是明显开销；扫描结束会 CoverClear 立即清空。
+	coverHitRevalidateTTL = 30 * time.Second
+	// 专辑目录没有封面时缓存空结果（仍按目录 mtime 失效），到期再重扫；
+	// 单曲目录不缓存，保持补放封面文件后的即时识别。
+	coverEmptyRetryTTL = 5 * time.Second
+)
+
+var coverSubdirHints = []string{"cd", "disc", "disk", "scan", "cover", "art", "图片", "封面"}
 
 // readAudioForCover 供测试模拟读音频失败/恢复；生产环境就是 media.ReadAudio。
 var readAudioForCover = media.ReadAudio
@@ -61,30 +77,69 @@ func coverKey(dir string, top bool) string {
 	return dir + "\x00single"
 }
 func CoverCached(dir string, top bool) (string, bool) {
+	now := time.Now()
+	key := coverKey(dir, top)
+	coverMu.Lock()
+	v, ok := coverCache[key]
+	if ok && v.path != "" && now.Sub(v.checkedAt) < coverHitRevalidateTTL {
+		coverMu.Unlock()
+		return v.path, true
+	}
+	coverMu.Unlock()
 	mod := coverDirMod(dir)
 	coverMu.Lock()
 	defer coverMu.Unlock()
-	v, ok := coverCache[coverKey(dir, top)]
+	v, ok = coverCache[key]
 	if !ok || v.dirMod != mod {
 		return "", false
 	}
+	if v.path == "" {
+		if !top || now.Sub(v.checkedAt) >= coverEmptyRetryTTL {
+			return "", false
+		}
+		return "", true
+	}
+	v.checkedAt = now
+	coverCache[key] = v
 	return v.path, true
 }
 func CoverStore(dir, path string, top bool) {
 	coverMu.Lock()
 	key := coverKey(dir, top)
-	if path == "" {
-		// 不缓存“没有封面”。目录里随后补了 cover.jpg 时，mtime 可能还在同一时间粒度内，
-		// 缓存空结果会让新图片一直识别不到。
+	if path == "" && !top {
+		// 单曲目录不缓存“没有封面”：目录里随后补了 cover.jpg 时要即时识别。
 		delete(coverCache, key)
 	} else {
-		coverCache[key] = coverCacheEntry{path: path, dirMod: coverDirMod(dir)}
+		coverCache[key] = coverCacheEntry{path: path, dirMod: coverDirMod(dir), checkedAt: time.Now()}
 	}
 	coverMu.Unlock()
 }
+
+// coverFileMod 缓存目录封面文件的 mtime：coverURL 每次重建视图都要给 URL 拼版本号，
+// 命中缓存后短时间内不再对每张专辑的 cover.jpg 逐个 os.Stat。
+func coverFileMod(path string) (int64, bool) {
+	now := time.Now()
+	coverMu.Lock()
+	v, ok := coverFileMods[path]
+	coverMu.Unlock()
+	if ok && now.Sub(v.checkedAt) < coverHitRevalidateTTL {
+		return v.mod, true
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	mod := st.ModTime().UnixNano()
+	coverMu.Lock()
+	coverFileMods[path] = coverFileModEntry{mod: mod, checkedAt: now}
+	coverMu.Unlock()
+	return mod, true
+}
+
 func CoverClear() {
 	coverMu.Lock()
 	coverCache = map[string]coverCacheEntry{}
+	coverFileMods = map[string]coverFileModEntry{}
 	coverMu.Unlock()
 	// sync.Map 不能整体赋值：扫描结束时 HTTP 视图构建可能正在 Load/Store，
 	// 整体替换既不是并发安全的，也可能丢掉并发写入的条目。
@@ -107,13 +162,9 @@ func hasAnyWord(name string, words []string) bool {
 	return false
 }
 
-// findCoverInPick 在当前目录选出优先级最高的图片；top 为 true 时才允许“任意图片”兜底。
-// 返回空表示当前目录没有合适图片。
-func findCoverInPick(albumDir string, top bool) string {
-	entries, err := os.ReadDir(albumDir)
-	if err != nil {
-		return ""
-	}
+// pickCoverFromEntries 在当前目录选出优先级最高的图片；top 为 true 时才允许
+// “任意图片”兜底。返回空表示当前目录没有合适图片。
+func pickCoverFromEntries(albumDir string, entries []os.DirEntry, top bool) string {
 	type cand struct {
 		path string
 		rank int
@@ -125,11 +176,7 @@ func findCoverInPick(albumDir string, top bool) string {
 			continue
 		}
 		name := strings.ToLower(e.Name())
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(name))
-		if !coverExts[ext] {
+		if strings.HasPrefix(name, ".") || !coverExts[filepath.Ext(name)] {
 			continue
 		}
 		info, err := e.Info()
@@ -137,13 +184,9 @@ func findCoverInPick(albumDir string, top bool) string {
 			continue
 		}
 		rank := 2
-		for _, n := range coverNames {
-			if name == n {
-				rank = 0
-				break
-			}
-		}
-		if rank != 0 && hasAnyWord(name, coverHints) {
+		if isNamedCover(name) {
+			rank = 0
+		} else if hasAnyWord(name, coverHints) {
 			rank = 1
 		}
 		if hasAnyWord(name, coverLowPriority) {
@@ -165,29 +208,42 @@ func findCoverInPick(albumDir string, top bool) string {
 	})
 	return cands[0].path
 }
-func findCoverDepth(albumDir string, depth int, top bool) string {
-	if albumDir == "" || depth > 3 {
-		return ""
+
+func isNamedCover(name string) bool {
+	for _, n := range coverNames {
+		if name == n {
+			return true
+		}
 	}
-	if p := findCoverInPick(albumDir, top); p != "" {
-		return p
-	}
-	entries, err := os.ReadDir(albumDir)
-	if err != nil {
-		return ""
-	}
+	return false
+}
+
+func coverSubdirs(entries []os.DirEntry) []string {
 	var dirs []string
 	for _, e := range entries {
 		// 只往常见的碟/扫描/封面子目录里找，避免把整棵音乐库当成一张专辑来扫。
 		if e.IsDir() {
-			n := strings.ToLower(e.Name())
-			if hasAnyWord(n, []string{"cd", "disc", "disk", "scan", "cover", "art", "图片", "封面"}) {
+			if hasAnyWord(strings.ToLower(e.Name()), coverSubdirHints) {
 				dirs = append(dirs, e.Name())
 			}
 		}
 	}
 	sort.Strings(dirs)
-	for _, d := range dirs {
+	return dirs
+}
+
+func findCoverDepth(albumDir string, depth int, top bool) string {
+	if albumDir == "" || depth > 3 {
+		return ""
+	}
+	entries, err := os.ReadDir(albumDir)
+	if err != nil {
+		return ""
+	}
+	if p := pickCoverFromEntries(albumDir, entries, top); p != "" {
+		return p
+	}
+	for _, d := range coverSubdirs(entries) {
 		if p := findCoverDepth(filepath.Join(albumDir, d), depth+1, false); p != "" {
 			return p
 		}
@@ -207,8 +263,9 @@ func FindCover(albumDir string, top bool) string {
 }
 
 var (
-	coverMu    sync.Mutex
-	coverCache = map[string]coverCacheEntry{}
+	coverMu       sync.Mutex
+	coverCache    = map[string]coverCacheEntry{}
+	coverFileMods = map[string]coverFileModEntry{}
 	// coverNoEmbedded 记录「这个文件确实没有内嵌封面」，避免没有封面的专辑
 	// 每次刷新页面都重新读一遍音频。键带 mtime，文件变了会再试。
 	coverNoEmbedded sync.Map
