@@ -109,7 +109,8 @@ func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
 		return ProbeInfo{}, false, false
 	}
 	if !g.acquire() {
-		return ProbeInfo{}, false, true
+		// 只是等待并发槽超时，未真正探测，不能把「未探测」写成失败缓存。
+		return ProbeInfo{}, false, false
 	}
 	state := &probeSlotState{}
 	result := make(chan probeResult, 1)
