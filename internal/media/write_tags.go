@@ -110,22 +110,9 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	// 任何未提交返回都在清理前核对 staging 是否仍与原文件共享同一份数据并记审计。
 	defer auditSharedStaging(staging, realPath, before, &committed)
 
-	// MP3 歌词：库只清 USLT，不清 SYLT/歌词类 TXXX，先在 staging 上清掉旧歌词帧。
-	if plan.format == ".mp3" && (plan.lyrics != nil || plan.clearLyricLike) {
-		if err := stripMP3LyricFrames(staging); err != nil {
-			return fmt.Errorf("清理 MP3 旧歌词失败: %w", err)
-		}
-	}
-	// M4A 最小/缺 meta 容器：先补标准 udta/meta/ilst 布局，再交给库写标签。
-	if plan.format == ".m4a" || plan.format == ".m4b" || plan.format == ".mp4" {
-		need, err := needsM4ANormalize(staging)
-		if err != nil {
-			return fmt.Errorf("检查 M4A 容器失败: %w", err)
-		}
-		if need {
-			if err := normalizeM4AContainer(staging); err != nil {
-				return fmt.Errorf("规范化 M4A 容器失败: %w", err)
-			}
+	if codec, ok := codecForExt(plan.format); ok && codec.prepareWrite != nil {
+		if err := codec.prepareWrite(staging, plan); err != nil {
+			return err
 		}
 	}
 
@@ -483,43 +470,8 @@ func isRepairableLibraryError(err error) bool {
 // writeTagsWithRepair 在 staging 上调用旧 writer，仅用于库无法解析的最小容器。
 // 它只负责把 staging 变成可提交文件；最终 rename 仍由外层统一做。
 func writeTagsWithRepair(path string, plan tagPlan) error {
-	if len(plan.clear) > 0 {
-		return errors.New("库不支持该容器，且存在显式清空字段，拒绝回退修复")
-	}
-	switch plan.format {
-	case ".flac":
-		// 修复回退把封面交给 UpdateFlacTags/BuildPicture；这里先按正常写入同一口径
-		// 规范化，失败直接拒绝，避免非法/无法识别的封面被写成 octet-stream。
-		cover := plan.cover
-		if len(cover) > 0 {
-			normalized, _, err := NormalizeCoverForEmbedding(cover)
-			if err != nil {
-				return err
-			}
-			cover = normalized
-		}
-		return UpdateFlacTags(path, plan.updates, plan.lyrics, plan.clearLyricLike, cover)
-	case ".mp3":
-		for key := range plan.updates {
-			switch key {
-			case "title", "artist", "album", "albumartist":
-			default:
-				return fmt.Errorf("库不支持该 MP3 容器，且字段 %q 无法由回退修复写入", key)
-			}
-		}
-		return updateMp3Tags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
-	case ".m4a", ".m4b", ".mp4":
-		for key := range plan.updates {
-			switch key {
-			case "title", "artist", "album", "albumartist":
-			default:
-				return fmt.Errorf("库不支持该 M4A 容器，且字段 %q 无法由回退修复写入", key)
-			}
-		}
-		return UpdateM4ATags(path, plan.updates, plan.lyrics, plan.clearLyricLike, plan.cover)
-	default:
-		return fmt.Errorf("库不支持该 %s 容器，且没有可用的回退修复器", plan.format)
-	}
+	codec, _ := codecForExt(plan.format)
+	return codec.repairWriteOrError(path, plan)
 }
 
 // clearLyricAliases 读取现有标签里所有“歌词类”键，用空 CustomTags 显式删除。

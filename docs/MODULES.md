@@ -78,7 +78,7 @@ internal/<module>/
 | `store` | 配置、曲库文件、会话、审计、缓存与锁 | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `library` | 曲目仓储与试听路径自愈 | `Tracks`、`TrackRepository`、`MergeTrackSave`、`DefaultRelocator` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `intake` | 入库账本，追踪扫描、整理与撤销来源 | 入库事件记录 | 不依赖扫描/任务层 |
-| `media` | 标签读写、内嵌封面、M4A box | `ReadTags`、`WriteTags`、封面缓存 | 依赖 `core`/`store`/`tagio` |
+| `media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面、M4A box | `ReadAudio`、`WriteAudioTagsWithCover`、封面缓存 | 依赖 `core`/`store`/`tagio`；新增格式先登记 `audioCodecs` |
 | `lyrics` | LRC 读取、摘要、保存目标、偏移、双语合并 | `Read`、`Summarize`、`TargetPath`、`CheckOffset` | 依赖 `core`；不写库、不写 HTTP |
 | `playback` | 探测、选源、FLAC 去封面、M4A faststart、试听缓存 | `Prober`、`Prepare`、`Cache` | 不依赖 `store`/`scan`/`jobs`/`httpapi` |
 | `provider` | 各平台检索、歌词、封面、Cookie 能力 | `Source`、`Registry`、`CheckExternalURL` | 不依赖 `scan` |

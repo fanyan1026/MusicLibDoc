@@ -122,6 +122,15 @@ func ReadAudio(path string) (info *AudioInfo, err error) {
 			Message: "暂不支持该音频格式",
 		}
 	}
+	codec, ok := codecForExt(ext)
+	if !ok || codec.read == nil {
+		return nil, &tagio.Error{
+			Kind:    tagio.KindUnsupportedFormat,
+			Op:      "read",
+			Format:  ext,
+			Message: "暂不支持该音频格式",
+		}
+	}
 	// 0 字节文件不是可解析音频。部分容器解析器对空文件很宽容，会返回空元数据
 	// 而不是报错；这里统一拒绝，避免扫描把空壳当成正常曲目。
 	if info, statErr := os.Stat(path); statErr != nil {
@@ -134,30 +143,5 @@ func ReadAudio(path string) (info *AudioInfo, err error) {
 			Message: "音频文件为空",
 		}
 	}
-	switch ext {
-	case ".flac":
-		return ReadFLAC(path)
-	case ".mp3":
-		return ReadMP3(path)
-	case ".m4a", ".m4b", ".mp4":
-		return ReadM4A(path)
-	case ".wav":
-		return ReadWAV(path)
-	case ".ape":
-		return ReadAPE(path)
-	case ".dsf":
-		return ReadDSF(path)
-	case ".dff":
-		return ReadDFF(path)
-	case ".ogg", ".opus", ".oga":
-		return ReadOgg(path)
-	case ".wma", ".asf":
-		return ReadWMA(path)
-	}
-	return nil, &tagio.Error{
-		Kind:    tagio.KindUnsupportedFormat,
-		Op:      "read",
-		Format:  ext,
-		Message: "暂不支持该音频格式",
-	}
+	return codec.read(path)
 }

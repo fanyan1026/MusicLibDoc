@@ -60,7 +60,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
 | 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等类型化模型与 Obj 互转 | `core` |
 | 2 状态/媒体/仓储 | `internal/store` | 路径、配置/曲库读写、会话码、操作审计、缓存与锁 | `core`、`model`、`auditmeta`、`tagio`、`storage`、`envkeys` |
-| 2 状态/媒体/仓储 | `internal/media` | 标签读写（FLAC/MP3/M4A/OGG/DSF 等）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
+| 2 状态/媒体/仓储 | `internal/media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
 | 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
