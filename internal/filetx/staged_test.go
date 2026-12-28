@@ -167,6 +167,64 @@ func TestWriteStreamCallbackFailureCleansTemp(t *testing.T) {
 	}
 }
 
+func TestAdoptPublishAndAbort(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "target.flac")
+	if err := os.WriteFile(dst, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var verifyCalled, prepareCalled bool
+	staged := filepath.Join(dir, ".ldtag-1.flac")
+	if err := os.WriteFile(staged, []byte("new"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	s := Adopt(dst, staged, Options{
+		Verify: func(path string) error {
+			if path != staged {
+				t.Fatalf("Verify 路径不对：%s", path)
+			}
+			verifyCalled = true
+			return nil
+		},
+		Prepare: func(stage, target string) error {
+			if stage != staged || target != dst {
+				t.Fatalf("Prepare 参数不对：%s -> %s", stage, target)
+			}
+			prepareCalled = true
+			return nil
+		},
+	})
+	if err := s.Publish(); err != nil {
+		t.Fatalf("Adopt 发布失败：%v", err)
+	}
+	if !verifyCalled || !prepareCalled {
+		t.Fatalf("Verify/Prepare 未调用：%v/%v", verifyCalled, prepareCalled)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != "new" {
+		t.Fatalf("发布内容不对：%q", got)
+	}
+	if _, err := os.Stat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("发布后 staging 应消失：%v", err)
+	}
+	s.Abort() // 已发布后 Abort 无副作用，不能删目标。
+	if got, _ := os.ReadFile(dst); string(got) != "new" {
+		t.Fatalf("Abort 不应影响已发布目标：%q", got)
+	}
+
+	staged2 := filepath.Join(dir, ".ldtag-2.flac")
+	if err := os.WriteFile(staged2, []byte("aborted"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	s2 := Adopt(dst, staged2, Options{})
+	s2.Abort()
+	if _, err := os.Stat(staged2); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("未发布 Abort 应清理 staging：%v", err)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != "new" {
+		t.Fatalf("未发布 Abort 不应影响目标：%q", got)
+	}
+}
+
 func TestWriteFileChmodStrictAndBestEffort(t *testing.T) {
 	eperm := errors.New("chmod not supported")
 	swapOps(t, func(o *ops) { o.chmod = func(*os.File, os.FileMode) error { return eperm } })

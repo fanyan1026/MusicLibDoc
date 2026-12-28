@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -28,7 +29,7 @@ func TestOverwriteHelpers(t *testing.T) {
 	if err := os.WriteFile(src, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishOverwrite(src, dst, ""); err != nil {
+	if err := filetx.PublishOverwrite(src, dst, ""); err != nil {
 		t.Fatalf("发布失败：%v", err)
 	}
 	if got, _ := os.ReadFile(dst); string(got) != "new" {
@@ -41,7 +42,7 @@ func TestOverwriteHelpers(t *testing.T) {
 	if err := os.Remove(dst); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoreOverwrite(backup, dst); err != nil {
+	if err := filetx.RestoreOverwrite(backup, dst); err != nil {
 		t.Fatalf("回滚失败：%v", err)
 	}
 	if got, _ := os.ReadFile(dst); string(got) != "old" {

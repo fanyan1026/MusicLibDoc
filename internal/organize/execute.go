@@ -45,16 +45,16 @@ const (
 
 // errOverwriteExchangeUndoFailed 表示并发目标交换后无法原子换回：此时目标位置
 // 已是新文件、被挤出的文件仍在 r.part，必须保留两处路径交人工确认，不能删 part。
-var errOverwriteExchangeUndoFailed = errors.New("覆盖发布交换未能回退")
+var errOverwriteExchangeUndoFailed = filetx.ErrExchangeUndoFailed
 
 // ErrLeaseExpired 表示手动写入槽位的租约已失效：长文件复制必须停止并丢弃
 // 半成品，不能在没有互斥保护的情况下继续发布到曲库。
 var ErrLeaseExpired = errors.New(core.ManualWriteLeaseShort)
 
 var (
-	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产直接用平台原语。
-	overwritePublish func(src, dst, backup string) error = publishOverwrite
-	overwriteRestore                                     = restoreOverwrite
+	// 覆盖发布/回滚保留为可替换入口，测试可注入失败以验证回滚判定；生产复用 filetx 平台原语。
+	overwritePublish func(src, dst, backup string) error = filetx.PublishOverwrite
+	overwriteRestore                                     = filetx.RestoreOverwrite
 )
 
 func lockItemPaths(it Item) func() {

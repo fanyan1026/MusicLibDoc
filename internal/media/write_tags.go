@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -78,12 +78,34 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 		return err
 	}
 
-	// 所有修改都发生在同目录 staging 上；原文件只在最后一步 rename 时替换。
-	staging, cleanup, err := stageAudioFile(realPath)
+	// 所有修改都发生在同目录 staging 上；原文件只在最后一步发布提交时替换。
+	staging, _, err := stageAudioFile(realPath)
 	if err != nil {
 		return err
 	}
-	defer cleanup()
+	staged := filetx.Adopt(realPath, staging, filetx.Options{
+		Verify: func(path string) error {
+			// 硬链接 staging 靠“库必须另建新文件再改名”才能保证原件不被牵连。
+			// 提交前确认 staging 已经独立；若仍是同一份数据，说明本次写入是原地改的，
+			// 直接中止，不把这份结果提交上去，并让上层记审计、把该曲标成待人工确认。
+			if stagingSharesOriginal(path, realPath) {
+				return errors.New("标签写入疑似原地改写了原文件（staging 与原文件仍为同一份数据），已中止提交，请检查该文件")
+			}
+			// rename 前把 staging 的 owner/mode 对齐原文件；库自身只 chmod，不 chown。
+			store.PreserveOwner(path, realPath)
+			changed, err := sourceChanged(realPath, before)
+			if err != nil {
+				return err
+			}
+			if changed {
+				return errors.New("源文件在写入期间被修改，已放弃本次写入")
+			}
+			// rename 只保证目录项原子，不保证内容已经落盘：提交前必须刷 staging 内容，
+			// 刷盘失败就中止，原件保持不动。
+			return syncStagedFile(path)
+		},
+	})
+	defer staged.Abort()
 	committed := false
 	// 任何未提交返回都在清理前核对 staging 是否仍与原文件共享同一份数据并记审计。
 	defer auditSharedStaging(staging, realPath, before, &committed)
@@ -122,29 +144,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	if err := verifyStagedTags(staging, plan, libraryUsed); err != nil {
 		return err
 	}
-	// 硬链接 staging 靠“库必须另建新文件再改名”才能保证原件不被牵连。
-	// 提交前确认 staging 已经独立；若仍是同一份数据，说明本次写入是原地改的，
-	// 直接中止，不把这份结果提交上去，并让上层记审计、把该曲标成待人工确认。
-	if stagingSharesOriginal(staging, realPath) {
-		return errors.New("标签写入疑似原地改写了原文件（staging 与原文件仍为同一份数据），已中止提交，请检查该文件")
-	}
-	// rename 前把 staging 的 owner/mode 对齐原文件；库自身只 chmod，不 chown。
-	store.PreserveOwner(staging, realPath)
-
-	changed, err := sourceChanged(realPath, before)
-	if err != nil {
-		return err
-	}
-	if changed {
-		return errors.New("源文件在写入期间被修改，已放弃本次写入")
-	}
-	// rename 只保证目录项原子，不保证内容已经落盘：掉电后可能把空的/截断的
-	// staging 顶到正式路径，而原文件已被替换掉。提交前必须刷 staging 内容，
-	// 刷盘失败就中止，原件保持不动。
-	if err := syncStagedFile(staging); err != nil {
-		return err
-	}
-	if err := atomicfs.RenameRetry(staging, realPath); err != nil {
+	if err := staged.Publish(); err != nil {
 		return err
 	}
 	committed = true

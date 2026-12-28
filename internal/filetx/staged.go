@@ -116,6 +116,13 @@ func (s *Staged) Publish() error {
 	return nil
 }
 
+// Adopt 接管一个已经创建好、内容已写完但尚未发布的同目录临时文件：调用方仍可
+// 在接管前完成领域专属的 staging 准备，发布阶段统一复用 Verify/Prepare/rename/
+// 目录同步与 Abort 清理语义。接管后的 Staged 只允许调用 Publish 或 Abort。
+func Adopt(dst, staged string, opts Options) *Staged {
+	return &Staged{dst: dst, tmp: staged, opts: opts, closed: true}
+}
+
 // Abort 关闭句柄并清理未发布的临时文件；已发布后调用无副作用。
 func (s *Staged) Abort() {
 	if !s.closed {

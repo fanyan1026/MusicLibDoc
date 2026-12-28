@@ -64,3 +64,15 @@ func syncDirQuiet(path string) {
 
 // SyncDirQuiet 发布后 best-effort 同步父目录；不支持目录 fsync 的文件系统静默忽略。
 func SyncDirQuiet(path string) { syncDirQuiet(path) }
+
+func sameExistingFile(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(ai, bi)
+}
