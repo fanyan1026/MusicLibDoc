@@ -85,18 +85,23 @@ func TestFailedIDsKeepAllBeyondSummaryCap(t *testing.T) {
 }
 
 func TestFixJobBusyIsExclusive(t *testing.T) {
-	FixJobBusy.Store(false)
-	defer FixJobBusy.Store(false)
-	if !FixJobBusy.CompareAndSwap(false, true) {
+	FixJobBusy.Revoke()
+	defer FixJobBusy.Revoke()
+	lease, ok := FixJobBusy.TryAcquire("fix-1")
+	if !ok {
 		t.Fatal("修复槽位空闲时应能抢到")
 	}
-	if FixJobBusy.CompareAndSwap(false, true) {
+	if _, ok := FixJobBusy.TryAcquire("fix-2"); ok {
 		t.Fatal("已有修复任务时不能再次抢到，否则重试会并发写同一批文件")
 	}
-	FixJobBusy.Store(false)
-	if !FixJobBusy.CompareAndSwap(false, true) {
+	if !lease.Release() {
+		t.Fatal("持有者释放修复槽位应成功")
+	}
+	next, ok := FixJobBusy.TryAcquire("fix-3")
+	if !ok {
 		t.Fatal("修复结束后槽位必须能再次抢到")
 	}
+	next.Release()
 }
 
 func TestRetryFailedJobRequiresTerminalState(t *testing.T) {

@@ -25,9 +25,9 @@ func newTestManager(t *testing.T) {
 	t.Cleanup(func() {
 		Default = old
 		ScanJobBusy.Store(false)
-		AutoJobBusy.Store(false)
-		DownloadJobBusy.Store(false)
-		FixJobBusy.Store(false)
+		AutoJobBusy.Revoke()
+		DownloadJobBusy.Revoke()
+		FixJobBusy.Revoke()
 		regionSlot.Revoke()
 		cueSlot.Revoke()
 	})
@@ -221,7 +221,7 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	if len(Default.Queue) != 0 {
 		t.Fatalf("取消后必须从队列移除，队列 %#v", Default.Queue)
 	}
-	if ScanJobBusy.Load() || AutoJobBusy.Load() {
+	if ScanJobBusy.Load() || AutoJobBusy.Held() {
 		t.Fatal("取消排队任务必须释放它持有的扫描/自动槽位")
 	}
 	if j.GetStatus() != "cancelled" {
@@ -328,7 +328,7 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	j.HoldsRegionSlot.Store(true)
 	j.ReleaseQueuedSlots()
 
-	if ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() || regionSlot.Held() {
+	if ScanJobBusy.Load() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() || regionSlot.Held() {
 		t.Fatal("所有槽位都应释放")
 	}
 	// 已释放过的任务再次释放不应清掉新任务刚抢到的槽位。

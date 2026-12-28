@@ -196,9 +196,12 @@ func TestFixRoutesRejectWithoutScope(t *testing.T) {
 	httpapiEnv(t)
 	stubLibrary(t)
 
-	jobs.FixJobBusy.Store(true)
+	fixLease, ok := jobs.FixJobBusy.TryAcquire("httpapi-test")
+	if !ok {
+		t.Fatal("测试准备：fix 槽位应空闲")
+	}
 	rec := serveAdmin(t, http.MethodPost, "/api/fix", `{"ids":["t1"]}`)
-	jobs.FixJobBusy.Store(false)
+	fixLease.Release()
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "fix_busy" {
 		t.Fatalf("修复槽位被占时应 409 fix_busy，实际 %d：%s", rec.Code, rec.Body.String())
 	}

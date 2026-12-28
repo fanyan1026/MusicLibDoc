@@ -138,13 +138,12 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 // 旧 worker 迟到释放不能清掉新持有者的辅助槽位。
 func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	oldScan := ScanJobBusy.Load()
-	oldFix := FixJobBusy.Load()
 	ScanJobBusy.Store(true)
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
 		ScanJobBusy.Store(oldScan)
-		FixJobBusy.Store(oldFix)
+		FixJobBusy.Revoke()
 	})
 
 	oldFixLease, ok := FixJobBusy.TryAcquire("stuck-fix")
@@ -163,8 +162,8 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	scanSlotLease.expires = time.Now().Add(-time.Second)
 	scanSlotLease.mu.Unlock()
 	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() || FixJobBusy.Load() {
-		t.Fatalf("租约到期应回收扫描与修复槽位：scan=%v fix=%v", ScanJobBusy.Load(), FixJobBusy.Load())
+	if ScanJobBusy.Load() || FixJobBusy.Held() {
+		t.Fatalf("租约到期应回收扫描与修复槽位：scan=%v fix=%v", ScanJobBusy.Load(), FixJobBusy.Held())
 	}
 	if old.GetStatus() != string(JobError) {
 		t.Fatalf("租约过期后卡死任务应落 error 终态，实际 %s", old.GetStatus())
@@ -182,11 +181,11 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	next.HoldsFixSlot.Store(true)
 	next.claimScanSlotLease()
 	old.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() || !FixJobBusy.Load() {
+	if !ScanJobBusy.Load() || !FixJobBusy.Held() {
 		t.Fatal("旧修复任务迟到释放清掉了新持有者的槽位")
 	}
 	next.ReleaseQueuedSlots()
-	if ScanJobBusy.Load() || FixJobBusy.Load() {
+	if ScanJobBusy.Load() || FixJobBusy.Held() {
 		t.Fatal("新修复任务正常释放后槽位应空闲")
 	}
 }

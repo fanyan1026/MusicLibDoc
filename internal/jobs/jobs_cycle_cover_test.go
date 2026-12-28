@@ -256,18 +256,24 @@ func TestStartAutoSlotGuards(t *testing.T) {
 	clearMusicDirs(t)
 
 	// 全自动自身互斥：已有一个在跑，直接返回 nil。
-	AutoJobBusy.Store(true)
+	busyLease, ok := AutoJobBusy.TryAcquire("busy-test")
+	if !ok {
+		t.Fatal("测试准备：auto 槽位应空闲")
+	}
 	if j := Default.StartAuto(AutoRequest{IDs: []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("自动任务已占用时不应再起：%v", j.ID)
 	}
-	AutoJobBusy.Store(false)
+	if !AutoJobBusy.Held() {
+		t.Fatal("被占用时失败不得释放别人持有的 auto 槽位")
+	}
+	busyLease.Release()
 
 	// 扫描槽被占：必须把自己刚抢到的 AutoJobBusy 还回去，否则之后再也起不来。
 	ScanJobBusy.Store(true)
 	if j := Default.StartAuto(AutoRequest{IDs: []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("扫描槽被占时不应起全自动：%v", j.ID)
 	}
-	if AutoJobBusy.Load() {
+	if AutoJobBusy.Held() {
 		t.Fatal("抢不到扫描槽时必须回滚 AutoJobBusy，否则全自动永久卡死")
 	}
 	ScanJobBusy.Store(false)
@@ -284,8 +290,8 @@ func TestStartAutoSlotGuards(t *testing.T) {
 	if core.Str(j.Summary["error"]) == "" {
 		t.Fatalf("summary 应带原因：%v", j.Summary)
 	}
-	if ScanJobBusy.Load() || AutoJobBusy.Load() {
-		t.Fatalf("失败退出也必须释放两个槽位：scan=%v auto=%v", ScanJobBusy.Load(), AutoJobBusy.Load())
+	if ScanJobBusy.Load() || AutoJobBusy.Held() {
+		t.Fatalf("失败退出也必须释放两个槽位：scan=%v auto=%v", ScanJobBusy.Load(), AutoJobBusy.Held())
 	}
 }
 

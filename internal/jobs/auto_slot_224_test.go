@@ -30,7 +30,7 @@ func TestReleaseQueuedSlotsOnlyReleasesOwnSlots(t *testing.T) {
 		t.Fatalf("持有槽位的任务取消后应释放两个槽位")
 	}
 	other := &Job{Kind: "fix"}
-	AutoJobBusy.Store(false)
+	AutoJobBusy.Revoke()
 	ScanJobBusy.Store(false)
 	other.ReleaseQueuedSlots()
 	if AutoJobBusy.Held() || ScanJobBusy.Load() {

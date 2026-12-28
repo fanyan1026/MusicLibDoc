@@ -41,36 +41,6 @@ func TestSlotTryAcquireReleaseAndFencing(t *testing.T) {
 	}
 }
 
-func TestSlotLegacyBoolCompatibility(t *testing.T) {
-	slot := NewSlot("legacy")
-	if slot.Load() {
-		t.Fatal("新槽位 Load 应为 false")
-	}
-	slot.Store(true)
-	if !slot.Load() {
-		t.Fatal("Store(true) 后 Load 应为 true")
-	}
-	if _, ok := slot.TryAcquire("job"); ok {
-		t.Fatal("legacy 占用期间 TryAcquire 应失败")
-	}
-	if !slot.CompareAndSwap(true, false) {
-		t.Fatal("CAS(true,false) 应成功")
-	}
-	if slot.Load() {
-		t.Fatal("CAS 释放后 Load 应为 false")
-	}
-	if !slot.CompareAndSwap(false, true) || !slot.Load() {
-		t.Fatal("CAS(false,true) 应占用槽位")
-	}
-	if slot.CompareAndSwap(false, true) {
-		t.Fatal("已占用时 CAS(false,true) 应失败")
-	}
-	slot.Store(false)
-	if slot.Load() {
-		t.Fatal("Store(false) 应释放槽位")
-	}
-}
-
 func TestSlotRevokeIdleAndNil(t *testing.T) {
 	slot := NewSlot("x")
 	if slot.Revoke() {

@@ -25,7 +25,7 @@ func freeAutoSlots(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if !AutoJobBusy.Load() && !ScanJobBusy.Load() {
+		if !AutoJobBusy.Held() && !ScanJobBusy.Load() {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)

@@ -47,9 +47,9 @@ func TestCancelQueuedRegionReleasesFlag(t *testing.T) {
 
 func resetSlotFlags() {
 	ScanJobBusy.Store(false)
-	AutoJobBusy.Store(false)
-	FixJobBusy.Store(false)
-	DownloadJobBusy.Store(false)
+	AutoJobBusy.Revoke()
+	FixJobBusy.Revoke()
+	DownloadJobBusy.Revoke()
 	cueSlot.Revoke()
 	regionSlot.Revoke()
 }

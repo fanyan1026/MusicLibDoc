@@ -216,14 +216,18 @@ func TestWatchAutoStartFailureNotifiesAndUpdatesState(t *testing.T) {
 	resetAutoStateThrottle()
 	t.Cleanup(func() {
 		resetAutoStateThrottle()
-		AutoJobBusy.Store(false)
+		AutoJobBusy.Revoke()
 	})
 	m := NewManager()
 	var got []*notify.JobNotice
 	m.notifyJob = func(n *notify.JobNotice) { got = append(got, n) }
 
 	// 首批启动失败：views 为空，也必须发出 error 通知。
-	AutoJobBusy.Store(true)
+	busyLease, ok := AutoJobBusy.TryAcquire("watch-auto-test")
+	if !ok {
+		t.Fatal("测试准备：auto 槽位应空闲")
+	}
+	t.Cleanup(func() { busyLease.Release() })
 	first := newWatchAutoNotice(m, 2)
 	if runWatchAutoBatch(m, store.LoadConfig(), []string{"t1", "t2"}, first) {
 		t.Fatal("AutoJobBusy 被占用时首批启动应失败")

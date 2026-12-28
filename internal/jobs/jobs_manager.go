@@ -556,10 +556,10 @@ func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
 }
 
 // AnyJobBusy 报告是否还有任何后台任务/维护任务在运行（供优雅退出等待）。
-// 除了四个主槽位，还包括自动刮削、地区识别与无损检测这些独立单飞标志。
+// 覆盖扫描、自动、下载、修复、CUE 槽位，以及自动刮削、地区识别与无损检测。
 func AnyJobBusy() bool {
-	return ScanJobBusy.Load() || AutoJobBusy.Load() || DownloadJobBusy.Load() || FixJobBusy.Load() ||
-		AutoScrapeBusy.Load() || regionSlot.Held() || losslessSlot.Held()
+	return ScanJobBusy.Load() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() ||
+		cueSlot.Held() || AutoScrapeBusy.Load() || regionSlot.Held() || losslessSlot.Held()
 }
 
 // snapshotListCount 读取任务摘要里的失败明细（[]map[string]any 或 []interface{}，

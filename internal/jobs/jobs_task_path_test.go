@@ -91,21 +91,27 @@ func TestRetryFailedJobRejectsInvalidCases(t *testing.T) {
 	fixJob.Status = "done"
 	fixJob.Request = map[string]any{"ids": []interface{}{"t1"}}
 	fixJob.Summary = map[string]any{"failed": []interface{}{map[string]any{"id": "t1"}}}
-	FixJobBusy.Store(true)
+	fixBusy, ok := FixJobBusy.TryAcquire("busy-test")
+	if !ok {
+		t.Fatal("测试准备：fix 槽位应空闲")
+	}
 	if _, err := Default.RetryFailedJob(fixJob.ID); err == nil || appErrCode(t, err) != "job_fix_busy" {
 		t.Fatalf("修复槽位被占应 job_fix_busy，实际 %v", err)
 	}
-	FixJobBusy.Store(false)
+	fixBusy.Release()
 
 	dlJob := Default.NewJob("下载", "download")
 	dlJob.Status = "done"
 	dlJob.Request = map[string]any{"ids": []interface{}{"t1"}}
 	dlJob.Summary = map[string]any{"failed": []interface{}{map[string]any{"id": "t1"}}}
-	DownloadJobBusy.Store(true)
+	dlBusy, ok := DownloadJobBusy.TryAcquire("busy-test")
+	if !ok {
+		t.Fatal("测试准备：download 槽位应空闲")
+	}
 	if _, err := Default.RetryFailedJob(dlJob.ID); err == nil || appErrCode(t, err) != "job_download_busy" {
 		t.Fatalf("下载槽位被占应 job_download_busy，实际 %v", err)
 	}
-	DownloadJobBusy.Store(false)
+	dlBusy.Release()
 
 	resolveJob := Default.NewJob("专辑匹配", "resolve")
 	resolveJob.Status = "done"
