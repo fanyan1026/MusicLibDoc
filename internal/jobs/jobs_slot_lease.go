@@ -53,16 +53,8 @@ var (
 	// scanSlotHeartbeatMax 是手动写入租约的无进展上限：调用方通过
 	// TouchScanSlotHeartbeat 上报进展，连续这么久没有进展才回收槽位。
 	scanSlotHeartbeatMax = 10 * time.Minute
-	scanSlotHeartbeats   = struct {
-		sync.Mutex
-		m map[uint64]*slotHeartbeat
-	}{m: map[uint64]*slotHeartbeat{}}
+	scanSlotHeartbeats   = jobruntime.NewHeartbeatSet()
 )
-
-type slotHeartbeat struct {
-	stop, done   chan struct{}
-	lastProgress time.Time
-}
 
 func scanSlotNow() time.Time {
 	if scanSlotNowForTest != nil {
@@ -361,79 +353,22 @@ func StartScanSlotHeartbeat(owner string, token uint64, maxHold ...time.Duration
 	if len(maxHold) > 0 {
 		limit = maxHold[0]
 	}
-	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{}), lastProgress: time.Now()}
-	stopScanSlotHeartbeat(token)
-	scanSlotHeartbeats.Lock()
-	scanSlotHeartbeats.m[token] = hb
-	scanSlotHeartbeats.Unlock()
-	go func() {
-		defer close(hb.done)
-		ticker := time.NewTicker(scanSlotHeartbeatEvery)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-hb.stop:
-				return
-			case <-ticker.C:
-				scanSlotHeartbeats.Lock()
-				expired := limit > 0 && time.Since(hb.lastProgress) >= limit
-				current := scanSlotHeartbeats.m[token] == hb
-				if expired && current {
-					delete(scanSlotHeartbeats.m, token)
-				}
-				scanSlotHeartbeats.Unlock()
-				if expired {
-					if current {
-						ReleaseScanSlot(owner, token)
-					}
-					return
-				}
-				if !RenewScanSlot(owner, token) {
-					return
-				}
-			}
-		}
-	}()
+	scanSlotHeartbeats.Start(token, scanSlotHeartbeatEvery, limit,
+		func() bool { return RenewScanSlot(owner, token) },
+		func() { ReleaseScanSlot(owner, token) })
 }
 
 // TouchScanSlotHeartbeat 标记手动写入仍在推进，刷新该 token 的无进展计时；失效 token 静默忽略。
 func TouchScanSlotHeartbeat(token uint64) {
-	if token == 0 {
-		return
-	}
-	scanSlotHeartbeats.Lock()
-	if hb := scanSlotHeartbeats.m[token]; hb != nil {
-		hb.lastProgress = time.Now()
-	}
-	scanSlotHeartbeats.Unlock()
+	scanSlotHeartbeats.Touch(token)
 }
 
 func stopScanSlotHeartbeat(token uint64) {
-	scanSlotHeartbeats.Lock()
-	hb := scanSlotHeartbeats.m[token]
-	delete(scanSlotHeartbeats.m, token)
-	scanSlotHeartbeats.Unlock()
-	if hb == nil {
-		return
-	}
-	close(hb.stop)
-	<-hb.done
+	scanSlotHeartbeats.Stop(token)
 }
 
 func stopAllScanSlotHeartbeats() {
-	scanSlotHeartbeats.Lock()
-	all := make([]*slotHeartbeat, 0, len(scanSlotHeartbeats.m))
-	for token, hb := range scanSlotHeartbeats.m {
-		all = append(all, hb)
-		delete(scanSlotHeartbeats.m, token)
-	}
-	scanSlotHeartbeats.Unlock()
-	for _, hb := range all {
-		close(hb.stop)
-	}
-	for _, hb := range all {
-		<-hb.done
-	}
+	scanSlotHeartbeats.StopAll()
 }
 
 // ClaimScanSlot 是给非任务路径（如封面缓存 GC）使用的统一槽位获取入口：
