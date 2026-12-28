@@ -337,24 +337,3 @@ func TestSweepStaleWriteTempsUsesLdtagCreationTime(t *testing.T) {
 		t.Fatalf("新时间戳 staging 即使继承旧 mtime 也不应被清理：%v", err)
 	}
 }
-
-func TestStageBaseNameFitsNameBudget(t *testing.T) {
-	long := strings.Repeat("长歌", 60) + ".lrc"
-	got := stageBaseName(long)
-	if len(got) > txStageMaxBaseBytes {
-		t.Fatalf("截断后 base 仍超预算：%d", len(got))
-	}
-	stage := "." + got + ".mltx-0123456789ab"
-	if len(stage) > 255 {
-		t.Fatalf("留底名超过 255 字节：%d", len(stage))
-	}
-	if !txStageName.MatchString(stage) {
-		t.Fatalf("留底名不再匹配 txStageName 正则：%q", stage)
-	}
-	if filepath.Ext(got) != ".lrc" {
-		t.Fatalf("截断应保留扩展名：%q", got)
-	}
-	if short := "song.lrc"; stageBaseName(short) != short {
-		t.Fatalf("短文件名不应改变：%q", stageBaseName(short))
-	}
-}

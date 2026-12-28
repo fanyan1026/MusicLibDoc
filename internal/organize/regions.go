@@ -18,7 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -125,31 +125,7 @@ func saveRegionCacheLocked(m map[string]seed.RegionEntry) error {
 	}
 	// 临时文件名必须唯一：固定 ".tmp" 时两个写者会互相踩，写出半个/交错 JSON，
 	// 加载失败又会被当成空表，表现为地区分类整体失效。
-	f, err := os.CreateTemp(dir, ArtistRegionFile+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Chmod(tmp, 0o644); err != nil { // #nosec G302 -- 地区缓存文件由多个进程/用户读取
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := atomicfs.RenameRetry(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := filetx.WriteFile(path, b, filetx.Options{Mode: 0o644}); err != nil {
 		return err
 	}
 	regionCacheGen.Add(1)

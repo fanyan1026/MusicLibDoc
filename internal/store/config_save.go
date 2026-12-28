@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
@@ -33,49 +33,38 @@ func syncDirQuiet(path string) {
 // atomicWriteMode 允许调用方为含敏感字段的文件指定更严格权限；
 // config.json 里有 Cookie、SMTP 密码和企业微信 Webhook，必须是 0600。
 func AtomicWriteMode(path, data string, mode os.FileMode) error {
-	// 用 os.CreateTemp（O_EXCL + 随机后缀）创建同目录临时文件，避免并发写同一
-	// 路径时固定纳秒名撞车互相截断，也不能沿用可预测的临时名被抢注。
-	// 临时名以点开头并带 .mldtmp，扫描清理/待整理收集据此识别半成品，不会把
-	// 崩溃残留当成用户文件或遗漏清扫。
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".mldtmp-*")
+	// 临时文件创建、写入、fsync 在锁外完成（SMB/NFS 上 fsync 可能很慢）；
+	// 锁只保护「对齐旧文件属主 + 改名」，保证最终落盘的是一份完整文件。
+	st, err := filetx.NewStage(path, filetx.Options{
+		SyncDir: true,
+		Prepare: func(stage, dst string) error {
+			PreserveOwner(stage, dst)
+			return nil
+		},
+	})
 	if err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
-	tmp := f.Name()
-	cleanup := func() { _ = os.Remove(tmp) }
-	if _, err := f.WriteString(data); err != nil {
-		_ = f.Close()
-		cleanup()
+	defer st.Abort()
+	if _, err := st.Write([]byte(data)); err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
 	// 不应该让整个保存失败（旧代码失败即删临时文件，配置/歌词会写不进去）。
-	_ = f.Chmod(mode)
+	_ = st.Chmod(mode)
 	// rename 前必须真的把内容刷到磁盘：Sync 失败（EIO/ENOSPC）还继续改名，
 	// 掉电后可能只剩空文件或半截配置，原文件也已被顶掉。失败就删临时文件保留原文件。
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		cleanup()
+	if err := st.Sync(); err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
-	if err := f.Close(); err != nil {
-		cleanup()
+	if err := st.Close(); err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
-	// 应用账号（或 root）在用户曲库新建的 .lrc 不能改变原文件属主；保留原文件
-	// 所有者，新建文件则继承父目录所有者（无法获取时静默跳过）。
-	// 写临时文件与 fsync 放在锁外：这是唯一可能长时间阻塞的一步（SMB/NFS
-	// 上一条歌词的 fsync 挂住时，保存设置/改密码不该跟着卡到超时）。CreateTemp
-	// 用 O_EXCL 随机后缀保证并发写各自独立；锁只保护「取旧文件属主 + 改名」，
-	// 保证最终落盘的是一份完整文件。
 	muFS.Lock()
 	defer muFS.Unlock()
-	PreserveOwner(tmp, path)
-	if err := atomicfs.RenameRetry(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := st.Publish(); err != nil {
 		return storage.WrapDirWriteError(err, path)
 	}
-	syncDirQuiet(filepath.Dir(path))
 	return nil
 }
 

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -100,31 +101,8 @@ func writeCueRecordFile(final string, rec cueRecoveryRecord) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".pending-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := atomicfs.RenameRetry(tmp, final); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	syncDir(dir)
-	return nil
+	// 仍使用 .pending-* 兼容恢复清扫逻辑；fsync + rename + 目录 fsync 交给 filetx。
+	return filetx.WriteFile(final, b, filetx.Options{TempPattern: ".pending-*", SyncDir: true})
 }
 
 // writeCueRecoveryRecord 原子写入并 fsync 恢复清单，必须在把正式文件改名为

@@ -10,7 +10,6 @@ package store
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -71,6 +70,15 @@ func withTxResult(err error, restored, deleted bool) error {
 	return core.NewDetailError(code, err, params)
 }
 
+func createTxBackup(path string) (*filetx.Backup, error) {
+	return filetx.NewBackup(path, filetx.BackupOptions{
+		Prepare: func(stage string) error {
+			PreserveOwner(stage, path)
+			return nil
+		},
+	})
+}
+
 // TxWrite 执行一次「留底 → 写入 → 校验 → 失败自动还原」。
 // path 不存在（新建文件）时不留底；此时写入失败会删除写了一半的新文件，
 // 校验失败则无法还原，错误信息会说明。
@@ -78,17 +86,18 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 	// 懒清理同目录的崩溃残留：只读目录、只删超过 1 小时的留底，
 	// 不递归、不碰其它目录，按目录节流避免同一批写入反复枚举目录。
 	MaybeSweepStaleWriteTemps(filepath.Dir(path))
-	stage, err := stageCopy(path)
+	backup, err := createTxBackup(path)
 	if err != nil {
 		return err
 	}
+	stage := backup.StagePath()
 	// 只有在校验通过、或还原成功后才会删掉留底；还原失败时把留底留在原地，
 	// 用户还能手工拿它救文件——绝不能把唯一一份原内容一起删掉。
 	restored := stage == ""
 	if stage != "" {
 		defer func() {
 			if restored {
-				_ = os.Remove(stage)
+				backup.Discard()
 			}
 		}()
 	}
@@ -102,7 +111,7 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			}
 			return werr
 		}
-		if rerr := restoreFile(stage, path); rerr != nil {
+		if rerr := backup.Restore(); rerr != nil {
 			return fmt.Errorf("%v；自动还原失败（原内容保留在 %s）：%v", werr, stage, rerr)
 		}
 		restored = true
@@ -124,129 +133,13 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			}
 			return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；已删除新建文件）：%w", verr), false, true)
 		}
-		if rerr := restoreFile(stage, path); rerr != nil {
+		if rerr := backup.Restore(); rerr != nil {
 			return fmt.Errorf("写入后校验失败：%v；自动还原失败（原内容保留在 %s）：%v", verr, stage, rerr)
 		}
 		restored = true
 		return withTxResult(fmt.Errorf("写入后校验失败，已自动还原：%w", verr), true, false)
 	}
 	restored = true
-	return nil
-}
-
-// stageCopy 把 path 复制到同目录下的隐藏临时文件（.name.mltx-xxxx）。
-// 同目录是为了还原时能 rename 原子覆盖；隐藏名是为了默认扫描不把它当曲目。
-// 留底文件沿用原文件的权限与属主，还原后不会把 644 的歌词变成 600。
-func stageCopy(path string) (string, error) {
-	in, err := os.Open(path) // #nosec G304 -- 调用方传入已校验音乐目录内的文件
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", nil
-		}
-		return "", err
-	}
-	defer in.Close()
-	info, err := in.Stat()
-	if err != nil {
-		return "", err
-	}
-	base := stageBaseName(filepath.Base(path))
-	tmp := filepath.Join(filepath.Dir(path), "."+base+".mltx-"+core.RandHex(6))
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()) // #nosec G304 -- tmp 由同目录 + 固定后缀拼出
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	PreserveOwner(tmp, path)
-	return tmp, nil
-}
-
-const txStageMaxBaseBytes = 230 // "."+base+".mltx-"+12 位 hex 后仍不超过 255 字节
-
-// stageBaseName 把原文件名裁到留底名预算内；正常短名保持原样。
-func stageBaseName(base string) string {
-	if len(base) <= txStageMaxBaseBytes {
-		return base
-	}
-	ext := filepath.Ext(base)
-	budget := txStageMaxBaseBytes - len(ext)
-	if len(ext) == 0 || budget < 1 {
-		return txTruncateUTF8(base, txStageMaxBaseBytes)
-	}
-	stem := strings.TrimSuffix(base, ext)
-	stem = txTruncateUTF8(stem, budget)
-	if stem == "" {
-		return txTruncateUTF8(base, txStageMaxBaseBytes)
-	}
-	return stem + ext
-}
-
-func txTruncateUTF8(s string, max int) string {
-	var b strings.Builder
-	n := 0
-	for _, r := range s {
-		if n+len(string(r)) > max {
-			break
-		}
-		b.WriteRune(r)
-		n += len(string(r))
-	}
-	out := strings.TrimRight(b.String(), " .")
-	if out == "" {
-		return "f"
-	}
-	return out
-}
-
-// restoreFile 用留底文件原子覆盖回原路径。
-func restoreFile(stage, path string) error {
-	if err := atomicfs.RenameRetry(stage, path); err != nil {
-		// 极端情况下 rename 失败（跨设备等），退回整份复制，保证能还原。
-		return copyOver(stage, path)
-	}
-	syncDirQuiet(filepath.Dir(path))
-	return nil
-}
-
-func copyOver(src, dst string) error {
-	in, err := os.Open(src) // #nosec G304 -- src 为同目录留底文件
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	mode := os.FileMode(0o644)
-	if info, statErr := in.Stat(); statErr == nil {
-		mode = info.Mode().Perm()
-	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, mode) // #nosec G304 -- dst 为刚写入的原路径
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Sync(); err != nil {
-		_ = out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
-		return err
-	}
-	syncDirQuiet(filepath.Dir(dst))
 	return nil
 }
 

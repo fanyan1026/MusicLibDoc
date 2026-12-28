@@ -25,8 +25,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -272,40 +272,18 @@ func (j *Journal) read() ([]Entry, error) {
 	return out, nil
 }
 
-// rewrite 用临时文件 + 原子改名整体重写日志。
+// rewrite 用 staged 写入 + 原子改名整体重写日志。
 func (j *Journal) rewrite(entries []Entry) error {
-	tmp, err := os.CreateTemp(filepath.Dir(j.path), ".intent-*.tmp")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
+	var buf strings.Builder
 	for _, e := range entries {
 		line, merr := json.Marshal(e)
 		if merr != nil {
-			_ = tmp.Close()
-			_ = os.Remove(name)
 			return merr
 		}
-		if _, werr := tmp.Write(append(line, '\n')); werr != nil {
-			_ = tmp.Close()
-			_ = os.Remove(name)
-			return werr
-		}
+		buf.Write(line)
+		buf.WriteByte('\n')
 	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	if err := atomicfs.RenameRetry(name, j.path); err != nil {
-		_ = os.Remove(name)
-		return err
-	}
-	return nil
+	return filetx.WriteFile(j.path, []byte(buf.String()), filetx.Options{SyncDir: true})
 }
 
 // latestIndex 给出每个 ID 最后一条记录的下标，用于把 begin/收尾折叠成一条。

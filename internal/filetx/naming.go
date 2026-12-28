@@ -1,0 +1,63 @@
+package filetx
+
+import (
+	"os"
+	"strings"
+)
+
+// 临时名预算：保留 "." + base + 固定后缀 + 随机串，整体不超过常见 255 字节限制。
+const maxStageBaseBytes = 230
+
+// stageBaseName 把目标文件名裁到临时名预算内；正常短名保持原样。
+func stageBaseName(base string) string {
+	if len(base) <= maxStageBaseBytes {
+		return base
+	}
+	ext := extOf(base)
+	budget := maxStageBaseBytes - len(ext)
+	if len(ext) == 0 || budget < 1 {
+		return truncateUTF8(base, maxStageBaseBytes)
+	}
+	stem := strings.TrimSuffix(base, ext)
+	stem = truncateUTF8(stem, budget)
+	if stem == "" {
+		return truncateUTF8(base, maxStageBaseBytes)
+	}
+	return stem + ext
+}
+
+func extOf(base string) string {
+	for i := len(base) - 1; i >= 0; i-- {
+		if base[i] == '.' {
+			return base[i:]
+		}
+	}
+	return ""
+}
+
+func truncateUTF8(s string, max int) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		rl := len(string(r))
+		if n+rl > max {
+			break
+		}
+		b.WriteRune(r)
+		n += rl
+	}
+	out := strings.TrimRight(b.String(), " .")
+	if out == "" {
+		return "f"
+	}
+	return out
+}
+
+func syncDirQuiet(path string) {
+	d, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
+}

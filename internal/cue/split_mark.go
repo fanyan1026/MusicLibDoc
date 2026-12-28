@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 )
 
 // doneMark 记录源整轨与时间轴指纹，外加这一轨实际写入的标签指纹。
@@ -47,27 +47,9 @@ func (r *splitRun) writeDoneMark(dst, audio string, t Track, dur float64) error 
 		return err
 	}
 	mp := doneMarkPath(dst)
-	// 临时名用 CreateTemp 唯一化：同一输出目录被两个切分任务同时写时，
-	// 固定的 ".tmp" 会互相截断，最后 rename 出去的可能是半份 JSON。
-	f, err := os.CreateTemp(filepath.Dir(mp), ".mlddone-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := atomicfs.RenameRetry(tmp, mp); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	// 临时名由 filetx 唯一化：同一输出目录被两个切分任务同时写时，固定的
+	// ".tmp" 会互相截断，最后 rename 出去的可能是半份 JSON。
+	return filetx.WriteFile(mp, b, filetx.Options{SyncDir: true})
 }
 
 // resumeHit 续切下同名输出是否可直接跳过：必须有匹配完成标记，源文件指纹与
