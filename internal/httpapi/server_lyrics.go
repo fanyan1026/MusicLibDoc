@@ -65,9 +65,15 @@ func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// lyricsTrack 取出曲目并校验路径边界与 ACL，返回 false 表示已回写错误响应。
+// lyricsTrack 取出查询参数 track 对应的曲目并校验路径边界与 ACL，
+// 返回 false 表示已回写错误响应。
 func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (model.Track, bool) {
-	id := r.URL.Query().Get("track")
+	return s.lyricsTrackByID(w, r, r.URL.Query().Get("track"))
+}
+
+// lyricsTrackByID 是歌词相关接口共用的曲目校验入口：统一处理曲目不存在、
+// 音频/歌词路径越界与当前用户 ACL，避免各 handler 各自拼一套判定顺序。
+func (s *Server) lyricsTrackByID(w http.ResponseWriter, r *http.Request, id string) (model.Track, bool) {
 	track, found := s.repo().GetTrack(id)
 	if !found {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
@@ -184,18 +190,8 @@ type lyricsPreviewResponse struct {
 }
 
 func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("track_id")
-	track, found := s.repo().GetTrack(id)
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return
-	}
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-		return
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+	track, ok := s.lyricsTrackByID(w, r, r.URL.Query().Get("track_id"))
+	if !ok {
 		return
 	}
 	path := track.LrcPath
@@ -225,20 +221,11 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
 	}
-	track, found := s.repo().GetTrack(id)
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+	track, ok := s.lyricsTrackByID(w, r, id)
+	if !ok {
 		return
 	}
 	base := track.Clone()
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-		return
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-		return
-	}
 	var textOK bool
 	text, textOK = lyrics.NormalizeSaveText(text)
 	if !textOK {
@@ -299,20 +286,11 @@ func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
 		return
 	}
-	track, found := s.repo().GetTrack(core.Str(body["id"]))
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+	track, ok := s.lyricsTrackByID(w, r, core.Str(body["id"]))
+	if !ok {
 		return
 	}
 	base := track.Clone()
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-		return
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-		return
-	}
 	target := track.LrcPath
 	if target == "" {
 		WriteErrC(w, 400, "track_lyrics_missing", "这首曲目还没有可调整的歌词文件", nil)
@@ -389,18 +367,8 @@ func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base model.Track, t
 }
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("track_id")
-	track, found := s.repo().GetTrack(id)
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return
-	}
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-		return
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
+	track, ok := s.lyricsTrackByID(w, r, r.URL.Query().Get("track_id"))
+	if !ok {
 		return
 	}
 	doc := lyrics.Read(track.LrcPath)
