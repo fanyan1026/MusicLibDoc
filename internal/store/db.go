@@ -90,7 +90,9 @@ func DbChange(fn func(lib *model.Library, ch *Change)) error {
 		return core.NewDetailError("db_save_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	dataVersion.Add(1)
-	libraryCache.Reset()
+	// 不在这里 Reset：DataVersion 变化已能让缓存按版本失效，2 秒宽限期会
+	// 把扫描/刮削期间的连续写入合并成一次重建；旧视图与 Revision 仍成对返回，
+	// ETag 不会提前变化导致浏览器缓存错配。配置类不写库的改动仍显式 Reset。
 	return nil
 }
 
@@ -168,7 +170,6 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 		currentDB = next.Clone()
 		dbCorrupt.Store(false)
 		dataVersion.Add(1)
-		libraryCache.Reset()
 		return nil
 	}
 	if ch.Empty() {
@@ -182,6 +183,8 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 		dbCorrupt.Store(false)
 	}
 	dataVersion.Add(1)
-	libraryCache.Reset()
+	// 不在这里 Reset：DataVersion 变化已能让缓存按版本失效，2 秒宽限期会
+	// 把扫描/刮削期间的连续写入合并成一次重建；旧视图与 Revision 仍成对返回，
+	// ETag 不会提前变化导致浏览器缓存错配。配置类不写库的改动仍显式 Reset。
 	return nil
 }

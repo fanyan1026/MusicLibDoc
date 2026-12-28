@@ -77,6 +77,9 @@ func main() {
 	if !applyCLIActions(o) {
 		return
 	}
+	// 管理动作（改密码/修库等）走完后再开启长连接复用，避免 CLI 动作期间
+	// 持有库文件句柄；后续常驻服务进程复用同一个 SQLite 连接。
+	store.EnableConnectionReuse()
 
 	store.Logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", core.Version, store.DataDir()))
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {

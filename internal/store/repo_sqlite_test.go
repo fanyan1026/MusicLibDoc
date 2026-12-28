@@ -294,3 +294,70 @@ func TestTrackPageBeforeFirstLoad(t *testing.T) {
 		t.Fatal("首次分页后 loadDB 返回 nil")
 	}
 }
+
+// 服务进程开启连接复用后，分页查询应复用同一个连接，不再每次 open/PRAGMA/schema 校验。
+func TestSqliteRepoConnectionReuseKeepsHandle(t *testing.T) {
+	dir := t.TempDir()
+	r := &sqliteRepo{
+		path:      filepath.Join(dir, "tracks.sqlite"),
+		jsonPath:  filepath.Join(dir, "tracks.json"),
+		reuseConn: true,
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	seed := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "晴天", "artist": "周杰伦"},
+			"k2": map[string]any{"id": "id2", "path": "/m/2.flac", "title": "七里香", "artist": "周杰伦"},
+		},
+	})
+	if err := r.Save(nil, seed); err != nil {
+		t.Fatalf("保存初始曲库失败：%v", err)
+	}
+	if r.db == nil || r.fileID == nil {
+		t.Fatalf("复用模式保存后应保留连接与文件身份：db=%v fileID=%v", r.db, r.fileID)
+	}
+	firstDB := r.db
+	for i := 0; i < 2; i++ {
+		res, err := r.queryTrackPage(TrackPageQuery{Q: "周杰伦", Page: 1, PageSize: 10})
+		if err != nil || res.Total != 2 {
+			t.Fatalf("第 %d 次分页失败：err=%v total=%d", i+1, err, res.Total)
+		}
+		if r.db != firstDB {
+			t.Fatalf("复用模式不应重建连接：第 %d 次查询后句柄变化", i+1)
+		}
+	}
+	if err := r.SaveChange(seed, &Change{
+		Tracks: map[string]*model.Track{"k3": {ID: "id3", Path: "/m/3.flac", Title: "夜曲"}},
+	}); err != nil {
+		t.Fatalf("复用连接增量写入失败：%v", err)
+	}
+	if r.db != firstDB {
+		t.Fatal("复用模式写入后不应重建连接")
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("关闭失败：%v", err)
+	}
+	if r.db != nil || r.fileID != nil {
+		t.Fatal("Close 后应清空连接与文件身份")
+	}
+}
+
+// 默认（测试直接构造）仍保持用完即关，避免 Windows 临时目录被占住。
+func TestSqliteRepoDefaultClosesAfterOp(t *testing.T) {
+	dir := t.TempDir()
+	r := &sqliteRepo{
+		path:     filepath.Join(dir, "tracks.sqlite"),
+		jsonPath: filepath.Join(dir, "tracks.json"),
+	}
+	seed := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "晴天"},
+		},
+	})
+	if err := r.Save(nil, seed); err != nil {
+		t.Fatalf("保存失败：%v", err)
+	}
+	if r.db != nil {
+		t.Fatal("非复用模式操作结束后不应保留连接")
+	}
+}

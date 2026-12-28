@@ -5,11 +5,14 @@ package store
 // 底层是 JSON 文件还是 SQLite。map 形态只在实现里做序列化边界转换。
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -259,7 +262,7 @@ func newRepo(jsonPath string) Repo {
 	}
 	// 这里只构造、不打开：一旦在构造阶段 sql.Open，空文件会被提前创建，
 	// Load 便再也认不出「该把 tracks.json 迁移过来」。
-	return &sqliteRepo{jsonPath: jsonPath, path: sqlitePathOf(jsonPath)}
+	return &sqliteRepo{jsonPath: jsonPath, path: sqlitePathOf(jsonPath), reuseConn: reuseSQLiteConn.Load()}
 }
 
 // activateJSONFallback 把当前实现换成 JSON。只在 SQLite 因环境原因打不开时使用，
@@ -281,4 +284,141 @@ func sqlitePathOf(jsonPath string) string {
 		return strings.TrimSuffix(jsonPath, ".json") + ".sqlite"
 	}
 	return jsonPath + ".sqlite"
+}
+
+// ---------------- SQLite 连接生命周期 ----------------
+
+// 服务进程开启复用后，页面分页查询不再每次 open/PRAGMA/schema 校验/close；
+// 同时仍能发现库文件被外部删除、替换或截断并自愈。测试直接构造的 repo
+// 默认用完即关，避免 Windows 上临时目录被长连接占住。
+var reuseSQLiteConn atomic.Bool
+
+func (r *sqliteRepo) open() error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	return r.openLocked()
+}
+
+// closeAfterOpLocked 供每次操作结束时调用：仅非复用模式立即关闭连接。
+func (r *sqliteRepo) closeAfterOpLocked() error {
+	if r.reuseConn {
+		return nil
+	}
+	return r.closeLocked()
+}
+
+// connFileCurrent 判断复用连接对应的库文件是否仍是同一个文件且非空。
+// 外部删除/替换/截断后必须丢弃旧句柄，按原路径重新打开并跑 schema 自愈。
+func (r *sqliteRepo) connFileCurrent() bool {
+	if r.fileID == nil {
+		return false
+	}
+	st, err := os.Stat(r.path)
+	if err != nil || st.Size() == 0 {
+		return false
+	}
+	return os.SameFile(st, r.fileID)
+}
+
+func (r *sqliteRepo) rememberFileIDLocked() {
+	if st, err := os.Stat(r.path); err == nil {
+		r.fileID = st
+		return
+	}
+	r.fileID = nil
+}
+
+func (r *sqliteRepo) Close() error {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	return r.closeLocked()
+}
+
+// closeLocked 要求调用方已持有 opMu。
+func (r *sqliteRepo) closeLocked() error {
+	if r.db == nil {
+		return nil
+	}
+	err := r.db.Close()
+	r.db = nil
+	r.fileID = nil
+	return err
+}
+
+// openLocked 要求调用方已持有 opMu。
+func (r *sqliteRepo) openLocked() error {
+	if r.db != nil {
+		if !r.reuseConn {
+			return nil
+		}
+		if r.ready.Load() && r.connFileCurrent() {
+			return nil
+		}
+		// 复用连接发现磁盘库文件已删除/替换/截断：关闭旧句柄重建 schema。
+		_ = r.closeLocked()
+		r.ready.Store(false)
+	}
+	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
+	// 「父目录不可写」会变成静默成功，写盘失败反而测不出来。
+	db, err := sql.Open("sqlite", r.path)
+	if err != nil {
+		return err
+	}
+	// 连接池限制为 1 可以彻底避免 SQLITE_BUSY；dbMu 已保证写互斥。
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	// busy_timeout / synchronous 是连接级设置，每次打开都要设；
+	// WAL 是库级持久属性、建表也只需一次，放进 ready 标记里跳过。
+	for _, pragma := range []string{
+		"PRAGMA busy_timeout=5000",
+		"PRAGMA synchronous=NORMAL",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			_ = db.Close()
+			return err
+		}
+	}
+	// ready 只是一份进程内缓存，磁盘上的库文件可能被外部删除、截断或替换。
+	// 每次重新打开都先用一条只读查询核对 schema 版本与核心表是否存在；一旦
+	// 不匹配就重新执行 WAL/建表/迁移，避免后续写入永久报 no such table。
+	if r.ready.Load() && r.schemaUsable(db) {
+		r.db = db
+		r.rememberFileIDLocked()
+		return nil
+	}
+	r.ready.Store(false)
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		_ = db.Close()
+		return err
+	}
+	r.db = db
+	if err := r.ensureSchema(); err != nil {
+		r.db = nil
+		r.fileID = nil
+		_ = db.Close()
+		// 保留底层错误链，Load 才能用 sqliteIsCorrupt 区分格式损坏与权限/IO。
+		return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
+	}
+	r.ready.Store(true)
+	r.rememberFileIDLocked()
+	return nil
+}
+
+// schemaUsable 判断当前打开的数据库是否已经完成本版本初始化。
+// 只读检查，不修改数据库；文件被删成空库/换成旧库时返回 false，由调用方重跑
+// PRAGMA journal_mode=WAL 与 ensureSchema。
+func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
+	var ver int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return false
+	}
+	if ver < sqliteSchemaVersion {
+		return false
+	}
+	var tables int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type='table' AND name IN ('tracks','albums','album_meta','meta','scan_checkpoint','scan_checkpoint_tracks')`).Scan(&tables); err != nil {
+		return false
+	}
+	return tables == 6
 }

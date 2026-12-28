@@ -233,7 +233,6 @@ func SaveAlbumMeta(albumID string, meta model.AlbumMetaFields) error {
 	err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.SetAlbum(albumID, model.AlbumFromObj(cp))
 	})
-	scan.LibraryCache.Reset()
 	return err
 }
 
@@ -247,7 +246,6 @@ func DeleteAlbumMeta(albumIDs ...string) error {
 			ch.DelAlbumMeta(id)
 		}
 	})
-	scan.LibraryCache.Reset()
 	return err
 }
 
@@ -589,6 +587,5 @@ func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
 			}
 		}
 	}
-	scan.LibraryCache.Reset()
 	return items, failed, failedItems
 }

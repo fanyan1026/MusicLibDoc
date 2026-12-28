@@ -127,7 +127,6 @@ func saveTrackEntries(entries []saveEntry) error {
 			delete(e.Rec, "prev_id")
 		}
 	}
-	store.LibraryCache().Reset()
 	return err
 }
 

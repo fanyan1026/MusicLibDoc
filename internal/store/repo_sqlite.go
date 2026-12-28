@@ -45,85 +45,22 @@ type sqliteRepo struct {
 	// 连接每次用完即关，但 FTS 表与触发器持久化在库文件里，进程内只需探测一次。
 	ftsState atomic.Int32
 	// writeRev 记录绕过 DbChange 的仓库直接写入（含测试 Save），分页缓存据此失效。
-	writeRev  atomic.Uint64
+	writeRev atomic.Uint64
+	// reuseConn 让长期运行的服务进程复用 SQLite 连接；测试直接构造的临时 repo
+	// 默认 false（用完即关，避免 Windows 临时目录清理时文件仍被占用）。
+	// 连接与 fileID 都受 opMu 保护。
+	reuseConn bool
+	fileID    os.FileInfo
 	pageCache pageResultCache
 }
 
+// EnableConnectionReuse 开启 SQLite 连接复用。只在进程启动装配时调用；
+// 测试里不开启，避免临时目录在清理时仍被长连接占用。
+func EnableConnectionReuse() { reuseSQLiteConn.Store(true) }
+
 func (r *sqliteRepo) Name() string { return "sqlite" }
 
-func (r *sqliteRepo) open() error {
-	r.opMu.Lock()
-	defer r.opMu.Unlock()
-	return r.openLocked()
-}
-
-// openLocked 要求调用方已持有 opMu。SQLite 连接用完即关，不应长期持有。
-func (r *sqliteRepo) openLocked() error {
-	if r.db != nil {
-		return nil
-	}
-	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
-	// 「父目录不可写」会变成静默成功，写盘失败反而测不出来。
-	db, err := sql.Open("sqlite", r.path)
-	if err != nil {
-		return err
-	}
-	// 写库本身已在 dbMu 下串行，连接池限制为 1 可以彻底避免 SQLITE_BUSY，
-	// 代价是读也要排队——但 Load 只在启动/重载时调用，可以接受。
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-	// busy_timeout / synchronous 是连接级设置，每次打开都要设；
-	// WAL 是库级持久属性、建表也只需一次，放进 ready 标记里跳过。
-	for _, pragma := range []string{
-		"PRAGMA busy_timeout=5000",
-		"PRAGMA synchronous=NORMAL",
-	} {
-		if _, err := db.Exec(pragma); err != nil {
-			_ = db.Close()
-			return err
-		}
-	}
-	// ready 只是一份进程内缓存，磁盘上的库文件可能被外部删除、截断或替换。
-	// 每次重新打开都先用一条只读查询核对 schema 版本与核心表是否存在；一旦
-	// 不匹配就重新执行 WAL/建表/迁移，避免后续写入永久报 no such table。
-	if r.ready.Load() && r.schemaUsable(db) {
-		r.db = db
-		return nil
-	}
-	r.ready.Store(false)
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		_ = db.Close()
-		return err
-	}
-	r.db = db
-	if err := r.ensureSchema(); err != nil {
-		r.db = nil
-		_ = db.Close()
-		// 保留底层错误链，Load 才能用 sqliteIsCorrupt 区分格式损坏与权限/IO。
-		return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
-	}
-	r.ready.Store(true)
-	return nil
-}
-
-// schemaUsable 判断当前打开的数据库是否已经完成本版本初始化。
-// 只读检查，不修改数据库；文件被删成空库/换成旧库时返回 false，由调用方重跑
-// PRAGMA journal_mode=WAL 与 ensureSchema。
-func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
-	var ver int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
-		return false
-	}
-	if ver < sqliteSchemaVersion {
-		return false
-	}
-	var tables int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
-		WHERE type='table' AND name IN ('tracks','albums','album_meta','meta','scan_checkpoint','scan_checkpoint_tracks')`).Scan(&tables); err != nil {
-		return false
-	}
-	return tables == 6
-}
+// open / openLocked / Close 的连接复用实现见 repo.go。
 
 // emptyWithPendingJSONLocked 判断当前已打开的 SQLite 是否为空库且旧 tracks.json
 // 尚未迁移（调用方已持有 opMu/r.db）。只在三条数据表都为空时返回 true，
@@ -149,7 +86,7 @@ func (r *sqliteRepo) emptyWithPendingJSONLocked() bool {
 
 // prepareQueryReady 为分页查询做首次就绪：SQLite 不存在时先从 JSON 迁移，
 // 不再只建一个空 schema；已经存在但为空且 JSON 仍在时同样补迁移。
-// 调用方不能持有 opMu；返回前连接一律关闭，后续 queryTrackPage 自行打开。
+// 调用方不能持有 opMu；复用连接时保留连接，否则按旧语义关闭。
 func (r *sqliteRepo) prepareQueryReady() error {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
@@ -173,23 +110,7 @@ func (r *sqliteRepo) prepareQueryReady() error {
 		_, merr := r.migrateFromJSON()
 		return merr
 	}
-	return r.closeLocked()
-}
-
-func (r *sqliteRepo) Close() error {
-	r.opMu.Lock()
-	defer r.opMu.Unlock()
-	return r.closeLocked()
-}
-
-// closeLocked 要求调用方已持有 opMu。
-func (r *sqliteRepo) closeLocked() error {
-	if r.db == nil {
-		return nil
-	}
-	err := r.db.Close()
-	r.db = nil
-	return err
+	return r.closeAfterOpLocked()
 }
 
 func (r *sqliteRepo) Load() (*model.Library, error) {
@@ -232,7 +153,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 	}
 	// 用完即关：曲库操作频率很低（启动读一次、保存时写一次），
 	// 长期持有连接会在 Windows 上锁住文件（测试删临时目录、用户换存储都会踩到）。
-	defer r.closeLocked()
+	defer r.closeAfterOpLocked()
 
 	lib := &model.Library{Extra: map[string]any{}}
 	tracks, err := r.loadTrackRows()
@@ -316,7 +237,7 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 	if err := r.openLocked(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
-	defer r.closeLocked()
+	defer r.closeAfterOpLocked()
 	if err := r.saveAllWithMeta(db, map[string]string{metaKeyMigratedFromJSON: "1"}); err != nil {
 		_ = r.closeLocked()
 		r.ready.Store(false)
@@ -363,7 +284,7 @@ func (r *sqliteRepo) Save(prev, next *model.Library) error {
 	if err := r.openLocked(); err != nil {
 		return err
 	}
-	defer r.closeLocked()
+	defer r.closeAfterOpLocked()
 	if prev == nil {
 		return r.saveAll(next)
 	}
@@ -438,7 +359,7 @@ func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
 	if err := r.openLocked(); err != nil {
 		return err
 	}
-	defer r.closeLocked()
+	defer r.closeAfterOpLocked()
 	if ch == nil || ch.Empty() {
 		return nil
 	}

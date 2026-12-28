@@ -45,9 +45,9 @@ func TestTrackSearchFTSMaintainedOnWriteUpdateDelete(t *testing.T) {
 	if got := ftsSearchTotal(t, repo, "light son"); got != 1 {
 		t.Fatalf("含空格短语应命中 1，实际 %d", got)
 	}
-	// 两字中文低于 trigram 最小长度，走 LIKE 回退仍要正确。
+	// 两字中文低于 trigram 最小长度，走字面量 instr 回退仍要正确。
 	if got := ftsSearchTotal(t, repo, "月光"); got != 1 {
-		t.Fatalf("两字关键词回退 LIKE 应命中 1，实际 %d", got)
+		t.Fatalf("两字关键词回退 instr 应命中 1，实际 %d", got)
 	}
 	// 计划必须用上 FTS 虚拟表，并允许外层走 rowid 主键反查，不能退回整表扫描。
 	if err := repo.open(); err != nil {

@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
@@ -88,5 +90,32 @@ func TestLibraryCacheRebuildsAfterBuildDriftGrace(t *testing.T) {
 	// 版本稳定后不应继续每请求重建。
 	if got := c.Get(); got == nil || builds.Load() != 2 {
 		t.Fatalf("版本稳定后应命中新缓存：builds=%d data=%v", builds.Load(), got)
+	}
+}
+
+// 写库只递增 DataVersion，不再直接 Reset 清空聚合视图与骨架缓存；宽限期内连续
+// 写入合并成一次重建，避免扫描/批量修复期间每写一次就重建十万级曲库视图。
+func TestDbChangeCoalescesLibraryCacheRebuildDuringGrace(t *testing.T) {
+	old := LibraryBuilder
+	defer func() { LibraryBuilder = old }()
+	withRepo(t, "sqlite")
+	var builds atomic.Int32
+	LibraryBuilder = func() LibraryPayload {
+		builds.Add(1)
+		return LibraryPayload{"n": 1}
+	}
+	c := LibraryCache()
+	c.Reset()
+	t.Cleanup(func() { c.Reset() })
+	if got := c.Get(); got == nil || builds.Load() != 1 {
+		t.Fatalf("首次构建异常：builds=%d data=%v", builds.Load(), got)
+	}
+	if err := DbChange(func(_ *model.Library, ch *Change) {
+		ch.SetMeta("orphans", []string{"/m/lost.lrc"})
+	}); err != nil {
+		t.Fatalf("写库失败：%v", err)
+	}
+	if got := c.Get(); got == nil || builds.Load() != 1 {
+		t.Fatalf("写库宽限期内不应立刻重建：builds=%d data=%v", builds.Load(), got)
 	}
 }

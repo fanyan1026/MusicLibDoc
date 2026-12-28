@@ -249,7 +249,6 @@ func (r *watchRun) commitDB() bool {
 		r.j.SetStatus("error")
 		return false
 	}
-	scan.LibraryCache.Reset()
 	// 封面缓存已在本次扫描开始时清理并由 walker 预热，不能在这里整表清掉。
 	return true
 }

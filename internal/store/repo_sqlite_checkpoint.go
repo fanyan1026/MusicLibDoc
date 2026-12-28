@@ -35,7 +35,7 @@ func withCheckpointDB(fn func(sr *sqliteRepo) error) error {
 	if err := sr.openLocked(); err != nil {
 		return err
 	}
-	defer sr.closeLocked()
+	defer sr.closeAfterOpLocked()
 	return fn(sr)
 }
 

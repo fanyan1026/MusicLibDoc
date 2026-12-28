@@ -506,7 +506,6 @@ func (r *scanRun) commitDB() bool {
 		r.reportSaveError(saveErr)
 		return false
 	}
-	scan.LibraryCache.Reset()
 	// 封面缓存不在这里整表清空：Discover 开始时已清过旧条目，walker 扫描期间
 	// 已用目录枚举预热了当前封面路径与 mtime，首屏视图可立即复用。
 	if r.j.stopRequested() {

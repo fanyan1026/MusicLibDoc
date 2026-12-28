@@ -215,7 +215,6 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		j.SetStatus("error")
 		return false
 	}
-	scan.LibraryCache.Reset()
 	// 封面负缓存/旧目录条目已在本次扫描开始时清空，walker 已预热当前封面命中项；
 	// 这里不再整表 CoverClear，避免把刚预热的首屏封面缓存一起丢掉。
 	if err := store.ClearScanCheckpoint(); err != nil {
