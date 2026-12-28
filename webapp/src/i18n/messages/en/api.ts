@@ -54,6 +54,8 @@ export const enApi: Record<string, string> = {
   "api.config_restore_read_failed": "Failed to read the restore source: {detail}",
   "api.config_restore_source_unknown": "Unknown restore source: {source}",
   "api.config_restore_unsafe_path": "The restore source contains an unsafe root path ({field}): {path}",
+  "api.config_restore_path_not_dir": "A restore source path is not a directory ({field}): {path}",
+  "api.config_restore_path_unresolvable": "A restore source path cannot be resolved; check permissions, mount state, or symlink loops ({field}): {path}",
   "api.config_restore_write_failed": "Failed to write the config back: {detail}",
   "api.config_save_failed": "Failed to save config: {detail_text}",
   "api.cookie_bad_response": "The platform response could not be parsed.",

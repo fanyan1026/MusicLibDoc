@@ -50,3 +50,45 @@ func TestRestoreConfigBackupRejectsUnsafeRootPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestRestoreConfigBackupDistinguishesPathFailureReason(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPathsForTest()
+
+	file := filepath.Join(t.TempDir(), "not-a-dir.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"username":"alice","music_dirs":["` + strings.ReplaceAll(file, `\`, `\\`) + `"]}`
+	if err := os.WriteFile(ConfigFile()+".lastgood", []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := RestoreConfigBackup("lastgood")
+	ae, ok := core.AppErrorOf(err)
+	if !ok || ae.Code != "config_restore_path_not_dir" {
+		t.Fatalf("普通文件作为根应返回 not_dir 错误，实际 err=%v", err)
+	}
+	if _, statErr := os.Stat(ConfigFile()); statErr == nil {
+		t.Fatal("被拒绝的恢复源不应写回 config.json")
+	}
+
+	loopA := filepath.Join(t.TempDir(), "loop-a")
+	loopB := loopA + "-b"
+	if err := os.Symlink(loopB, loopA); err != nil {
+		t.Skipf("当前环境无法创建软链，跳过不可解析路径用例：%v", err)
+	}
+	if err := os.Symlink(loopA, loopB); err != nil {
+		_ = os.Remove(loopA)
+		t.Skipf("当前环境无法创建软链，跳过不可解析路径用例：%v", err)
+	}
+	loopBody := `{"username":"alice","music_dirs":["` + strings.ReplaceAll(loopA, `\`, `\\`) + `"]}`
+	if err := os.WriteFile(ConfigFile()+".lastgood", []byte(loopBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = RestoreConfigBackup("lastgood")
+	ae, ok = core.AppErrorOf(err)
+	if !ok || ae.Code != "config_restore_path_unresolvable" {
+		t.Fatalf("无法解析的软链根应返回 unresolvable 错误，实际 err=%v", err)
+	}
+}

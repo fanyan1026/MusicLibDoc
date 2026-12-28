@@ -20,12 +20,13 @@ import (
 )
 
 type loginResponse struct {
-	OK                 bool   `json:"ok"`
-	Message            string `json:"message"`
-	MessageCode        string `json:"message_code"`
-	MustChangePassword bool   `json:"must_change_password"`
-	Warning            string `json:"warning"`
-	WarningCode        string `json:"warning_code"`
+	OK                 bool     `json:"ok"`
+	Message            string   `json:"message"`
+	MessageCode        string   `json:"message_code"`
+	MustChangePassword bool     `json:"must_change_password"`
+	Warning            string   `json:"warning"`
+	WarningCode        string   `json:"warning_code"`
+	Warnings           []string `json:"warnings,omitempty"`
 }
 
 type passwordResponse struct {
@@ -66,6 +67,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	user := strings.TrimSpace(core.Str(body["username"]))
 	pass := core.Str(body["password"])
 	var setupPortWarn, setupPortWarnCode string
+	var setupWarnings []string
 	if e := CredentialLengthErrorC(user, pass); e != nil {
 		WriteErrE(w, http.StatusBadRequest, e, "credential_invalid")
 		return
@@ -81,13 +83,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	curUser, has := store.AuthOf(cfg)
 	if !has {
 		var setupWarn, setupWarnCode string
-		nu, ok, setupWarn, setupWarnCode := loginFirstSetup(w, r, body, user, pass, ip, key)
+		nu, ok, setupWarn, setupWarnCode, firstWarnings := loginFirstSetup(w, r, body, user, pass, ip, key)
 		if !ok {
 			return
 		}
 		user = nu
 		setupPortWarn = setupWarn
 		setupPortWarnCode = setupWarnCode
+		setupWarnings = firstWarnings
 	} else if !loginVerifyCredentials(w, cfg, curUser, user, pass, ip, key) {
 		return
 	}
@@ -97,12 +100,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
 	loginUpgradePasswordHash(cfg, curUser, pass)
 	issueLoginSession(w, r, user)
-	writeLoginOK(w, cfg, user, setupPortWarn, setupPortWarnCode)
+	writeLoginOK(w, cfg, user, setupPortWarn, setupPortWarnCode, setupWarnings)
 }
 
 // writeLoginOK 写登录成功响应；warning 是给人看的兜底文案，前端优先用
 // warning_code 本地化，避免英文界面直接渲染中文告警。
-func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn, warningCode string) {
+func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn, warningCode string, warnings []string) {
 	if setupPortWarn != "" && warningCode == "" {
 		warningCode = "setup_port_write_failed"
 	}
@@ -113,6 +116,7 @@ func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn, war
 		MustChangePassword: store.MustChangePassword(cfg),
 		Warning:            setupPortWarn,
 		WarningCode:        warningCode,
+		Warnings:           warnings,
 	})
 }
 
@@ -134,19 +138,19 @@ func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
 }
 
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置。
-// 返回写入后的账号名、端口告警文案与告警码；ok=false 表示已经把错误响应写回。
-func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, user, pass, ip, key string) (string, bool, string, string) {
+// 返回写入后的账号名、端口告警文案、告警码与附加告警；ok=false 表示已经把错误响应写回。
+func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, user, pass, ip, key string) (string, bool, string, string, []string) {
 	// 配置读不出来时内存里可能是默认配置，管理员凭据看起来“丢失”；继续首设
 	// 会覆盖磁盘上原本完好的 config.json，必须先修复读取权限/磁盘错误。
 	if store.ConfigReadFailed() {
 		WriteErrC(w, 409, "first_setup_config_read_failed", "无法读取配置文件，已停止首次设置；请检查应用数据目录的读取权限或磁盘状态", nil)
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {
 		WriteErrC(w, 409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	// 首次设置：局域网直连和本机回环都必须带数据目录 setup-code.txt 里的
 	// 一次性设置码，否则同网段或同机任意低权进程/SSRF 能在主人打开页面之前
@@ -157,12 +161,12 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 		LoginFail(key)
 		LoginPeerFail(ip)
 		WriteErrC(w, http.StatusForbidden, "setup_code_invalid", "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）", nil)
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	// 接受 username + password + 可选的 music_dirs + listen_port。
 	if e := PasswordPolicyErrorC(pass); e != nil {
 		WriteErrE(w, 400, e, "password_policy_invalid")
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	wantUser := user
 	if wantUser == "" {
@@ -174,18 +178,18 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 	err := persistFirstSetup(wantUser, pass, dirs)
 	if errors.Is(err, errFirstSetupDone) {
 		WriteErrC(w, 409, "first_setup_done", "已完成首次设置，请直接登录", nil)
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	if err != nil {
 		WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
-		return "", false, "", ""
+		return "", false, "", "", nil
 	}
 	// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
 	store.RemoveSetupCodeFile()
 	store.RemoveInitialPasswordFile()
 	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
 	setupWarn, setupWarnCode := firstSetupPortWarning(body)
-	return wantUser, true, setupWarn, setupWarnCode
+	return wantUser, true, setupWarn, setupWarnCode, broadMusicDirWarnings(RequestBody{"music_dirs": dirs})
 }
 
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”

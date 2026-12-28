@@ -49,19 +49,38 @@ func validateRestoredConfigPaths(parsed Obj) error {
 			continue
 		}
 		for _, p := range core.ParseStringList(v) {
-			if strings.TrimSpace(p) == "" {
+			trimmed := strings.TrimSpace(p)
+			if trimmed == "" {
 				continue
 			}
 			// 保存/扫描入口都只接受绝对路径；恢复源里的 "."、".."、"../music"
 			// 会被 Relate 按进程 CWD 解析，可能扩大成远超预期的根目录，必须拒绝。
-			if !filepath.IsAbs(strings.TrimSpace(p)) || unsafeRootPath(p) {
-				return core.NewAppError("config_restore_unsafe_path",
-					"恢复源包含非法根目录（"+field+"）："+p,
-					model.NoteParams{"field": field, "path": p})
+			if !filepath.IsAbs(trimmed) {
+				return restorePathError("config_restore_unsafe_path",
+					"恢复源包含非法根目录（"+field+"）："+p, field, p)
+			}
+			st := inspectMusicRoot(trimmed)
+			if st.class != musicRootInvalid {
+				continue
+			}
+			switch st.reason {
+			case musicRootReasonNotDir:
+				return restorePathError("config_restore_path_not_dir",
+					"恢复源路径不是目录（"+field+"）："+p, field, p)
+			case musicRootReasonUnresolvable:
+				return restorePathError("config_restore_path_unresolvable",
+					"恢复源路径无法解析，请检查权限、挂载状态或软链是否成环（"+field+"）："+p, field, p)
+			default:
+				return restorePathError("config_restore_unsafe_path",
+					"恢复源包含非法根目录（"+field+"）："+p, field, p)
 			}
 		}
 	}
 	return nil
+}
+
+func restorePathError(code, msg, field, p string) error {
+	return core.NewAppError(code, msg, model.NoteParams{"field": field, "path": p})
 }
 
 // RestoreConfigBackup 从 lastgood 或 .corrupt 备份恢复配置。恢复源必须是

@@ -37,9 +37,21 @@ const (
 	musicRootReady
 )
 
+type musicRootReason int
+
+const (
+	musicRootReasonNone musicRootReason = iota
+	musicRootReasonInvalidSyntax
+	musicRootReasonRoot
+	musicRootReasonUnresolvable
+	musicRootReasonNotDir
+	musicRootReasonOffline
+)
+
 type musicRootState struct {
-	class musicRootClass
-	real  string
+	class  musicRootClass
+	real   string
+	reason musicRootReason
 }
 
 func cleanAbsoluteRoot(p string) (string, bool) {
@@ -58,26 +70,33 @@ func cleanAbsoluteRoot(p string) (string, bool) {
 // 落到根；已存在的路径必须是目录。不存在或悬空软链按离线目录保留字面值，
 // 供保存/恢复兼容；运行时解析仍由 ValidMusicDir 拒绝并失败关闭。
 func inspectMusicRoot(p string) musicRootState {
-	clean, ok := cleanAbsoluteRoot(p)
+	trimmed := strings.TrimSpace(p)
+	if rootPathLiteral(trimmed) {
+		return musicRootState{reason: musicRootReasonRoot}
+	}
+	clean, ok := cleanAbsoluteRoot(trimmed)
 	if !ok {
-		return musicRootState{}
+		return musicRootState{reason: musicRootReasonInvalidSyntax}
 	}
 	real, exists, failed := evalSymlinks(clean)
 	if failed {
 		if danglingOfflineRoot(clean) {
-			return musicRootState{class: musicRootOffline}
+			return musicRootState{class: musicRootOffline, reason: musicRootReasonOffline}
 		}
-		return musicRootState{}
+		return musicRootState{reason: musicRootReasonUnresolvable}
 	}
 	if !exists {
-		return musicRootState{class: musicRootOffline}
+		return musicRootState{class: musicRootOffline, reason: musicRootReasonOffline}
 	}
 	if !validMusicDirSyntax(real) {
-		return musicRootState{}
+		return musicRootState{reason: musicRootReasonRoot}
 	}
 	info, err := os.Stat(real)
-	if err != nil || !info.IsDir() {
-		return musicRootState{}
+	if err != nil {
+		return musicRootState{reason: musicRootReasonUnresolvable}
+	}
+	if !info.IsDir() {
+		return musicRootState{reason: musicRootReasonNotDir}
 	}
 	return musicRootState{class: musicRootReady, real: filepath.Clean(real)}
 }

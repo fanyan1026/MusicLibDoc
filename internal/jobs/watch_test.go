@@ -38,6 +38,10 @@ func TestWatchTreeRecursiveSubscribeAndRemove(t *testing.T) {
 	if err := os.MkdirAll(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// 普通文件不应被当作目录订阅；watchChildren 依据 DirEntry.Type 直接跳过。
+	if err := os.WriteFile(filepath.Join(root, "track.flac"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	watched := map[string]bool{}
 	addWatchTree(watcher, root, watched, map[string]bool{})
 	for _, p := range []string{root, album, nested, other} {

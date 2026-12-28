@@ -176,6 +176,10 @@ const I18N_SERVER_PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^歌词已复制到 (.+)，但删除原文件失败：(.+)$/, (m) => `Lyrics copied to ${m[1]}, but deleting the original failed: ${m[2]}`],
   [/^歌词改名失败（(.+)），音频已改名且回滚失败（(.+)），请手动检查$/, (m) => `Lyrics rename failed (${m[1]}), and the audio was renamed but rollback failed (${m[2]}). Check manually.`],
   [/^歌词改名失败，已回滚音频：(.+)$/, (m) => `Lyrics rename failed; the audio has been rolled back: ${m[1]}`],
+  [/^音乐目录 (.+) 是 fnOS 存储池挂载根，扫描\/整理可能覆盖整个存储池；建议改填其中的音乐子目录$/, (m) => `Music folder ${m[1]} is an fnOS storage pool mount root; scanning or organizing may affect the whole pool. Choose a music subfolder instead.`],
+  [/^音乐目录 (.+) 指向 fnOS 存储池挂载根 (.+)，扫描\/整理可能覆盖整个存储池；建议改填其中的音乐子目录$/, (m) => `Music folder ${m[1]} points to the fnOS storage pool mount root ${m[2]}; scanning or organizing may affect the whole pool. Choose a music subfolder instead.`],
+  [/^软链白名单目录 (.+) 是 fnOS 存储池挂载根，可能放行整个存储池；建议改填其中的音乐子目录$/, (m) => `Symlink allowlist folder ${m[1]} is an fnOS storage pool mount root and may expose the whole pool. Choose a music subfolder instead.`],
+  [/^软链白名单目录 (.+) 指向 fnOS 存储池挂载根 (.+)，可能放行整个存储池；建议改填其中的音乐子目录$/, (m) => `Symlink allowlist folder ${m[1]} points to the fnOS storage pool mount root ${m[2]} and may expose the whole pool. Choose a music subfolder instead.`],
 ];
 
 export function trServer(text: unknown): string {

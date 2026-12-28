@@ -281,15 +281,56 @@ func SafeInside(path string, dirs []string) bool {
 	if path == "" || len(dirs) == 0 {
 		return false
 	}
+	pAbs, ok := absCleanPath(path)
+	if !ok {
+		return false
+	}
+	var pReal string
+	pResolved, pResolveTried := false, false
 	for _, d := range dirs {
 		if unsafeRootPath(d) {
 			continue
 		}
-		if relationWithinRoot(Relate(path, d)) {
+		rAbs, ok := absCleanPath(d)
+		if !ok {
+			continue
+		}
+		if pAbs == rAbs {
+			return true
+		}
+		if !pResolveTried {
+			pReal, pResolved = resolveForCheck(pAbs)
+			pResolveTried = true
+		}
+		if !pResolved {
+			continue
+		}
+		rReal, ok := resolveForCheck(rAbs)
+		if !ok {
+			continue
+		}
+		if relationWithinRoot(relateResolvedPaths(pReal, rReal)) {
 			return true
 		}
 	}
 	return false
+}
+
+// relateResolvedPaths 在 path/root 均已做绝对化与软链解析后判断关系，
+// 与 Relate 解析后的判定顺序一致（先相等，再路径前缀，最后祖先目录身份兜底）。
+func relateResolvedPaths(path, root string) PathRelation {
+	if path == root {
+		return PathSame
+	}
+	if rel, err := filepath.Rel(root, path); err == nil {
+		if rel == "." {
+			return PathSame
+		}
+		if relWithinRoot(rel) {
+			return PathInside
+		}
+	}
+	return relateByAncestor(path, root)
 }
 
 // literalInside 只按字面路径判断是否落在配置根内，不解析软链。
@@ -299,11 +340,19 @@ func literalInside(path string, dirs []string) bool {
 	if path == "" || len(dirs) == 0 {
 		return false
 	}
+	pAbs, ok := absCleanPath(path)
+	if !ok {
+		return false
+	}
 	for _, d := range dirs {
 		if unsafeRootPath(d) {
 			continue
 		}
-		if relationWithinRoot(RelateLexical(path, d)) {
+		rAbs, ok := absCleanPath(d)
+		if !ok {
+			continue
+		}
+		if relationWithinRoot(relateResolvedPaths(pAbs, rAbs)) {
 			return true
 		}
 	}

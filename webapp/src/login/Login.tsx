@@ -37,19 +37,27 @@ const BASE = (() => {
 
 /**
  * 登录响应里的 warning 是后端固定中文文案。能拿到 warning_code 时按 code 查词典，
- * 拿不到（旧后端/未知 code）再回退原文，保证英文界面不直接显示中文告警。
+ * 拿不到（旧后端/未知 code）再回退原文；warnings 是附加告警（如宽音乐根提示）。
  */
 function localizedWarning(j: Record<string, unknown>): string {
+  const parts: string[] = [];
   const raw = typeof j.warning === "string" ? j.warning.trim() : "";
-  if (!raw) return "";
-  const code = typeof j.warning_code === "string" ? j.warning_code.trim() : "";
-  if (code === "setup_port_write_failed") {
-    return t("ui.login.credentials_saved_but_writing_listening");
+  if (raw) {
+    const code = typeof j.warning_code === "string" ? j.warning_code.trim() : "";
+    if (code === "setup_port_write_failed") {
+      parts.push(t("ui.login.credentials_saved_but_writing_listening"));
+    } else if (code === "setup_port_restart_required") {
+      parts.push(t("ui.login.credentials_saved_and_listen_port"));
+    } else {
+      parts.push(trText(raw));
+    }
   }
-  if (code === "setup_port_restart_required") {
-    return t("ui.login.credentials_saved_and_listen_port");
+  const extra = Array.isArray(j.warnings) ? j.warnings : [];
+  for (const item of extra) {
+    const text = typeof item === "string" ? item.trim() : "";
+    if (text) parts.push(trText(text));
   }
-  return trText(raw);
+  return parts.join("；");
 }
 
 class ApiFailure extends Error {

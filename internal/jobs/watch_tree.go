@@ -192,11 +192,13 @@ func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool,
 		if strings.HasPrefix(name, ".") || excludes[name] {
 			continue
 		}
-		child := filepath.Join(p, name)
-		cst, cerr := os.Stat(child)
-		if cerr != nil || cst == nil || !cst.IsDir() {
+		// ReadDir 返回的条目类型对普通文件为 0，对目录/软链等类型准确；
+		// 文件系统不支持 dirent 类型时标准库已在 ReadDir 内补做 Lstat。
+		typ := e.Type()
+		if typ == 0 || (typ&os.ModeSymlink == 0 && !typ.IsDir()) {
 			continue
 		}
+		child := filepath.Join(p, name)
 		// 目录统一在 watchWalkNode 里按文件标识查重：软链名先于真实目录被遍历时，
 		// 真实目录晚到也不能被 Add 第二遍，否则同一物理目录收到重复 inotify 事件。
 		watchWalkNode(watcher, child, false, watched, excludes, allowedRoots, visited)

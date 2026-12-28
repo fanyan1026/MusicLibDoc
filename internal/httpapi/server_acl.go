@@ -52,12 +52,20 @@ var (
 	authorizedPathEnv = store.AuthorizedPaths
 )
 
+type sharedRootCall struct {
+	done  chan struct{}
+	roots []string
+	err   error
+	ctxOK bool
+}
+
 // sharedRootsCache 缓存「应用共享授权目录」的根路径，避免每次 ACL 校验都打网关。
 var sharedRootsCache struct {
 	sync.Mutex
-	roots   []string
-	expires time.Time
-	loaded  bool
+	roots    []string
+	expires  time.Time
+	loaded   bool
+	inflight *sharedRootCall
 }
 
 const sharedRootsTTL = 5 * time.Minute
@@ -87,31 +95,78 @@ func normalizeSharedRoot(raw string) string {
 // 官方成功返回空列表是权威结果（应用当前确实没有被共享的目录），不能再用
 // 可能包含应用私有授权目录的环境变量兜底放行普通用户。降级结果只用于本次请求，
 // 不写全局缓存，避免所有普通用户在接下来 5 分钟内被误判 403。
-func sharedRootList(ctx context.Context) ([]string, bool) {
-	now := time.Now()
-	sharedRootsCache.Lock()
-	if sharedRootsCache.loaded && now.Before(sharedRootsCache.expires) {
-		out := append([]string(nil), sharedRootsCache.roots...)
-		sharedRootsCache.Unlock()
-		return out, true
-	}
-	sharedRootsCache.Unlock()
-
-	roots, err := getSharedFolders(ctx)
-	if err != nil {
-		roots = authorizedPathEnv()
-	}
-	// 去掉尾部斜杠，便于 underRoot 做前缀匹配。
+func normalizeSharedRootList(roots []string) []string {
 	clean := make([]string, 0, len(roots))
 	for _, raw := range roots {
 		if p := normalizeSharedRoot(raw); p != "" {
 			clean = append(clean, p)
 		}
 	}
+	return clean
+}
+
+func sharedRootFallback() []string {
+	return normalizeSharedRootList(authorizedPathEnv())
+}
+
+func sharedRootList(ctx context.Context) ([]string, bool) {
+	var ctxDone <-chan struct{}
+	if ctx != nil {
+		ctxDone = ctx.Done()
+	}
+	for {
+		now := time.Now()
+		sharedRootsCache.Lock()
+		if sharedRootsCache.loaded && now.Before(sharedRootsCache.expires) {
+			out := append([]string(nil), sharedRootsCache.roots...)
+			sharedRootsCache.Unlock()
+			return out, true
+		}
+		if call := sharedRootsCache.inflight; call != nil {
+			sharedRootsCache.Unlock()
+			roots, usable, retry := awaitSharedRootCall(ctx, ctxDone, call)
+			if !retry {
+				return roots, usable
+			}
+			continue
+		}
+		call := &sharedRootCall{done: make(chan struct{})}
+		sharedRootsCache.inflight = call
+		sharedRootsCache.Unlock()
+		return runSharedRootCall(ctx, now, call)
+	}
+}
+
+func awaitSharedRootCall(ctx context.Context, ctxDone <-chan struct{}, call *sharedRootCall) ([]string, bool, bool) {
+	select {
+	case <-call.done:
+		// 发起者的请求已取消时，结果不可信也不可缓存；等待者用自己的 ctx 重试。
+		if !call.ctxOK {
+			if ctx != nil && ctx.Err() != nil {
+				return sharedRootFallback(), false, false
+			}
+			return nil, false, true
+		}
+		roots := append([]string(nil), call.roots...)
+		if ctx != nil && ctx.Err() != nil {
+			return roots, false, false
+		}
+		return roots, call.err == nil || len(roots) > 0, false
+	case <-ctxDone:
+		return sharedRootFallback(), false, false
+	}
+}
+
+func runSharedRootCall(ctx context.Context, now time.Time, call *sharedRootCall) ([]string, bool) {
+	roots, err := getSharedFolders(ctx)
+	if err != nil {
+		roots = authorizedPathEnv()
+	}
+	clean := normalizeSharedRootList(roots)
+	ctxOK := ctx == nil || ctx.Err() == nil
 	// 只有官方查询成功且请求未取消时才写全局缓存。API 失败或请求已取消时
 	// 拿到的降级结果（可能为空）不能缓存 5 分钟，否则网关恢复后普通用户仍会
 	// 持续 403，直到缓存过期才重新查询。
-	ctxOK := ctx == nil || ctx.Err() == nil
 	if err == nil && ctxOK {
 		sharedRootsCache.Lock()
 		sharedRootsCache.roots = clean
@@ -119,8 +174,16 @@ func sharedRootList(ctx context.Context) ([]string, bool) {
 		sharedRootsCache.loaded = true
 		sharedRootsCache.Unlock()
 	}
-	// API 失败时环境变量兜底仍可用于本次请求（兼容旧系统）；但两者都拿不到
-	// 目录，或请求已取消时，不能把这次降级结果当作可信结果参与放行判断。
+	call.roots = append([]string(nil), clean...)
+	call.err = err
+	call.ctxOK = ctxOK
+	sharedRootsCache.Lock()
+	if sharedRootsCache.inflight == call {
+		sharedRootsCache.inflight = nil
+	}
+	sharedRootsCache.Unlock()
+	close(call.done)
+
 	usable := ctxOK && (err == nil || len(clean) > 0)
 	return append([]string(nil), clean...), usable
 }

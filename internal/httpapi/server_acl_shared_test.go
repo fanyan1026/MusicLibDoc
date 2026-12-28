@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,6 +26,7 @@ func resetACLGate(t *testing.T) {
 	sharedRootsCache.roots = nil
 	sharedRootsCache.expires = time.Time{}
 	sharedRootsCache.loaded = false
+	sharedRootsCache.inflight = nil
 	sharedRootsCache.Unlock()
 }
 
@@ -293,5 +296,104 @@ func TestACLCanceledRequestDoesNotPoisonDenyCache(t *testing.T) {
 	}
 	if calls < 2 {
 		t.Fatalf("正常请求应重新调用 checkUserACL，实际仅调用 %d 次", calls)
+	}
+}
+
+func TestSharedRootListSingleflightConcurrentRequests(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	var calls int32
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	base := t.TempDir()
+	music := filepath.ToSlash(filepath.Join(base, "music"))
+	photo := filepath.ToSlash(filepath.Join(base, "photo"))
+	getSharedFolders = func(context.Context) ([]string, error) {
+		atomic.AddInt32(&calls, 1)
+		entered <- struct{}{}
+		<-release
+		return []string{music + "/", photo}, nil
+	}
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+
+	var wg sync.WaitGroup
+	results := make([][]string, 6)
+	oks := make([]bool, 6)
+	start := make(chan struct{})
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			results[i], oks[i] = sharedRootList(context.Background())
+		}(i)
+	}
+	close(start)
+	<-entered
+	time.Sleep(30 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("并发未命中缓存时应只请求网关一次，实际 %d 次", got)
+	}
+	for i := range results {
+		if !oks[i] || len(results[i]) != 2 || results[i][0] != music {
+			t.Fatalf("并发请求 %d 应共享同一结果，得到 %v ok=%v", i, results[i], oks[i])
+		}
+	}
+}
+
+func TestSharedRootListCanceledLeaderDoesNotPoisonWaiter(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var calls int32
+	recovered := filepath.ToSlash(filepath.Join(t.TempDir(), "recovered"))
+	fallback := filepath.ToSlash(filepath.Join(t.TempDir(), "fallback"))
+	getSharedFolders = func(ctx context.Context) ([]string, error) {
+		n := atomic.AddInt32(&calls, 1)
+		if n == 1 {
+			close(firstEntered)
+			<-releaseFirst
+			return nil, ctx.Err()
+		}
+		return []string{recovered}, nil
+	}
+	authorizedPathEnv = func() []string { return []string{fallback} }
+	resetACLGate(t)
+
+	leaderCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	type result struct {
+		roots []string
+		ok    bool
+	}
+	leaderDone := make(chan result, 1)
+	go func() {
+		roots, ok := sharedRootList(leaderCtx)
+		leaderDone <- result{roots, ok}
+	}()
+	<-firstEntered
+
+	waiterDone := make(chan result, 1)
+	go func() {
+		roots, ok := sharedRootList(context.Background())
+		waiterDone <- result{roots, ok}
+	}()
+	time.Sleep(30 * time.Millisecond)
+	close(releaseFirst)
+
+	leader := <-leaderDone
+	if leader.ok || len(leader.roots) != 1 || leader.roots[0] != fallback {
+		t.Fatalf("取消的发起者应返回降级目录且不可信：%v ok=%v", leader.roots, leader.ok)
+	}
+	waiter := <-waiterDone
+	if !waiter.ok || len(waiter.roots) != 1 || waiter.roots[0] != recovered {
+		t.Fatalf("等待者不应被已取消发起者污染，应重试并拿到恢复结果：%v ok=%v", waiter.roots, waiter.ok)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("取消发起者后等待者应重新请求一次，实际网关调用 %d 次", got)
 	}
 }

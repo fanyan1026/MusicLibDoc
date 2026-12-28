@@ -32,3 +32,11 @@ func TestProbeGateSlotWaitTimeoutNotCached(t *testing.T) {
 		t.Fatalf("槽位恢复后应正常探测成功：info=%+v ok=%v cacheFailure=%v", info, ok, cacheFailure)
 	}
 }
+
+func TestProbeCacheKeyDoesNotCollideOnPipes(t *testing.T) {
+	a := probeCacheKey("x", "y|z", 1, 2)
+	b := probeCacheKey("x|y", "z", 1, 2)
+	if a == b {
+		t.Fatalf("文件名含 '|' 时缓存键不能碰撞：%q", a)
+	}
+}

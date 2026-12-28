@@ -394,6 +394,31 @@ describe("Login 普通登录与首次设置", () => {
     expect(await screen.findByText("首次使用必须修改初始密码，改完才能进入主界面。")).toBeTruthy();
   });
 
+  it("首次设置同时显示端口告警和整池音乐根告警", async () => {
+    const rootWarn = "音乐目录 /vol1 是 fnOS 存储池挂载根，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录";
+    mockLoginFetch(
+      { first_setup: true, token_enabled: false, setup_code_required: false },
+      (url) => {
+        if (url.endsWith("/api/login")) {
+          return jsonResponse(200, {
+            must_change_password: true,
+            warning: "端口已保存",
+            warning_code: "setup_port_restart_required",
+            warnings: [rootWarn],
+          });
+        }
+        return jsonResponse(404, { error: "not found" });
+      },
+    );
+    render(<Login />);
+    await screen.findByLabelText("音乐库目录（每行一个绝对路径）");
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "admin-pass-123" } });
+    fireEvent.click(screen.getByRole("button", { name: "完成设置并进入" }));
+    expect(
+      await screen.findByText(`凭据已保存，监听端口已保存，重启乐库医生后生效；${rootWarn}`),
+    ).toBeTruthy();
+  });
+
   it("首次设置免设置码：不显示设置码输入，非法端口和空目录不写入 payload", async () => {
     const { calls } = mockLoginFetch(
       { first_setup: true, token_enabled: false, setup_code_required: false },

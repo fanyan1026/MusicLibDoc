@@ -7,7 +7,6 @@ package playback
 import (
 	"container/list"
 	"encoding/json"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -158,7 +157,8 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 		keyPath = path
 	}
 	// 纳秒级 mtime：同一秒内被重新写入的音频不能命中旧规格缓存。
-	ks := fmt.Sprintf("%s|%s|%d|%d", keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
+	// 用 NUL 分隔字段：Unix 文件名允许 '|'，但文件名不能含 NUL，避免路径拼接歧义。
+	ks := probeCacheKey(keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
 	if v, ok := p.lookup(ks); ok {
 		return v
 	}
@@ -194,6 +194,10 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 		return ProbeInfo{}
 	}
 	return info
+}
+
+func probeCacheKey(identity, path string, size, mtime int64) string {
+	return identity + "\x00" + path + "\x00" + strconv.FormatInt(size, 10) + "\x00" + strconv.FormatInt(mtime, 10)
 }
 
 // waitProbeCall 等待同键在途探测结果，超时后放弃等待，不把请求永久挂住。

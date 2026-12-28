@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -200,6 +201,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
 		return
 	}
+	oldCfg := store.LoadConfig()
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
@@ -210,28 +212,127 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	restartRequired := configRestartRequired()
 	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
 	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
-	warns = append(warns, broadMusicDirWarnings(body)...)
+	warns = append(warns, newBroadMusicDirWarnings(body, oldCfg)...)
 	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
 		Config: configForClient(store.LoadConfig())})
 }
 
-// broadMusicDirWarnings 对 fnOS 整池挂载根（/volN）给出非阻塞告警：普通
-// 挂载点仍允许作为音乐根，但整池根覆盖入库/改名/删源可能触及池内其它应用数据。
-// 自动授权路径已在 AuthorizedPaths 拒绝池根，这里只针对管理员手工保存。
-func broadMusicDirWarnings(body RequestBody) []string {
-	v, ok := body["music_dirs"]
-	if !ok {
-		return nil
+// broadPoolRootTarget 返回路径对应的 fnOS 整池挂载根：支持字面 /volN，
+// 也支持软链别名解析到 /volN；解析函数可在测试中替换以覆盖跨平台场景。
+func broadPoolRootTarget(p string, resolve func(string) (string, error)) (string, bool) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "", false
 	}
-	var warns []string
-	for _, raw := range core.ParseStringList(v) {
-		p := strings.TrimSpace(raw)
-		if !store.IsFnOSPoolRoot(p) {
+	if store.IsFnOSPoolRoot(p) {
+		return path.Clean(p), true
+	}
+	if (!filepath.IsAbs(p) && !strings.HasPrefix(p, "/")) || resolve == nil {
+		return "", false
+	}
+	real, err := resolve(filepath.Clean(p))
+	if err != nil {
+		return "", false
+	}
+	target := path.Clean(filepath.ToSlash(real))
+	if !store.IsFnOSPoolRoot(target) {
+		return "", false
+	}
+	return target, true
+}
+
+type broadMusicWarning struct {
+	key  string
+	text string
+}
+
+// broadMusicDirWarningItems 覆盖 music_dirs 与 allowed_symlink_dirs，按字段+路径去重。
+func broadMusicDirWarningItems(body RequestBody) []broadMusicWarning {
+	var out []broadMusicWarning
+	for _, f := range []struct{ field, label string }{
+		{"music_dirs", "音乐目录"},
+		{"allowed_symlink_dirs", "软链白名单目录"},
+	} {
+		v, ok := body[f.field]
+		if !ok {
 			continue
 		}
-		warns = append(warns, "音乐目录 "+p+" 是 fnOS 存储池挂载根，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录")
+		seen := map[string]bool{}
+		for _, raw := range core.ParseStringList(v) {
+			p := strings.TrimSpace(raw)
+			if p == "" {
+				continue
+			}
+			target, broad := broadPoolRootTarget(p, filepath.EvalSymlinks)
+			if !broad {
+				continue
+			}
+			key := f.field + "\x00" + filepath.Clean(p)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if f.field == "music_dirs" {
+				if target == path.Clean(p) {
+					out = append(out, broadMusicWarning{key: key,
+						text: "音乐目录 " + p + " 是 fnOS 存储池挂载根，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录"})
+				} else {
+					out = append(out, broadMusicWarning{key: key,
+						text: "音乐目录 " + p + " 指向 fnOS 存储池挂载根 " + target + "，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录"})
+				}
+				continue
+			}
+			if target == path.Clean(p) {
+				out = append(out, broadMusicWarning{key: key,
+					text: "软链白名单目录 " + p + " 是 fnOS 存储池挂载根，可能放行整个存储池；建议改填其中的音乐子目录"})
+			} else {
+				out = append(out, broadMusicWarning{key: key,
+					text: "软链白名单目录 " + p + " 指向 fnOS 存储池挂载根 " + target + "，可能放行整个存储池；建议改填其中的音乐子目录"})
+			}
+		}
 	}
-	return warns
+	return out
+}
+
+// broadMusicDirWarnings 对 fnOS 整池挂载根（/volN，及指向它的软链别名）给出
+// 非阻塞告警：普通挂载点仍允许作为音乐根，但整池根覆盖入库/改名/删源可能
+// 触及池内其它应用数据。自动授权路径已在 AuthorizedPaths 拒绝池根。
+func broadMusicDirWarnings(body RequestBody) []string {
+	items := broadMusicDirWarningItems(body)
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.text)
+	}
+	return out
+}
+
+// newBroadMusicDirWarnings 只提示相对当前配置新增的宽根，避免未改动的历史
+// /volN 在每次保存无关设置时重复告警。
+func newBroadMusicDirWarnings(body RequestBody, current store.Obj) []string {
+	items := broadMusicDirWarningItems(body)
+	if len(items) == 0 {
+		return nil
+	}
+	old := map[string]bool{}
+	for _, field := range []string{"music_dirs", "allowed_symlink_dirs"} {
+		for _, raw := range core.ParseStringList(current[field]) {
+			p := strings.TrimSpace(raw)
+			if p == "" {
+				continue
+			}
+			old[field+"\x00"+filepath.Clean(p)] = true
+		}
+	}
+	var out []string
+	for _, it := range items {
+		if !old[it.key] {
+			out = append(out, it.text)
+		}
+	}
+	return out
 }
 
 // configSaveWarnings 仅在本次确实提交并落盘了新端口、且与当前监听不同时
