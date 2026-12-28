@@ -64,6 +64,7 @@ func resolveAudio(baseDir, want string) string {
 // cueAudioInsideDir 不仅做字面相对路径判断，还解析软链/junction：
 // 同目录里的 evil.flac -> 库外音频 也必须拒绝，不能只防 "../"。
 // 末级文件软链同样拒绝（即使目标在目录内），与扫描器跳过文件软链的口径一致。
+// findCover 复用同一套边界校验，避免自动发现的封面成为绕过入口。
 func cueAudioInsideDir(dir, p string) bool {
 	if !withinDir(dir, p) {
 		return false
@@ -150,11 +151,16 @@ func buildArgs(src, dst string, t Track, dur float64, cover string, sh *Sheet, t
 }
 
 // findCover 按常见命名找同目录封面。
+// 与音频文件同口径：末级软链一律不认，父路径也不能经软链指向目录外，
+// 避免同目录里的封面软链把库外图片带进 ffmpeg 输入。
 func findCover(dir string) string {
 	for _, n := range []string{"cover.jpg", "cover.jpeg", "cover.png",
 		"folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.png"} {
 		p := filepath.Join(dir, n)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+		if !cueAudioInsideDir(dir, p) {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
 			return p
 		}
 	}

@@ -50,7 +50,7 @@ sudo runuser -u musiclibdoc -- test -w "/vol1/1000/音乐" && echo OK
 
 ### 权限校验（2.3.06 新增）
 
-应用声明了 `trim.file.userAcl`：网关转发请求时，`/api/audio`、`/api/cover`、`/api/lyrics` 会按当前使用用户的 `uid` 调 `trim.file.checkUserACL`，只返回 `readable: true` 的内容；结果缓存 60 秒。开放 API 不可用（无 `TRIM_API_TOKEN` 或 socket）时自动降级为按 OS 权限处理并记一条 WARN，不影响自用。该能力依赖系统 ≥ `1.2.0401`、App ≥ `1.34.0`。
+应用声明了 `trim.file.userAcl`：网关转发请求时，音频、封面、歌词以及 CUE、整理预览等读取本地文件的接口会按当前使用用户的 `uid` 调 `trim.file.checkUserACL`，只放行 `readable: true` 的路径；允许结果缓存 60 秒，拒绝结果缓存 10 秒。开放 API 不可用（无 `TRIM_API_TOKEN` 或 socket），或 `checkUserACL` 调用失败、返回条目与请求路径不匹配时，普通网关用户按**失败关闭**处理（返回 403 并记 WARN）；管理员、`gateway_admins` 白名单和本机直连登录不受影响。若 `checkUserACL` 明确返回不可读，但路径属于应用共享授权目录且应用账号的 OS 权限可读，则按飞牛官方做法兜底放行。该能力依赖系统 ≥ `1.2.0401`、App ≥ `1.34.0`。
 
 飞牛网关按 `ui/config` 的相对 `gatewaySocket = app.sock` 查找 socket；绝对路径会被安装校验拒绝（`path must stay inside application target`）。实际位置取决于安装目录是否可写：`$TRIM_APPDEST` 可写时，真实 socket 直接建在 `$TRIM_APPDEST/app.sock`；部分版本 `@appcenter` 只读时，才退回 `TRIM_PKGVAR/app.sock`，并尝试把 `$TRIM_APPDEST/app.sock` 软链到它（软链失败会写 WARN 到 `server.log`）。如果桌面图标 502，先检查 `$TRIM_APPDEST/app.sock` 是否存在且可被网关访问；软链回退时还要确认它指向 `$TRIM_PKGVAR/app.sock`。
 

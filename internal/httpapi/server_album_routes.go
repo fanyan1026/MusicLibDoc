@@ -97,12 +97,13 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 		return
 	}
-	j := s.manager().NewJob("写入歌词", "save")
-	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
-	j.SetTotal(1)
-	s.manager().Submit(j, func(j *jobs.Job) {
-		jobs.ApplyLyricSave(j, id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricRuntimeConfig(cfg), lyricOpt)
-	})
+	// 单曲写入走统一任务入口（带同类队列上限）。文件层已有路径锁，写回走
+	// CommitLyrics 三方合并；这里不再占扫描槽位，避免用户扫库期间无法换歌词。
+	j := s.manager().StartLyricSave(id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricRuntimeConfig(cfg), lyricOpt)
+	if j == nil {
+		WriteErrC(w, 429, "too_many_jobs", "歌词写入排队过多，请稍后再试", nil)
+		return
+	}
 	WriteJSON(w, 200, j.Snapshot())
 }
 

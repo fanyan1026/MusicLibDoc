@@ -3,7 +3,12 @@ package jobs
 // 入队闸门的回归测试：闸门必须与入队在同一把锁里判，
 // 「先 ActiveCount 再 Submit」那两步之间能挤进任意多个请求。
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+)
 
 func TestSubmitCapRejectsOverLimit(t *testing.T) {
 	m := &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}}
@@ -57,5 +62,18 @@ func TestSubmitCapDropsRejectedJob(t *testing.T) {
 	}
 	if j.getRun() != nil {
 		t.Fatal("被拒绝任务的闭包应释放，避免捕获的请求参数常驻内存")
+	}
+}
+
+func TestStartLyricSaveRejectsOverQueueCap(t *testing.T) {
+	newTestManager(t)
+	for i := 0; i < lyricSaveQueueCap; i++ {
+		id := "busy-save-" + string(rune('a'+i))
+		Default.Running[id] = &Job{ID: id, Kind: "save"}
+	}
+	got := Default.StartLyricSave("track-1", model.Track{}, model.Track{},
+		&core.Candidate{Text: "[00:00.00]测试"}, true, LyricConfig{}, core.LyricWriteOptions{})
+	if got != nil {
+		t.Fatalf("达到同类任务上限时必须返回 nil，实际 %v", got.Snapshot())
 	}
 }

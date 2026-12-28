@@ -12,6 +12,22 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
+// lyricSaveQueueCap 是单曲歌词写入任务的入队上限（运行 + 排队）。
+// 单曲写入本身很短，但重复点击或脚本可以把保存任务堆满队列，和检索类任务
+// 一样必须在入队同一把锁里限流。
+const lyricSaveQueueCap = 8
+
+// StartLyricSave 创建并提交「使用这份歌词」任务。
+// 返回 nil 表示同类任务排队已满，调用方按 429 提示。
+func (m *Manager) StartLyricSave(id string, rec, base model.Track, hit *core.Candidate, dryRun bool, cfg LyricConfig, lyricOpt core.LyricWriteOptions) *Job {
+	j := m.NewJob("写入歌词", "save")
+	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
+	j.SetTotal(1)
+	return m.submit(j, lyricSaveQueueCap, func(j *Job) {
+		ApplyLyricSave(j, id, rec, base, hit, dryRun, cfg, lyricOpt)
+	})
+}
+
 // ApplyLyricSave 是一次「写入歌词」任务的完整步骤体。
 func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidate, dryRun bool, cfg LyricConfig, lyricOpt core.LyricWriteOptions) {
 	raw := rec.Obj()

@@ -87,6 +87,46 @@ func TestFindCoverPreferenceAndEmpty(t *testing.T) {
 	}
 }
 
+func TestFindCoverRejectsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	realCover := filepath.Join(dir, "real.jpg")
+	if err := os.WriteFile(realCover, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cover := filepath.Join(dir, "cover.jpg")
+	// 先验证软链被拒绝（无论目标是库内还是库外）：扫描器对文件软链的口径一致。
+	if err := os.Symlink(realCover, cover); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	if got := findCover(dir); got != "" {
+		t.Fatalf("指向同目录文件的封面软链也不该采用：%q", got)
+	}
+	if err := os.Remove(cover); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(outside, "secret.jpg")
+	if err := os.WriteFile(secret, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, cover); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	if got := findCover(dir); got != "" {
+		t.Fatalf("指向库外的封面软链不该采用：%q", got)
+	}
+	// 普通文件仍然正常命中，确保拒绝软链没有误伤正常封面。
+	if err := os.Remove(cover); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cover, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := findCover(dir); filepath.Base(got) != "cover.jpg" {
+		t.Fatalf("普通封面文件应命中，实际 %q", got)
+	}
+}
+
 func TestTrimFloatPrecision(t *testing.T) {
 	if got := trimFloat(1.23456); got != "1.235" {
 		t.Fatalf("应固定 3 位并四舍五入：%q", got)

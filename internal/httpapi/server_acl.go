@@ -193,8 +193,9 @@ func osCanRead(path string) bool {
 }
 
 // aclAllows 返回当前请求的使用用户是否有权读取该路径。
-// 只在网关转发（可信身份头）且开放 API 可用时生效；本地直连/局域网端口登录、
-// 或者 API 不可用时返回 true，保持原有行为，避免把自己锁在门外。
+// 网关转发（可信身份头）时按用户校验：管理员与 gateway_admins 白名单直接放行，
+// 普通用户在开放 API 不可用或校验失败时失败关闭（拒绝）。本地直连/局域网端口
+// 登录保持原有行为，由应用自身登录鉴权保护。
 func aclAllows(r *http.Request, path string) bool {
 	if path == "" {
 		return true

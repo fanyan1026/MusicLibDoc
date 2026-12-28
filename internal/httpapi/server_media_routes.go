@@ -37,7 +37,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目路径不在音乐目录内", nil)
 		return
 	}
-	// 按当前使用用户的 uid 校验路径权限（官方要求，失败时降级放行）。
+	// 按当前使用用户的 uid 校验路径权限（官方要求，普通网关用户校验失败时拒绝）。
 	if !aclAllows(r, path) {
 		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
