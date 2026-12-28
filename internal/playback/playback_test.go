@@ -135,6 +135,23 @@ func TestProberCachesFailedProbeAndSingleflights(t *testing.T) {
 	}
 }
 
+func TestProbeRejectsNonRegularFile(t *testing.T) {
+	oldProbe := probeExecutableFn
+	var calls atomic.Int32
+	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+		calls.Add(1)
+		return ProbeInfo{}, false
+	}
+	t.Cleanup(func() { probeExecutableFn = oldProbe })
+	p := NewProber(func() string { return "ffprobe" })
+	if got := p.Probe(t.TempDir()); got != (ProbeInfo{}) {
+		t.Fatalf("目录不能当音频文件探测，实际 %+v", got)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("非普通文件不应进入探测，实际调用 %d 次", calls.Load())
+	}
+}
+
 func TestProbeIdentityAnchorsSourceNotDerivedMtime(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "a.wav")

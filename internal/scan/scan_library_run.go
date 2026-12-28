@@ -18,6 +18,24 @@ func prevTrackIndex(prev *model.Library) map[string]model.Track {
 	return prev.Tracks
 }
 
+// logSkippedWalkDirs 记录被跳过的子目录，区分未授权软链、设计内跳过与读取失败。
+func logSkippedWalkDirs(skipped []skippedDir, logf func(level, msg string)) {
+	if len(skipped) == 0 {
+		return
+	}
+	logf("WARN", fmt.Sprintf("Scan skipped %d subdirectories/files (records under skipped paths are preserved): ", len(skipped)))
+	for _, sk := range skipped {
+		switch {
+		case sk.err == errSymlinkDirUnauthorized.Error():
+			logf("WARN", "  unauthorized symlink directory skipped (target not in music dirs or allowed_symlink_dirs): "+sk.path)
+		case sk.benign:
+			logf("WARN", "  skipped by design: "+sk.path+"："+sk.err)
+		default:
+			logf("WARN", "  inaccessible; skipped: "+sk.path+"："+sk.err)
+		}
+	}
+}
+
 func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool, logf func(level, msg string)) ScanResult {
 	if logf == nil {
 		logf = Logf
@@ -49,12 +67,7 @@ func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, prog
 
 	// 子目录不可访问：直接跳过，逐条把路径和原因写进日志，让用户自己看到
 	// 是哪几个目录需要修权限。不再因为个别目录读不了就拦住整个曲库更新。
-	if len(dis.skipped) > 0 {
-		logf("WARN", fmt.Sprintf("Scan skipped %d inaccessible subdirectories/files: ", len(dis.skipped)))
-		for _, sk := range dis.skipped {
-			logf("WARN", "  inaccessible; skipped: "+sk.path+"："+sk.err)
-		}
-	}
+	logSkippedWalkDirs(dis.skipped, logf)
 
 	tracks, aliasCarried, stopped := ctx.runPool(dis.audio, total, progress, shouldStop)
 	if ctx.cp != nil {

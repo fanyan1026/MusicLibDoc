@@ -176,37 +176,6 @@ func watchSessionOnce(m *Manager, carry []string) []string {
 	return runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m, carry)
 }
 
-func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool, dirs []string) {
-	for _, dir := range failedWatchDirs() {
-		if watched[dir] {
-			clearWatchFailed(dir)
-			continue
-		}
-		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			// 目录已经被删/移走，失败记录也清掉；父目录的重命名事件会安排重扫。
-			clearWatchFailed(dir)
-			continue
-		}
-		base := filepath.Base(dir)
-		if strings.HasPrefix(base, ".") || excludes[base] {
-			clearWatchFailed(dir)
-			continue
-		}
-		// 失败的目录若是软链，重试前也要核对边界：白名单被撤销后不能把
-		// 之前失败的库外软链重新订阅回来。
-		if watchIsDirLink(dir) && !store.SafeInsideLoose(dir, dirs) {
-			clearWatchFailed(dir)
-			continue
-		}
-		if err := watcher.Add(dir); err == nil {
-			watched[dir] = true
-			clearWatchFailed(dir)
-		} else {
-			markWatchFailed(dir, err)
-		}
-	}
-}
-
 // excludeSig 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
 // 用于会话重建判断。
 func excludeSig(cfg map[string]any) string {
@@ -339,7 +308,7 @@ func (s *watchSession) open() bool {
 // 而是保留会话让 configTick 重试（inotify 上限释放后即可自动恢复）。
 func (s *watchSession) subscribe() bool {
 	for _, d := range s.dirs {
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
+		if watchRootReady(d) {
 			addWatchTreeWithAllowed(s.watcher, s.roots.add(d), s.watched, s.excludes, s.dirs)
 		}
 	}
@@ -386,18 +355,19 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
 	// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
 	for _, d := range store.MusicDirs(cur) {
+		if !watchRootReady(d) {
+			continue
+		}
 		dc := filepath.Clean(d)
 		real := s.roots.add(d)
 		if s.watched[real] {
 			continue
 		}
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			before := len(s.watched)
-			addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
-			if len(s.watched) > before {
-				Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
-				s.schedule(dc)
-			}
+		before := len(s.watched)
+		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
+		if len(s.watched) > before {
+			Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
+			s.schedule(dc)
 		}
 	}
 	w, _ := cur["watch"].(map[string]any)
@@ -488,6 +458,9 @@ func (s *watchSession) onNewPath(name string) {
 		watchRoot, rerr := store.ResolveWalkRoot(evReal)
 		if rerr != nil {
 			watchRoot = evReal
+		}
+		if !watchRootReady(watchRoot) {
+			return
 		}
 		addWatchTreeWithAllowed(s.watcher, watchRoot, s.watched, s.excludes, s.dirs)
 	}

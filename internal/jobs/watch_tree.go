@@ -34,6 +34,17 @@ func allowedSymlinkSig(cfg map[string]any) string {
 	return strings.Join(cleaned, "\x00")
 }
 
+// watchRootReady 判断配置里的音乐根当前是否可订阅：不存在的根保持等待，
+// 已存在但解析后落到文件系统根/卷根的根（旧配置或手改配置里的根软链）
+// 必须和扫描层一样拒绝，否则监听会递归订阅整盘。
+func watchRootReady(dir string) bool {
+	st, err := os.Stat(dir)
+	if err != nil || st == nil || !st.IsDir() {
+		return false
+	}
+	return store.ValidMusicDir(dir)
+}
+
 // watchAllowedRoots 汇集监听目录软链允许指向的根：当前遍历根、配置音乐根；
 // 库外目标是否再被管理员 authorization allowed_symlink_dirs 放行由 SafeInsideLoose 判断。
 func watchAllowedRoots(root string, dirs []string) []string {
@@ -55,6 +66,66 @@ func watchAllowedRoots(root string, dirs []string) []string {
 		add(d)
 	}
 	return out
+}
+
+// watchRetryAllowedRoots 汇集失败目录重试时的允许根：既包括配置的逻辑音乐根，
+// 也包括其解析后的真实根（失败路径由 inotify 记录为真实路径），还包括已解析
+// 的软链白名单目标（运行期新增软链专辑的目标树内失败路径）。不能把待重试
+// 目录自身加入允许根，否则未授权软链会被重新放行。
+func watchRetryAllowedRoots(dirs []string) []string {
+	out := make([]string, 0, len(dirs)*2)
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		p = filepath.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	for _, d := range dirs {
+		add(d)
+		add(watchRealRoot(d))
+	}
+	for _, d := range store.AllowedSymlinkRoots() {
+		add(d)
+	}
+	return out
+}
+
+func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool, dirs []string) {
+	allowedRoots := watchRetryAllowedRoots(dirs)
+	for _, dir := range failedWatchDirs() {
+		if watched[dir] {
+			clearWatchFailed(dir)
+			continue
+		}
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			// 目录已经被删/移走，失败记录也清掉；父目录的重命名事件会安排重扫。
+			clearWatchFailed(dir)
+			continue
+		}
+		base := filepath.Base(dir)
+		if strings.HasPrefix(base, ".") || excludes[base] {
+			clearWatchFailed(dir)
+			continue
+		}
+		// 失败目录可能是软链，也可能是软链树内的真实子目录；重试前统一复核
+		// 边界，白名单撤销后不能把之前失败的库外软链重新订阅回来。
+		if len(dirs) > 0 && !store.SafeInsideLoose(dir, allowedRoots) {
+			clearWatchFailed(dir)
+			continue
+		}
+		if err := watcher.Add(dir); err == nil {
+			watched[dir] = true
+			clearWatchFailed(dir)
+		} else {
+			markWatchFailed(dir, err)
+		}
+	}
 }
 
 func addWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool) {

@@ -143,7 +143,7 @@ func (p *Prober) Probe(path string) ProbeInfo {
 // 才能保证同一份源音频的每个 Range/试听请求都命中同一份规格缓存。
 func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
-	if err != nil {
+	if err != nil || !st.Mode().IsRegular() {
 		return ProbeInfo{}
 	}
 	keyPath, keyStat := identity, st
@@ -168,8 +168,7 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	}
 	if call, ok := p.inflight[ks]; ok {
 		p.mu.Unlock()
-		<-call.done
-		return call.info
+		return waitProbeCall(call)
 	}
 	call := &probeCall{done: make(chan struct{})}
 	p.inflight[ks] = call
@@ -197,14 +196,70 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	return info
 }
 
+// waitProbeCall 等待同键在途探测结果，超时后放弃等待，不把请求永久挂住。
+func waitProbeCall(call *probeCall) ProbeInfo {
+	timer := time.NewTimer(probeTimeout)
+	defer timer.Stop()
+	select {
+	case <-call.done:
+		return call.info
+	case <-timer.C:
+		return ProbeInfo{}
+	}
+}
+
 // probeExecutableFn 供测试替换实际可执行探测；生产固定为 probeExecutable。
 var probeExecutableFn = probeExecutable
 
-func (p *Prober) probePath(path string) (info ProbeInfo, ok bool) {
-	if p.sem != nil {
-		p.sem <- struct{}{}
-		defer func() { <-p.sem }()
+type probeResult struct {
+	info ProbeInfo
+	ok   bool
+}
+
+// probePath 获取全局探测并发槽后执行实际探测；等待槽位或实际探测超过
+// probeTimeout 就返回失败，避免挂起的网络盘文件把 HTTP 请求永久拖住。
+// 被挂起的探测 goroutine 仍持有槽位，等底层 IO 返回后释放，实际并发不会失控。
+func (p *Prober) probePath(path string) (ProbeInfo, bool) {
+	if !p.acquireProbeSlot() {
+		return ProbeInfo{}, false
 	}
+	result := make(chan probeResult, 1)
+	go func() {
+		defer p.releaseProbeSlot()
+		info, ok := p.probeOnce(path)
+		result <- probeResult{info: info, ok: ok}
+	}()
+	timer := time.NewTimer(probeTimeout)
+	defer timer.Stop()
+	select {
+	case r := <-result:
+		return r.info, r.ok
+	case <-timer.C:
+		return ProbeInfo{}, false
+	}
+}
+
+func (p *Prober) acquireProbeSlot() bool {
+	if p.sem == nil {
+		return true
+	}
+	timer := time.NewTimer(probeTimeout)
+	defer timer.Stop()
+	select {
+	case p.sem <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (p *Prober) releaseProbeSlot() {
+	if p.sem != nil {
+		<-p.sem
+	}
+}
+
+func (p *Prober) probeOnce(path string) (info ProbeInfo, ok bool) {
 	defer func() {
 		if recover() != nil {
 			info, ok = ProbeInfo{}, false
@@ -270,6 +325,11 @@ func parseProbeJSON(out []byte) (ProbeInfo, bool) {
 }
 
 func probeFallback(path string) (ProbeInfo, bool) {
+	// 目录/FIFO/设备节点不能被媒体解析器当普通文件打开读取，否则可能阻塞读盘。
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return ProbeInfo{}, false
+	}
 	// ffprobe 不存在时用内置解析兜底（FLAC/MP3/M4A 都能拿到采样率/位深/声道/编码）
 	info, err := media.ReadAudio(path)
 	if err != nil || info == nil {

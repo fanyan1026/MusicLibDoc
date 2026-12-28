@@ -317,6 +317,37 @@ func literalInside(path string, dirs []string) bool {
 // 把应用对库外的读写引出去。空列表 = 仅允许指向已配置音乐根内。
 var allowedSymlinkTargets atomic.Value // []string
 
+// resolveAllowedSymlinkRoot 解析白名单目录的真实路径；不存在、不是目录、
+// 或真实路径落到文件系统根/卷根时返回 false，不能拿来做越界目标的白名单。
+func resolveAllowedSymlinkRoot(p string) (string, bool) {
+	p = strings.TrimSpace(p)
+	if !validMusicDirSyntax(p) {
+		return "", false
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(p))
+	if err != nil || !validMusicDirSyntax(real) {
+		return "", false
+	}
+	fi, err := os.Stat(real)
+	if err != nil || fi == nil || !fi.IsDir() {
+		return "", false
+	}
+	return filepath.Clean(real), true
+}
+
+// AllowedSymlinkRoots 返回解析后的软链白名单真实目录快照，供定时监听重试
+// 等调用方复用同一套边界口径。
+func AllowedSymlinkRoots() []string {
+	allowed := allowedSymlinkTargetsSnapshot()
+	out := make([]string, 0, len(allowed))
+	for _, d := range allowed {
+		if real, ok := resolveAllowedSymlinkRoot(d); ok {
+			out = append(out, real)
+		}
+	}
+	return out
+}
+
 // setAllowedSymlinkTargets 由配置加载/保存路径调用，维护白名单快照。
 // 传空重置为空列表；存储副本避免调用方后续修改切片影响快照。
 func setAllowedSymlinkTargets(dirs []string) {
@@ -326,7 +357,17 @@ func setAllowedSymlinkTargets(dirs []string) {
 		if d == "" || !filepath.IsAbs(d) {
 			continue
 		}
-		clean = append(clean, filepath.Clean(d))
+		literal := filepath.Clean(d)
+		if real, ok := resolveAllowedSymlinkRoot(literal); ok {
+			clean = append(clean, real)
+			continue
+		}
+		// 已存在但解析失败（如指向根目录/普通文件）的项直接丢弃；只有
+		// 暂时离线不存在的目录才保留字面值，等挂载后由 symlinkTargetAllowed 再解析。
+		if _, err := os.Stat(literal); err == nil {
+			continue
+		}
+		clean = append(clean, literal)
 	}
 	allowedSymlinkTargets.Store(clean)
 }
@@ -343,10 +384,16 @@ func allowedSymlinkTargetsSnapshot() []string {
 // 比较真实路径），不能再用字面路径兜底，否则等于没有限制。
 func symlinkTargetAllowed(path string) bool {
 	allowed := allowedSymlinkTargetsSnapshot()
-	if len(allowed) == 0 {
-		return false
+	for _, d := range allowed {
+		real, ok := resolveAllowedSymlinkRoot(d)
+		if !ok {
+			continue
+		}
+		if relationWithinRoot(Relate(path, real)) {
+			return true
+		}
 	}
-	return SafeInside(path, allowed)
+	return false
 }
 
 // IsPathAbsentError 判断路径查询错误是否等价于「末级路径不存在」。

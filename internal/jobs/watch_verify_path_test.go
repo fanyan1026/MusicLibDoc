@@ -163,6 +163,82 @@ func TestWatchSkipsUnauthorizedSymlinkDir(t *testing.T) {
 	}
 }
 
+// 旧配置/手改配置里指向文件系统根的软链音乐根：扫描会拒绝，监听也必须
+// 使用同一根校验，否则仍会递归订阅整盘；暂不存在的根则保持等待挂载。
+func TestWatchSkipsFilesystemRootMusicDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("不在 Windows 临时目录创建指向盘根的链接，避免清理阶段沿链接遍历整盘")
+	}
+	initJobsTestData(t)
+	root := t.TempDir()
+	link := filepath.Join(root, "root-link")
+	if err := os.Symlink(string(os.PathSeparator), link); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+	if watchRootReady(link) {
+		t.Fatal("指向文件系统根的音乐根不得进入监听")
+	}
+	if !watchRootReady(t.TempDir()) {
+		t.Fatal("普通音乐目录应允许监听")
+	}
+	if watchRootReady(filepath.Join(root, "missing")) {
+		t.Fatal("暂不存在的音乐根应等待挂载，不应视为已就绪")
+	}
+}
+
+// 音乐根本身是软链时，失败记录里的真实路径不在逻辑根 s.dirs 下；重试边界
+// 必须同时认可真实音乐根与白名单目标，否则白名单内软链目录永远无法补订阅。
+func TestRetryFailedWatchesWithSymlinkedMusicRoot(t *testing.T) {
+	initJobsTestData(t)
+	store.SetAllowedSymlinkTargetsForTest(nil)
+	t.Cleanup(func() {
+		store.SetAllowedSymlinkTargetsForTest(nil)
+		watchFailMu.Lock()
+		watchFailed = map[string]bool{}
+		watchFailMu.Unlock()
+	})
+	realRoot := t.TempDir()
+	outside := t.TempDir()
+	album := filepath.Join(outside, "album")
+	if err := os.MkdirAll(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rootLink := filepath.Join(t.TempDir(), "music-root")
+	if err := os.Symlink(realRoot, rootLink); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	link := filepath.Join(realRoot, "album-link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	store.SetAllowedSymlinkTargetsForTest([]string{outside})
+	markWatchFailed(link, os.ErrPermission)
+
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatalf("创建 watcher 失败：%v", err)
+	}
+	defer w.Close()
+	watched := map[string]bool{}
+	retryFailedWatches(w, watched, map[string]bool{}, []string{rootLink})
+	if !watched[link] {
+		t.Fatalf("软链音乐根下白名单内的软链目录应重试订阅成功，实际 %v", watched)
+	}
+
+	// 撤销白名单后，新失败的库外软链不能在重试时绕过真实根边界。
+	store.SetAllowedSymlinkTargetsForTest(nil)
+	second := filepath.Join(realRoot, "album-link-2")
+	if err := os.Symlink(outside, second); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	markWatchFailed(second, os.ErrPermission)
+	retryFailedWatches(w, watched, map[string]bool{}, []string{rootLink})
+	if watched[second] {
+		t.Fatalf("撤销白名单后未授权软链不得补订阅：%v", watched)
+	}
+}
+
 // 订阅整棵树：隐藏目录与排除目录要整支跳过，重复订阅不能重复 Add。
 func TestAddAndRemoveWatchTree(t *testing.T) {
 	initJobsTestData(t)

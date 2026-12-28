@@ -437,3 +437,31 @@ func mustCallerFile(t *testing.T) string {
 	}
 	return filepath.Join(abs, "internal", "store", "safe_path.go")
 }
+
+// 白名单目录本身是指向 / 的软链时，解析后等于放开整个文件系统，必须拒绝。
+func TestAllowedSymlinkRootRejectsFilesystemRootLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("不在 Windows 临时目录创建指向盘根的链接，避免清理阶段沿链接遍历整盘")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "root-link")
+	if err := os.Symlink(string(os.PathSeparator), link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.Remove(link)
+		setAllowedSymlinkTargets(nil)
+	})
+	setAllowedSymlinkTargets([]string{link})
+	if roots := AllowedSymlinkRoots(); len(roots) != 0 {
+		t.Fatalf("指向文件系统根的白名单项不得生效，实际 %v", roots)
+	}
+	if symlinkTargetAllowed(link) {
+		t.Fatal("指向文件系统根的白名单不能放行任意软链目标")
+	}
+	patch := SanitizeConfigPatch(Obj{"allowed_symlink_dirs": []interface{}{link}})
+	dirs, _ := patch["allowed_symlink_dirs"].([]interface{})
+	if len(dirs) != 0 {
+		t.Fatalf("保存配置时应过滤指向文件系统根的白名单项，实际 %v", dirs)
+	}
+}

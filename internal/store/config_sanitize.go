@@ -45,6 +45,25 @@ func ValidMusicDir(p string) bool {
 	return validMusicDirSyntax(real)
 }
 
+// validAllowedSymlinkDir 校验白名单项：已存在的目录必须真实存在且不能指向
+// 文件系统根/卷根；尚未挂载的离线目录保留字面值，避免保存其他设置时被删掉，
+// 真正的边界核对由 SafeInside/symlinkTargetAllowed 在每次访问时按真实路径完成。
+func validAllowedSymlinkDir(p string) bool {
+	p = strings.TrimSpace(p)
+	if !validMusicDirSyntax(p) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(filepath.Clean(p))
+	if err != nil {
+		return true
+	}
+	if !validMusicDirSyntax(real) {
+		return false
+	}
+	info, err := os.Stat(real)
+	return err == nil && info.IsDir()
+}
+
 // SanitizeConfigPatch 只允许改设置页真正需要的字段。
 // 以前 POST /api/config 会把任意 JSON 合并进配置，能改 access_token_hash，
 // 也能把 music_dirs 写成 "/"，让后面的路径校验形同虚设。
