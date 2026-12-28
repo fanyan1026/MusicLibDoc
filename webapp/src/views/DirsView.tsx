@@ -24,7 +24,7 @@ import { LyricPreviewModal } from "./AlbumExtra";
 import { partialTagMessage, s } from "./album/common";
 import type { Job, Track } from "../api/types";
 import { trIssue } from "../i18n";
-import { t as __t } from "../i18n";
+import { t, trText, type MessageKey } from "../i18n";
 
 const PAGE_SIZE = 100;
 
@@ -213,37 +213,37 @@ export default function DirsView() {
       <header className="pane-head">
         <div>
           <h2 className="ellipsis" title={dir ? `/${dir}` : ""}>
-            {dir ? `/${dir}` : __t("全部曲目")}
+            {dir ? `/${dir}` : t("ui.common.all_tracks")}
           </h2>
           <p className="muted">
-            {__t(`${total} 首曲目 · ${albumCount} 张专辑`)}
-            {__t(selCount ? ` · 已选 ${selCount} 首` : "")}
-            {skipped > 0 ? ` · ${__t("有 {n} 条损坏记录被跳过", { n: skipped })}` : ""}
+            {t("ui.dirs.tracks_albums", { n: total, albums: albumCount })}
+            {selCount ? t("ui.dirs.selected", { n: selCount }) : null}
+            {skipped > 0 ? ` · ${t("ui.common.corrupted_records_were_skipped", { n: skipped })}` : ""}
           </p>
         </div>
         <div className="pane-actions">
           {canWrite ? (
             <>
               <button className="btn ghost" disabled={!total || !!busy} onClick={() => void selectAll(true)}>
-                {__t(`全选（${total} 首）`)}
+                {t("ui.dirs.select_all_tracks", { n: total })}
               </button>
               <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
-                {__t("取消全选")}</button>
+                {t("ui.common.deselect_all")}</button>
               <span className="sep" />
               <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => setBatchTag(true)}>
-                {__t(selCount ? `快速修改标签（${selCount} 首）` : "快速修改标签")}
+                {selCount ? t("ui.dirs.quick_edit_tags_tracks", { n: selCount }) : t("ui.common.quick_tag_edit")}
               </button>
-              <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title={__t("先检索所选曲目的本地与平台歌词，弹窗里勾选后再写盘")}>
-                {__t("下载歌词")}</button>
+              <button className="btn" disabled={!selCount || !!busy} onClick={() => setLyricsOpen(true)} title={t("ui.dirs.search_local_and_platform_lyrics")}>
+                {t("ui.common.download_lyrics")}</button>
               <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("修复所选", "/api/fix/quick", {})}>
-                {__t("修复所选")}</button>
+                {t("ui.common.fix_selected")}</button>
               <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("刮削标签", "/api/auto", tagBody)}>
-                {__t("刮削标签")}</button>
+                {t("ui.common.scrape_tags")}</button>
               <button className="btn ghost" disabled={!selCount || !!busy} onClick={() => void run("核对所选", "/api/verify", {})}>
-                {__t("核对所选")}</button>
+                {t("ui.dirs.verify_selected")}</button>
               {/* 批量人工标记：勾多首时一次提交 */}
               <MoreMenu
-                label={__t("批量标记")}
+                label={t("ui.dirs.batch_mark")}
                 items={[
                   { label: "标为已处理", onSelect: () => void flagBatch(Array.from(sel), "perfect", true), hint: "歌词已人工核对，不再自动处理" },
                   { label: "取消已处理标记", onSelect: () => void flagBatch(Array.from(sel), "perfect", false) },
@@ -256,7 +256,7 @@ export default function DirsView() {
             </>
           ) : null}
           <button className="btn ghost" onClick={() => setReload((n) => n + 1)}>
-            {__t("刷新列表")}</button>
+            {t("ui.common.refresh_list")}</button>
           {dir ? (
             <button
               className="btn ghost"
@@ -267,28 +267,28 @@ export default function DirsView() {
                 setParams(next);
               }}
             >
-              {__t("回到全部")}</button>
+              {t("ui.common.back_to_all")}</button>
           ) : null}
           {dir ? (
             <button className="btn ghost" onClick={() => navigate(`/albums?dir=${encodeURIComponent(absDir)}`)}>
-              {__t("在专辑页查看")}</button>
+              {t("ui.dirs.view_on_album_page")}</button>
           ) : null}
         </div>
       </header>
 
       <div className="toolbar">
-        <input className="search" type="search" placeholder={__t("搜索曲目 / 专辑 / 歌手 / 文件名")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" type="search" placeholder={t("ui.common.search_track_album_artist_filename")} value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="spacer" />
-        <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
+        <span className="muted">{t("ui.common.page", { page: page + 1, pages: pages })}</span>
       </div>
 
-      {!albums.length ? <Empty title={__t("曲库还是空的")} hint={__t("先在「设置面板」填音乐库路径，再点「扫描音乐库」。")} /> : null}
-      {albums.length && !items.length && !loading && !loadErr ? <Empty title={__t("这个目录下没有匹配的曲目")} hint={__t(dir ? "换一个目录，或清空搜索词。" : "清空搜索词试试。")} /> : null}
+      {!albums.length ? <Empty title={t("ui.dirs.library_is_empty")} hint={t("ui.dirs.set_music_library_path_in")} /> : null}
+      {albums.length && !items.length && !loading && !loadErr ? <Empty title={t("ui.common.no_matching_tracks_in_this")} hint={t(dir ? "ui.dirs.choose_another_directory_or_clear" : "ui.dirs.try_clearing_search_term")} /> : null}
       {loadErr ? (
         <p className="muted" title={loadErr}>
-          {__t("读取失败，重新进入本页重试。")}{" "}
+          {t("ui.common.read_failed_reopen_this_page")}{" "}
           <button className="btn tiny ghost" onClick={() => setReload((n) => n + 1)}>
-            {__t("重试查询")}
+            {t("ui.common.retry_query")}
           </button>
         </p>
       ) : null}
@@ -298,37 +298,37 @@ export default function DirsView() {
           <thead>
             <tr>
               <th />
-              <th>{__t("曲目")}</th>
-              <th>{__t("专辑 / 歌手")}</th>
-              <th className="num">{__t("时长")}</th>
-              <th>{__t("歌词")}</th>
-              <th>{__t("问题")}</th>
+              <th>{t("ui.common.track")}</th>
+              <th>{t("ui.dirs.album_artist")}</th>
+              <th className="num">{t("ui.dirs.duration")}</th>
+              <th>{t("ui.dirs.lyrics")}</th>
+              <th>{t("ui.dirs.issues")}</th>
             </tr>
           </thead>
-          {shown.map((t) => {
-              const issues = t.issues || [];
-              const hasLrc = (t.lrc_lines || 0) > 0 || !!t.lrc_path || !!t.lrc_name;
+          {shown.map((track) => {
+              const issues = track.issues || [];
+              const hasLrc = (track.lrc_lines || 0) > 0 || !!track.lrc_path || !!track.lrc_name;
               return (
-                <tbody className="track-block" key={t.id}>
+                <tbody className="track-block" key={track.id}>
                   <tr className="track-info">
                     <td className="check">
                       {canWrite ? (
-                        <input type="checkbox" checked={sel.has(t.id)} onChange={() => toggle(t.id)} aria-label={__t("选择 {name}", { name: t.title || t.name || "" })} />
+                        <input type="checkbox" checked={sel.has(track.id)} onChange={() => toggle(track.id)} aria-label={t("ui.common.select", { name: track.title || track.name || "" })} />
                       ) : null}
                     </td>
                     <td>
-                      <span className="ellipsis" title={t.path || t.title}>
-                        {t.title || t.name || "-"}
+                      <span className="ellipsis" title={track.path || track.title}>
+                        {track.title || track.name || "-"}
                       </span>
                     </td>
-                    <td className="muted" data-label={__t("专辑")}>
-                      <span className="ellipsis" title={`${t.album_name || ""} · ${t.artist || ""}`}>
-                        {t.album_name || "-"}{" · "}{t.artist || "-"}
+                    <td className="muted" data-label={t("ui.common.album")}>
+                      <span className="ellipsis" title={`${track.album_name || ""} · ${track.artist || ""}`}>
+                        {track.album_name || "-"}{" · "}{track.artist || "-"}
                       </span>
                     </td>
-                    <td className="num muted" data-label={__t("时长")}>{fmtDur(t.duration)}</td>
-                    <td className="muted" data-label={__t("歌词")}>{__t(t.instrumental ? "纯音乐" : hasLrc ? "有" : "无")}</td>
-                    <td data-label={__t("问题")}>
+                    <td className="num muted" data-label={t("ui.dirs.duration")}>{fmtDur(track.duration)}</td>
+                    <td className="muted" data-label={t("ui.dirs.lyrics")}>{t(track.instrumental ? "ui.common.instrumental" : hasLrc ? "ui.dirs.yes" : "ui.dirs.no")}</td>
+                    <td data-label={t("ui.dirs.issues")}>
                       {issues.slice(0, 2).map((i) => (
                         <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
                           {trIssue(i)}
@@ -345,44 +345,44 @@ export default function DirsView() {
                             ? [
                                 {
                                   label: "智能匹配",
-                                  onSelect: () => setCandTrack(t),
+                                  onSelect: () => setCandTrack(track),
                                   hint: "多源检索并评估歌词，命中后写入",
                                 },
                                 {
-                                  label: playing === t.id ? "停止试听" : "试听核对",
-                                  onSelect: () => setPlaying(playing === t.id ? null : t.id),
+                                  label: playing === track.id ? "停止试听" : "试听核对",
+                                  onSelect: () => setPlaying(playing === track.id ? null : track.id),
                                   hint: "边听边核对歌词时间轴",
                                 },
                               ]
                             : [
                                 {
-                                  label: playing === t.id ? "停止试听" : "试听核对",
-                                  onSelect: () => setPlaying(playing === t.id ? null : t.id),
+                                  label: playing === track.id ? "停止试听" : "试听核对",
+                                  onSelect: () => setPlaying(playing === track.id ? null : track.id),
                                   hint: "边听边核对歌词时间轴",
                                 },
                               ]),
                           ...(canWrite
                             ? [
-                                { label: "编辑歌词", onSelect: () => setEditTrack(t), hint: "编辑这首歌的 .lrc 并保存" },
-                                { label: "编辑标签", onSelect: () => setTagTrack(t), hint: "只改这一首的标题/演唱者/专辑/轨号" },
-                                { label: "频谱", onSelect: () => setSpecTrack(t), hint: "查看频谱，判断真假无损；只读" },
+                                { label: t("ui.dirs.edit_lyrics"), onSelect: () => setEditTrack(track), hint: "编辑这首歌的 .lrc 并保存" },
+                                { label: "编辑标签", onSelect: () => setTagTrack(track), hint: "只改这一首的标题/演唱者/专辑/轨号" },
+                                { label: "频谱", onSelect: () => setSpecTrack(track), hint: "查看频谱，判断真假无损；只读" },
                               ]
                             : []),
-                          ...trackMenuItems(t, {
+                          ...trackMenuItems(track, {
                             after: () => setReload((n) => n + 1),
-                            onPreviewLyric: () => setPreviewTrack(t),
-                            onOpenAlbum: t.album_id
-                              ? () => navigate(`/albums?open=${encodeURIComponent(t.album_id as string)}`)
+                            onPreviewLyric: () => setPreviewTrack(track),
+                            onOpenAlbum: track.album_id
+                              ? () => navigate(`/albums?open=${encodeURIComponent(track.album_id as string)}`)
                               : undefined,
                           }),
                         ]}
                       />
                     </td>
                   </tr>
-                  {playing === t.id ? (
+                  {playing === track.id ? (
                     <tr className="audio-row">
                       <td colSpan={6}>
-                        <TrackAudition trackId={t.id} />
+                        <TrackAudition trackId={track.id} />
                       </td>
                     </tr>
                   ) : null}
@@ -395,10 +395,10 @@ export default function DirsView() {
       {pages > 1 ? (
         <nav className="pager">
           <button className="btn tiny" disabled={page === 0} onClick={() => setPage(Math.max(0, page - 1))}>
-            {__t("上一页")}</button>
-          <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
+            {t("ui.common.previous")}</button>
+          <span className="muted">{t("ui.common.page", { page: page + 1, pages: pages })}</span>
           <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage(Math.min(pages - 1, page + 1))}>
-            {__t("下一页")}</button>
+            {t("ui.common.next")}</button>
         </nav>
       ) : null}
 
@@ -503,7 +503,7 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
         failed += dirFailed.length;
         if (res.partial) {
           partialDirs++;
-          if (errs.length < 3) errs.push(`${d}：${__t(partialTagMessage(dirChanged, dirFailed))}`);
+          if (errs.length < 3) errs.push(`${d}：${trText(partialTagMessage(dirChanged, dirFailed))}`);
           continue;
         }
         const items = (res.error_items as Array<Record<string, unknown>>) || [];
@@ -512,20 +512,20 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
           if (msg && errs.length < 3) errs.push(msg);
         });
       }
-      const dirTail = failedDirs ? __t("，{n} 个目录请求失败", { n: failedDirs }) : "";
-      const partialTail = partialDirs ? __t("，{n} 个目录索引未同步", { n: partialDirs }) : "";
+      const dirTail = failedDirs ? t("ui.dirs.directory_requests_failed", { n: failedDirs }) : "";
+      const partialTail = partialDirs ? t("ui.dirs.directories_have_unsynced_index", { n: partialDirs }) : "";
       const tail = errs.length ? `（${errs.join("；")}）` : "";
       const batchTail = dirTail + partialTail;
       if (dry) {
         if (failed > 0 || failedDirs > 0 || partialDirs > 0) {
-          setPreview(__t("将改 {changed} 首，{failed} 首预计失败{tail}", { changed, failed, tail: batchTail + tail }));
-        } else if (changed > 0) setPreview(__t("将改 {changed} 首的标签（{dirs} 个目录）", { changed, dirs: dirs.length }));
-        else setPreview(__t("字段没有变化：所选曲目已经是这些值"));
+          setPreview(t("ui.dirs.tracks_will_change_expected_to", { changed, failed, tail: batchTail + tail }));
+        } else if (changed > 0) setPreview(t("ui.common.tags_of_tracks_will_change", { changed, dirs: dirs.length }));
+        else setPreview(t("ui.dirs.no_changes_selected_tracks_already"));
         return;
       }
       if (failed > 0 || failedDirs > 0 || partialDirs > 0) {
-        setPreview(__t("已写入 {changed} 首，{failed} 首失败{tail}", { changed, failed, tail: batchTail + tail }));
-        useUi.getState().toastErr(__t("批量改标签：{changed} 首成功，{failed} 首失败{tail}", { changed, failed, tail: batchTail }));
+        setPreview(t("ui.dirs.wrote_tracks_failed", { changed, failed, tail: batchTail + tail }));
+        useUi.getState().toastErr(t("ui.dirs.batch_tag_edit_succeeded_failed", { changed, failed, tail: batchTail }));
         if (changed > 0 || failedDirs > 0 || partialDirs > 0) onSaved();
         return;
       }
@@ -545,34 +545,34 @@ function BatchTagEditor({ ids, trackMap, onClose, onSaved }: { ids: string[]; tr
     }
   };
 
-  const field = (key: keyof typeof form, label: string, hint?: string) => (
+  const field = (key: keyof typeof form, label: MessageKey, hint?: MessageKey) => (
     <label className="field">
-      <span className="field-label">{__t(label)}</span>
+      <span className="field-label">{t(label)}</span>
       <input className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-      {hint ? <span className="field-hint">{__t(hint)}</span> : null}
+      {hint ? <span className="field-hint">{t(hint)}</span> : null}
     </label>
   );
 
   return (
     <Modal
-      title={__t("快速修改标签")}
-      subtitle={__t(`已勾选 ${ids.length} 首 · 涉及 ${groups.size} 个目录`)}
+      title={t("ui.common.quick_tag_edit")}
+      subtitle={t("ui.dirs.tracks_selected_across_directories", { ids: ids.length, dirs: groups.size })}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            {__t("预检")}</button>
+            {t("ui.common.precheck")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            {__t("写入标签")}</button>
+            {t("ui.common.write_tags_2")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{__t(preview)}</p> : null}
-      {done ? <p className="muted">{__t(done)}</p> : null}
-      {field("album_name", "专辑名", "留空表示不改这个字段；会同时写文件标签与库记录")}
-      {field("album_artist", "专辑艺人")}
-      {field("artist", "曲目演唱者")}
-      <p className="muted">{__t("只改标签，不改文件名；关闭「允许写回标签」时只改库记录。")}</p>
+      {preview ? <p className="muted">{trText(preview)}</p> : null}
+      {done ? <p className="muted">{trText(done)}</p> : null}
+      {field("album_name", "ui.album_extra.album_title", "ui.dirs.album_name_hint")}
+      {field("album_artist", "ui.shared_tag_editor_modal.album_artist")}
+      {field("artist", "ui.dirs.track_artist")}
+      <p className="muted">{t("ui.dirs.edits_tags_only_not_filenames")}</p>
     </Modal>
   );
 }

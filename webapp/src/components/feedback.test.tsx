@@ -50,11 +50,11 @@ describe("JobBar 只读门控", () => {
     const { rerender } = render(<JobBar />);
     expect(screen.getByText("扫描曲库")).toBeTruthy();
     expect(screen.getByText("2/4 · 50%")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: t("取消") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.cancel") })).toBeNull();
 
     useAuth.setState({ role: "admin", viewer: false, loaded: true });
     rerender(<JobBar />);
-    const cancel = screen.getByRole("button", { name: t("取消") });
+    const cancel = screen.getByRole("button", { name: t("ui.common.cancel") });
     fireEvent.click(cancel);
 
     await waitFor(() => {

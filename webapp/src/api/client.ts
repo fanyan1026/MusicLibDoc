@@ -6,7 +6,7 @@
  */
 
 import type { Job } from "./types";
-import { currentLang, t, trApi } from "../i18n";
+import { currentLang, t, trApi, trServer } from "../i18n";
 
 /** 反向代理可能把应用挂在 /app/MusicLibDoc 这类子路径下，接口前缀必须跟着页面路径走。 */
 const API_BASE: string = (() => {
@@ -82,7 +82,7 @@ class ApiError extends Error {
 
 /** 业务错误统一走前端本地化：优先错误码模板 @api/<code>，否则按服务端文案匹配。 */
 function localizedApiMessage(raw: string, code: string, params: Record<string, unknown>): string {
-  return trApi({ error: raw, code, params }) || t(raw);
+  return trApi({ error: raw, code, params }) || trServer(raw);
 }
 
 type ApiOptions = {
@@ -146,18 +146,18 @@ function transportError(
   timeoutMs: number,
 ): ApiError {
   if (signal?.aborted) {
-    return new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+    return new ApiError(t("ui.api.request_cancelled"), 0, "aborted", { url }, "请求已取消");
   }
   if (guard.isTimeout()) return timeoutError(path, timeoutMs);
   const err = (e as Error).message;
   const raw = `连不上服务：${url}（${err}）`;
-  return new ApiError(t("连不上服务：{url}（{err}）", { url, err }), 0, "network", { url }, raw);
+  return new ApiError(t("ui.api.cannot_reach_service", { url, err }), 0, "network", { url }, raw);
 }
 
 function timeoutError(path: string, timeoutMs: number): ApiError {
   const seconds = Math.max(1, Math.round(timeoutMs / 1000));
   const raw = `请求超时（${seconds} 秒）：${path}`;
-  return new ApiError(t("请求超时（{seconds} 秒）：{path}", { seconds, path }), 0, "timeout",
+  return new ApiError(t("ui.api.request_timed_out_after", { seconds, path }), 0, "timeout",
     { path, seconds }, raw);
 }
 
@@ -189,7 +189,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
       // 反代/网关在会话失效或异常时返回 200 HTML（登录页/错误页），不能当成成功空对象：
       // 否则曲库变空、详情永久 loading、任务轮询静默停止。
       const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
-      throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
+      throw new ApiError(t("ui.api.service_returned_non_json_response", { status: res.status, path }),
         res.status, "bad_response", { path }, raw);
     }
 
@@ -201,11 +201,11 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
       // 说成「非 JSON 响应」会把真正原因藏掉。
       if (guard.isTimeout()) throw timeoutError(path, timeoutMs);
       if (opts.signal?.aborted) {
-        throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+        throw new ApiError(t("ui.api.request_cancelled"), 0, "aborted", { url }, "请求已取消");
       }
       if (res.ok) {
         const raw = `服务返回了非 JSON 响应（HTTP ${res.status}）：${path}`;
-        throw new ApiError(t("服务返回了非 JSON 响应（HTTP {status}）：{path}", { status: res.status, path }),
+        throw new ApiError(t("ui.api.service_returned_non_json_response", { status: res.status, path }),
           res.status, "bad_response", { path }, raw);
       }
       data = {};
@@ -214,7 +214,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     if (res.status === 401) {
       // 会话过期或改过密码：回登录页（带上反代前缀）。
       location.replace((API_BASE || "") + "/login.html");
-      throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
+      throw new ApiError(t("ui.api.not_signed_in_or_session"), 401, "unauthorized", {}, "未登录或登录已过期");
     }
     if (res.status >= 500) {
       // 反代/网关把后端异常换成 HTML 错误页时，json 解析会失败，这里给一句人话。
@@ -227,7 +227,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
       };
       const msg = data.error
         ? localizedApiMessage(raw, code, params)
-        : t("服务端出错（HTTP {status}）：{path}", { status: res.status, path });
+        : t("ui.api.server_error_http", { status: res.status, path });
       throw new ApiError(msg, res.status, code, params, raw, parseKind(data.kind));
     }
     if (!res.ok || (typeof data.error === "string" && data.error)) {
@@ -255,7 +255,7 @@ export function get<T>(path: string, signal?: AbortSignal, timeoutMs?: number, r
       (code === "timeout" && retryOnTimeout);
     if (!retryable) throw e;
     return new Promise((r) => setTimeout(r, 500)).then(() => {
-      if (signal?.aborted) throw new ApiError(t("请求已取消"), 0, "aborted", { path }, "请求已取消");
+      if (signal?.aborted) throw new ApiError(t("ui.api.request_cancelled"), 0, "aborted", { path }, "请求已取消");
       return api<T>(path, { signal, timeoutMs });
     });
   });
@@ -278,12 +278,12 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
     }
     if (res.status === 401) {
       location.replace((API_BASE || "") + "/login.html");
-      throw new ApiError(t("未登录或登录已过期"), 401, "unauthorized", {}, "未登录或登录已过期");
+      throw new ApiError(t("ui.api.not_signed_in_or_session"), 401, "unauthorized", {}, "未登录或登录已过期");
     }
     if (!res.ok) {
       const raw = `服务端出错（HTTP ${res.status}）：${path}`;
       throw new ApiError(
-        t("服务端出错（HTTP {status}）：{path}", { status: res.status, path }),
+        t("ui.api.server_error_http", { status: res.status, path }),
         res.status, "text", { path }, raw,
       );
     }
@@ -293,7 +293,7 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
       // 正文读取同样受超时/取消保护。
       if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
       if (signal?.aborted) {
-        throw new ApiError(t("请求已取消"), 0, "aborted", { url }, "请求已取消");
+        throw new ApiError(t("ui.api.request_cancelled"), 0, "aborted", { url }, "请求已取消");
       }
       throw transportError(e, signal, guard, path, url, DEFAULT_TIMEOUT_MS);
     }
@@ -336,7 +336,7 @@ export async function waitJob(jobId: string, timeoutMs = 180000, signal?: AbortS
 
 /** 从任务快照里挑一句人话结果：匹配成功/失败原因都在 summary 里。 */
 export function jobVerdict(j: Job | null): { ok: boolean; text: string } {
-  if (!j) return { ok: false, text: t("仍在后台进行，稍后看任务条结果") };
+  if (!j) return { ok: false, text: t("ui.api.still_running_in_background_check") };
   const sum = (j.summary || {}) as Record<string, unknown>;
   const matched = Number(sum.matched || 0);
   const failed = Number(sum.failed || 0);
@@ -344,9 +344,9 @@ export function jobVerdict(j: Job | null): { ok: boolean; text: string } {
   const firstErr = Object.values(items).map((x) => x?.error || "").find((s) => s);
   // 括号随语言走：中文用全角，英文用半角加空格；词条里用 {tail} 占位。
   const tail = firstErr ? (currentLang() === "zh-CN" ? `（${firstErr}）` : ` (${firstErr})`) : "";
-  if (j.status === "failed" || j.status === "error") return { ok: false, text: firstErr || j.message || t("任务失败") };
-  if (matched > 0 && failed === 0) return { ok: true, text: t("已匹配 {matched} 张", { matched }) };
-  if (matched > 0) return { ok: true, text: t("已匹配 {matched} 张，{failed} 张未匹配{tail}", { matched, failed, tail }) };
-  if (failed > 0) return { ok: false, text: t("未匹配 {failed} 张{tail}", { failed, tail }) };
-  return { ok: true, text: j.message || t("已完成") };
+  if (j.status === "failed" || j.status === "error") return { ok: false, text: firstErr || j.message || t("ui.api.task_failed") };
+  if (matched > 0 && failed === 0) return { ok: true, text: t("ui.api.matched", { matched }) };
+  if (matched > 0) return { ok: true, text: t("ui.api.matched_unmatched", { matched, failed, tail }) };
+  if (failed > 0) return { ok: false, text: t("ui.api.unmatched", { failed, tail }) };
+  return { ok: true, text: j.message || t("ui.api.done") };
 }

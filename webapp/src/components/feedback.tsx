@@ -5,7 +5,7 @@ import { useStatus, liveJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
 import { useCanWrite } from "../stores/auth";
 
-import { t as __t } from "../i18n";
+import { t, trJobMessage, trJobTitle, trText } from "../i18n";
 
 export function Toasts() {
   const toasts = useUi((s) => s.toasts);
@@ -14,7 +14,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <button key={t.id} className={`toast toast-${t.kind}`} onClick={() => dismiss(t.id)}>
-          {__t(t.text)}
+          {trText(t.text)}
         </button>
       ))}
     </div>
@@ -32,7 +32,7 @@ export function JobBar() {
   const pct = jobPercent(job);
   const count = job.total ? `${job.progress || 0}/${job.total} · ${pct}%` : `${pct}%`;
   // 正在处理的文件名单独占一行、固定一行高：名字每秒都在换，不能让它把卡片撑高撑矮。
-  const note = job.message || job.stage || "";
+  const note = job.message ? trJobMessage(job) : trText(job.stage || "");
   const cancel = async () => {
     if (!canWrite) return;
     setBusy(true);
@@ -48,16 +48,16 @@ export function JobBar() {
   return (
     <div className="jobbar">
       <div className="jobbar-head">
-        <strong>{__t(job.title || job.kind || "任务")}</strong>
+        <strong>{job.title ? trJobTitle(job) : job.kind ? trText(job.kind) : t("ui.common.task")}</strong>
         <span className="spacer" />
-        <span className="muted jobbar-count">{__t(count)}</span>
+        <span className="muted jobbar-count">{count}</span>
         {canWrite ? (
           <button className="btn tiny" disabled={busy} onClick={cancel}>
-            {__t("取消")}</button>
+            {t("ui.common.cancel")}</button>
         ) : null}
       </div>
       <div className="jobbar-note" title={note}>
-        {__t(note)}
+        {note}
       </div>
       <div className="progress">
         <div className="bar" style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />

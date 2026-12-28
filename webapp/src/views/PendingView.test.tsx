@@ -97,7 +97,7 @@ describe("PendingView 预览与入库", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<PendingView />);
-    const btn = screen.getByRole("button", { name: t("入库") }) as HTMLButtonElement;
+    const btn = screen.getByRole("button", { name: t("ui.common.ingest") }) as HTMLButtonElement;
     fireEvent.click(btn);
     fireEvent.click(btn);
     await waitFor(() => expect(posts.length).toBe(1));

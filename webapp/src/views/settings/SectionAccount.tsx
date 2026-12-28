@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { apiUrl, post } from "../../api/client";
 import type { Config } from "../../api/types";
 import { Check, Field } from "../../components";
-import { t as __t } from "../../i18n";
+import { t } from "../../i18n";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { asText, type Draft, type SectionProps } from "./model";
@@ -45,7 +45,7 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
   };
 
   const logout = async () => {
-    if (!window.confirm(__t("退出登录？退出后需要重新输入账号密码。"))) return;
+    if (!window.confirm(t("ui.settings_section_account.sign_out_you_will_need"))) return;
     try {
       await post("/api/logout", {});
     } catch {
@@ -69,89 +69,89 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
 
   return (
     <section id="sec-account" className="card-sec">
-      <h3 className="section-title">{__t("账号与通知")}</h3>
+      <h3 className="section-title">{t("ui.settings_section_account.account_notifications")}</h3>
       <div className="grid-2">
-        <Field label={__t("登录用户名")}>
+        <Field label={t("ui.settings_section_account.sign_in_username")}>
           <input className="input" value={draft.login_username} readOnly />
         </Field>
-        <Field label={__t("当前监听端口")} hint={__t("当前进程实际监听的端口；端口由首次设置或部署层 port 文件决定，修改后需重启应用才会切换。")}>
+        <Field label={t("ui.settings_section_account.current_listen_port")} hint={t("ui.settings_section_account.port_this_process_is_actually")}>
           <input className="input" value={cfg?.listen_port ? String(cfg.listen_port) : "—"} readOnly />
         </Field>
       </div>
       {cfg?.listen_port_restart_required ? (
         <p className="muted">
-          {__t("已保存新端口 {saved}，当前仍监听 {running}，重启乐库医生后生效。", {
+          {t("ui.settings_section_account.saved_new_port_still_listening", {
             saved: cfg.listen_port_saved || cfg.listen_port || "—",
             running: cfg.listen_port || "—",
           })}
         </p>
       ) : null}
-      <Field label={__t("改密码")} hint={__t("必须填当前密码做校验；改完当前会话会失效，需要重新登录。")}>
+      <Field label={t("ui.settings_section_account.change_password")} hint={t("ui.settings_section_account.current_password_is_required_changing")}>
         <div className="row-inline wrap">
-          <input className="input" type="password" placeholder={__t("当前密码")} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} />
-          <input className="input" type="password" placeholder={__t("新密码（至少 8 位）")} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input className="input" type="password" placeholder={t("ui.common.current_password")} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} />
+          <input className="input" type="password" placeholder={t("ui.common.new_password_at_least_8")} value={password} onChange={(e) => setPassword(e.target.value)} />
           <button className="btn" disabled={!password || !currentPass || saving || passBusy} hidden={viewer} onClick={() => void changePassword()}>
-            {__t("修改")}</button>
+            {t("ui.settings_section_account.change")}</button>
           <button className="btn ghost" hidden={viewer} onClick={() => void logout()}>
-            {__t("退出登录")}</button>
+            {t("ui.settings_section_account.log_out")}</button>
         </div>
       </Field>
     
-      <h4 className="sub-title">{__t("邮件通知")}</h4>
-      <Check checked={draft.notify_email} onChange={(v) => setd("notify_email", v)}>{__t("启用 SMTP 邮件通知")}</Check>
+      <h4 className="sub-title">{t("ui.settings_section_account.email_notifications")}</h4>
+      <Check checked={draft.notify_email} onChange={(v) => setd("notify_email", v)}>{t("ui.settings_section_account.enable_smtp_email_notifications")}</Check>
       {draft.notify_email ? (
         <>
           <div className="grid-2">
-            <Field label={__t("SMTP 服务器")}>
+            <Field label={t("ui.settings_section_account.smtp_server")}>
               <input className="input mono" placeholder="smtp.qq.com" value={draft.email_host} onChange={(e) => setd("email_host", e.target.value)} />
             </Field>
-            <Field label={__t("端口")}>
+            <Field label={t("ui.settings_section_account.port")}>
               <input type="number" className="input" min={1} max={65535} value={draft.email_port} onChange={(e) => setd("email_port", Number(e.target.value))} />
             </Field>
-            <Field label={__t("账号")}>
+            <Field label={t("ui.common.account")}>
               <input className="input mono" value={draft.email_user} onChange={(e) => setd("email_user", e.target.value)} />
             </Field>
-            <Field label={__t("授权码 / 密码")} hint={__t("只写字段：留空表示沿用已保存的，不回显。")}>
-              <input className="input mono" type="password" placeholder={__t("留空沿用已保存")} value={draft.email_pass} onChange={(e) => setd("email_pass", e.target.value)} />
+            <Field label={t("ui.settings_section_account.auth_code_password")} hint={t("ui.settings_section_account.write_only_field_blank_keeps")}>
+              <input className="input mono" type="password" placeholder={t("ui.settings_section_account.blank_keeps_saved")} value={draft.email_pass} onChange={(e) => setd("email_pass", e.target.value)} />
             </Field>
-            <Field label={__t("发件人")}>
+            <Field label={t("ui.settings_section_account.sender")}>
               <input className="input mono" value={draft.email_from} onChange={(e) => setd("email_from", e.target.value)} />
             </Field>
-            <Field label={__t("收件人")} hint={__t("多个收件人用逗号分隔。")}>
+            <Field label={t("ui.settings_section_account.recipients")} hint={t("ui.settings_section_account.separate_multiple_recipients_with_commas")}>
               <input className="input mono" value={draft.email_to} onChange={(e) => setd("email_to", e.target.value)} />
             </Field>
           </div>
-          <Check checked={draft.email_tls} onChange={(v) => setd("email_tls", v)}>{__t("使用 TLS 加密连接")}</Check>
+          <Check checked={draft.email_tls} onChange={(v) => setd("email_tls", v)}>{t("ui.settings_section_account.use_tls_encrypted_connection")}</Check>
         </>
       ) : null}
     
-      <h4 className="sub-title">{__t("企业微信通知")}</h4>
-      <Check checked={draft.notify_wecom} onChange={(v) => setd("notify_wecom", v)}>{__t("启用企业微信机器人")}</Check>
+      <h4 className="sub-title">{t("ui.settings_section_account.wecom_notifications")}</h4>
+      <Check checked={draft.notify_wecom} onChange={(v) => setd("notify_wecom", v)}>{t("ui.settings_section_account.enable_wecom_bot")}</Check>
       {draft.notify_wecom ? (
-        <Field label={__t("Webhook 地址")} hint={__t("只写字段：留空沿用已保存的；粘贴新地址才覆盖。")}>
+        <Field label={t("ui.settings_section_account.webhook_url")} hint={t("ui.settings_section_account.write_only_field_blank_keeps_2")}>
           <input
             className="input mono"
-            placeholder={__t(cfg?.notify?.wecom_webhook_set ? "已保存（留空沿用）" : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…")}
+            placeholder={cfg?.notify?.wecom_webhook_set ? t("ui.common.saved_blank_keeps_existing") : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…"}
             value={draft.wecom_webhook}
             onChange={(e) => setd("wecom_webhook", e.target.value)}
           />
         </Field>
       ) : null}
     
-      <h4 className="sub-title">{__t("通知时机")}</h4>
+      <h4 className="sub-title">{t("ui.settings_section_account.notification_timing")}</h4>
       <div className="checks">
-        <Check checked={draft.on_download} onChange={(v) => setd("on_download", v)}>{__t("下载歌词结束")}</Check>
-        <Check checked={draft.on_auto} onChange={(v) => setd("on_auto", v)}>{__t("自动处理结束")}</Check>
-        <Check checked={draft.on_error} onChange={(v) => setd("on_error", v)}>{__t("出现错误时")}</Check>
-        <Check checked={draft.on_ingest} onChange={(v) => setd("on_ingest", v)}>{__t("有新文件入库")}</Check>
+        <Check checked={draft.on_download} onChange={(v) => setd("on_download", v)}>{t("ui.settings_section_account.after_lyrics_download")}</Check>
+        <Check checked={draft.on_auto} onChange={(v) => setd("on_auto", v)}>{t("ui.settings_section_account.after_automatic_processing")}</Check>
+        <Check checked={draft.on_error} onChange={(v) => setd("on_error", v)}>{t("ui.settings_section_account.on_errors")}</Check>
+        <Check checked={draft.on_ingest} onChange={(v) => setd("on_ingest", v)}>{t("ui.settings_section_account.when_new_files_are_added")}</Check>
       </div>
       <div className="pane-actions">
         <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-account")}>
-          {__t("保存账号与通知")}</button>
+          {t("ui.settings_section_account.save_account_notifications")}</button>
         <button className="btn ghost" disabled={notifyBusy} hidden={viewer} onClick={() => void testNotify()}>
-          {__t("发送测试通知")}</button>
+          {t("ui.settings_section_account.send_test_notification")}</button>
       </div>
-      <p className="muted">{__t("测试通知按当前已保存的配置发；改完字段要先保存再测。")}</p>
+      <p className="muted">{t("ui.settings_section_account.test_notifications_use_saved_configuration")}</p>
     </section>
   );
 }

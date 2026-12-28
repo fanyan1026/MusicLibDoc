@@ -102,7 +102,7 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
 
     render(<AlbumPreviewModal album={{ id: "a1", name: "晨曲专辑" }} onClose={onClose} />);
     expect((await screen.findAllByText("缺词曲")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(t("歌词对比"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.lyrics_compare"))).toBeTruthy();
     expect(screen.getByText("晨曲专辑 · qq · QQ音乐")).toBeTruthy();
     expect(screen.getByText("共 6 首 · 对比 5 首 · 可写 3 首 · 已选 1 首")).toBeTruthy();
     expect(screen.getByText(/缺歌词 1 · 差异大待确认 1 · 差异小跳过 1 · 锁定 1 · 无候选 1/)).toBeTruthy();
@@ -140,17 +140,17 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
     }));
     render(<AlbumPreviewModal album={{ id: "a1", name: "晨曲专辑" }} onClose={onClose} title="下载歌词" />);
     expect((await screen.findAllByText("缺词曲")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(t("下载歌词"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.download_lyrics"))).toBeTruthy();
     const checks = screen.getAllByRole("checkbox") as HTMLInputElement[];
     expect(checks.length).toBeGreaterThanOrEqual(6);
     // 勾选第 2 个侧栏曲目（已有歌词的 cover 项），它需要进入 overwrite_ids。
     fireEvent.click(checks[1]);
     expect(screen.getByText("执行下载 · 2 首")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("全选可写") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.select_all_writable") }));
     expect(screen.getByText("执行下载 · 3 首")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("取消全选") }));
-    expect((screen.getByRole("button", { name: t("执行下载") }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: t("全选可写") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.deselect_all") }));
+    expect((screen.getByRole("button", { name: t("ui.common.download") }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.select_all_writable") }));
     fireEvent.click(screen.getByRole("button", { name: "执行下载 · 3 首" }));
     await waitFor(() => expect(posts2.length).toBe(1));
     expect(posts2[0].body).toEqual({
@@ -178,7 +178,7 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
 
     render(<AlbumPreviewModal album={{ id: "a1", name: "晨曲专辑" }} onClose={() => undefined} />);
     expect(await screen.findByText("检索失败：预览任务创建失败")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("重新检索") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.search_again") }));
     expect(await screen.findByText(/正在逐首检索平台歌词… 42%/)).toBeTruthy();
     expect(previewCalls).toBe(2);
   });
@@ -196,9 +196,9 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
 
     render(<AlbumPreviewModal album={{ id: "a1", name: "晨曲专辑" }} onClose={() => undefined} />);
     expect(await screen.findByText("尚未匹配平台专辑")).toBeTruthy();
-    expect(screen.getByText(t("先点「匹配专辑」把专辑对上平台，再回来打开歌词对比。"))).toBeTruthy();
-    expect((screen.getByRole("button", { name: t("全选可写") }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: t("执行下载") }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(t("ui.common.click_match_album_to_link"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: t("ui.common.select_all_writable") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("ui.common.download") }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText("平台候选")).toBeNull();
   });
 
@@ -218,7 +218,7 @@ describe("AlbumPreviewModal 整张歌词对比", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AlbumPreviewModal album={{ id: "a1", name: "晨曲专辑" }} onClose={() => undefined} />);
-    expect(await screen.findByText(t("这张专辑没有可对比的歌词条目（纯音乐已跳过）。"))).toBeTruthy();
+    expect(await screen.findByText(t("ui.common.no_comparable_lyrics_entries_for"))).toBeTruthy();
     expect(screen.getByText("共 1 首 · 对比 0 首 · 可写 0 首 · 已选 0 首")).toBeTruthy();
   });
 

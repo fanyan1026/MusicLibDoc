@@ -89,11 +89,11 @@ describe("JobsView 任务列表", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<JobsView />);
-    expect(await screen.findByText(t("当前没有任务"))).toBeTruthy();
-    expect(screen.getByText(t("{state} · 排队 {queued} 个 · 扫描{scan}", { state: "当前没有任务", queued: 2, scan: "进行中" }))).toBeTruthy();
+    expect(await screen.findByText(t("ui.common.no_tasks_now"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.queued_scan", { state: "当前没有任务", queued: 2, scan: "进行中" }))).toBeTruthy();
     expect(await screen.findByText("/music")).toBeTruthy();
-    expect(screen.getByText(t("时间"))).toBeTruthy();
-    expect(screen.getByText(t("成功"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.time"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.success"))).toBeTruthy();
     expect(screen.getByText("500")).toBeTruthy();
     expect(screen.getAllByText("admin").length).toBe(2);
   });
@@ -124,11 +124,11 @@ describe("JobsView 任务列表", () => {
     expect(screen.getByText(/正在扫描/)).toBeTruthy();
     expect(document.querySelector(".progress .bar")?.getAttribute("style")).toContain("width: 50%");
 
-    fireEvent.click(screen.getByRole("button", { name: t("看日志") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.view_log") }));
     expect(screen.getByText("开始扫描音乐库")).toBeTruthy();
-    expect(screen.getByRole("button", { name: t("收起日志") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("ui.common.hide_log") })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("取消") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.cancel") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/job/cancel", body: { id: "run-1" } });
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "已请求取消")).toBe(true);
@@ -154,14 +154,14 @@ describe("JobsView 任务列表", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
 
     render(<JobsView />);
-    expect(screen.getByRole("button", { name: t("仍要应用本次结果") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("ui.common.apply_this_result_anyway") })).toBeTruthy();
     expect(screen.getByText(/本次扫描仅找到 1 首（原有 10 首）/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("仍要应用本次结果") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_this_result_anyway") }));
     expect(posts.length).toBe(0);
 
     confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: t("仍要应用本次结果") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_this_result_anyway") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0].body).toEqual({ bi: "std", full: false, force: true });
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text.includes("已开始扫描并强制应用结果"))).toBe(true);
@@ -200,10 +200,10 @@ describe("JobsView 任务列表", () => {
     expect(screen.getByText("/music/unreadable")).toBeTruthy();
     expect(screen.getAllByText("/music/offline").length).toBe(2);
     expect(document.querySelector('a[href*="/api/scan/skipped?job_id=scan-bad"]')).toBeTruthy();
-    expect(screen.queryByRole("button", { name: t("继续扫描") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("重新扫描") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.continue_scanning") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.rescan") })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: t("确认强制恢复曲库") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.force_recover_library") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0].body).toEqual({ bi: "std", full: true, force: false, force_recovery: true });
   });
@@ -227,7 +227,7 @@ describe("JobsView 任务列表", () => {
       online: true,
     });
     const { unmount } = render(<JobsView />);
-    fireEvent.click(screen.getByRole("button", { name: t("重试失败项") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.retry_failed_items") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/job/retry", body: { id: "fix-1" } });
     unmount();
@@ -241,7 +241,7 @@ describe("JobsView 任务列表", () => {
       online: true,
     });
     render(<JobsView />);
-    fireEvent.click(screen.getByRole("button", { name: t("继续扫描") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.continue_scanning") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/job/resume", body: { id: "scan-cancelled" } });
   });
@@ -258,17 +258,17 @@ describe("JobsView 任务列表", () => {
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<JobsView />);
-    await screen.findByText(t("当前没有任务"));
+    await screen.findByText(t("ui.common.no_tasks_now"));
 
-    fireEvent.click(screen.getByRole("button", { name: t("扫描") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.scan") }));
     await waitFor(() => expect(posts.length).toBe(1));
-    fireEvent.click(screen.getByRole("button", { name: t("全自动整理") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.full_auto_organize") }));
     await waitFor(() => expect(posts.length).toBe(2));
-    fireEvent.click(screen.getByRole("button", { name: t("检查新增/变更") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.check_new_changed") }));
     await waitFor(() => expect(posts.length).toBe(3));
-    fireEvent.click(screen.getByRole("button", { name: t("强制重新扫描") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.force_rescan") }));
     await waitFor(() => expect(posts.length).toBe(4));
-    fireEvent.click(screen.getByRole("button", { name: t("核对歌词") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.verify_lyrics") }));
     await waitFor(() => expect(posts.length).toBe(5));
     expect(posts.map((x) => x.url)).toEqual([
       "/api/scan",
@@ -286,10 +286,10 @@ describe("JobsView 任务列表", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<JobsView />);
-    await screen.findByText(t("当前没有任务"));
-    expect(screen.queryByRole("button", { name: t("扫描") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("全自动整理") })).toBeNull();
-    expect(screen.queryByText(t("操作记录"))).toBeNull();
+    await screen.findByText(t("ui.common.no_tasks_now"));
+    expect(screen.queryByRole("button", { name: t("ui.common.scan") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.full_auto_organize") })).toBeNull();
+    expect(screen.queryByText(t("ui.common.activity_log"))).toBeNull();
     expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/audit"))).toBe(false);
   });
 });

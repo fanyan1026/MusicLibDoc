@@ -1,8 +1,16 @@
 {
   "files": {
-    "webapp/src/i18n/legacy.ts": {
-      "lines": 3699,
-      "why": "词典本体：中文 key → 英文 value 的并置表，按目录拆开只会更难查、更难比对缺译"
+    "webapp/src/i18n/messages/zh-CN/ui.ts": {
+      "lines": 895,
+      "why": "UI 中文词典数据表：语义 key → 文案的并置表，按目录拆开只会更难查、更难比对缺译"
+    },
+    "webapp/src/i18n/messages/en/ui.ts": {
+      "lines": 895,
+      "why": "UI 英文词典数据表：与 zh-CN/ui.ts 逐 key 对应，门禁按统一字面量核对 key/占位符"
+    },
+    "webapp/src/i18n/messages/en/legacyText.ts": {
+      "lines": 2512,
+      "why": "旧接口原始中文兼容词典（冻结边界）：只用于 trText 等兼容回退，不再新增词条"
     }
   },
   "funcs": {

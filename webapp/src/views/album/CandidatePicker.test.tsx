@@ -68,8 +68,8 @@ describe("CandidatePicker 交互", () => {
 
     render(<><CandidatePicker track={track} onClose={() => undefined} onSaved={() => undefined} /><Toasts /></>);
 
-    fireEvent.click(await screen.findByRole("button", { name: t("开始检索") }));
-    fireEvent.click(await screen.findByRole("button", { name: t("用这份") }));
+    fireEvent.click(await screen.findByRole("button", { name: t("ui.common.search") }));
+    fireEvent.click(await screen.findByRole("button", { name: t("ui.common.use_this") }));
 
     await waitFor(() => {
       expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("目标文件不可写"))).toBe(true);

@@ -50,12 +50,12 @@ describe("CueView 音轨分割", () => {
   it("空列表展示引导，读取失败时展示错误而不是空状态", () => {
     useTools.setState({ cueItems: [], cueError: "" });
     const { rerender } = render(<CueView />);
-    expect(screen.getByText(t("没有发现整轨 + .cue"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.no_image_track_cue_found"))).toBeTruthy();
 
     useTools.setState({ cueItems: [], cueError: "CUE 目录不可读" });
     rerender(<CueView />);
     expect(screen.getByText("CUE 目录不可读")).toBeTruthy();
-    expect(screen.queryByText(t("没有发现整轨 + .cue"))).toBeNull();
+    expect(screen.queryByText(t("ui.common.no_image_track_cue_found"))).toBeNull();
   });
 
   it("修改输出目录并确认分割后，提交完整载荷并刷新列表", async () => {
@@ -72,12 +72,12 @@ describe("CueView 音轨分割", () => {
 
     render(<CueView />);
     expect(screen.getByText("3 首")).toBeTruthy();
-    expect(screen.getByText(t("一轨一文件"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.one_track_per_file"))).toBeTruthy();
 
-    fireEvent.change(screen.getByPlaceholderText(t("默认输出到 cue 同目录")), {
+    fireEvent.change(screen.getByPlaceholderText(t("ui.common.defaults_to_cue_folder")), {
       target: { value: " /music/out " },
     });
-    fireEvent.click(screen.getByRole("button", { name: t("分割") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.split") }));
 
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/cue/split")).toBe(true));
     const splitCall = fetchMock.mock.calls.find(([u]) => String(u) === "/api/cue/split");
@@ -103,11 +103,11 @@ describe("CueView 音轨分割", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
 
     render(<CueView />);
-    fireEvent.click(screen.getByRole("button", { name: t("分割") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.split") }));
     expect(fetchMock).not.toHaveBeenCalledWith("/api/cue/split", expect.anything());
 
     confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: t("分割") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.split") }));
     await waitFor(() => {
       expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("磁盘只读"))).toBe(true);
     });
@@ -128,13 +128,13 @@ describe("CueView 音轨分割", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { rerender } = render(<CueView />);
-    expect(screen.getByRole("button", { name: t("分割") }).hasAttribute("disabled")).toBe(true);
-    expect(screen.queryByRole("button", { name: t("写标签") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("ui.common.split") }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: t("ui.common.write_tags") })).toBeNull();
 
     useTools.setState({ cueItems: [tagItem], cueDir: "", cueError: "", cueLoading: false });
     rerender(<CueView />);
-    expect(screen.queryByRole("button", { name: t("分割") })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: t("写标签") }));
+    expect(screen.queryByRole("button", { name: t("ui.common.split") })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags") }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/cue/tag")).toBe(true));
     expect(JSON.parse(String(fetchMock.mock.calls.find(([u]) => String(u) === "/api/cue/tag")?.[1]?.body))).toEqual({
       cue: "/music/单曲专辑.cue",
@@ -143,8 +143,8 @@ describe("CueView 音轨分割", () => {
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
     useTools.setState({ cueItems: [splitItem, tagItem], cueDir: "", cueError: "", cueLoading: false });
     rerender(<CueView />);
-    expect(screen.queryByRole("button", { name: t("分割") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("写标签") })).toBeNull();
-    expect(screen.queryByPlaceholderText(t("默认输出到 cue 同目录"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.split") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.write_tags") })).toBeNull();
+    expect(screen.queryByPlaceholderText(t("ui.common.defaults_to_cue_folder"))).toBeNull();
   });
 });

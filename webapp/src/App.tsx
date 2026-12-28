@@ -24,10 +24,10 @@ const StatsView = lazy(() => import("./views/StatsView"));
 const LosslessView = lazy(() => import("./views/LosslessView"));
 const JobsView = lazy(() => import("./views/JobsView"));
 const SettingsView = lazy(() => import("./views/SettingsView"));
-import { t as __t, trJobMessage } from "./i18n";
+import { t, trJobMessage, trText, type MessageKey } from "./i18n";
 import { placeAnchoredMenu } from "./ui/anchoredMenu";
 
-type NavItem = { to: string; label: string; icon: JSX.Element; list?: boolean };
+type NavItem = { to: string; label: MessageKey; icon: JSX.Element; list?: boolean };
 
 /** 手机底部导航每项只有半屏六分之一宽：英文全称太长会互相压字，底栏用短标签，侧栏仍用全称。 */
 const MOBILE_SHORT_EN: Record<string, string> = {
@@ -50,7 +50,7 @@ function cueInDir(cue: unknown, dir: string): boolean {
 const NAV: NavItem[] = [
   {
     to: "/albums",
-    label: "乐库专辑",
+    label: "ui.albums.albums_2",
     list: true,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -62,7 +62,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/dirs",
-    label: "乐库目录",
+    label: "ui.app.library_dirs",
     list: true,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -72,7 +72,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/pending",
-    label: "待整理项",
+    label: "ui.common.pending_files",
     list: true,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -83,7 +83,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/cue",
-    label: "音轨分割",
+    label: "ui.cue.cue_split",
     list: true,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -94,7 +94,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/intake",
-    label: "最近入库",
+    label: "ui.intake.recently_added",
     list: true,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -105,7 +105,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/stats",
-    label: "入库统计",
+    label: "ui.common.library_stats",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
         <path d="M4 20V9M10 20V4M16 20v-7M20 20V7" />
@@ -114,7 +114,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/lossless",
-    label: "无损检测",
+    label: "ui.common.lossless_check",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
         <path d="M3 12h2.5l2-5 3 10 2.5-7 2 4H21" />
@@ -123,7 +123,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/jobs",
-    label: "任务列表",
+    label: "ui.jobs.jobs",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
         <path d="M4.5 7h15M4.5 12h15M4.5 17h9" />
@@ -132,7 +132,7 @@ const NAV: NavItem[] = [
   },
   {
     to: "/settings",
-    label: "设置面板",
+    label: "ui.common.settings",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
         <circle cx="12" cy="12" r="3.2" />
@@ -143,13 +143,13 @@ const NAV: NavItem[] = [
 ];
 
 /** 左栏列表上方的小工具条：筛选框 + 排序切换。 */
-function RailTools({ q, setQ, sort, toggleSort, placeholder }: { q: string; setQ: (v: string) => void; sort?: "count" | "name"; toggleSort?: () => void; placeholder: string }) {
+function RailTools({ q, setQ, sort, toggleSort, placeholder }: { q: string; setQ: (v: string) => void; sort?: "count" | "name"; toggleSort?: () => void; placeholder: MessageKey }) {
   return (
     <div className="rail-tools">
-      <input className="rail-search" type="search" value={q} placeholder={__t(placeholder)} aria-label={__t(placeholder)} onChange={(e) => setQ(e.target.value)} />
+      <input className="rail-search" type="search" value={q} placeholder={t(placeholder)} aria-label={t(placeholder)} onChange={(e) => setQ(e.target.value)} />
       {sort && toggleSort ? (
-        <button className="rail-sort" onClick={toggleSort} title={__t("在按数量 / 按名称之间切换")}>
-          {__t(sort === "count" ? "按数量" : "按名称")}
+        <button className="rail-sort" onClick={toggleSort} title={t("ui.app.toggle_between_by_by")}>
+          {t(sort === "count" ? "ui.app.by_2" : "ui.app.by")}
         </button>
       ) : null}
     </div>
@@ -238,8 +238,8 @@ function RailList() {
     const shown = matched.slice(0, artistShownLimit);
     return (
       <>
-        <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder={__t("筛选歌手")} />
-        <nav className="rail-list" aria-label={__t("歌手列表")}>
+        <RailTools q={q} setQ={setQ} sort={sort} toggleSort={() => setSort(sort === "count" ? "name" : "count")} placeholder="ui.app.filter_artists" />
+        <nav className="rail-list" aria-label={t("ui.app.artist_list")}>
           <button
             className={`rail-row ${current ? "" : "active"}`}
             onClick={() => {
@@ -247,8 +247,8 @@ function RailList() {
               setParams(params);
             }}
           >
-            <span>{__t("全部歌手")}</span>
-            <span className="muted">{__t(albums.length)} {__t(" 张")}</span>
+            <span>{t("ui.app.all_artists")}</span>
+            <span className="muted">{albums.length} {t("ui.app.albums")}</span>
           </button>
           {shown.map((r) => (
             <button
@@ -267,11 +267,11 @@ function RailList() {
           ))}
           {matched.length > shown.length ? (
             <button className="rail-row rail-more" onClick={() => setArtistLimit({ key: filterKey, n: matched.length })}>
-              <span>{__t("显示全部")}</span>
+              <span>{t("ui.common.show_all")}</span>
               <span className="muted">{matched.length}</span>
             </button>
           ) : null}
-          {!matched.length && rows.length ? <p className="rail-tip">{__t("没有匹配的歌手")}</p> : null}
+          {!matched.length && rows.length ? <p className="rail-tip">{t("ui.app.no_matching_artists")}</p> : null}
         </nav>
       </>
     );
@@ -283,8 +283,8 @@ function RailList() {
     const shown = flat.slice(0, dirShownLimit);
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder={__t("筛选目录")} />
-        <nav className="rail-list" aria-label={__t("目录列表")}>
+        <RailTools q={q} setQ={setQ} placeholder="ui.app.filter_directories" />
+        <nav className="rail-list" aria-label={t("ui.app.directory_list")}>
           <button
             className={`rail-row ${current ? "" : "active"}`}
             onClick={() => {
@@ -292,8 +292,8 @@ function RailList() {
               setParams(params);
             }}
           >
-            <span>{__t("全部目录")}</span>
-            <span className="muted">{__t("{n} 个根", { n: dirTree.length })}</span>
+            <span>{t("ui.app.all_directories")}</span>
+            <span className="muted">{t("ui.app.roots", { n: dirTree.length })}</span>
           </button>
           {shown.map((n) => (
             <button
@@ -310,7 +310,7 @@ function RailList() {
               <span
                 className={`rail-toggle${n.kids ? "" : " is-leaf"}`}
                 role={n.kids ? "button" : undefined}
-                aria-label={n.kids ? `${__t(collapsedDirs.has(n.path) ? "展开" : "折叠")} ${n.name}` : undefined}
+                aria-label={n.kids ? `${t(collapsedDirs.has(n.path) ? "ui.app.expand" : "ui.app.collapse")} ${n.name}` : undefined}
                 onClick={(e) => {
                   if (!n.kids) return;
                   e.stopPropagation();
@@ -325,11 +325,11 @@ function RailList() {
           ))}
           {flat.length > shown.length ? (
             <button className="rail-row rail-more" onClick={() => setDirLimit({ key: filterKey, n: flat.length })}>
-              <span>{__t("显示全部")}</span>
+              <span>{t("ui.common.show_all")}</span>
               <span className="muted">{flat.length}</span>
             </button>
           ) : null}
-          {!flat.length && dirTree.length ? <p className="rail-tip">{__t("没有匹配的目录")}</p> : null}
+          {!flat.length && dirTree.length ? <p className="rail-tip">{t("ui.app.no_matching_folders")}</p> : null}
         </nav>
       </>
     );
@@ -339,12 +339,12 @@ function RailList() {
     const folders = pendingFolders(tools.pending).filter((f) => hit(f.dir));
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder={__t("筛选文件夹")} />
-        <nav className="rail-list" aria-label={__t("待整理文件夹")}>
-          {tools.pendingError ? <p className="rail-tip">{__t(tools.pendingError)}</p> : null}
-          {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{__t(tools.pendingLoading ? "正在读取…" : "待整理目录是空的")}</p> : null}
+        <RailTools q={q} setQ={setQ} placeholder="ui.app.filter_folders" />
+        <nav className="rail-list" aria-label={t("ui.app.staging_folders")}>
+          {tools.pendingError ? <p className="rail-tip">{trText(tools.pendingError)}</p> : null}
+          {!tools.pendingError && !pendingFolders(tools.pending).length ? <p className="rail-tip">{t(tools.pendingLoading ? "ui.common.loading" : "ui.app.staging_folder_is_empty")}</p> : null}
           <button className={`rail-row ${tools.folder ? "" : "active"}`} onClick={() => tools.setFolder("")}>
-            <span>{__t("全部文件夹")}</span>
+            <span>{t("ui.app.all_folders")}</span>
             <span className="muted">{folders.reduce((n, f) => n + f.count, 0)}</span>
           </button>
           {folders.map((f) => (
@@ -368,13 +368,13 @@ function RailList() {
       .filter((d) => hit(d));
     return (
       <>
-        <RailTools q={q} setQ={setQ} placeholder={__t("筛选目录")} />
-        <nav className="rail-list" aria-label={__t("CUE 目录")}>
-          {tools.cueError ? <p className="rail-tip">{__t(tools.cueError)}</p> : null}
-          {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{__t(tools.cueLoading ? "正在扫描…" : "没有发现整轨 + .cue")}</p> : null}
+        <RailTools q={q} setQ={setQ} placeholder="ui.app.filter_directories" />
+        <nav className="rail-list" aria-label={t("ui.app.cue_folder")}>
+          {tools.cueError ? <p className="rail-tip">{trText(tools.cueError)}</p> : null}
+          {!tools.cueError && !tools.cueItems.length ? <p className="rail-tip">{t(tools.cueLoading ? "ui.app.scanning_2" : "ui.common.no_image_track_cue_found")}</p> : null}
           {dirs.map((d) => (
-            <div key={d} className="rail-row" title={d || __t("（根目录）")}>
-              <span className="ellipsis">{d.split("/").pop() || __t("（根目录）")}</span>
+            <div key={d} className="rail-row" title={d || t("ui.app.root")}>
+              <span className="ellipsis">{d.split("/").pop() || t("ui.app.root")}</span>
               <span className="muted">{tools.cueItems.filter((c) => cueInDir(c.cue, d)).length}</span>
             </div>
           ))}
@@ -386,13 +386,13 @@ function RailList() {
   if (pathname === "/intake") {
     const scope = tools.intakeScope;
     return (
-      <nav className="rail-list" aria-label={__t("入库范围")}>
+      <nav className="rail-list" aria-label={t("ui.app.intake_scope")}>
         <button className={`rail-row ${scope === "pending" ? "active" : ""}`} onClick={() => void tools.loadIntake("pending")}>
-          <span>{__t("待确认")}</span>
+          <span>{t("ui.common.pending_confirmation")}</span>
           <span className="muted">{tools.intake?.queue ?? 0}</span>
         </button>
         <button className={`rail-row ${scope === "confirmed" ? "active" : ""}`} onClick={() => void tools.loadIntake("confirmed")}>
-          <span>{__t("已确认")}</span>
+          <span>{t("ui.common.confirmed")}</span>
           <span className="muted">{tools.intake?.confirmed ?? 0}</span>
         </button>
       </nav>
@@ -466,12 +466,12 @@ function Shell() {
   const scanAnchor = useRef<HTMLButtonElement | null>(null);
   // 手机窄屏：左栏藏起来，九项搬到页面底部横向导航；前面几页的“列表”改成底部抽屉。
   const [sheet, setSheet] = useState<"" | "list" | "more">("");
-  const sheetLabel = pathname.startsWith("/dirs")
-    ? "目录树"
+  const sheetLabel: MessageKey | "" = pathname.startsWith("/dirs")
+    ? "ui.app.directory_tree"
     : pathname.startsWith("/albums") || pathname === "/"
-      ? "歌手"
+      ? "ui.common.artist"
       : ["/pending", "/cue", "/intake"].some((p) => pathname.startsWith(p))
-        ? "筛选"
+        ? "ui.common.filter"
         : "";
   const hasList = !!sheetLabel;
   // 手机底部只放最常用的五项，其余四项进“更多”，避免九个图标挤成横向长条。
@@ -539,19 +539,19 @@ function Shell() {
     }
   };
 
-  const themes: Array<{ key: Theme; label: string }> = useMemo(
+  const themes: Array<{ key: Theme; label: MessageKey }> = useMemo(
     () => [
-      { key: "auto", label: "自动" },
-      { key: "light", label: "浅色" },
-      { key: "dark", label: "深色" },
+      { key: "auto", label: "ui.app.theme_auto" },
+      { key: "light", label: "ui.app.theme_light" },
+      { key: "dark", label: "ui.app.theme_dark" },
     ],
     [],
   );
 
-  const tabLabel = (n: NavItem) => (lang === "en" ? MOBILE_SHORT_EN[n.to] || __t(n.label) : __t(n.label));
+  const tabLabel = (n: NavItem) => (lang === "en" ? MOBILE_SHORT_EN[n.to] || t(n.label) : t(n.label));
   const scanning = !!scanJob && (scanJob.status === "running" || scanJob.status === "cancelling");
   const scanPct = jobPercent(scanJob);
-  const scanNote = (scanJob ? trJobMessage(scanJob) : "") || __t("正在扫描音乐库");
+  const scanNote = (scanJob ? trJobMessage(scanJob) : "") || t("ui.app.scanning_music_library");
 
   return (
     <div className="app">
@@ -559,48 +559,48 @@ function Shell() {
         <div className="brand">
           <img src="./ui-icon.png" alt="" className="logo" />
           <div>
-            <h1>{__t("乐库医生")}</h1>
-            <p className="muted">{__t("MusicLibDoc · 歌词 · 标签 · 封面 · 自动整理")}</p>
+            <h1>{t("ui.common.musiclibdoc")}</h1>
+            <p className="muted">{t("ui.app.musiclibdoc_lyrics_tags_covers_auto")}</p>
           </div>
         </div>
         <dl className="stats">
           <div>
-            <dt>{__t("曲目")}</dt>
-            <dd>{__t(stats.tracks ?? 0)}</dd>
+            <dt>{t("ui.common.track")}</dt>
+            <dd>{stats.tracks ?? 0}</dd>
           </div>
           <div>
-            <dt>{__t("缺歌词")}</dt>
-            <dd>{__t(stats.missing ?? 0)}</dd>
+            <dt>{t("ui.common.no_lyrics")}</dt>
+            <dd>{stats.missing ?? 0}</dd>
           </div>
           <div>
-            <dt>{__t("严重")}</dt>
-            <dd>{__t(stats.bad ?? 0)}</dd>
+            <dt>{t("ui.common.serious")}</dt>
+            <dd>{stats.bad ?? 0}</dd>
           </div>
           <div>
-            <dt>{__t("警告")}</dt>
-            <dd>{__t((stats.warn ?? 0) + (stats.info ?? 0))}</dd>
+            <dt>{t("ui.common.warning")}</dt>
+            <dd>{(stats.warn ?? 0) + (stats.info ?? 0)}</dd>
           </div>
           <div>
-            <dt>{__t("正常")}</dt>
-            <dd>{__t(stats.ok ?? 0)}</dd>
+            <dt>{t("ui.common.ok")}</dt>
+            <dd>{stats.ok ?? 0}</dd>
           </div>
         </dl>
         <div className="topbar-actions">
-          {!online ? <span className="badge badge-bad">{__t("连接中断，正在重试…")}</span> : null}
-          <select className="btn ghost" value={lang} onChange={(e) => setLang(e.target.value as "zh-CN" | "en")} title={__t("切换界面语言")}>
-            <option value="zh-CN">{__t("简体中文")}</option>
+          {!online ? <span className="badge badge-bad">{t("ui.app.connection_interrupted_retrying")}</span> : null}
+          <select className="btn ghost" value={lang} onChange={(e) => setLang(e.target.value as "zh-CN" | "en")} title={t("ui.app.switch_interface_language")}>
+            <option value="zh-CN">{t("ui.common.text")}</option>
             <option value="en">English</option>
           </select>
-          <select className="btn ghost" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} title={__t("外观：自动 / 浅色 / 深色")}>
-            {themes.map((t) => (
-              <option key={t.key} value={t.key}>
-                {__t(t.label)}
+          <select className="btn ghost" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} title={t("ui.app.appearance_auto_light_dark")}>
+            {themes.map((th) => (
+              <option key={th.key} value={th.key}>
+                {t(th.label)}
               </option>
             ))}
           </select>
           {hasList ? (
-            <button className="btn ghost sheet-open" onClick={() => setSheet("list")} title={__t(`打开${sheetLabel}侧栏`)}>
-              {__t(sheetLabel)}
+            <button className="btn ghost sheet-open" onClick={() => setSheet("list")} title={sheetLabel ? t("ui.app.open_panel", { label: t(sheetLabel) }) : ""}>
+              {t(sheetLabel)}
             </button>
           ) : null}
           <div className="topbar-primary">
@@ -610,16 +610,16 @@ function Shell() {
               <button
                 className={`btn scan-main${scanning ? " scanning" : ""}`}
                 disabled={scanning}
-                title={scanning ? `${scanNote} (${scanPct}%)` : __t("只扫描新增和变更的文件")}
+                title={scanning ? `${scanNote} (${scanPct}%)` : t("ui.app.scan_only_new_and_changed")}
                 onClick={() => void startScan(false)}
               >
-                {scanning ? __t("扫描中 {pct}%", { pct: scanPct }) : __t("扫描音乐库")}
+                {scanning ? t("ui.app.scanning", { pct: scanPct }) : t("ui.app.scan_library")}
               </button>
               <button
                 ref={scanAnchor}
                 className="btn scan-caret"
                 disabled={scanning}
-                title={__t("更多扫描选项")}
+                title={t("ui.app.more_scan_options")}
                 aria-haspopup="menu"
                 aria-expanded={!!scanPos}
                 onClick={() => (scanPos ? setScanPos(null) : placeScan())}
@@ -637,8 +637,8 @@ function Shell() {
                           void startScan(false);
                         }}
                       >
-                        <strong>{__t("增量扫描")}</strong>
-                        <span>{__t("只处理新增和变更的文件，快")}</span>
+                        <strong>{t("ui.app.incremental_scan")}</strong>
+                        <span>{t("ui.app.only_new_and_changed_files")}</span>
                       </button>
                       <button
                         className="scan-menu-item"
@@ -648,8 +648,8 @@ function Shell() {
                           void startScan(true);
                         }}
                       >
-                        <strong>{__t("强制重新扫描")}</strong>
-                        <span>{__t("忽略已有索引，整库全量重扫，较慢")}</span>
+                        <strong>{t("ui.common.force_rescan")}</strong>
+                        <span>{t("ui.app.ignore_existing_index_and_rescan")}</span>
                       </button>
                     </div>,
                     document.body,
@@ -657,7 +657,7 @@ function Shell() {
                 : null}
             </div>
             <button className="btn primary" onClick={() => void startAuto()}>
-              {__t("全自动整理")}</button>
+              {t("ui.common.full_auto_organize")}</button>
               </>
             ) : null}
           </div>
@@ -672,11 +672,11 @@ function Shell() {
 
       <div className="body">
         <aside className="rail">
-          <nav className="rail-nav" aria-label={__t("功能入口")}>
+          <nav className="rail-nav" aria-label={t("ui.app.navigation")}>
             {visibleNav.map((n) => (
               <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-item ${isActive ? "active" : ""}`}>
                 <span className="rail-ico">{n.icon}</span>
-                <span className="rail-label">{__t(n.label)}</span>
+                <span className="rail-label">{t(n.label)}</span>
               </NavLink>
             ))}
           </nav>
@@ -686,13 +686,13 @@ function Shell() {
         <main className="main">
           {/* 任务列表页自己已有任务进度卡片，顶部任务条不再重复显示，只保留下面那一个。 */}
           {pathname !== "/jobs" ? <JobBar /> : null}
-          <Suspense fallback={<p className="muted">{__t("加载中…")}</p>}>
+          <Suspense fallback={<p className="muted">{t("ui.app.loading")}</p>}>
             <LangOutlet />
           </Suspense>
         </main>
       </div>
 
-      <nav className="tabbar" aria-label={__t("底部导航")}>
+      <nav className="tabbar" aria-label={t("ui.app.bottom_navigation")}>
         {primaryNav.map((n) => (
           <NavLink key={n.to} to={n.to} className={({ isActive }) => `tab-item ${isActive ? "active" : ""}`}>
             <span className="rail-ico">{n.icon}</span>
@@ -707,7 +707,7 @@ function Shell() {
               <circle cx="18" cy="12" r="1.6" />
             </svg>
           </span>
-          <span>{__t("更多")}</span>
+          <span>{t("ui.app.more")}</span>
         </button>
       </nav>
 
@@ -715,16 +715,16 @@ function Shell() {
         <div className="sheet-backdrop" onClick={() => setSheet("")}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-head">
-              <strong>{__t(sheet === "more" ? "更多入口" : sheetLabel)}</strong>
+              <strong>{sheet === "more" ? t("ui.app.more_sections") : sheetLabel ? t(sheetLabel) : null}</strong>
               <button className="btn ghost" onClick={() => setSheet("")}>
-                {__t("关闭")}</button>
+                {t("ui.common.close")}</button>
             </div>
             {sheet === "more" ? (
               <nav className="rail-list">
                 {moreNav.map((n) => (
                   <NavLink key={n.to} to={n.to} className={({ isActive }) => `rail-row ${isActive ? "active" : ""}`}>
                     <span className="rail-ico">{n.icon}</span>
-                    <span>{__t(n.label)}</span>
+                    <span>{t(n.label)}</span>
                   </NavLink>
                 ))}
               </nav>

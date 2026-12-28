@@ -12,7 +12,7 @@ import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
 import type { Track } from "../api/types";
-import { t as __t } from "../i18n";
+import { t } from "../i18n";
 
 const PAGE_SIZE = 100;
 
@@ -36,11 +36,11 @@ function levelOf(t: Track): string {
 }
 
 function verdictBadge(level: string) {
-  if (level === "fake") return <Badge kind="bad">{__t("假无损")}</Badge>;
-  if (level === "suspect") return <Badge kind="warn">{__t("可疑")}</Badge>;
-  if (level === "ok") return <Badge kind="ok">{__t("无损")}</Badge>;
-  if (level === "unknown") return <Badge kind="info">{__t("未判定")}</Badge>;
-  return <Badge kind="muted">{__t("未检测")}</Badge>;
+  if (level === "fake") return <Badge kind="bad">{t("ui.common.fake_lossless")}</Badge>;
+  if (level === "suspect") return <Badge kind="warn">{t("ui.lossless.suspect")}</Badge>;
+  if (level === "ok") return <Badge kind="ok">{t("ui.common.lossless")}</Badge>;
+  if (level === "unknown") return <Badge kind="info">{t("ui.lossless.unchecked")}</Badge>;
+  return <Badge kind="muted">{t("ui.common.not_checked")}</Badge>;
 }
 
 export default function LosslessView() {
@@ -119,25 +119,25 @@ export default function LosslessView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t("无损检测")}</h2>
-          <p className="muted">{__t(`${counts.total} 首 · 无损 ${counts.real} · 可疑 ${counts.suspect} · 假无损 ${counts.fake} · 未检测 ${counts.unchecked}`)}</p>
-          {skipped > 0 ? <p className="muted">{__t("有 {n} 条损坏记录被跳过", { n: skipped })}</p> : null}
+          <h2>{t("ui.common.lossless_check")}</h2>
+          <p className="muted">{t("ui.lossless.tracks_lossless_suspect_fake_unchecked", { total: counts.total, real: counts.real, suspect: counts.suspect, fake: counts.fake, unchecked: counts.unchecked })}</p>
+          {skipped > 0 ? <p className="muted">{t("ui.common.corrupted_records_were_skipped", { n: skipped })}</p> : null}
         </div>
         <div className="pane-actions">
           {!viewer ? (
             <button className="btn primary" disabled={busy} onClick={() => void run()}>
-              {__t("重新检测")}</button>
+              {t("ui.common.re_check")}</button>
           ) : null}
         </div>
       </header>
 
       <div className="chips">
         {[
-          { k: "all", label: `全部 ${counts.total}` },
-          { k: "real", label: `无损 ${counts.real}` },
-          { k: "suspect", label: `可疑 ${counts.suspect}` },
-          { k: "fake", label: `假无损 ${counts.fake}` },
-          { k: "unchecked", label: `未检测 ${counts.unchecked}` },
+          { k: "all", label: t("ui.lossless.filter_all_count", { n: counts.total }) },
+          { k: "real", label: t("ui.lossless.filter_real_count", { n: counts.real }) },
+          { k: "suspect", label: t("ui.lossless.filter_suspect_count", { n: counts.suspect }) },
+          { k: "fake", label: t("ui.lossless.filter_fake_count", { n: counts.fake }) },
+          { k: "unchecked", label: t("ui.lossless.filter_unchecked_count", { n: counts.unchecked }) },
         ].map((f) => (
           <button
             key={f.k}
@@ -147,41 +147,41 @@ export default function LosslessView() {
               setPage(0);
             }}
           >
-            {__t(f.label)}
+            {f.label}
           </button>
         ))}
       </div>
 
-      {!loading && !rows.length && !loadErr ? <Empty title={__t(filter === "unchecked" ? "所有曲目都检测过了" : "没有符合条件的曲目")} hint={__t("结论由扫描写入；没跑过就先扫描一次。")} /> : null}
+      {!loading && !rows.length && !loadErr ? <Empty title={t(filter === "unchecked" ? "ui.lossless.all_tracks_have_been_checked" : "ui.common.no_matching_tracks")} hint={t("ui.lossless.results_come_from_scanning_scan")} /> : null}
       {loadErr ? (
         <p className="muted" title={loadErr}>
-          {__t("读取失败，重新进入本页重试。")}{" "}
+          {t("ui.common.read_failed_reopen_this_page")}{" "}
           <button className="btn tiny ghost" onClick={() => setReload((n) => n + 1)}>
-            {__t("重试查询")}
+            {t("ui.common.retry_query")}
           </button>
         </p>
       ) : null}
 
       {rows.length ? (
         <div className="rows">
-          {rows.map((t) => {
-            const level = levelOf(t);
+          {rows.map((track) => {
+            const level = levelOf(track);
             return (
-              <div key={t.id} className="row">
+              <div key={track.id} className="row">
                 <div className="row-main">
-                  <strong className="ellipsis">{t.title || t.name}</strong>
-                  <span className="muted ellipsis">{t.artist || __t("未知")}{" · "}{t.album_name || ""}</span>
-                  <span className="muted ellipsis mono">{t.path}</span>
+                  <strong className="ellipsis">{track.title || track.name}</strong>
+                  <span className="muted ellipsis">{track.artist || t("ui.common.unknown")}{" · "}{track.album_name || ""}</span>
+                  <span className="muted ellipsis mono">{track.path}</span>
                 </div>
                 <div className="row-tags">
                   {verdictBadge(level)}
-                  {t.lossless?.cutoff_hz && t.lossless.cutoff_hz > 0 ? <span className="muted">{__t(`截止 ${t.lossless.cutoff_hz} Hz`)}</span> : null}
-                  {t.lossless?.eff_bits ? <span className="muted">{__t(`有效 ${t.lossless.eff_bits} bit`)}</span> : null}
+                  {track.lossless?.cutoff_hz && track.lossless.cutoff_hz > 0 ? <span className="muted">{t("ui.lossless.cutoff_hz", { hz: track.lossless.cutoff_hz })}</span> : null}
+                  {track.lossless?.eff_bits ? <span className="muted">{t("ui.lossless.effective_bit", { bits: track.lossless.eff_bits })}</span> : null}
                 </div>
                 <div className="row-actions">
                   {!viewer ? (
-                    <button className="btn tiny" onClick={() => setSpectrum({ id: t.id, title: t.title || t.name || t.id })}>
-                      {__t("看频谱")}</button>
+                    <button className="btn tiny" onClick={() => setSpectrum({ id: track.id, title: track.title || track.name || track.id })}>
+                      {t("ui.common.view_spectrum")}</button>
                   ) : null}
                 </div>
               </div>
@@ -193,10 +193,10 @@ export default function LosslessView() {
       {pages > 1 ? (
         <nav className="pager">
           <button className="btn tiny" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>
-            {__t("上一页")}</button>
-          <span className="muted">{__t(`第 ${page + 1} / ${pages} 页`)}</span>
+            {t("ui.common.previous")}</button>
+          <span className="muted">{t("ui.common.page", { page: page + 1, pages: pages })}</span>
           <button className="btn tiny" disabled={page >= pages - 1} onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
-            {__t("下一页")}</button>
+            {t("ui.common.next")}</button>
         </nav>
       ) : null}
 

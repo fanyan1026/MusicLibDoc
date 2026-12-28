@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { currentLang, initI18n, t, trApi, trAuditAction, trIssue } from "./index";
-import { setLang } from "./legacy";
+import { currentLang, formatText, initI18n, setLang, t, trApi, trAuditAction, trIssue } from "./index";
 
 afterEach(() => {
   setLang("zh-CN");
@@ -9,35 +8,35 @@ afterEach(() => {
 });
 
 describe("i18n 运行时入口", () => {
-  it("中文模式按原样格式化，英文模式翻译字符串并保留前后空白", () => {
+  it("中文模式按原样格式化，英文模式按语义 key 翻译并保留前后空白", () => {
     setLang("zh-CN");
     expect(currentLang()).toBe("zh-CN");
-    expect(t("共 {n} 条", { n: 3 })).toBe("共 3 条");
-    expect(t("共 {n} 条", {})).toBe("共 {n} 条");
-    expect(t("乐库专辑")).toBe("乐库专辑");
+    expect(t("ui.pending.tracks_ready_conflicts_confirm", { total: 3, ready: 2, conflicts: 1, uncertain: 0 })).toBe(
+      "共 3 首 · 可直接入库 2 · 冲突 1 · 需确认 0",
+    );
+    expect(t("ui.common.tracks", {})).toBe("{n} 首");
+    expect(t("ui.albums.albums_2")).toBe("乐库专辑");
     expect(initI18n()).toBe("zh-CN");
     expect(document.documentElement.lang).toBe("zh-CN");
 
     setLang("en");
     expect(currentLang()).toBe("en");
-    expect(t("乐库专辑")).toBe("Albums");
-    expect(t("共 {n} 条", { n: 3 })).toBe("3 total");
-    expect(t("  共 {n} 条\n", { n: 5 })).toBe("  5 total\n");
-    expect(t("未收录词条")).toBe("未收录词条");
-    expect(t("   ")).toBe("   ");
+    expect(t("ui.albums.albums_2")).toBe("Albums");
+    expect(t("ui.pending.tracks_ready_conflicts_confirm", { total: 3, ready: 2, conflicts: 1, uncertain: 0 })).toBe(
+      "3 tracks · ready 2 · conflicts 1 · confirm 0",
+    );
+    expect(t("ui.albums.selected_albums", { n: 5 })).toBe(" · 5 selected");
+    expect(t("ui.common.tracks", {})).toBe("{n} tracks");
     expect(initI18n()).toBe("en");
     expect(document.documentElement.lang).toBe("en");
   });
 
-  it("非字符串与数组值原样保留，数组内只翻译字符串", () => {
-    setLang("en");
-    const obj = { a: 1 };
-    const node = null;
-    expect(t(obj)).toBe(obj);
-    expect(t(node)).toBeNull();
-    expect(t(42)).toBe(42);
-    expect(t(true)).toBe(true);
-    expect(t(["乐库专辑", 5, obj, "共 {n} 条"], { n: 2 })).toEqual(["Albums", 5, obj, "2 total"]);
+  it("formatText 保留未提供的占位符，并按名称替换全部同名占位符", () => {
+    expect(formatText("{a} + {a} = {b}", { a: 1, b: 2 })).toBe("1 + 1 = 2");
+    expect(formatText("{a} {b}", { a: "x" })).toBe("x {b}");
+    expect(formatText("plain")).toBe("plain");
+    expect(formatText("{a}", { a: null })).toBe("{a}");
+    expect(formatText("{a}", { a: 0 })).toBe("0");
   });
 
   it("trIssue 依次回退翻译、原文标签与 code", () => {

@@ -6,45 +6,50 @@
 import { useEffect, useRef, useState } from "react";
 import { get } from "../api/client";
 import type { Spectrum } from "../api/types";
-import { t as __t, trId } from "../i18n";
+import { t, trText, type MessageKey } from "../i18n";
 import { Modal } from "./overlay";
 
-const SPECTRUM_REASON_ZH: Record<string, string> = {
-  hf_cliff: "高频陡降",
-  hf_cliff_single: "仅单段出现陡降（证据较弱）",
-  step_22k: "疑为升频（内容止于 22.05k）",
-  step_hint: "可能为升频（截止接近 22.05k）",
-  step_24k: "疑为升频（内容止于 24k）",
-  step_16k: "疑为升频（内容止于 16k）",
-  hf_attenuated: "高频整体衰减",
-  hf_attenuated_strong: "高频几乎消失",
-  bit_depth_padded: "位深补齐",
-  lossy_container: "容器本身是有损格式",
-  too_short: "片段太短，无法判定",
-  no_signal: "没有可用信号",
-  bad_rate: "采样率异常",
-  album_mixed_source: "同专辑含其他有损曲目",
+const SPECTRUM_REASON_KEYS: Record<string, MessageKey> = {
+  hf_cliff: "ui.reason.hf_cliff",
+  hf_cliff_single: "ui.reason.hf_cliff_single",
+  step_22k: "ui.reason.step_22k",
+  step_hint: "ui.reason.step_hint",
+  step_24k: "ui.reason.step_24k",
+  step_16k: "ui.reason.step_16k",
+  hf_attenuated: "ui.reason.hf_attenuated",
+  hf_attenuated_strong: "ui.reason.hf_attenuated_strong",
+  bit_depth_padded: "ui.reason.bit_depth_padded",
+  lossy_container: "ui.reason.lossy_container",
+  too_short: "ui.reason.too_short",
+  no_signal: "ui.reason.no_signal",
+  bad_rate: "ui.reason.bad_rate",
+  album_mixed_source: "ui.reason.album_mixed_source",
 };
 
 function spectrumReasonLabel(r: unknown): string {
   const code = String(r || "");
-  const zh = SPECTRUM_REASON_ZH[code];
-  return zh ? trId("ui.reason." + code, zh) : __t(code);
+  const key = SPECTRUM_REASON_KEYS[code];
+  return key ? t(key) : trText(code);
 }
 
 /** 频谱图：两个页签共用一次「全曲谱面」请求——时频谱看整首形态，曲线看全曲平均谱。 */
-const LEVEL_TEXT: Record<string, string> = { ok: "无损", suspect: "可疑", fake: "假无损", unknown: "未判定" };
+const LEVEL_KEY: Record<string, MessageKey> = {
+  ok: "ui.common.lossless",
+  suspect: "ui.lossless.suspect",
+  fake: "ui.common.fake_lossless",
+  unknown: "ui.lossless.unchecked",
+};
 
 function levelText(d: Spectrum): string {
   const lv = d.level || d.stored_level || "";
-  const zh = LEVEL_TEXT[lv];
-  return zh ? __t(zh) : lv;
+  const key = LEVEL_KEY[lv];
+  return key ? t(key) : lv;
 }
 
 /** 两条固定参考线：16k 是 128k MP3 的常见截止，21.5k 是判据里的有损上限。 */
-const SPEC_REFS = [
-  { hz: 16000, color: "#7d8b99", label: "128k 截止" },
-  { hz: 21500, color: "#c08a3e", label: "有损上限 21.5k" },
+const SPEC_REFS: { hz: number; color: string; labelKey: MessageKey }[] = [
+  { hz: 16000, color: "#7d8b99", labelKey: "ui.spectrum.ref_128k_cutoff" },
+  { hz: 21500, color: "#c08a3e", labelKey: "ui.spectrum.ref_lossy_ceiling" },
 ];
 
 /** 曲线：x 轴 0..奈奎斯特，y 轴 -120..0 dB，参考线与截止虚线单独上色。 */
@@ -100,7 +105,7 @@ function drawCurve(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.lineTo(x, padT + plotH);
     ctx.stroke();
     ctx.setLineDash([]);
-    const label = __t(ref.label);
+    const label = t(ref.labelKey);
     const tw = ctx.measureText(label).width;
     ctx.fillStyle = ref.color;
     ctx.fillText(label, Math.min(x + 3, W - padR - tw - 2), padT + 10 + i * 13);
@@ -129,14 +134,14 @@ function drawCurve(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.moveTo(xOf(cut), padT);
     ctx.lineTo(xOf(cut), padT + plotH);
     ctx.stroke();
-    const label = __t("截止 {freq}k", { freq: (cut / 1000).toFixed(1) });
+    const label = t("ui.spectrum.cutoff_k", { freq: (cut / 1000).toFixed(1) });
     const lw = ctx.measureText(label).width;
     ctx.fillStyle = "#ff5f56";
     ctx.fillText(label, Math.min(xOf(cut) + 4, W - padR - lw - 2), padT + 36);
   }
 
   ctx.fillStyle = "#7b8794";
-  const nyqText = __t("奈奎斯特 {freq}k", { freq: (nyq / 1000).toFixed(1) });
+  const nyqText = t("ui.spectrum.nyquist_k", { freq: (nyq / 1000).toFixed(1) });
   ctx.fillText(nyqText, W - padR - ctx.measureText(nyqText).width, H - 8);
 }
 
@@ -250,12 +255,13 @@ function drawWaterfall(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.lineTo(W - padR, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    const tw = ctx.measureText(ref.label).width;
+    const label = t(ref.labelKey);
+    const tw = ctx.measureText(label).width;
     const ty = y < padT + 18 ? y + 12 : y - 4;
     ctx.fillStyle = "rgba(11,15,20,0.72)";
     ctx.fillRect(padL + 3, ty - 9, tw + 6, 12);
     ctx.fillStyle = ref.color;
-    ctx.fillText(ref.label, padL + 6, ty);
+    ctx.fillText(label, padL + 6, ty);
   });
 
   const cut = Number(d.cutoff_hz);
@@ -269,7 +275,11 @@ function drawWaterfall(canvas: HTMLCanvasElement, d: Spectrum) {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#ff5f56";
-    ctx.fillText(`截止 ${(cut / 1000).toFixed(1)}k`, Math.min(x + 3, W - padR - 60), padT + 24);
+    ctx.fillText(
+      t("ui.spectrum.cutoff_k", { freq: (cut / 1000).toFixed(1) }),
+      Math.min(x + 3, W - padR - 60),
+      padT + 24,
+    );
   }
 
   const total = Math.max(1, Number(d.seconds) || 1);
@@ -369,43 +379,51 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
   }, [data, tab, frame]);
 
   return (
-    <Modal title={__t("频谱分析")} subtitle={title} onClose={onClose}>
-      {error ? <p className="error">{__t("频谱加载失败：{err}", { err: __t(error) })}</p> : null}
-      {!data && !error ? <p className="muted">{__t("正在计算全曲谱面…（整首逐帧分析，约 1–5 秒）")}</p> : null}
+    <Modal title={t("ui.spectrum.spectrum_analysis")} subtitle={title} onClose={onClose}>
+      {error ? <p className="error">{t("ui.spectrum.failed_to_load_spectrum", { err: trText(error) })}</p> : null}
+      {!data && !error ? <p className="muted">{t("ui.spectrum.computing_full_track_spectrogram_frame")}</p> : null}
       {data ? (
         <>
           <div className="spec-tabs">
             <button className={`btn ${tab === "wf" ? "" : "ghost"}`} onClick={() => setTab("wf")}>
-              {__t("时频谱")}</button>
+              {t("ui.spectrum.spectrogram")}</button>
             <button className={`btn ${tab === "curve" ? "" : "ghost"}`} onClick={() => setTab("curve")}>
-              {__t("曲线")}</button>
-            <button className={`btn ${tab === "frame" ? "" : "ghost"}`} onClick={() => setTab("frame")} title={__t("只算一个 1 秒窗，秒回")}>
-              {__t("单帧")}</button>
+              {t("ui.spectrum.curve")}</button>
+            <button className={`btn ${tab === "frame" ? "" : "ghost"}`} onClick={() => setTab("frame")} title={t("ui.spectrum.analyze_single_1_second_window")}>
+              {t("ui.spectrum.single_frame")}</button>
           </div>
           <p className="muted">
             {tab === "frame" && frame
-              ? __t("单帧结论：{level}", { level: levelText(frame) || "—" })
+              ? t("ui.spectrum.single_frame_result", { level: levelText(frame) || "—" })
               : levelText(data)
-                ? __t("结论：{level}", { level: levelText(data) })
-                : "只读分析，不改动文件。"}
-            {__t(data.rate ? ` · 采样率 ${(Number(data.rate) / 1000).toFixed(1)}k` : "")}
-            {__t(data.cutoff_hz && Number(data.cutoff_hz) > 0 ? ` · 高频截止 ${Math.round(Number(data.cutoff_hz))} Hz` : "")}
-            {__t(tab === "wf" && data.seconds ? ` · 全曲 ${Math.round(Number(data.seconds))} 秒` : "")}
-            {__t(tab === "frame" && frame && frame.start_s ? ` · 取样于 ${Math.round(Number(frame.start_s))} 秒` : "")}
+                ? t("ui.spectrum.result", { level: levelText(data) })
+                : t("ui.spectrum.read_only_analysis")}
+            {data.rate
+              ? t("ui.spectrum.sample_rate_k", { rate: (Number(data.rate) / 1000).toFixed(1) })
+              : null}
+            {data.cutoff_hz && Number(data.cutoff_hz) > 0
+              ? t("ui.spectrum.high_frequency_cutoff_hz", { hz: Math.round(Number(data.cutoff_hz)) })
+              : null}
+            {tab === "wf" && data.seconds
+              ? t("ui.spectrum.full_track", { sec: Math.round(Number(data.seconds)) })
+              : null}
+            {tab === "frame" && frame && frame.start_s
+              ? t("ui.spectrum.sample_at", { sec: Math.round(Number(frame.start_s)) })
+              : null}
           </p>
-          {tab === "frame" && frameBusy ? <p className="muted">{__t("正在算单帧谱…")}</p> : null}
+          {tab === "frame" && frameBusy ? <p className="muted">{t("ui.spectrum.computing_single_frame_spectrum")}</p> : null}
           <canvas ref={canvas} width={920} height={320} className="spectrum" />
           {tab === "frame" && frame?.reasons?.length ? (
             <p className="muted">
-              {__t("依据：{reasons}", {
-                reasons: frame.reasons.map(spectrumReasonLabel).join(__t("、")),
+              {t("ui.spectrum.basis", {
+                reasons: frame.reasons.map(spectrumReasonLabel).join(t("ui.spectrum.text")),
               })}
             </p>
           ) : null}
           {tab !== "frame" && data.reasons && data.reasons.length ? (
             <p className="muted">
-              {__t("依据：{reasons}", {
-                reasons: data.reasons.map(spectrumReasonLabel).join(__t("、")),
+              {t("ui.spectrum.basis", {
+                reasons: data.reasons.map(spectrumReasonLabel).join(t("ui.spectrum.text")),
               })}
             </p>
           ) : null}

@@ -48,8 +48,8 @@ describe("Login 请求超时", () => {
       await Promise.resolve();
     });
 
-    fireEvent.change(screen.getByLabelText(t("密码")), { target: { value: "secret" } });
-    const submit = screen.getByRole("button", { name: t("进入") }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText(t("ui.common.password")), { target: { value: "secret" } });
+    const submit = screen.getByRole("button", { name: t("ui.common.enter") }) as HTMLButtonElement;
     fireEvent.click(submit);
     await act(async () => {
       await Promise.resolve();
@@ -61,7 +61,7 @@ describe("Login 请求超时", () => {
     });
 
     expect(loginSignal?.aborted).toBe(true);
-    expect(screen.getByText(t("请求超时"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.request_timed_out"))).toBeTruthy();
     expect(submit.disabled).toBe(false);
   });
 });

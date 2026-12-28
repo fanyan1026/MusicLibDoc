@@ -115,7 +115,8 @@ jobs:
         run: python tools/test_fpk_permissions.py
 
       - name: i18n guard
-        # 词典重复 key、组件中文缺少词典兜底都阻塞；英文值残留中文仍只提示。
+        # AST 门禁（webapp/scripts/check-i18n.mjs）：词典一致性、t() 静态 key、
+        # 兼容边界中文兜底、审计动作码/错误码双向对齐全部阻塞。
         run: python tools/check_i18n.py
 
       - name: Dead exports guard

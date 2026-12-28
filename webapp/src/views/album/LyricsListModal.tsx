@@ -6,7 +6,7 @@ import { useUi } from "../../stores/ui";
 import type { Job, Track } from "../../api/types";
 import { n, pickList, s, type Row } from "./common";
 import { PV_PICKABLE, pvLines, pvMeta, type PVItem } from "./lyricsPreview";
-import { t as __t } from "../../i18n";
+import { t, trText } from "../../i18n";
 
 export function LyricsListModal({
   tracks,
@@ -136,28 +136,28 @@ export function LyricsListModal({
 
   return (
     <Modal
-      title={__t("下载歌词")}
-      subtitle={__t(`已选 ${tracks.length} 首 · 勾选要写盘的曲目`)}
+      title={t("ui.common.download_lyrics")}
+      subtitle={t("ui.album_lyrics_list_modal.selected_tick_tracks_to_write", { n: tracks.length })}
       onClose={onClose}
       footer={
         <>
-          <span className="muted pv-count">{__t(`可写 ${pickable.length} 首 · 已选 ${sel.size} 首`)}</span>
+          <span className="muted pv-count">{t("ui.album_lyrics_list_modal.writable_selected", { n: pickable.length, sel: sel.size })}</span>
           <button
             className="btn ghost"
             disabled={!pickable.length}
             onClick={() => setSel(allPickable ? new Set() : new Set(pickable.map((it) => it.id)))}
           >
-            {__t(allPickable ? "取消全选" : "全选可写")}
+            {t(allPickable ? "ui.common.deselect_all" : "ui.common.select_all_writable")}
           </button>
           <button className="btn primary" disabled={!sel.size || busy === "download"} onClick={() => void download()}>
-            {__t(sel.size ? `执行下载 · ${sel.size} 首` : "执行下载")}
+            {sel.size ? t("ui.common.download_tracks", { n: sel.size }) : t("ui.common.download")}
           </button>
         </>
       }
     >
-      {loading ? <p className="muted">{__t("正在逐首检索平台歌词…")}</p> : null}
-      {!loading && error ? <p className="error">{__t(error)}</p> : null}
-      {!loading && !items.length && !error ? <p className="muted">{__t("所选曲目没有可下载的歌词候选。")}</p> : null}
+      {loading ? <p className="muted">{t("ui.album_lyrics_list_modal.searching_platform_lyrics_track_by")}</p> : null}
+      {!loading && error ? <p className="error">{trText(error)}</p> : null}
+      {!loading && !items.length && !error ? <p className="muted">{t("ui.common.no_downloadable_lyrics_candidates_for")}</p> : null}
       {items.length ? (
         <div className="rows">
           {items.map((it) => {
@@ -172,16 +172,16 @@ export function LyricsListModal({
                 <div className="row-main">
                   <label className="pv-row-pick">
                     <input type="checkbox" checked={sel.has(it.id)} disabled={!can} onChange={() => toggle(it.id)} />
-                    <strong className="ellipsis">{it.name || __t("未命名")}</strong>
+                    <strong className="ellipsis">{it.name || t("ui.common.untitled")}</strong>
                   </label>
                   <span className="muted ellipsis">
-                    {__t("本地 {local} 行 · 平台候选 {cand} 行", { local: n(it.local?.lines), cand: n(cand?.lines) })}
-                    {cand?.source ? `（${s(cand.source)}${score ? ` · ${__t("{score} 分", { score: score.toFixed(1) })}` : ""}）` : ""}
-                    {it.reason ? ` · ${__t(s(it.reason))}` : ""}
+                    {t("ui.album_lyrics_list_modal.local_lines_platform_candidates_lines", { local: n(it.local?.lines), cand: n(cand?.lines) })}
+                    {cand?.source ? `（${s(cand.source)}${score ? ` · ${t("ui.common.pts", { score: score.toFixed(1) })}` : ""}）` : ""}
+                    {it.reason ? ` · ${trText(s(it.reason))}` : ""}
                   </span>
                 </div>
                 <div className="row-tags">
-                  <Badge kind={meta.kind}>{__t(meta.label)}</Badge>
+                  <Badge kind={meta.kind}>{meta.labelKey ? t(meta.labelKey) : trText(meta.label)}</Badge>
                 </div>
                 <div className="row-actions">
                   {text ? (
@@ -190,7 +190,7 @@ export function LyricsListModal({
                       className="btn tiny ghost"
                       onClick={() => setOpenText((o) => ({ ...o, [it.id]: !o[it.id] }))}
                     >
-                      {__t(open ? "收起歌词" : "看歌词")}
+                      {t(open ? "ui.common.hide_lyrics" : "ui.common.view_lyrics")}
                     </button>
                   ) : null}
                 </div>

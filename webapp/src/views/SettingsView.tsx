@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, post } from "../api/client";
 import type { Config, OrganizePreset, OrganizeStyleInfo } from "../api/types";
-import { t as __t } from "../i18n";
+import { t, trText } from "../i18n";
 import { useAuth } from "../stores/auth";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
@@ -94,7 +94,7 @@ function SettingsViewAdmin() {
     try {
       const res = await post<{ warnings?: unknown[] }>("/api/config", buildPatch(sent, section));
       useUi.getState().toastOk("已保存");
-      const warns = (res?.warnings || []).map((w) => __t(String(w || "").trim())).filter(Boolean);
+      const warns = (res?.warnings || []).map((w) => trText(String(w || "").trim())).filter(Boolean);
       if (warns.length) useUi.getState().toastWarn(warns.join("；"));
       // 只清「内容跟发出去的一致」的段：请求往返期间用户还能继续输入，
       // 那部分改动服务端没有，必须继续算脏，否则下面回读的值会把它覆盖掉。
@@ -109,7 +109,7 @@ function SettingsViewAdmin() {
         // 读回失败不能把草稿清空：cfg 引用没变，上面的 useEffect([cfg]) 不会重新
         // 初始化，页面会永久停在「正在读取配置…」。保留草稿并明确告知「保存成功
         // 但没核对上服务器值」，让用户自己刷新核对。
-        useUi.getState().toastWarn(__t("已保存，但重新读取配置失败；页面显示的可能不是服务器最新值"));
+        useUi.getState().toastWarn(t("ui.settings.saved_but_re_reading_configuration"));
       }
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -139,11 +139,11 @@ function SettingsViewAdmin() {
       <section className="pane">
         <header className="pane-head">
           <div>
-            <h2>{__t("设置面板")}</h2>
+            <h2>{t("ui.common.settings")}</h2>
             {cfgError && !draft ? (
-              <p className="error">{__t("读取失败：{error}", { error: cfgError })}</p>
+              <p className="error">{t("ui.common.read_failed_2", { error: cfgError })}</p>
             ) : (
-              <p className="muted">{__t("正在读取配置…")}</p>
+              <p className="muted">{t("ui.settings.loading_configuration")}</p>
             )}
           </div>
           {cfgError && !draft ? (
@@ -153,7 +153,7 @@ function SettingsViewAdmin() {
                 disabled={cfgLoading}
                 onClick={() => void useLibrary.getState().loadConfig()}
               >
-                {__t("重试")}
+                {t("ui.common.retry")}
               </button>
             </div>
           ) : null}
@@ -168,8 +168,8 @@ function SettingsViewAdmin() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t("设置面板")}</h2>
-          <p className="muted">{__t("改完点「保存」；每段可单独保存，维护类动作点一下立即执行。")}</p>
+          <h2>{t("ui.common.settings")}</h2>
+          <p className="muted">{t("ui.settings.click_save_after_editing_each")}</p>
         </div>
         {!viewer ? (
           <div className="pane-actions">
@@ -184,9 +184,9 @@ function SettingsViewAdmin() {
                 }
               }}
             >
-              {__t("放弃改动")}</button>
+              {t("ui.settings.discard_changes")}</button>
             <button className="btn primary" disabled={saving} onClick={() => void save()}>
-              {__t("保存全部")}</button>
+              {t("ui.common.save_all")}</button>
           </div>
         ) : null}
       </header>
@@ -198,7 +198,7 @@ function SettingsViewAdmin() {
             className="chip"
             onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth", block: "start" })}
           >
-            {__t(s.label)}
+            {t(s.label)}
           </button>
         ))}
       </nav>

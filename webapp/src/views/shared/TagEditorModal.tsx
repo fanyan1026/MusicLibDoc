@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Field, Modal } from "../../components";
 import { post } from "../../api/client";
 import { useUi } from "../../stores/ui";
-import { t as __t } from "../../i18n";
+import { t } from "../../i18n";
 
 type TagFields = {
   title: string;
@@ -116,24 +116,24 @@ export default function TagEditorModal({
         const updated = Number(r.updated ?? srcs.length);
         const skipped = Number(r.skipped || 0);
         if (r.canceled) {
-          toastWarn(__t("已取消：已写入 {updated} 首，{skipped} 首未处理", { updated, skipped }));
+          toastWarn(t("ui.shared_tag_editor_modal.cancelled_wrote_tracks_left_unprocessed", { updated, skipped }));
         } else if (failed > 0 || r.ok === false) {
           // 批量接口按「能写就写」返回部分成功，必须把失败数说清楚，不能一律报成功。
           toastErr(
-            __t("已写入 {updated} 首，{failed} 首失败：{err}", {
+            t("ui.shared_tag_editor_modal.wrote_tracks_failed", {
               updated,
               failed,
-              err: r.errors?.[0] || __t("请查看任务日志"),
+              err: r.errors?.[0] || t("ui.shared_tag_editor_modal.see_task_log"),
             }),
           );
         } else {
-          toastOk(__t("已批量写入 {updated} 首", { updated }));
+          toastOk(t("ui.shared_tag_editor_modal.batch_wrote_tracks", { updated }));
         }
       } else {
         const r = await post<SingleResult>("/api/organize/tags", { src, ...changed });
         if (r.partial) {
           // 标签已经写盘但索引未同步：刷新列表并保留弹窗，不能报成功或让人误以为完全没写。
-          toastErr(__t("标签已写入，但写入排队超时，曲库索引未同步，请重新预检或扫描"));
+          toastErr(t("ui.shared_tag_editor_modal.tags_were_written_but_timed"));
           onSaved();
           return;
         }
@@ -155,15 +155,15 @@ export default function TagEditorModal({
 
   return (
     <Modal
-      title={__t(batch ? "批量修改标签" : "修改标签")}
-      subtitle={subtitle || (batch ? __t("已选 {n} 首", { n: srcs.length }) : src)}
+      title={t(batch ? "ui.common.batch_edit_tags_2" : "ui.common.edit_tags_3")}
+      subtitle={subtitle || (batch ? t("ui.shared_tag_editor_modal.selected", { n: srcs.length }) : src)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
-            {__t("取消")}</button>
+            {t("ui.common.cancel")}</button>
           <button className="btn primary" disabled={busy} onClick={() => void save()}>
-            {__t(busy ? "正在写入…" : "保存标签")}
+            {t(busy ? "ui.shared_tag_editor_modal.writing" : "ui.common.save_tags")}
           </button>
         </>
       }
@@ -171,35 +171,35 @@ export default function TagEditorModal({
       <div className="grid-2">
         {!batch ? (
           <>
-            <Field label={__t("标题")}>
+            <Field label={t("ui.shared_tag_editor_modal.title")}>
               <input className="input" value={values.title} onChange={(e) => setValues({ ...values, title: e.target.value })} />
             </Field>
-            <Field label={__t("曲号")}>
+            <Field label={t("ui.shared_tag_editor_modal.track_no")}>
               <input className="input" value={values.track} onChange={(e) => setValues({ ...values, track: e.target.value })} />
             </Field>
           </>
         ) : null}
-        <Field label={__t("演唱者")}>
+        <Field label={t("ui.shared_tag_editor_modal.artist")}>
           <input className="input" value={values.artist} onChange={(e) => setValues({ ...values, artist: e.target.value })} />
         </Field>
-        <Field label={__t("专辑艺人")}>
+        <Field label={t("ui.shared_tag_editor_modal.album_artist")}>
           <input className="input" value={values.album_artist} onChange={(e) => setValues({ ...values, album_artist: e.target.value })} />
         </Field>
-        <Field label={__t("专辑")}>
+        <Field label={t("ui.common.album")}>
           <input className="input" value={values.album} onChange={(e) => setValues({ ...values, album: e.target.value })} />
         </Field>
-        <Field label={__t("年份")}>
+        <Field label={t("ui.shared_tag_editor_modal.year")}>
           <input className="input" value={values.year} onChange={(e) => setValues({ ...values, year: e.target.value })} />
         </Field>
-        <Field label={__t("碟号")}>
+        <Field label={t("ui.shared_tag_editor_modal.disc_number")}>
           <input className="input" value={values.disc} onChange={(e) => setValues({ ...values, disc: e.target.value })} />
         </Field>
-        <Field label={__t("流派")}>
+        <Field label={t("ui.shared_tag_editor_modal.genre")}>
           <input className="input" value={values.genre} onChange={(e) => setValues({ ...values, genre: e.target.value })} />
         </Field>
       </div>
       <p className="muted">
-        {__t(batch ? "留空的项目不会修改；批量只写公共字段，标题与曲号请逐首改。" : "只提交改动过的字段；清空某项即删除这个标签。")}
+        {t(batch ? "ui.shared_tag_editor_modal.blank_fields_stay_unchanged_batch" : "ui.shared_tag_editor_modal.only_changed_fields_are_submitted")}
       </p>
     </Modal>
   );

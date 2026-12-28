@@ -45,14 +45,14 @@ describe("TagEditor 单曲标签编辑", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={() => undefined} />);
-    expect(screen.getByText(t("编辑标签"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.edit_tags"))).toBeTruthy();
     expect((screen.getByLabelText(/标题/) as HTMLInputElement).value).toBe("晨曲");
     expect((screen.getByLabelText(/演唱者/) as HTMLInputElement).value).toBe("歌手甲");
     expect((screen.getByLabelText(/专辑$/) as HTMLInputElement).value).toBe("晨曲专辑");
     expect((screen.getByLabelText(/音轨号/) as HTMLInputElement).value).toBe("1");
 
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({
       dir: "/music/pop",
@@ -78,7 +78,7 @@ describe("TagEditor 单曲标签编辑", () => {
     const onSaved = vi.fn();
     render(<TagEditor track={track} dir="/music/pop" onClose={onClose} onSaved={onSaved} />);
 
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "标签已写入（2 首）")).toBe(true);
@@ -86,7 +86,7 @@ describe("TagEditor 单曲标签编辑", () => {
     cleanup();
     useUi.setState({ toasts: [] });
     render(<TagEditor track={track} dir="/music/pop" onClose={onClose} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2));
     expect(useUi.getState().toasts.some((x) => x.kind === "warn" && x.text === "字段没有变化，未写入")).toBe(true);
   });
@@ -103,21 +103,21 @@ describe("TagEditor 单曲标签编辑", () => {
     const onSaved = vi.fn();
     const { unmount } = render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={onSaved} />);
 
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
     expect(await screen.findByText(/已写入 1 首，但写入排队超时/)).toBeTruthy();
     expect(onSaved).toHaveBeenCalledTimes(1);
     unmount();
 
     useUi.setState({ toasts: [] });
     render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
     expect(await screen.findByText("写入失败：b.flac 只读")).toBeTruthy();
     expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("b.flac 只读"))).toBe(true);
 
     cleanup();
     useUi.setState({ toasts: [] });
     render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("服务繁忙"))).toBe(true));
   });
 
@@ -135,7 +135,7 @@ describe("TagEditor 单曲标签编辑", () => {
     fireEvent.change(fileInput, { target: { files: [file] } });
     expect(await screen.findByText("将写入：cover.png")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0].cover_name).toBe("cover.png");
     expect(typeof bodies[0].cover_data).toBe("string");
@@ -146,8 +146,8 @@ describe("TagEditor 单曲标签编辑", () => {
     const input2 = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input2, { target: { files: [new File(["x"], "c.jpg", { type: "image/jpeg" })] } });
     expect(await screen.findByText("将写入：c.jpg")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("撤销新封面") }));
-    expect(screen.getByText(t("不选就只改文字标签，不动现有封面"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.discard_new_cover") }));
+    expect(screen.getByText(t("ui.common.leave_empty_to_edit_only"))).toBeTruthy();
   });
 
   it("超过 12 MB 的封面图拒绝读取并提示错误", async () => {

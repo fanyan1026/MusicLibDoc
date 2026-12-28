@@ -1,6 +1,6 @@
 /** 音乐库：扫描只读这些目录；目录自检与统计顺手摆在同一段。 */
 import { Check, Field } from "../../components";
-import { t as __t } from "../../i18n";
+import { t } from "../../i18n";
 import type { Draft, SectionProps } from "./model";
 import { DirProbePanel, TopDirsPanel } from "./Panels";
 
@@ -10,27 +10,27 @@ export function SectionLibrary({ draft, set, save, saving, viewer }: SectionProp
   const setd = <K extends keyof Draft>(key: K, value: Draft[K]) => set(key, value, "sec-lib");
   return (
     <section id="sec-lib" className="card-sec">
-      <h3 className="section-title">{__t("音乐库")}</h3>
-      <Field label={__t("音乐库目录")} hint={__t("每行一个绝对路径；扫描只读这些目录。")}>
+      <h3 className="section-title">{t("ui.settings_section_library.music_library")}</h3>
+      <Field label={t("ui.settings_section_library.music_library_folders")} hint={t("ui.settings_section_library.one_absolute_path_per_line")}>
         <textarea className="input mono" rows={3} value={draft.music_dirs} onChange={(e) => setd("music_dirs", e.target.value)} />
       </Field>
       <Field
-        label={__t("允许的软链目标目录")}
-        hint={__t("可选，每行一个绝对路径。库内软链专辑只有指向已配置音乐目录或这些目录时才允许访问；留空表示仅允许音乐目录内。")}
+        label={t("ui.settings_section_library.allowed_symlink_target_directories")}
+        hint={t("ui.settings_section_library.optional_one_absolute_path_per")}
       >
         <textarea className="input mono" rows={2} value={draft.allowed_symlink_dirs} onChange={(e) => setd("allowed_symlink_dirs", e.target.value)} />
       </Field>
-      <Field label={__t("排除目录")} hint={__t("每行一个目录名，跳过任意层级的同名目录（如 @eaDir、#recycle）；不要填路径或前缀。")}>
+      <Field label={t("ui.settings_section_library.excluded_folders")} hint={t("ui.settings_section_library.one_folder_per_line_skips")}>
         <textarea className="input mono" rows={2} value={draft.exclude_dirs} onChange={(e) => setd("exclude_dirs", e.target.value)} />
       </Field>
-      <Check checked={draft.skip_hidden} onChange={(v) => setd("skip_hidden", v)}>{__t("跳过隐藏文件（隐藏目录始终跳过）")}</Check>
+      <Check checked={draft.skip_hidden} onChange={(v) => setd("skip_hidden", v)}>{t("ui.settings_section_library.skip_hidden_files_hidden_folders")}</Check>
       {!viewer ? (
         <div className="pane-actions">
           <button className="btn primary" disabled={saving} onClick={() => void save("sec-lib")}>
-            {__t("保存音乐库")}</button>
+            {t("ui.common.save_music_library")}</button>
         </div>
       ) : null}
-      <h4 className="sub-title">{__t("目录自检与统计")}</h4>
+      <h4 className="sub-title">{t("ui.settings_section_library.directory_self_check_stats")}</h4>
       <DirProbePanel />
       <TopDirsPanel />
     </section>

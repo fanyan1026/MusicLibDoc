@@ -6,7 +6,7 @@
  */
 import { create } from "zustand";
 import { currentLang } from "../i18n";
-import { setLang as setI18nLang } from "../i18n/legacy";
+import { setLang as setI18nLang } from "../i18n";
 
 export type Theme = "auto" | "light" | "dark";
 

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { get, post } from "../../api/client";
 import { Check, Field } from "../../components";
-import { t as __t } from "../../i18n";
+import { t, trText } from "../../i18n";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { asText, type Draft, type SectionProps } from "./model";
@@ -13,20 +13,20 @@ export function SectionAutomation({ draft, set, save, saving, viewer }: SectionP
   const setd = <K extends keyof Draft>(key: K, value: Draft[K]) => set(key, value, "sec-auto");
   return (
     <section id="sec-auto" className="card-sec">
-      <h3 className="section-title">{__t("自动刮削")}</h3>
-      <Check checked={draft.auto_scrape} onChange={(v) => setd("auto_scrape", v)}>{__t("定时自动处理新增与变更的曲目")}</Check>
+      <h3 className="section-title">{t("ui.settings_section_automation.auto_scraping")}</h3>
+      <Check checked={draft.auto_scrape} onChange={(v) => setd("auto_scrape", v)}>{t("ui.settings_section_automation.automatically_process_new_and_changed")}</Check>
       <div className="grid-2">
-        <Field label={__t("单批上限")} hint={__t("一轮最多处理多少首，避免一次扫爆平台接口。")}>
+        <Field label={t("ui.settings_section_automation.batch_limit")} hint={t("ui.settings_section_automation.max_tracks_per_round_to")}>
           <input type="number" className="input" min={1} max={1000} value={draft.auto_scrape_batch} onChange={(e) => setd("auto_scrape_batch", Number(e.target.value))} />
         </Field>
-        <Field label={__t("目录监听防抖（秒）")} hint={__t("文件还在拷贝时先等，5–300 秒。")}>
+        <Field label={t("ui.settings_section_automation.folder_watch_debounce_sec")} hint={t("ui.settings_section_automation.wait_while_files_are_still")}>
           <input type="number" className="input" min={5} max={300} value={draft.watch_debounce} onChange={(e) => setd("watch_debounce", Number(e.target.value))} />
         </Field>
       </div>
-      <Check checked={draft.watch} onChange={(v) => setd("watch", v)}>{__t("监听音乐库目录变化（远程挂载没有 inotify，需要手动「立即检查」）")}</Check>
+      <Check checked={draft.watch} onChange={(v) => setd("watch", v)}>{t("ui.settings_section_automation.watch_music_library_changes_remote")}</Check>
       <div className="pane-actions">
         <button className="btn primary" disabled={saving} hidden={viewer} onClick={() => void save("sec-auto")}>
-          {__t("保存自动刮削")}</button>
+          {t("ui.settings_section_automation.save_auto_scrape")}</button>
         <AutoScrapePanel />
       </div>
     </section>
@@ -77,14 +77,14 @@ function AutoScrapePanel() {
     <div className="panel-actions inline">
       <span className="badge badge-muted">
         {state
-          ? __t("上次 {time} · {status}", {
+          ? t("ui.settings_section_automation.last", {
               time: fmtRunTime(state.last_run) || "—",
-              status: asText(state.last_status) ? __t(asText(state.last_status)) : __t("未运行"),
+              status: asText(state.last_status) ? trText(asText(state.last_status)) : t("ui.settings_section_automation.not_run_yet"),
             })
-          : __t("状态读取中…")}
+          : t("ui.settings_section_automation.reading_status")}
       </span>
       <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void runNow()}>
-        {__t("立即检查新增 / 变更")}</button>
+        {t("ui.settings_section_automation.check_new_changed_now")}</button>
     </div>
   );
 }

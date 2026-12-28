@@ -11,7 +11,7 @@ import { useStatus, liveJob, isScanJob, jobPercent } from "../stores/status";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
 import { isJobActive, type AuditItem } from "../api/types";
-import { t, t as __t, trAuditAction } from "../i18n";
+import { t, trAuditAction, trJobMessage, trJobTitle, trText } from "../i18n";
 
 // 后端 queued 是排队任务数组（不是数字）；旧类型当成 number 会渲染成 [object Object]。
 type JobsPayload = { running?: Array<{ title?: string; kind?: string }> | null; queued?: unknown[] | number | null; scan_busy?: boolean };
@@ -122,8 +122,8 @@ export default function JobsView() {
   const badRoots = Array.isArray(summary?.bad_roots) ? summary.bad_roots : [];
   const skippedTotal = typeof summary?.skipped_dirs_total === "number" ? summary.skipped_dirs_total : skippedDirs.length;
   const resumeLabel = autoJob
-    ? __t(resuming ? "继续整理" : "重新整理")
-    : __t(resuming ? "继续扫描" : "重新扫描");
+    ? t(resuming ? "ui.jobs.continue_organizing" : "ui.jobs.organize_again")
+    : t(resuming ? "ui.common.continue_scanning" : "ui.common.rescan");
 
   const forceApplyDrop = async () => {
     if (!job) return;
@@ -132,7 +132,7 @@ export default function JobsView() {
     if (
       !window.confirm(
         t(
-          "确认文件确实被大量删除？本次扫描仅找到 {found} 首（原有 {previous} 首），强制应用会删除缺失曲目的库内记录与人工标记（不会删除磁盘音频文件）。",
+          "ui.jobs.confirm_files_were_genuinely_deleted",
           { found, previous },
         ),
       )
@@ -142,7 +142,7 @@ export default function JobsView() {
     setBusy(true);
     try {
       await post("/api/scan", { bi: "std", full: job.full === true, force: true });
-      useUi.getState().toastOk(__t("已开始扫描并强制应用结果"));
+      useUi.getState().toastOk(t("ui.jobs.scan_started_results_will_be"));
       void useStatus.getState().refresh();
       jobs.reload();
     } catch (e) {
@@ -157,7 +157,7 @@ export default function JobsView() {
     if (
       !window.confirm(
         t(
-          "确认强制恢复曲库？本次完整扫描不完整（跳过/读取失败目录 {n} 个），强制恢复会用这次扫到的曲目重建损坏的曲库；被跳过目录里的旧记录可能丢失（不会删除磁盘音频文件）。",
+          "ui.jobs.force_recover_library_this_full",
           { n: skippedTotal },
         ),
       )
@@ -167,7 +167,7 @@ export default function JobsView() {
     setBusy(true);
     try {
       await post("/api/scan", { bi: "std", full: true, force: false, force_recovery: true });
-      useUi.getState().toastOk(__t("已开始强制恢复曲库"));
+      useUi.getState().toastOk(t("ui.jobs.force_recovery_of_library_has"));
       void useStatus.getState().refresh();
       jobs.reload();
     } catch (e) {
@@ -189,14 +189,14 @@ export default function JobsView() {
           .getState()
           .toastOk(
             autoJob
-              ? __t(resuming ? "已继续全自动整理" : "已重新开始全自动整理")
-              : __t("已继续扫描"),
+              ? t(resuming ? "ui.jobs.auto_organize_resumed" : "ui.jobs.auto_organize_restarted")
+              : t("ui.jobs.scanning_resumed"),
           );
       } else {
         // 扫描跑完/出错后重来：沿用原任务的 full。全量扫描的“重新扫描”
         // 不能静默降级成增量，否则用户以为重扫了整库，实际只处理变更。
         await post("/api/scan", { bi: "std", full: job.full === true });
-        useUi.getState().toastOk(__t("已开始重新扫描"));
+        useUi.getState().toastOk(t("ui.jobs.rescan_started"));
       }
       void useStatus.getState().refresh();
       jobs.reload();
@@ -211,45 +211,45 @@ export default function JobsView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t("任务列表")}</h2>
+          <h2>{t("ui.jobs.jobs")}</h2>
           <p className="muted">
-            {__t("{state} · 排队 {queued} 个 · 扫描{scan}", {
-              state: __t(running ? "有任务在跑" : "当前没有任务"),
+            {t("ui.common.queued_scan", {
+              state: t(running ? "ui.jobs.tasks_running" : "ui.common.no_tasks_now"),
               queued,
-              scan: __t(jobs.data?.scan_busy || scanBusy ? "进行中" : "空闲"),
+              scan: t(jobs.data?.scan_busy || scanBusy ? "ui.jobs.running" : "ui.jobs.idle"),
             })}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => jobs.reload()}>
-            {__t("刷新")}</button>
+            {t("ui.common.refresh")}</button>
           {authLoaded && !viewer ? (
             <>
               <button className="btn" disabled={busy || scanBusy} onClick={() => void act("/api/scan", { bi: "std" }, "已开始扫描")}>
-                {__t("扫描")}</button>
+                {t("ui.common.scan")}</button>
               <button
                 className="btn"
                 disabled={busy || scanBusy}
-                title={__t("忽略已有索引，整库全量重扫")}
+                title={t("ui.jobs.ignore_existing_index_and_rescan")}
                 onClick={() => {
-                  if (!window.confirm(t("强制重新扫描会忽略已有索引，把整库文件重新扫一遍，比较慢。继续？"))) return;
+                  if (!window.confirm(t("ui.jobs.forced_rescan_ignores_existing_index"))) return;
                   void act("/api/scan", { bi: "std", full: true }, "已开始强制全量重扫");
                 }}
               >
-                {__t("强制重新扫描")}</button>
+                {t("ui.common.force_rescan")}</button>
               <button className="btn" disabled={busy} onClick={() => void act("/api/auto", {}, "已开始全自动整理")}>
-                {__t("全自动整理")}</button>
+                {t("ui.common.full_auto_organize")}</button>
               <button className="btn" disabled={busy} onClick={() => void act("/api/auto-scrape", {}, "已开始检查新增/变更")}>
-                {__t("检查新增/变更")}</button>
+                {t("ui.common.check_new_changed")}</button>
               <button
                 className="btn ghost"
                 disabled={busy}
                 onClick={() => {
-                  if (!window.confirm(t("整库核对会逐首联网比对歌词内容，可能很久。继续？"))) return;
+                  if (!window.confirm(t("ui.jobs.full_verify_compares_lyrics_online"))) return;
                   void act("/api/verify", {}, "已开始核对歌词内容");
                 }}
               >
-                {__t("核对歌词")}</button>
+                {t("ui.common.verify_lyrics")}</button>
             </>
           ) : null}
         </div>
@@ -259,8 +259,8 @@ export default function JobsView() {
         <div className="job-card">
           <div className="job-card-head">
             <div>
-              <strong>{__t(job.title || job.kind || "任务")}</strong>
-              <span className="muted">{__t(` ${job.message || job.stage || ""}`)}</span>
+              <strong>{job.title || job.kind ? trJobTitle(job) : t("ui.common.task")}</strong>
+              <span className="muted"> {job.message ? trJobMessage(job) : trText(job.stage || "")}</span>
             </div>
             <div className="row-actions">
               {authLoaded && !viewer ? (
@@ -270,21 +270,21 @@ export default function JobsView() {
                     disabled={busy || stopping}
                     onClick={() => void act("/api/job/cancel", { id: job.id }, "已请求取消")}
                   >
-                    {__t(stopping ? "正在停止…" : "取消")}</button>
+                    {t(stopping ? "ui.jobs.stopping" : "ui.common.cancel")}</button>
                 ) : resumable && dropBlocked ? (
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void forceApplyDrop()}>
-                    {__t("仍要应用本次结果")}</button>
+                    {t("ui.common.apply_this_result_anyway")}</button>
                 ) : resumable && recoveryBlocked ? null : resumable ? (
                   <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void resumeOrRestart()}>
                     {resumeLabel}</button>
                 ) : retryable && failedCount > 0 ? (
-                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, __t("已重试失败项"))}>
-                    {__t("重试失败项")}</button>
+                  <button className="btn tiny" disabled={busy} onClick={() => void act("/api/job/retry", { id: job.id }, t("ui.jobs.failed_items_retried"))}>
+                    {t("ui.common.retry_failed_items")}</button>
                 ) : null
               ) : null}
               {authLoaded && !viewer ? (
                 <button className="btn tiny" onClick={() => setExpanded((v) => !v)}>
-                  {__t(expanded ? "收起日志" : "看日志")}
+                  {t(expanded ? "ui.common.hide_log" : "ui.common.view_log")}
                 </button>
               ) : null}
             </div>
@@ -295,13 +295,13 @@ export default function JobsView() {
           {recoveryBlocked ? (
             <div className="error">
               <p>
-                {__t("完整扫描不完整（跳过/读取失败目录 {n} 个），曲库损坏保护未解除。请先核对下面的坏路径清单，再决定是否强制恢复曲库。", {
+                {t("ui.jobs.full_scan_was_incomplete_skipped", {
                   n: skippedTotal,
                 })}
               </p>
               {badRoots.length ? (
                 <details>
-                  <summary>{__t("不可访问的音乐目录（{n} 个）", { n: badRoots.length })}</summary>
+                  <summary>{t("ui.jobs.inaccessible_music_directories", { n: badRoots.length })}</summary>
                   <ul className="hints">
                     {badRoots.map((p, i) => (
                       <li key={i} className="mono">{p}</li>
@@ -310,7 +310,7 @@ export default function JobsView() {
                 </details>
               ) : null}
               <details>
-                <summary>{__t("查看坏路径清单（{n} 个）", { n: skippedTotal })}</summary>
+                <summary>{t("ui.jobs.view_bad_path_list", { n: skippedTotal })}</summary>
                 {skippedDirs.length ? (
                   <ul className="hints">
                     {skippedDirs.map((p, i) => (
@@ -318,24 +318,24 @@ export default function JobsView() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="muted">{__t("本次没有记录具体坏路径，可能只有读取失败的曲目。")}</p>
+                  <p className="muted">{t("ui.jobs.no_specific_bad_paths_were")}</p>
                 )}
                 {job.id ? (
                   <a href={apiUrl(`/api/scan/skipped?job_id=${encodeURIComponent(job.id)}`)} target="_blank" rel="noreferrer">
-                    {__t("下载完整坏路径清单")}
+                    {t("ui.jobs.download_full_bad_path_list")}
                   </a>
                 ) : null}
               </details>
               {authLoaded && !viewer ? (
                 <button className="btn tiny" disabled={busy || scanBusy} onClick={() => void forceRecover()}>
-                  {__t("确认强制恢复曲库")}
+                  {t("ui.common.force_recover_library")}
                 </button>
               ) : null}
             </div>
           ) : null}
           {dropBlocked ? (
             <p className="error">
-              {__t("本次扫描仅找到 {found} 首（原有 {previous} 首），降幅超过 50%，曲库未改动。若确认是真实删除文件，请点「仍要应用本次结果」。", {
+              {t("ui.jobs.this_scan_found_only_tracks", {
                 found: summary?.found ?? 0,
                 previous: summary?.previous ?? 0,
               })}
@@ -346,56 +346,56 @@ export default function JobsView() {
               {(job.logs || []).length ? (
                 (job.logs || []).slice(-200).map((l, i) => (
                   <div key={i} className={`log-line log-${l.l || "info"}`}>
-                    {__t(l.m)}
+                    {trText(l.m)}
                   </div>
                 ))
               ) : (
-                <p className="muted">{__t("这个任务还没写日志。")}</p>
+                <p className="muted">{t("ui.jobs.this_task_has_no_log")}</p>
               )}
             </div>
           ) : null}
         </div>
       ) : (
-        <Empty title={__t("当前没有任务")} hint={__t("扫描、整理、检测都会出现在这里。")} />
+        <Empty title={t("ui.common.no_tasks_now")} hint={t("ui.jobs.scans_organizing_and_checks_all")} />
       )}
 
       {authLoaded && !viewer ? (
         <>
-          <h3 className="section-title">{__t("操作记录")}</h3>
-          {audit.error ? <p className="error">{__t(audit.error)}</p> : null}
+          <h3 className="section-title">{t("ui.common.activity_log")}</h3>
+          {audit.error ? <p className="error">{trText(audit.error)}</p> : null}
           {audit.data?.items?.length ? (
             <table className="table audit">
               <thead>
                 <tr>
-                  <th>{__t("时间")}</th>
-                  <th>{__t("动作")}</th>
-                  <th>{__t("对象")}</th>
-                  <th>{__t("结果")}</th>
-                  <th>{__t("用户")}</th>
+                  <th>{t("ui.common.time")}</th>
+                  <th>{t("ui.jobs.action")}</th>
+                  <th>{t("ui.jobs.target")}</th>
+                  <th>{t("ui.jobs.result")}</th>
+                  <th>{t("ui.jobs.user")}</th>
                 </tr>
               </thead>
               <tbody>
                 {(audit.data.items || []).map((a, i) => (
                   <tr key={i}>
-                    <td className="muted mono" data-label={__t("时间")}>{a.time}</td>
-                    <td data-label={__t("动作")}>{__t(trAuditAction(a.action_code, a.action))}</td>
-                    <td className="ellipsis" data-label={__t("对象")} title={a.target}>
+                    <td className="muted mono" data-label={t("ui.common.time")}>{a.time}</td>
+                    <td data-label={t("ui.jobs.action")}>{trAuditAction(a.action_code, a.action)}</td>
+                    <td className="ellipsis" data-label={t("ui.jobs.target")} title={a.target}>
                       {a.target || a.detail || ""}
                     </td>
-                    <td data-label={__t("结果")}>
+                    <td data-label={t("ui.jobs.result")}>
                       {String(a.status) === "200" || String(a.status) === "ok" || String(a.status) === "success" ? (
-                        <Badge kind="ok">{__t("成功")}</Badge>
+                        <Badge kind="ok">{t("ui.common.success")}</Badge>
                       ) : (
                         <Badge kind="bad">{a.status ?? "-"}</Badge>
                       )}
                     </td>
-                    <td className="muted" data-label={__t("用户")}>{a.user || ""}</td>
+                    <td className="muted" data-label={t("ui.jobs.user")}>{a.user || ""}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <p className="muted">{__t(audit.loading ? "正在读取…" : "还没有操作记录。")}</p>
+            <p className="muted">{t(audit.loading ? "ui.common.loading" : "ui.jobs.no_operation_records_yet")}</p>
           )}
         </>
       ) : null}

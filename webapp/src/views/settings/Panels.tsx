@@ -9,7 +9,7 @@ import { apiUrl, get, getText, post } from "../../api/client";
 import { Badge, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import { useAuth } from "../../stores/auth";
-import { t as __t } from "../../i18n";
+import { t, trText } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 const num = (v: unknown) => Number(v) || 0;
@@ -102,23 +102,27 @@ export function DirProbePanel() {
 
   // 只读访客：目录体检与失败清单后端一律 403，面板只留一句说明，不摆点了就报错的按钮。
   if (viewer) {
-    return <p className="muted">{__t("只读访客不能使用目录权限体检")}</p>;
+    return <p className="muted">{t("ui.settings_panels.read_only_viewers_cannot_run")}</p>;
   }
 
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={!!busy || running} hidden={viewer} onClick={() => void refresh()}>
-          {__t("重新探测目录权限")}</button>
+          {t("ui.settings_panels.probe_directory_permissions_again")}</button>
         <button className="btn ghost" disabled={!!busy || !running} hidden={viewer} onClick={() => void cancel()}>
-          {__t("取消体检")}</button>
+          {t("ui.settings_panels.cancel_check")}</button>
         <a className="btn ghost" href={apiUrl("/api/dirprobe/failed")} target="_blank" rel="noreferrer">
-          {__t("下载失败目录清单")}</a>
+          {t("ui.settings_panels.download_failed_directory_list")}</a>
         <span className="badge badge-muted">
-          {__t(running ? "体检进行中…" : data?.probed ? `上次体检 ${s(data.at)}` : "未体检")}
+          {running
+            ? t("ui.settings_panels.check_in_progress")
+            : data?.probed
+              ? t("ui.settings_panels.last_check_at", { time: s(data.at) })
+              : t("ui.settings_panels.not_checked")}
         </span>
       </div>
-      {warnings.length ? <p className="muted">{__t(warnings.map((w) => s(w)).join("；"))}</p> : null}
+      {warnings.length ? <p className="muted">{trText(warnings.map((w) => s(w)).join("；"))}</p> : null}
       {results.length ? (
         <ul className="mini-list">
           {results.slice(0, 6).map((r, i) => {
@@ -128,15 +132,15 @@ export function DirProbePanel() {
                 <span className="mono ellipsis" title={s(r.dir)}>
                   {s(r.dir)}
                 </span>{" "}
-                <Badge kind={failed.length ? "bad" : "ok"}>{__t(failed.length ? `${failed.length} 个不可读` : "可读")}</Badge>
+                <Badge kind={failed.length ? "bad" : "ok"}>{failed.length ? t("ui.settings_panels.unreadable_count", { n: failed.length }) : t("ui.settings_panels.readable")}</Badge>
               </li>
             );
           })}
         </ul>
       ) : data?.probed ? (
-        <p className="muted">{__t("所有音乐目录都可读。")}</p>
+        <p className="muted">{t("ui.settings_panels.all_music_directories_are_readable")}</p>
       ) : (
-        <p className="muted">{__t("点「重新探测」才会全库遍历，平时不自动扫盘。")}</p>
+        <p className="muted">{t("ui.settings_panels.click_probe_again_to_traverse")}</p>
       )}
     </div>
   );
@@ -189,16 +193,16 @@ export function CachePanel() {
   return (
     <div className="panel-actions">
       <p className="muted">
-        {__t(`试听缓存 ${num(data?.files)} 个 / ${humanBytes(data?.bytes)}；封面缓存 ${num(data?.cover_files)} 个 / ${humanBytes(data?.cover_bytes)}（上限软限制 ${humanBytes(data?.cover_limit_bytes)}）`)}
+        {t("ui.settings_panels.preview_cache_cover_cache_soft", { files: num(data?.files), bytes: humanBytes(data?.bytes), covers: num(data?.cover_files), cbytes: humanBytes(data?.cover_bytes), limit: humanBytes(data?.cover_limit_bytes) })}
       </p>
-      {data?.cover_stats_error ? <p className="error">{__t(s(data.cover_stats_error))}</p> : null}
+      {data?.cover_stats_error ? <p className="error">{trText(s(data.cover_stats_error))}</p> : null}
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={!!busy} hidden={viewer} onClick={() => void clearPlay()}>
-          {__t("清理试听缓存")}</button>
-        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} hidden={viewer} onClick={() => void clearCover()} title={__t("只删没有被曲库引用的封面，被引用的不会动")}>
-          {__t("清理封面缓存")}</button>
+          {t("ui.settings_panels.clear_playback_cache")}</button>
+        <button className="btn ghost" disabled={!!busy || !!data?.job_busy} hidden={viewer} onClick={() => void clearCover()} title={t("ui.settings_panels.deletes_only_covers_not_referenced")}>
+          {t("ui.settings_panels.clear_cover_cache")}</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
-          {__t("刷新占用")}</button>
+          {t("ui.settings_panels.refresh_usage")}</button>
       </div>
     </div>
   );
@@ -217,7 +221,7 @@ export function LogsPanel() {
     setBusy(true);
     try {
       const r = await get<Row>("/api/logs");
-      setText(s(r.text) || "（日志为空）");
+      setText(s(r.text) || t("ui.settings_panels.log_empty"));
       setOpen(true);
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -230,22 +234,22 @@ export function LogsPanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} hidden={!authLoaded || viewer} onClick={() => void load()}>
-          {__t("查看运行日志")}</button>
-        {viewer ? <span className="muted">{__t("只读访客不能查看运行日志")}</span> : null}
+          {t("ui.settings_panels.view_run_log")}</button>
+        {viewer ? <span className="muted">{t("ui.settings_panels.read_only_viewers_cannot_view_2")}</span> : null}
         {authLoaded && !viewer ? (
           <a className="btn ghost" href={apiUrl("/api/report?format=csv")} target="_blank" rel="noreferrer">
-            {__t("导出问题清单 CSV")}</a>
+            {t("ui.settings_panels.export_issue_list_csv")}</a>
         ) : null}
       </div>
       {open ? (
         <div className="log-box">
           <div className="row-inline">
-            <b>{__t("日志尾巴（最多 400 行）")}</b>
+            <b>{t("ui.settings_panels.log_tail_up_to_400")}</b>
             <span className="spacer" />
             <button className="btn tiny ghost" onClick={() => void load()}>
-              {__t("刷新")}</button>
+              {t("ui.common.refresh")}</button>
             <button className="btn tiny ghost" onClick={() => setOpen(false)}>
-              {__t("收起")}</button>
+              {t("ui.settings_panels.collapse")}</button>
           </div>
           <textarea className="input mono" rows={12} readOnly value={text} spellCheck={false} />
         </div>
@@ -287,9 +291,9 @@ export function ScanSkippedPanel() {
     const at = num(it.at) ? new Date(num(it.at) * 1000) : null;
     const time = at
       ? `${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-      : __t("时间未知");
-    const title = s(it.title) ? __t(s(it.title)) : __t("扫描任务");
-    return __t("{time} · {title}（跳过 {skipped} / 空根 {empty} / 坏根 {bad}）", {
+      : t("ui.settings_panels.time_unknown");
+    const title = s(it.title) ? trText(s(it.title)) : t("ui.settings_panels.scan_task");
+    return t("ui.settings_panels.skipped_empty_roots_bad_roots", {
       time,
       title,
       skipped: num(it.skipped),
@@ -300,7 +304,7 @@ export function ScanSkippedPanel() {
 
   // 清单含完整路径，后端对访客一律 403：面板只留说明，不渲染选任务/下载控件。
   if (viewer) {
-    return <p className="muted">{__t("只读访客不能查看扫描诊断清单")}</p>;
+    return <p className="muted">{t("ui.settings_panels.read_only_viewers_cannot_view")}</p>;
   }
 
   return (
@@ -310,10 +314,10 @@ export function ScanSkippedPanel() {
           className="input scan-diag-select"
           value={jobId}
           disabled={!items.length || busy}
-          aria-label={__t("选择扫描任务")}
+          aria-label={t("ui.settings_panels.select_scan_task")}
           onChange={(e) => setJobId(e.target.value)}
         >
-          {items.length ? null : <option value="">{__t("还没有可下载的诊断清单")}</option>}
+          {items.length ? null : <option value="">{t("ui.settings_panels.no_downloadable_diagnostic_list_yet")}</option>}
           {items.map((it) => (
             <option key={s(it.job_id)} value={s(it.job_id)}>
               {label(it)}
@@ -326,14 +330,14 @@ export function ScanSkippedPanel() {
           download="scan-skipped.txt"
           aria-disabled={!jobId}
         >
-          {__t("下载诊断清单")}</a>
+          {t("ui.settings_panels.download_diagnostic_list")}</a>
         <button className="btn tiny ghost" disabled={busy} onClick={() => void load()}>
-          {__t("刷新")}</button>
+          {t("ui.common.refresh")}</button>
       </div>
       <p className="muted">
-        {__t(items.length
-          ? "清单是纯文本，含完整路径：跳过目录、可疑空根、不可访问的音乐根都在里面。"
-          : "先跑一次扫描；扫描结束后这里会列出最近 20 份可下载的诊断清单。")}
+        {t(items.length
+          ? "ui.settings_panels.list_is_plain_with_full"
+          : "ui.settings_panels.run_scan_first_latest_20")}
       </p>
     </div>
   );
@@ -359,8 +363,8 @@ export function TopDirsPanel() {
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} onClick={() => void load()}>
-          {__t("统计库根目录")}</button>
-        {data ? <span className="muted">{__t("{n} 个一级目录", { n: ((data.names as unknown[]) || []).length })}</span> : null}
+          {t("ui.settings_panels.library_roots")}</button>
+        {data ? <span className="muted">{t("ui.settings_panels.top_level_directories", { n: ((data.names as unknown[]) || []).length })}</span> : null}
       </div>
       {data ? (
         <ul className="mini-list">
@@ -369,7 +373,7 @@ export function TopDirsPanel() {
               {s(x)}
             </li>
           ))}
-          {((data.names as unknown[]) || []).length > 30 ? <li className="muted">{__t("…只显示前 30 个")}</li> : null}
+          {((data.names as unknown[]) || []).length > 30 ? <li className="muted">{t("ui.settings_panels.showing_first_30_only")}</li> : null}
         </ul>
       ) : null}
     </div>
@@ -400,19 +404,19 @@ export function UpdatePanel({ version }: { version: string }) {
       return "";
     }
   })();
-  const message = s(info?.message) || "已上架飞牛应用中心，请前往应用中心检查更新；源码与问题反馈见项目地址。";
+  const message = s(info?.message) ? trText(s(info?.message)) : t("ui.settings_panels.published_in_app_center");
 
   return (
     <div className="panel-actions">
       <div className="row-inline wrap">
-        <span className="badge badge-muted">{__t("当前版本 {version}", { version: version || __t("未知") })}</span>
+        <span className="badge badge-muted">{t("ui.settings_panels.current_version", { version: version || t("ui.common.unknown") })}</span>
         {url ? (
           <a className="btn ghost" href={url} target="_blank" rel="noreferrer">
-            {__t("项目地址")}</a>
+            {t("ui.common.project_url")}</a>
         ) : null}
       </div>
       <p className="muted">
-        {__t(message)}
+        {message}
         {url ? (
           <>
             {" · "}
@@ -448,7 +452,7 @@ export function RestorePanel() {
     setBusy(true);
     try {
       const r = await post<Row>("/api/config/restore-corrupt", {});
-      useUi.getState().toastOk(__t("已从备份恢复：{from}", { from: s(r.restored_from) }));
+      useUi.getState().toastOk(t("ui.settings_panels.restored_from_backup", { from: s(r.restored_from) }));
       await load();
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
@@ -462,12 +466,12 @@ export function RestorePanel() {
     <div className="panel-actions">
       <p className="muted">
         {corrupt
-          ? __t("当前配置处于损坏状态，可用备份恢复{extra}。", {
+          ? t("ui.settings_panels.current_config_is_corrupted_it", {
               extra: s(health?.config_backup)
-                ? __t("（备份：{path}）", { path: s(health?.config_backup) })
+                ? t("ui.settings_panels.backup", { path: s(health?.config_backup) })
                 : "",
             })
-          : __t("当前配置正常，无需恢复。")}
+          : t("ui.settings_panels.configuration_is_healthy_no_restore")}
       </p>
       {corrupt ? (
         <div className="row-inline wrap">
@@ -476,11 +480,11 @@ export function RestorePanel() {
             disabled={busy || health?.config_restore_allowed === false}
             hidden={viewer}
             onClick={() => void restore()}
-            title={__t(health?.config_restore_allowed === false ? "只允许网关管理员或 NAS 本机恢复" : "用最近一次可用备份覆盖当前配置")}
+            title={t(health?.config_restore_allowed === false ? "ui.settings_panels.only_gateway_admins_or_nas" : "ui.settings_panels.overwrite_current_configuration_with_latest")}
           >
-            {__t("从备份恢复配置")}</button>
+            {t("ui.common.restore_config_from_backup")}</button>
           <button className="btn ghost" disabled={busy} onClick={() => void load()}>
-            {__t("重新检测")}</button>
+            {t("ui.common.re_check")}</button>
         </div>
       ) : null}
     </div>
@@ -510,23 +514,23 @@ export function CoverDiagPanel() {
 
   // /api/diag/cover 对访客直接 403：按钮置灰点了只会弹错，这里换成说明文字。
   if (viewer) {
-    return <p className="muted">{__t("只读访客不能使用诊断接口")}</p>;
+    return <p className="muted">{t("ui.settings_panels.read_only_viewers_cannot_use")}</p>;
   }
 
   return (
     <div className="panel-actions">
-      <button className="btn ghost" disabled={busy} onClick={() => void run()} title={__t("统计 album_dir / 内嵌封面字段 / 老字段的覆盖率")}>
-        {__t(busy ? "正在统计…" : "封面字段诊断")}
+      <button className="btn ghost" disabled={busy} onClick={() => void run()} title={t("ui.settings_panels.report_coverage_of_album_dir")}>
+        {t(busy ? "ui.settings_panels.analyzing" : "ui.settings_panels.cover_field_diagnostics")}
       </button>
-      <p className="muted">{__t("只读统计：看曲目的专辑目录与封面字段覆盖率，不改任何文件。")}</p>
+      <p className="muted">{t("ui.settings_panels.read_only_stats_track_album")}</p>
       {open ? (
         <Modal
-          title={__t("封面字段诊断")}
-          subtitle={__t("tracks / unique albums 与字段覆盖率")}
+          title={t("ui.settings_panels.cover_field_diagnostics")}
+          subtitle={t("ui.settings_panels.tracks_unique_albums_and_field")}
           onClose={() => setOpen(false)}
           footer={
             <button className="btn ghost" onClick={() => setOpen(false)}>
-              {__t("关闭")}</button>
+              {t("ui.common.close")}</button>
           }
         >
           <pre className="diag-out">{text}</pre>

@@ -52,7 +52,10 @@ async function writeInlineLyrics(t: Track) {
   }
   const hasInline = !!t.inline_key;
   const ok = window.confirm(
-    tr(`${hasInline ? "音频里已有内嵌歌词，本次会替换它。" : "音频目前没有内嵌歌词，本次会新写入一份。"}\n写入内容 = 当前同名 .lrc（${t.lrc_name || "同名文件"}）。\n写入前先在原目录留底，写完读回校验，校验不过自动还原。`),
+    tr("ui.track.content_current_same_lrc_backup", {
+      first: hasInline ? tr("ui.track.inline_lyrics_existing") : tr("ui.track.inline_lyrics_none"),
+      name: t.lrc_name || tr("ui.common.same_name_file"),
+    }),
   );
   if (!ok) return;
   try {
@@ -75,11 +78,9 @@ async function exportInlineLyrics(t: Track) {
   }
   const existed = hasLyric(t);
   const ok = window.confirm(
-    tr(
-      existed
-        ? `同名 .lrc「${t.lrc_name || "同名文件"}」已存在，继续会覆盖它（覆盖前自动备份）。`
-        : "当前没有同名 .lrc，会新建一份。",
-    ),
+    existed
+      ? tr("ui.track.same_lrc_already_exists_continuing", { name: t.lrc_name || tr("ui.common.same_name_file") })
+      : tr("ui.track.no_same_lrc_exists_new"),
   );
   if (!ok) return;
   try {
@@ -109,7 +110,7 @@ export async function flagBatch(ids: string[], flag: "perfect" | "instrumental" 
   try {
     const r = await post<Row>("/api/track/flag-batch", { ids, flag, value });
     useUi.getState().toastOk(
-      s(r.message) || tr(value ? "已标记 {n} 首" : "已取消标记 {n} 首", { n: ids.length }),
+      s(r.message) || tr(value ? "ui.track.marked_tracks" : "ui.track.unmarked_tracks", { n: ids.length }),
     );
     void useLibrary.getState().refresh();
   } catch (e) {

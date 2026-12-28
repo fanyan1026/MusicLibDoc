@@ -99,7 +99,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 1. 逻辑进 `internal/app` 的新文件（例如 `app/album.go`），读模型带缓存、写操作写完后调 `InvalidateLibrary()`。
 2. HTTP 侧新开 `server_<域>.go`，handler 写成 `func (s *Server) handleX(...)`，只做参数解析、错误码映射、响应写出。
 3. 路由在同一个文件里的 `func (s *Server) registerXRoutes(mux *net/http.ServeMux)` 注册，再到 `server.go` 的 `Routes` 里加一行。
-4. 跑 `go build ./cmd/... ./internal/...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（新增错误文本要用 `code + params`）。
+4. 跑 `go build ./cmd/... ./internal/...`、对应包测试、`python tools\check_structure.py`、`python tools\check_i18n.py`（AST 门禁：新增错误文本要用 `code + params`，并在 `messages/en/api.ts` 补 `api.<code>`）。
 
 ## 启动路径
 

@@ -20,19 +20,19 @@ import { AlbumVersionPicker } from "./AlbumExtra";
 import { useLibrary } from "../stores/library";
 import { useAuth } from "../stores/auth";
 import type { Album, Job } from "../api/types";
-import { t as __t } from "../i18n";
+import { t, trText, type MessageKey } from "../i18n";
 
 const PAGE_SIZE = 24;
 type Filter = "all" | "none" | "matched" | "missing" | "bad" | "warn" | "ok";
 
-const FILTERS: Array<{ key: Filter; label: string }> = [
-  { key: "all", label: "全部" },
-  { key: "none", label: "未匹配" },
-  { key: "matched", label: "已匹配" },
-  { key: "missing", label: "缺歌词" },
-  { key: "bad", label: "严重问题" },
-  { key: "warn", label: "警告提醒" },
-  { key: "ok", label: "正常" },
+const FILTERS: Array<{ key: Filter; label: MessageKey }> = [
+  { key: "all", label: "ui.albums.filter_all" },
+  { key: "none", label: "ui.albums.filter_none" },
+  { key: "matched", label: "ui.albums.filter_matched" },
+  { key: "missing", label: "ui.albums.filter_missing" },
+  { key: "bad", label: "ui.albums.filter_bad" },
+  { key: "warn", label: "ui.albums.filter_warn" },
+  { key: "ok", label: "ui.albums.filter_ok" },
 ];
 
 /** 已匹配态是 state = auto / auto_version，未匹配是 none / review。 */
@@ -86,7 +86,7 @@ export default function AlbumsView() {
   const [previewId, setPreviewId] = useState<string | null>(null);
   // 卡片上「下载歌词」和「歌词对比」打开的是同一张歌词列表弹窗，只是标题不同：
   // 点「下载歌词」先列出本地与平台歌词供勾选确认，不直接自动下载。
-  const [previewTitle, setPreviewTitle] = useState("歌词对比");
+  const [previewTitle, setPreviewTitle] = useState<MessageKey>("ui.common.lyrics_compare");
   const [matchId, setMatchId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
 
@@ -141,7 +141,7 @@ export default function AlbumsView() {
 
   // 歌手/目录是用户数据原样展示；筛选无匹配时的静态回退文案仍要翻译。
   const matchedArtist = artist ? albums.find((a) => a.artist_id === artist)?.artist : "";
-  const title = artist ? (matchedArtist || __t("歌手")) : dir ? (dir.split("/").pop() || dir) : __t("乐库专辑");
+  const title = artist ? (matchedArtist || t("ui.common.artist")) : dir ? (dir.split("/").pop() || dir) : t("ui.albums.albums_2");
   const selCount = sel.size;
 
   const toggle = (id: string) => {
@@ -231,69 +231,69 @@ export default function AlbumsView() {
         <div>
           <h2>{title}</h2>
           <p className="muted">
-            {__t(`${filtered.length} 张专辑 / 共 ${albums.length} 张`)}
-            {__t(selCount ? ` · 已选 ${selCount} 张` : "")}
+            {t("ui.albums.albums", { filtered: filtered.length, all: albums.length })}
+            {selCount ? t("ui.albums.selected_albums", { n: selCount }) : null}
           </p>
         </div>
         <div className="pane-actions">
           {!viewer ? (
             <>
               <button className="btn ghost" disabled={!filtered.length} onClick={() => selectAll(true)}>
-                {__t(`全选专辑（${filtered.length} 张）`)}
+                {t("ui.albums.select_all_albums", { n: filtered.length })}
               </button>
               <button className="btn ghost" disabled={!selCount} onClick={() => selectAll(false)}>
-                {__t("取消全选")}</button>
+                {t("ui.common.deselect_all")}</button>
               <span className="sep" />
               <button
                 className="btn ghost"
                 disabled={!selCount || !!busy}
                 onClick={() => void run("自动匹配所选", "/api/albums/resolve", {})}
-                title={__t("按勾选的专辑批量自动检索平台并绑定，只建映射、不下载歌词")}
+                title={t("ui.albums.search_platforms_and_bind_selected")}
               >
-                {__t("自动匹配所选")}</button>
+                {t("ui.common.auto_match_selected")}</button>
               <button
                 className="btn"
                 disabled={!selCount || !!busy}
                 onClick={() => void run("下载歌词", "/api/download", { mode: "missing" })}
               >
-                {__t("下载歌词")}</button>
+                {t("ui.common.download_lyrics")}</button>
               <button
                 className="btn ghost"
                 disabled={!selCount || !!busy}
                 onClick={() => void run("整理所选", "/api/auto", {})}
               >
-                {__t("整理所选")}</button>
+                {t("ui.albums.organize_selected")}</button>
               <button
                 className="btn ghost"
                 disabled={!selCount || !!busy}
                 onClick={() => void run("核对歌词", "/api/verify", {})}
               >
-                {__t("核对歌词")}</button>
+                {t("ui.common.verify_lyrics")}</button>
               <button
                 className="btn ghost"
                 disabled={!selCount || !!busy}
                 onClick={() => void run("刮削标签", "/api/auto", tagBody)}
               >
-                {__t("刮削标签")}</button>
+                {t("ui.common.scrape_tags")}</button>
               <span className="sep" />
               <button
                 className="btn ghost"
                 disabled={!!busy}
                 onClick={() => void runLossless(false)}
-                title={__t(selCount ? "只检测所选专辑里还没测过的曲目" : "整库按需检测：只测还没测过的")}
+                title={t(selCount ? "ui.albums.only_check_untested_tracks_in" : "ui.albums.whole_library_on_demand_only")}
               >
-                {selCount ? `${__t("无损检测所选")}（${selCount}）` : __t("无损检测")}</button>
+                {selCount ? `${t("ui.common.check_selected")}（${selCount}）` : t("ui.common.lossless_check")}</button>
               <button
                 className="btn ghost"
                 disabled={!!busy}
                 onClick={() => void runLossless(true)}
-                title={__t(selCount ? "强制重测所选专辑，已测过的也重来" : "整库强制重测，已测过的也重来")}
+                title={t(selCount ? "ui.albums.force_re_check_selected_albums" : "ui.albums.force_re_test_whole_library")}
               >
-                {selCount ? `${__t("重新检测所选")}（${selCount}）` : __t("重新检测")}</button>
+                {selCount ? `${t("ui.common.re_check_selected")}（${selCount}）` : t("ui.common.re_check")}</button>
             </>
           ) : null}
           <button className="btn ghost" onClick={() => void loadLibrary()}>
-            {__t("刷新列表")}</button>
+            {t("ui.common.refresh_list")}</button>
           {(artist || dir) ? (
             <button
               className="btn ghost"
@@ -305,7 +305,7 @@ export default function AlbumsView() {
                 setParams(next);
               }}
             >
-              {__t("清除筛选")}</button>
+              {t("ui.common.clear_filters")}</button>
           ) : null}
         </div>
       </header>
@@ -314,16 +314,16 @@ export default function AlbumsView() {
         <div className="chips">
           {FILTERS.map((f) => (
             <button key={f.key} className={`chip ${filter === f.key ? "active" : ""}`} onClick={() => setFilter(f.key)}>
-              {__t(f.label)}
+              {t(f.label)}
             </button>
           ))}
         </div>
-        <input className="search" type="search" placeholder={__t("搜索专辑 / 歌手")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="search" type="search" placeholder={t("ui.common.search_album_artist")} value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
 
-      {error ? <p className="error">{__t(error)}</p> : null}
+      {error ? <p className="error">{trText(error)}</p> : null}
       {!error && !loading && !filtered.length ? (
-        <Empty title={__t("没有符合条件的专辑")} hint={__t("换个筛选条件，或先点右上角「扫描音乐库」。")} />
+        <Empty title={t("ui.common.no_matching_albums")} hint={t("ui.albums.change_filters_or_click_scan")} />
       ) : null}
 
       <div className="album-grid">
@@ -334,10 +334,10 @@ export default function AlbumsView() {
           return (
             <div key={al.id} className={`album-card ${picked ? "picked" : ""}`}>
               <div className="cover">
-                <button className="cover-btn" title={__t("打开专辑详情")} onClick={() => setOpenId(al.id)}>
+                <button className="cover-btn" title={t("ui.albums.open_album_details")} onClick={() => setOpenId(al.id)}>
                   <AlbumCover src={al.cover} alt={al.name} />
                 </button>
-                <label className="sel" title={__t("勾选这张专辑")}>
+                <label className="sel" title={t("ui.albums.select_this_album")}>
                   <input type="checkbox" checked={picked} onChange={() => toggle(al.id)} />
                 </label>
               </div>
@@ -348,7 +348,7 @@ export default function AlbumsView() {
                 <span className="muted ellipsis">{al.artist}</span>
                 <div className="album-badges">
                   {stateBadge(al)}
-                  <span className="muted">{__t(`${al.stats?.tracks || 0} 首`)}</span>
+                  <span className="muted">{t("ui.common.tracks", { n: al.stats?.tracks || 0 })}</span>
                 </div>
               </div>
               <div className="album-actions">
@@ -356,50 +356,50 @@ export default function AlbumsView() {
                   className="btn tiny span2"
                   disabled={cardBusy}
                   hidden={viewer}
-                  title={__t("手动匹配这一张：可改专辑名/歌手/平台再查，只建立平台专辑映射，不下载歌词")}
+                  title={t("ui.albums.match_this_album_manually_edit")}
                   onClick={() => setMatchId(al.id)}
                 >
-                  {__t(matched ? "重新匹配专辑" : "匹配专辑")}
+                  {t(matched ? "ui.common.rematch_album" : "ui.common.match_album")}
                 </button>
                 <button className="btn tiny" onClick={() => setOpenId(al.id)}>
-                  {__t("查看专辑")}</button>
+                  {t("ui.common.view_album")}</button>
                 <button
                   className="btn tiny"
                   disabled={cardBusy || !matched}
                   hidden={viewer}
-                  title={__t(matched ? "手动选择：打开歌词列表，勾选要写盘的曲目再下载" : "先点「匹配专辑」")}
+                  title={t(matched ? "ui.albums.manual_open_lyrics_list_tick" : "ui.albums.click_match_album_first")}
                   onClick={() => {
-                    setPreviewTitle("下载歌词");
+                    setPreviewTitle("ui.common.download_lyrics");
                     setPreviewId(al.id);
                   }}
                 >
-                  {__t("下载歌词")}</button>
+                  {t("ui.common.download_lyrics")}</button>
                 {matched && !viewer ? (
                   <button
                     className="btn tiny ghost"
                     disabled={cardBusy}
                     onClick={() => void runOne(al, "核对歌词", "/api/verify", {})}
                   >
-                    {__t("核对歌词")}</button>
+                    {t("ui.common.verify_lyrics")}</button>
                 ) : null}
                 <button
                   className="btn tiny ghost"
                   disabled={cardBusy || !matched}
                   hidden={viewer}
-                  title={__t(matched ? "打开即逐首检索，本地与平台歌词无论差异大小都并排显示" : "先点「匹配专辑」")}
+                  title={t(matched ? "ui.albums.search_track_by_track_on" : "ui.albums.click_match_album_first")}
                   onClick={() => {
-                    setPreviewTitle("歌词对比");
+                    setPreviewTitle("ui.common.lyrics_compare");
                     setPreviewId(al.id);
                   }}
                 >
-                  {__t("歌词对比")}</button>
+                  {t("ui.common.lyrics_compare")}</button>
                 <button
                   className="btn tiny ghost span2"
                   disabled={cardBusy}
                   hidden={viewer}
                   onClick={() => void runOne(al, "刮削标签", "/api/auto", tagBody)}
                 >
-                  {__t("刮削标签")}</button>
+                  {t("ui.common.scrape_tags")}</button>
               </div>
             </div>
           );
@@ -409,10 +409,10 @@ export default function AlbumsView() {
       {pages > 1 ? (
         <nav className="pager">
           <button className="btn tiny" disabled={safePage === 0} onClick={() => setPage(Math.max(0, safePage - 1))}>
-            {__t("上一页")}</button>
-          <span className="muted">{__t(`第 ${safePage + 1} / ${pages} 页`)}</span>
+            {t("ui.common.previous")}</button>
+          <span className="muted">{t("ui.common.page", { page: safePage + 1, pages: pages })}</span>
           <button className="btn tiny" disabled={safePage >= pages - 1} onClick={() => setPage(Math.min(pages - 1, safePage + 1))}>
-            {__t("下一页")}</button>
+            {t("ui.common.next")}</button>
         </nav>
       ) : null}
 
@@ -433,7 +433,7 @@ export default function AlbumsView() {
       {matchAlbum ? (
         <AlbumVersionPicker album={matchAlbum} onClose={() => setMatchId(null)} onDone={() => void loadLibrary()} />
       ) : null}
-      {previewAlbum ? <AlbumPreviewModal album={previewAlbum} title={__t(previewTitle)} onClose={() => setPreviewId(null)} /> : null}
+      {previewAlbum ? <AlbumPreviewModal album={previewAlbum} title={t(previewTitle)} onClose={() => setPreviewId(null)} /> : null}
     </section>
   );
 }

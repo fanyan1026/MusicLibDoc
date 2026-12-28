@@ -1,7 +1,7 @@
 /** 皮肤与外观：纯前端偏好，改完立即生效，不进服务端配置。 */
 import { Field } from "../../components";
 import { ACCENT_PRESETS, useUi } from "../../stores/ui";
-import { t as __t } from "../../i18n";
+import { t, trText, type MessageKey } from "../../i18n";
 
 export function SectionSkin() {
   const skinTheme = useUi((s) => s.theme);
@@ -14,15 +14,15 @@ export function SectionSkin() {
 
   return (
     <section id="sec-skin" className="card-sec">
-      <h3 className="section-title">{__t("皮肤与外观")}</h3>
-      <Field label={__t("皮肤模式")} hint={__t("内置浅色、深色 2 套默认皮肤；跟随系统会随设备深浅色自动切换。")}>
+      <h3 className="section-title">{t("ui.settings_section_skin.skin_appearance")}</h3>
+      <Field label={t("ui.settings_section_skin.skin_mode")} hint={t("ui.settings_section_skin.two_built_in_skins_light")}>
         <div className="chips">
           {(
             [
-              ["auto", "跟随系统"],
-              ["light", "浅色"],
-              ["dark", "深色"],
-            ] as const
+              ["auto", "ui.settings_section_skin.follow_system"],
+              ["light", "ui.app.theme_light"],
+              ["dark", "ui.app.theme_dark"],
+            ] as ReadonlyArray<readonly ["auto" | "light" | "dark", MessageKey]>
           ).map(([v, label]) => (
             <button
               key={v}
@@ -30,12 +30,12 @@ export function SectionSkin() {
               className={`chip ${skinTheme === v ? "active" : ""}`}
               onClick={() => setSkinTheme(v)}
             >
-              {__t(label)}
+              {t(label)}
             </button>
           ))}
         </div>
       </Field>
-      <Field label={__t("主题色")} hint={__t("影响按钮、链接、选中态与毛玻璃背景光斑；也可用取色器自定义任意颜色。")}>
+      <Field label={t("ui.settings_section_skin.accent_color")} hint={t("ui.settings_section_skin.affects_buttons_links_selected_states")}>
         <div className="skin-swatches">
           {ACCENT_PRESETS.map((p) => (
             <button
@@ -45,21 +45,21 @@ export function SectionSkin() {
               onClick={() => setAccent(p.color)}
             >
               <i style={{ background: p.color }} />
-              {__t(p.label)}
+              {trText(p.label)}
             </button>
           ))}
           <label className="skin-swatch">
             <input
               type="color"
               value={accent}
-              aria-label={__t("自定义主题色")}
+              aria-label={t("ui.settings_section_skin.custom_accent_color")}
               onChange={(e) => setAccent(e.target.value)}
               style={{ width: 20, height: 20, padding: 0, border: "none", background: "transparent" }}
             />
-            {__t("自定义")}</label>
+            {t("ui.settings_section_skin.custom")}</label>
         </div>
       </Field>
-      <Field label={__t("透明度")} hint={__t("100% 为标准扁平不透明；调低后侧栏与卡片变为半透明毛玻璃（Apple 风格）。")}>
+      <Field label={t("ui.settings_section_skin.transparency")} hint={t("ui.settings_section_skin.100_is_flat_and_opaque")}>
         <div className="skin-row">
           <input
             className="skin-slider"
@@ -68,12 +68,12 @@ export function SectionSkin() {
             max={100}
             step={1}
             value={Math.round(opacity * 100)}
-            aria-label={__t("界面透明度")}
+            aria-label={t("ui.settings_section_skin.ui_transparency")}
             onChange={(e) => setOpacity(Number(e.target.value) / 100)}
           />
-          <span className="skin-opacity-num">{__t(Math.round(opacity * 100))}%</span>
+          <span className="skin-opacity-num">{`${Math.round(opacity * 100)}%`}</span>
           <button type="button" className="btn" onClick={resetSkin}>
-            {__t("恢复默认")}</button>
+            {t("ui.settings_section_skin.restore_default")}</button>
         </div>
       </Field>
     </section>

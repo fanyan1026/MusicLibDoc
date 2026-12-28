@@ -221,17 +221,17 @@ export function mergeDirtyDraft(base: Draft, cur: Draft, dirty: Set<SectionId>):
 }
 
 export const SECTIONS = [
-  { id: "sec-skin", label: "皮肤与外观" },
-  { id: "sec-lib", label: "音乐库" },
-  { id: "sec-scan", label: "扫描与标签" },
-  { id: "sec-org", label: "整理规则" },
-  { id: "sec-lyric", label: "歌词与来源" },
-  { id: "sec-alias", label: "歌手与归类" },
-  { id: "sec-net", label: "网络与 Cookie" },
-  { id: "sec-account", label: "账号与通知" },
-  { id: "sec-auto", label: "自动刮削" },
-  { id: "sec-maint", label: "维护与关于" },
-] as const;
+  { id: "sec-skin", label: "ui.settings.nav_skin" },
+  { id: "sec-lib", label: "ui.settings.nav_library" },
+  { id: "sec-scan", label: "ui.settings.nav_scan" },
+  { id: "sec-org", label: "ui.settings.nav_organize" },
+  { id: "sec-lyric", label: "ui.settings.nav_lyric" },
+  { id: "sec-alias", label: "ui.settings.nav_alias" },
+  { id: "sec-net", label: "ui.settings.nav_net" },
+  { id: "sec-account", label: "ui.settings.nav_account" },
+  { id: "sec-auto", label: "ui.settings.nav_auto" },
+  { id: "sec-maint", label: "ui.settings.nav_maint" },
+] as const satisfies ReadonlyArray<{ id: string; label: import("../../i18n").MessageKey }>;
 
 /** 通知测试等接口的结果可能带 message；统一取一个能看懂的字符串。 */
 export const asText = (v: unknown) => (v == null ? "" : String(v));

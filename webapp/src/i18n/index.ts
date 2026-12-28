@@ -1,67 +1,61 @@
 /**
- * 前端 i18n 入口：词典与运行时全部由 Vite 打包。
- * 组件在渲染时显式调用 t()，语言切换由 React 状态驱动重渲染。
+ * 前端 i18n 入口。
+ *
+ * - UI 文案：t("ui.<模块>...", vars) 只接受静态/联合语义 key（类型由 zh-CN/ui.ts 约束）。
+ * - 服务端 code + params：trApi / trJobMessage / trJobLog 等适配层在 server.ts。
+ * - 旧接口原始中文兼容翻译：trText / trServer（边界层，新代码不要直接使用）。
  */
-import * as legacy from "./legacy";
+import { zhUI } from "./messages/zh-CN/ui";
+import type { MessageKey } from "./messages/zh-CN/ui";
+import { enUI } from "./messages/en/ui";
+import {
+  currentLang as runtimeCurrentLang,
+  formatText,
+  initI18n as runtimeInitI18n,
+  normalizeLang,
+  setLang,
+} from "./runtime";
+import type { I18nVars, Locale } from "./runtime";
+import {
+  trApi as serverTrApi,
+  trAuditAction as serverTrAuditAction,
+  trIssueLabel,
+} from "./server";
 
-type Vars = Record<string, unknown>;
-type Locale = "zh-CN" | "en";
+export type { MessageKey, I18nVars, Locale };
 
-/**
- * 翻译任意渲染值：字符串按当前语言查词条，非字符串（React 节点、数组、
- * 布尔值、null 等）原样返回，便于在 JSX 表达式外层统一包一层。
- */
-export function t<T>(text: T, vars?: Vars): T extends string ? string : T {
-  // 数组里的字符串渲染值同样翻译；React 元素/对象原样保留。
-  if (Array.isArray(text)) {
-    return text.map((item) => (typeof item === "string" ? t(item, vars) : item)) as T extends string ? string : T;
-  }
-  if (typeof text !== "string") return text as T extends string ? string : T;
-  const raw = text;
-  if (legacy.currentLang() === "zh-CN") {
-    return legacy.formatText(raw, vars) as T extends string ? string : T;
-  }
-  // JSX 相邻文本可能带前后空白：查表用 trim 后的正文，输出把空白加回去。
-  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
-  const lead = m ? m[1] : "";
-  const core = m ? m[2] : raw;
-  const trail = m ? m[3] : "";
-  if (!core) return raw as T extends string ? string : T;
-  const out = legacy.tr(core, vars);
-  return (lead + out + trail) as T extends string ? string : T;
+/** 翻译一条 UI 文案；key 必须存在于中文词典（en 由类型约束保持同 key）。 */
+export function t(key: MessageKey, vars?: I18nVars): string {
+  const raw = runtimeCurrentLang() === "en" ? enUI[key] : zhUI[key];
+  return formatText(raw != null ? raw : zhUI[key] != null ? zhUI[key] : key, vars);
 }
 
 export function currentLang(): Locale {
-  return legacy.currentLang() === "en" ? "en" : "zh-CN";
+  return runtimeCurrentLang() === "en" ? "en" : "zh-CN";
 }
 
 export function initI18n(): Locale {
-  const lang = currentLang();
-  if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.lang = lang;
-  }
-  return lang;
+  return runtimeInitI18n();
 }
 
 type IssueLike = { code?: string; label?: string };
 export function trIssue(item: IssueLike | null | undefined): string {
   if (!item) return "";
-  return legacy.trIssueLabel(item) || item.label || item.code || "";
+  return trIssueLabel(item) || item.label || item.code || "";
 }
 
 export function trAuditAction(code?: string, fallback?: string): string {
-  return legacy.trAuditAction(code || "", fallback || "") || fallback || code || "";
+  return serverTrAuditAction(code || "", fallback || "") || fallback || code || "";
 }
 
 export function trApi(api: unknown): string {
-  return String(legacy.trApi(api as Record<string, unknown> | undefined) || "");
+  return String(serverTrApi(api as Record<string, unknown> | undefined) || "");
 }
 
+export { normalizeLang, formatText, setLang };
 export {
-  normalizeLang,
-  formatText,
-  trId,
   trServer,
+  trText,
   trFixDetails,
   trApiParams,
   trJobResult,
@@ -77,4 +71,4 @@ export {
   trJobMessage,
   trAction,
   trJobLog,
-} from "./legacy";
+} from "./server";

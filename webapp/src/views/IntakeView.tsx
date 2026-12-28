@@ -12,7 +12,7 @@ import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
 import type { IntakeItem, OrganizeOutcomeReply } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
-import { t, t as __t, trOrganizeNote } from "../i18n";
+import { t, trOrganizeNote, trText } from "../i18n";
 
 /**
  * 服务端标了 kind=transient 的失败是「重试即可」的那一类（租约被占、I/O 抖动、
@@ -20,7 +20,7 @@ import { t, t as __t, trOrganizeNote } from "../i18n";
  * 未登记分类的旧错误码没有 kind，保持原来的文案。
  */
 function withRetryHint(msg: string, e: unknown): string {
-  return errorKind(e) === "transient" ? msg + __t("，稍后可重试") : msg;
+  return errorKind(e) === "transient" ? msg + t("ui.common.retry_in_moment") : msg;
 }
 
 export default function IntakeView() {
@@ -65,19 +65,19 @@ export default function IntakeView() {
       const r = await post<OrganizeOutcomeReply & { sidecars_kept?: number; sidecars_moved?: number }>("/api/intake/revert", { id: it.id, confirm: confirmed });
       const ui = useUi.getState();
       const note = trOrganizeNote({ status: "ok", note: r.note || "已撤销", note_parts: r.note_parts });
-      if ((r.sidecars_kept ?? 0) > 0) ui.toastWarn(note || __t("已撤销"));
-      else ui.toastOk(note || __t("已撤销"));
+      if ((r.sidecars_kept ?? 0) > 0) ui.toastWarn(note || t("ui.intake.undone"));
+      else ui.toastOk(note || t("ui.intake.undone"));
       await loadIntake();
     } catch (e) {
       const err = e as Error & { code?: string; params?: Record<string, unknown> };
       if (!confirmed && err.code === "revert_needs_confirm" && err.params?.confirmable === true) {
-        if (!window.confirm(t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？"))) {
+        if (!window.confirm(t("ui.common.this_intake_record_is_from"))) {
           return;
         }
         await revert(it, true);
         return;
       }
-      useUi.getState().toastErr(withRetryHint(err.message || __t("撤销失败"), e));
+      useUi.getState().toastErr(withRetryHint(err.message || t("ui.intake.revert_failed"), e));
     } finally {
       setBusy("");
     }
@@ -94,22 +94,22 @@ export default function IntakeView() {
       const ui = useUi.getState();
       const note = trOrganizeNote(r);
       if (r.ok) {
-        if (r.old_source_kept === true) ui.toastWarn(note || __t("旧位置文件仍在，请手动删除"));
-        else ui.toastOk(note || __t("已移动到新路径"));
+        if (r.old_source_kept === true) ui.toastWarn(note || t("ui.intake.old_file_is_still_there"));
+        else ui.toastOk(note || t("ui.intake.moved_to_new_path"));
         setMoving(null);
         await loadIntake();
         return;
       }
       if (r.status === "skipped") {
-        ui.toastWarn(note || __t("这首已跳过，文件未移动"));
+        ui.toastWarn(note || t("ui.common.skipped_this_track_file_was"));
       } else if (r.status === "failed") {
-        ui.toastErr(note || __t("移动失败"));
+        ui.toastErr(note || t("ui.intake.move_failed"));
       } else {
-        ui.toastWarn(note || __t("移动结果不明，请刷新列表核对"));
+        ui.toastWarn(note || t("ui.intake.move_result_unclear_refresh_list"));
       }
       await loadIntake();
     } catch (e) {
-      useUi.getState().toastErr(withRetryHint((e as Error).message || __t("移动失败"), e));
+      useUi.getState().toastErr(withRetryHint((e as Error).message || t("ui.intake.move_failed"), e));
     } finally {
       setBusy("");
     }
@@ -119,25 +119,23 @@ export default function IntakeView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t(intakeScope === "confirmed" ? "已确认入库" : "最近入库")}</h2>
+          <h2>{t(intakeScope === "confirmed" ? "ui.intake.intake_confirmed" : "ui.intake.recently_added")}</h2>
           <p className="muted">
             {intakeError
-              ? __t(intakeError)
+              ? trText(intakeError)
               : total > items.length
-                ? `${__t("已显示 {shown} / 共 {total} 条", { shown: items.length, total })} · ${__t(
-                    `${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`,
-                  )}`
-                : __t(`${items.length} 条 · 待确认 ${intake?.queue ?? 0} · 已确认 ${intake?.confirmed ?? 0}`)}
+                ? `${t("ui.intake.showing_of", { shown: items.length, total })} · ${t("ui.intake.records_pending_confirmed", { items: items.length, queue: intake?.queue ?? 0, confirmed: intake?.confirmed ?? 0 })}`
+                : t("ui.intake.records_pending_confirmed", { items: items.length, queue: intake?.queue ?? 0, confirmed: intake?.confirmed ?? 0 })}
           </p>
         </div>
         <div className="pane-actions">
           <button className="btn ghost" onClick={() => void loadIntake()}>
-            {__t("刷新")}</button>
+            {t("ui.common.refresh")}</button>
         </div>
       </header>
 
       {!intakeError && !items.length ? (
-        <Empty title={__t(intakeLoading ? "正在读取账本…" : intakeScope === "confirmed" ? "还没有确认过的入库" : "没有待确认的入库")} />
+        <Empty title={t(intakeLoading ? "ui.intake.loading_ledger" : intakeScope === "confirmed" ? "ui.intake.no_confirmed_intakes_yet" : "ui.intake.no_intakes_awaiting_confirmation")} />
       ) : null}
 
       {items.length ? (
@@ -157,22 +155,22 @@ export default function IntakeView() {
             return (
               <div key={key} className={recovered && !marked ? "row row-recovered" : "row"}>
                 <div className="row-main">
-                  <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || __t("未命名")}</strong>
-                  <span className="muted ellipsis">{it.artist || __t("未知歌手")}{it.album ? ` · ${it.album}` : ""}</span>
+                  <strong className="ellipsis">{it.title || (it.path || "").split(/[\\/]/).pop() || t("ui.common.untitled")}</strong>
+                  <span className="muted ellipsis">{it.artist || t("ui.common.unknown_artist")}{it.album ? ` · ${it.album}` : ""}</span>
                   <span className="muted ellipsis mono">{it.path || it.dst || ""}</span>
                 </div>
                 <div className="row-tags">
-                  {it.size_unknown ? <Badge kind="info">{__t("大小未知")}</Badge> : null}
-                  {recovered && !marked ? <Badge kind="warn">{__t("中断恢复待核对")}</Badge> : null}
-                  {marked ? <Badge kind="ok">{__t("已确认")}</Badge> : recovered ? null : <Badge kind="warn">{__t("待确认")}</Badge>}
-                  {it.status && !(recovered && !marked) ? <Badge kind="info">{__t(it.status)}</Badge> : null}
+                  {it.size_unknown ? <Badge kind="info">{t("ui.intake.size_unknown")}</Badge> : null}
+                  {recovered && !marked ? <Badge kind="warn">{t("ui.intake.interrupted_verify")}</Badge> : null}
+                  {marked ? <Badge kind="ok">{t("ui.common.confirmed")}</Badge> : recovered ? null : <Badge kind="warn">{t("ui.common.pending_confirmation")}</Badge>}
+                  {it.status && !(recovered && !marked) ? <Badge kind="info">{trText(it.status)}</Badge> : null}
                 </div>
                 <div className="row-actions">
                   {!viewer ? (
                     <>
                       {!pathLocked ? (
-                        <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={__t("改这一首的标题 / 歌手 / 专辑等标签")}>
-                          {__t("改标签")}</button>
+                        <button className="btn tiny ghost" disabled={!it.path} onClick={() => setTagging(it)} title={t("ui.intake.edit_this_track_title_artist")}>
+                          {t("ui.common.edit_tags_2")}</button>
                       ) : null}
                       <button
                         className="btn tiny"
@@ -181,7 +179,7 @@ export default function IntakeView() {
                           void act(key, "/api/intake/mark", { id: it.id, review: marked ? "" : "ok" }, marked ? "已取消确认" : "已确认无误")
                         }
                       >
-                        {__t(marked ? "取消确认" : "确认无误")}
+                        {t(marked ? "ui.intake.unconfirm" : "ui.intake.looks_right")}
                       </button>
                       {!pathLocked ? (
                         <>
@@ -193,19 +191,19 @@ export default function IntakeView() {
                               setDst(it.path || it.dst || "");
                             }}
                           >
-                            {__t("改路径")}</button>
+                            {t("ui.common.change_path")}</button>
                           <button
                             className="btn tiny"
                             disabled={!it.id || busy === key}
                             onClick={() => {
                               const confirmText = it.size_unknown
-                                ? t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？")
-                                : t("撤销这条入库：文件会搬回原处。继续？");
+                                ? t("ui.common.this_intake_record_is_from")
+                                : t("ui.intake.undo_this_intake_files_will");
                               if (!window.confirm(confirmText)) return;
                               void revert(it, Boolean(it.size_unknown));
                             }}
                           >
-                            {__t(it.size_unknown ? "确认撤销" : "撤销")}</button>
+                            {t(it.size_unknown ? "ui.intake.confirm_undo" : "ui.common.undo")}</button>
                         </>
                       ) : null}
                       {/* 忽略：把记录从待确认列表里划掉，不搬文件 */}
@@ -213,11 +211,11 @@ export default function IntakeView() {
                         className="btn tiny ghost"
                         disabled={!it.id || busy === key}
                         onClick={() => {
-                          if (!window.confirm(t("忽略这条入库记录？不会搬动文件，只是不再出现在待确认里。"))) return;
+                          if (!window.confirm(t("ui.intake.ignore_this_intake_record_files"))) return;
                           void act(key, "/api/intake/forget", { id: it.id }, "已忽略这条记录");
                         }}
                       >
-                        {__t("忽略")}</button>
+                        {t("ui.intake.ignore")}</button>
                     </>
                   ) : null}
                 </div>
@@ -227,7 +225,7 @@ export default function IntakeView() {
           {intake?.has_more ? (
             <div className="pane-actions">
               <button className="btn tiny" disabled={intakeLoading} onClick={() => void more()}>
-                {__t("加载更多（还有 {n} 条）", { n: Math.max(0, total - items.length) })}
+                {t("ui.intake.load_more_remaining", { n: Math.max(0, total - items.length) })}
               </button>
             </div>
           ) : null}
@@ -247,24 +245,24 @@ export default function IntakeView() {
 
       {moving ? (
         <Modal
-          title={__t("改入新路径")}
+          title={t("ui.intake.change_target_path")}
           subtitle={moving.path || ""}
           onClose={() => setMoving(null)}
           footer={
             <>
               <button className="btn ghost" onClick={() => setMoving(null)}>
-                {__t("取消")}</button>
+                {t("ui.common.cancel")}</button>
               <button
                 className="btn primary"
                 disabled={!moving.id || busy === String(moving.id)}
                 onClick={() => void move(moving)}
               >
-                {__t("移动")}</button>
+                {t("ui.common.move")}</button>
             </>
           }
         >
           <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
-          <p className="muted">{__t("只能移到音乐库目录内，且不能覆盖已有文件；同名歌词会一起搬。")}</p>
+          <p className="muted">{t("ui.intake.target_must_be_inside_music")}</p>
         </Modal>
       ) : null}
     </section>

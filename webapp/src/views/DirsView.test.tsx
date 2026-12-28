@@ -90,7 +90,7 @@ describe("DirsView 乐库目录", () => {
 
     renderDirs();
     expect(await screen.findByText("晨曲")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: t("全部曲目") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: t("ui.common.all_tracks") })).toBeTruthy();
     expect(screen.getByText(/1 首曲目 · 2 张专辑/)).toBeTruthy();
     expect(screen.getByText(/有 1 条损坏记录被跳过/)).toBeTruthy();
     expect(screen.getByText("3:05")).toBeTruthy();
@@ -103,8 +103,8 @@ describe("DirsView 乐库目录", () => {
     expect(firstUrl).toContain("page_size=100");
     expect(firstUrl).not.toContain("dir=");
 
-    fireEvent.change(screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")), { target: { value: "不存在" } });
-    expect(await screen.findByText(t("这个目录下没有匹配的曲目"))).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(t("ui.common.search_track_album_artist_filename")), { target: { value: "不存在" } });
+    expect(await screen.findByText(t("ui.common.no_matching_tracks_in_this"))).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("q=%E4%B8%8D%E5%AD%98%E5%9C%A8"))).toBe(true);
   });
 
@@ -127,8 +127,8 @@ describe("DirsView 乐库目录", () => {
     expect(screen.getByText(/1 首曲目 · 1 张专辑/)).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => decodeURIComponent(String(u)).includes("dir=music/pop"))).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: t("回到全部") }));
-    expect(await screen.findByRole("heading", { name: t("全部曲目") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.back_to_all") }));
+    expect(await screen.findByRole("heading", { name: t("ui.common.all_tracks") })).toBeTruthy();
     expect(await screen.findByText(/2 首曲目 · 2 张专辑/)).toBeTruthy();
     await waitFor(() => expect(fetchCalls(fetchMock, "/api/tracks/page").length).toBeGreaterThanOrEqual(2));
   });
@@ -146,11 +146,11 @@ describe("DirsView 乐库目录", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderDirs();
-    expect(await screen.findByRole("button", { name: t("重试查询") })).toBeTruthy();
-    expect(screen.queryByText(t("这个目录下没有匹配的曲目"))).toBeNull();
+    expect(await screen.findByRole("button", { name: t("ui.common.retry_query") })).toBeTruthy();
+    expect(screen.queryByText(t("ui.common.no_matching_tracks_in_this"))).toBeNull();
     expect(screen.getByTitle("曲库分页失败")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("重试查询") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.retry_query") }));
     expect(await screen.findByText("晨曲")).toBeTruthy();
     expect(calls).toBe(2);
   });
@@ -173,21 +173,21 @@ describe("DirsView 乐库目录", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderDirs();
-    const check = await screen.findByRole("checkbox", { name: t("选择 {name}", { name: "晨曲" }) });
+    const check = await screen.findByRole("checkbox", { name: t("ui.common.select", { name: "晨曲" }) });
     fireEvent.click(check);
     expect(screen.getByText(/已选 1 首/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("修复所选") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.fix_selected") }));
     await waitFor(() => expect(posts.length).toBe(1));
     expect(posts[0]).toEqual({ url: "/api/fix/quick", body: { ids: ["t1"] } });
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "修复所选：已提交 1 首")).toBe(true));
-    fireEvent.click(screen.getByRole("button", { name: t("取消全选") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.deselect_all") }));
     expect(screen.queryByText(/已选 \d+ 首/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "全选（1 首）" }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("ids_only=1"))).toBe(true));
     expect(screen.getByText(/已选 1 首/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("取消全选") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.deselect_all") }));
     expect(screen.queryByText(/已选 \d+ 首/)).toBeNull();
   });
 
@@ -209,19 +209,19 @@ describe("DirsView 乐库目录", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderDirs();
-    fireEvent.click(await screen.findByRole("checkbox", { name: t("选择 {name}", { name: "晨曲" }) }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: t("ui.common.select", { name: "晨曲" }) }));
     fireEvent.click(screen.getByRole("button", { name: "快速修改标签（1 首）" }));
-    expect(await screen.findByRole("heading", { name: t("快速修改标签") })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: t("ui.common.quick_tag_edit") })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
     await waitFor(() => {
       expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text === "专辑名、专辑艺人、演唱者至少填一个")).toBe(true);
     });
     expect(editBodies.length).toBe(0);
 
     fireEvent.change(screen.getByLabelText(/专辑名/), { target: { value: "新专辑" } });
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
-    expect(await screen.findByText(t("将改 {changed} 首的标签（{dirs} 个目录）", { changed: 1, dirs: 1 }))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
+    expect(await screen.findByText(t("ui.common.tags_of_tracks_will_change", { changed: 1, dirs: 1 }))).toBeTruthy();
     expect(editBodies[0]).toEqual({
       dir: "/music/pop/a1",
       ids: ["t1"],
@@ -232,8 +232,8 @@ describe("DirsView 乐库目录", () => {
     });
 
     const listCallsBefore = fetchCalls(fetchMock, "/api/tracks/page").length;
-    fireEvent.click(screen.getByRole("button", { name: t("写入标签") }));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: t("快速修改标签") })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_tags_2") }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: t("ui.common.quick_tag_edit") })).toBeNull());
     expect(editBodies[1]).toEqual({
       dir: "/music/pop/a1",
       ids: ["t1"],
@@ -257,7 +257,7 @@ describe("DirsView 乐库目录", () => {
     renderDirs();
     expect(await screen.findByText("晨曲")).toBeTruthy();
     expect(screen.getAllByText("第 1 / 2 页").length).toBe(2);
-    fireEvent.click(screen.getByRole("button", { name: t("下一页") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.next") }));
     expect(await screen.findByText("第二页曲目")).toBeTruthy();
     expect(screen.getAllByText("第 2 / 2 页").length).toBe(2);
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("page=2"))).toBe(true);
@@ -276,11 +276,11 @@ describe("DirsView 乐库目录", () => {
     expect(await screen.findByText("晨曲")).toBeTruthy();
     expect(screen.queryAllByRole("checkbox").length).toBe(0);
     expect(screen.queryByRole("button", { name: /全选/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("修复所选") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("编辑歌词") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("智能匹配") })).toBeNull();
-    expect(screen.getByRole("button", { name: t("试听核对") })).toBeTruthy();
-    expect(screen.getByRole("button", { name: t("刷新列表") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("ui.common.fix_selected") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.dirs.edit_lyrics") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.smart_match") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("ui.common.audition_verify") })).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("ui.common.refresh_list") })).toBeTruthy();
   });
 
   it("搜索词与页码写入 URL，刷新后按 URL 恢复并继续翻页", async () => {
@@ -292,18 +292,18 @@ describe("DirsView 乐库目录", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     renderDirs("/dirs?q=" + encodeURIComponent("晨曲") + "&page=2");
-    expect((screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")) as HTMLInputElement).value).toBe("晨曲");
+    expect((screen.getByPlaceholderText(t("ui.common.search_track_album_artist_filename")) as HTMLInputElement).value).toBe("晨曲");
     expect(await screen.findByText("第二页曲目")).toBeTruthy();
     expect(screen.getAllByText("第 2 / 2 页").length).toBe(2);
     const restored = fetchMock.mock.calls.map(([u]) => decodeURIComponent(String(u))).find((u) => u.includes("/api/tracks/page"));
     expect(restored).toContain("q=晨曲");
     expect(restored).toContain("page=2");
 
-    fireEvent.change(screen.getByPlaceholderText(t("搜索曲目 / 专辑 / 歌手 / 文件名")), { target: { value: "第二页" } });
+    fireEvent.change(screen.getByPlaceholderText(t("ui.common.search_track_album_artist_filename")), { target: { value: "第二页" } });
     await waitFor(() => expect(decodeURIComponent(screen.getByTestId("search").textContent || "")).toContain("q=第二页"));
     expect(screen.getByTestId("search").textContent).not.toContain("page=");
 
-    fireEvent.click(await screen.findByRole("button", { name: t("下一页") }));
+    fireEvent.click(await screen.findByRole("button", { name: t("ui.common.next") }));
     expect(await screen.findByText("第二页曲目")).toBeTruthy();
     expect(screen.getByTestId("search").textContent).toContain("page=2");
   });

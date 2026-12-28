@@ -5,7 +5,7 @@ import { Modal, useAsync } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Track } from "../../api/types";
 import { n, s, type Row } from "./common";
-import { t as __t } from "../../i18n";
+import { t, trText } from "../../i18n";
 
 export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
@@ -61,12 +61,12 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
 
   // 关闭/ESC/点遮罩都要先确认未保存修改，避免刚编辑的正文无提示丢失。
   const requestClose = useCallback(() => {
-    if (dirty && !window.confirm(__t("当前有未保存的修改，确定放弃并关闭？"))) return;
+    if (dirty && !window.confirm(t("ui.album_lyric_editor.you_have_unsaved_changes_discard"))) return;
     onClose();
   }, [dirty, onClose]);
 
   const reloadFromDisk = () => {
-    if (dirty && !window.confirm(__t("当前有未保存的修改，从磁盘重新载入将丢弃这些修改，继续？"))) return;
+    if (dirty && !window.confirm(t("ui.album_lyric_editor.you_have_unsaved_changes_reloading"))) return;
     void loadFull().then((ok) => {
       if (ok) useUi.getState().toastOk("已从磁盘重新载入完整歌词");
       else useUi.getState().toastErr("重新载入失败，请看上方错误提示");
@@ -129,11 +129,11 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       return;
     }
     if (offset === 0) {
-      useUi.getState().toastWarn(__t("偏移量为 0，未做修改"));
+      useUi.getState().toastWarn(t("ui.album_lyric_editor.offset_is_0_nothing_changed"));
       return;
     }
     if (dirty) {
-      if (!window.confirm(__t("当前有未保存的修改。应用偏移会重新载入磁盘歌词，这些修改将被丢弃，继续？"))) return;
+      if (!window.confirm(t("ui.album_lyric_editor.you_have_unsaved_changes_applying"))) return;
     }
     setBusy("offset");
     try {
@@ -146,10 +146,10 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       setPreview("");
       const sign = offset > 0 ? "+" : "";
       const delta = `${sign}${offset} ms`;
-      if (reloaded) useUi.getState().toastOk(__t("已整体偏移 {sign}{offset} ms", { sign, offset }));
+      if (reloaded) useUi.getState().toastOk(t("ui.album_lyric_editor.shifted_overall_by_ms", { sign, offset }));
       else
         useUi.getState().toastWarn(
-          __t("已整体偏移 {delta}，但重新载入失败，请点「从磁盘重新载入」重试", { delta }),
+          t("ui.album_lyric_editor.shifted_overall_by_but_reloading", { delta }),
         );
       onSaved();
     } catch (e) {
@@ -161,25 +161,25 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
 
   return (
     <Modal
-      title={__t("歌词编辑")}
+      title={t("ui.album_lyric_editor.edit_lyrics")}
       subtitle={`${track.title || track.name} · ${track.artist || ""}`}
       onClose={requestClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry" || !loaded} onClick={() => void save(true)}>
-            {__t("预检")}</button>
+            {t("ui.common.precheck")}</button>
           <button className="btn primary" disabled={busy === "save" || !loaded} onClick={() => void save(false)}>
-            {__t("保存到 .lrc")}</button>
+            {t("ui.common.save_to_lrc")}</button>
         </>
       }
     >
-      {error ? <p className="error">{__t(error)}</p> : null}
-      {loadErr ? <p className="error">{__t(`读取完整歌词失败：${loadErr}（请点「从磁盘重新载入」重试）`)}</p> : null}
-      {preview ? <p className="muted">{__t(preview)}</p> : null}
+      {error ? <p className="error">{trText(error)}</p> : null}
+      {loadErr ? <p className="error">{t("ui.album_lyric_editor.failed_to_load_full_lyrics", { err: loadErr })}</p> : null}
+      {preview ? <p className="muted">{trText(preview)}</p> : null}
       <p className="muted">
-        {rec.lrc_path ? <>{__t("文件：")}{s(rec.lrc_path)}</> : __t("还没有 .lrc，保存会新建文件")}
-        {__t(data?.encoding ? ` · 编码 ${s(data.encoding)}` : "")}
-        {__t(scan?.stats ? ` · 共 ${n((scan.stats as Row).lines)} 行` : "")}
+        {rec.lrc_path ? <>{t("ui.album_lyric_editor.file")}{s(rec.lrc_path)}</> : t("ui.album_lyric_editor.no_lrc_yet_saving_will")}
+        {data?.encoding ? t("ui.album_lyric_editor.encoding", { enc: s(data.encoding) }) : null}
+        {scan?.stats ? t("ui.album_lyric_editor.lines", { n: n((scan.stats as Row).lines) }) : null}
       </p>
       {(() => {
         const stats = (scan?.stats as Row) || {};
@@ -188,11 +188,11 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         if (!bad) return null;
         return (
           <div className="panel-actions">
-            <p className="error">{__t(`有 ${bad} 行含乱码（U+FFFD），常见于 GBK 被当成 UTF-8 读；可直接删掉重下，或就地替换。`)}</p>
+            <p className="error">{t("ui.album_lyric_editor.lines_contain_garbled_u_fffd", { bad: bad })}</p>
             <ul className="mini-list">
               {samples.slice(0, 5).map((x, i) => (
                 <li key={i} className="mono ellipsis" title={s(x.text)}>
-                  {__t("第 {line} 行：{text}", { line: n(x.line), text: s(x.text) })}
+                  {t("ui.album_lyric_editor.line", { line: n(x.line), text: s(x.text) })}
                 </li>
               ))}
             </ul>
@@ -200,18 +200,18 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         );
       })()}
       <div className="row-inline wrap">
-        <input className="input" placeholder={__t("查找")} value={find} onChange={(e) => setFind(e.target.value)} />
-        <input className="input" placeholder={__t("替换为（留空 = 删除）")} value={repl} onChange={(e) => setRepl(e.target.value)} />
+        <input className="input" placeholder={t("ui.album_lyric_editor.find")} value={find} onChange={(e) => setFind(e.target.value)} />
+        <input className="input" placeholder={t("ui.album_lyric_editor.replace_with_blank_delete")} value={repl} onChange={(e) => setRepl(e.target.value)} />
         <button className="btn ghost" disabled={!loaded || !raw} onClick={applyReplace}>
-          {__t("全部替换")}</button>
+          {t("ui.common.replace_all")}</button>
         <button className="btn ghost" onClick={reloadFromDisk}>
-          {__t("从磁盘重新载入")}</button>
+          {t("ui.common.reload_from_disk")}</button>
       </div>
       <textarea
         className="input mono"
         rows={16}
         value={raw}
-        placeholder={__t(loaded ? "" : "正在载入完整歌词…")}
+        placeholder={loaded ? "" : t("ui.album_lyric_editor.loading_full_lyrics")}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
       />
@@ -225,10 +225,10 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
           step={50}
           onChange={(e) => setOffset(Number(e.target.value) || 0)}
         />
-        <span className="muted">{__t(`毫秒（可调 ${min} … ${max}）`)}</span>
+        <span className="muted">{t("ui.album_lyric_editor.ms_range", { min: min, max: max })}</span>
         <span className="spacer" />
         <button className="btn" disabled={busy === "offset" || !loaded} onClick={() => void applyOffset()}>
-          {__t("应用偏移")}</button>
+          {t("ui.common.apply_offset")}</button>
       </div>
     </Modal>
   );

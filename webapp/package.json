@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "preview": "vite preview"

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setLang } from "../i18n/legacy";
+import { setLang } from "../i18n";
 import { errorKind, get, post, waitJob } from "./client";
 
 function jsonResponse(status: number, body: unknown): Response {

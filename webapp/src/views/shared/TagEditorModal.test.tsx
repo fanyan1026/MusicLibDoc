@@ -36,9 +36,9 @@ describe("TagEditorModal 入库前标签编辑", () => {
     const onSaved = vi.fn();
 
     render(<TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题", artist: "旧歌手" }} onClose={onClose} onSaved={onSaved} />);
-    expect(screen.getByText(t("修改标签"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.edit_tags_3"))).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
 
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({ src: "/inbox/a.flac", title: "新标题" });
@@ -57,7 +57,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
 
     render(<TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题" }} onClose={onClose} onSaved={onSaved} />);
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
 
     await waitFor(() =>
       expect(
@@ -74,7 +74,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const { unmount } = render(<TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题" }} onClose={() => undefined} onSaved={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "标签没有变化")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
     unmount();
@@ -82,7 +82,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
     useUi.setState({ toasts: [] });
     render(<TagEditorModal mode="single" initial={{ title: "旧标题" }} onClose={() => undefined} onSaved={() => undefined} />);
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text === "缺少要修改的文件")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -94,7 +94,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
       <TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题" }} successNote="已保存，重新预览生效" onClose={() => undefined} onSaved={() => undefined} />,
     );
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "已保存，重新预览生效")).toBe(true));
     unmount();
 
@@ -102,7 +102,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(500, { error: "标签接口不可用", code: "server" })));
     render(<TagEditorModal mode="single" src="/inbox/a.flac" initial={{ title: "旧标题" }} onClose={() => undefined} onSaved={() => undefined} />);
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "新标题" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("标签接口不可用"))).toBe(true));
   });
 
@@ -110,20 +110,20 @@ describe("TagEditorModal 入库前标签编辑", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const { unmount } = render(<TagEditorModal mode="batch" srcs={["/inbox/a.flac", "/inbox/b.flac"]} onClose={() => undefined} onSaved={() => undefined} />);
-    expect(screen.getByText(t("批量修改标签"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.batch_edit_tags_2"))).toBeTruthy();
     expect(screen.getByText("已选 2 首")).toBeTruthy();
     expect(screen.queryByLabelText(/标题/)).toBeNull();
     expect(screen.queryByLabelText(/曲号/)).toBeNull();
     expect(screen.getByLabelText(/演唱者/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "没有填写要修改的标签")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
     unmount();
 
     useUi.setState({ toasts: [] });
     render(<TagEditorModal mode="batch" srcs={[]} initial={{ album: "专辑名" }} onClose={() => undefined} onSaved={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text === "没有选中要修改的曲目")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -148,7 +148,7 @@ describe("TagEditorModal 入库前标签编辑", () => {
     );
     fireEvent.change(screen.getByLabelText(/专辑$/), { target: { value: " 合辑 " } });
     fireEvent.change(screen.getByLabelText(/年份/), { target: { value: "2026" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(bodies[0]).toEqual({
       srcs: ["/inbox/a.flac", "/inbox/b.flac", "/inbox/c.flac"],
@@ -160,13 +160,13 @@ describe("TagEditorModal 入库前标签编辑", () => {
 
     useUi.setState({ toasts: [] });
     const view2 = render(<TagEditorModal mode="batch" srcs={["/inbox/a.flac"]} initial={{ album: "专辑" }} onClose={onClose} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "warn" && x.text === "已取消：已写入 1 首，2 首未处理")).toBe(true));
     view2.unmount();
 
     useUi.setState({ toasts: [] });
     render(<TagEditorModal mode="batch" srcs={["/inbox/a.flac"]} initial={{ album: "专辑" }} onClose={onClose} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text === "已写入 1 首，2 首失败：文件被占用")).toBe(true));
   });
 });

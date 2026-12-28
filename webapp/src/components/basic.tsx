@@ -2,7 +2,7 @@
 import { ReactNode, useEffect, useState } from "react";
 import { mediaUrl } from "../api/client";
 
-import { t as __t } from "../i18n";
+import { trText } from "../i18n";
 
 export function AlbumCover({ src, alt, className }: { src?: string; alt?: string; className?: string }) {
   const [bad, setBad] = useState(false);
@@ -20,9 +20,9 @@ export function AlbumCover({ src, alt, className }: { src?: string; alt?: string
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="field">
-      <span className="field-label">{__t(label)}</span>
+      <span className="field-label">{trText(label)}</span>
       {children}
-      {hint ? <span className="field-hint">{__t(hint)}</span> : null}
+      {hint ? <span className="field-hint">{trText(hint)}</span> : null}
     </label>
   );
 }
@@ -30,8 +30,8 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export function Empty({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="empty">
-      <p>{__t(title)}</p>
-      {hint ? <p className="muted">{__t(hint)}</p> : null}
+      <p>{trText(title)}</p>
+      {hint ? <p className="muted">{trText(hint)}</p> : null}
       {action}
     </div>
   );

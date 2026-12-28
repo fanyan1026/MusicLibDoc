@@ -2,7 +2,7 @@
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { t as __t } from "../i18n";
+import { t, trText } from "../i18n";
 
 // 弹窗栈：嵌套弹窗（专辑详情里再开标签/歌词/频谱）按一次 Esc 只关最上层。
 const modalStack: symbol[] = [];
@@ -108,7 +108,7 @@ export function Modal({
             ) : null}
           </div>
           <button className="btn tiny" onClick={onClose}>
-            {__t("关闭")}</button>
+            {t("ui.common.close")}</button>
         </header>
         <div className="modal-body">{children}</div>
         {footer ? <footer className="modal-foot">{footer}</footer> : null}
@@ -138,10 +138,10 @@ export function ActionStrip({ items, align = "end" }: { items: MenuItem[]; align
           key={`${i}-${it.label}`}
           className={`btn tiny${it.danger ? " ghost" : ""}`}
           disabled={it.disabled}
-          title={__t(it.hint)}
+          title={trText(it.hint)}
           onClick={() => it.onSelect()}
         >
-          {__t(it.label)}
+          {trText(it.label)}
         </button>
       ))}
     </div>
@@ -205,7 +205,7 @@ export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label
         aria-expanded={open}
         onClick={() => (open ? setPos(null) : place())}
       >
-        {__t(label)}
+        {trText(label)}
       </button>
       {pos
         ? createPortal(
@@ -216,13 +216,13 @@ export function MoreMenu({ items, label = "更多" }: { items: MenuItem[]; label
                   role="menuitem"
                   className={`menu-item ${it.danger ? "danger" : ""}`}
                   disabled={it.disabled}
-                  title={__t(it.hint)}
+                  title={trText(it.hint)}
                   onClick={() => {
                     setPos(null);
                     it.onSelect();
                   }}
                 >
-                  {__t(it.label)}
+                  {trText(it.label)}
                 </button>
               ))}
             </div>,

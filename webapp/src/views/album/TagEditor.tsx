@@ -5,7 +5,7 @@ import { AlbumCover, Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Track } from "../../api/types";
 import { n, partialTagMessage, s, type Row } from "./common";
-import { t as __t } from "../../i18n";
+import { t, trText, type MessageKey } from "../../i18n";
 
 export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir: string; onClose: () => void; onSaved: () => void }) {
   const rec = track as unknown as Row;
@@ -36,7 +36,7 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
         // 保留弹窗与失败原因，同时刷新列表：返回的 changed 可能已有部分曲目落盘。
         const msg = partialTagMessage(changed, failed);
         setPreview(msg);
-        useUi.getState().toastErr(__t(msg));
+        useUi.getState().toastErr(trText(msg));
         if (changed > 0) onSaved();
         return;
       }
@@ -63,43 +63,43 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
     }
   };
 
-  const field = (key: keyof typeof form, label: string) => (
+  const field = (key: keyof typeof form, label: MessageKey) => (
     <label className="field">
-      <span className="field-label">{__t(label)}</span>
+      <span className="field-label">{t(label)}</span>
       <input className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
     </label>
   );
 
   return (
     <Modal
-      title={__t("编辑标签")}
+      title={t("ui.common.edit_tags")}
       subtitle={s(rec.path)}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            {__t("预检")}</button>
+            {t("ui.common.precheck")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            {__t("写入标签")}</button>
+            {t("ui.common.write_tags_2")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{__t(preview)}</p> : null}
-      {field("title", "标题")}
-      {field("artist", "演唱者")}
-      {field("album_name", "专辑")}
-      {field("album_artist", "专辑艺人")}
-      {field("track", "音轨号")}
+      {preview ? <p className="muted">{trText(preview)}</p> : null}
+      {field("title", "ui.shared_tag_editor_modal.title")}
+      {field("artist", "ui.shared_tag_editor_modal.artist")}
+      {field("album_name", "ui.common.album")}
+      {field("album_artist", "ui.shared_tag_editor_modal.album_artist")}
+      {field("track", "ui.shared_tag_editor_modal.track_number")}
       <div className="cover-edit row-inline wrap">
         <AlbumCover
           src={cover ? `data:${coverMime};base64,${cover}` : apiUrl(`/api/track/cover?track_id=${encodeURIComponent(track.id)}`)}
-          alt={__t("当前封面")}
+          alt={t("ui.album_tag_editor.current_cover")}
           className="tag-cover"
         />
         <div>
           <div className="row-inline wrap">
             <label className="btn ghost tiny">
-              {__t("选择封面图")}<input
+              {t("ui.album_tag_editor.choose_cover_image")}<input
                 type="file"
                 accept="image/*"
                 hidden
@@ -133,13 +133,13 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
                   setCoverName("");
                 }}
               >
-                {__t("撤销新封面")}</button>
+                {t("ui.common.discard_new_cover")}</button>
             ) : null}
           </div>
-          <p className="muted">{cover ? __t("将写入：{name}", { name: coverName }) : __t("不选就只改文字标签，不动现有封面")}</p>
+          <p className="muted">{cover ? t("ui.album_tag_editor.will_write", { name: coverName }) : t("ui.common.leave_empty_to_edit_only")}</p>
         </div>
       </div>
-      <p className="muted">{__t("关闭「允许写回标签」时只改数据库；这里会同时改文件标签。")}</p>
+      <p className="muted">{t("ui.album_tag_editor.with_allow_tag_write_back")}</p>
     </Modal>
   );
 }

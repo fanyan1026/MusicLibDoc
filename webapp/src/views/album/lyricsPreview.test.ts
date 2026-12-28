@@ -11,16 +11,17 @@ describe("lyricsPreview 歌词对比工具", () => {
 
   it("按 action 与 diff 生成结论标签", () => {
     expect(PV_PICKABLE).toEqual(["download", "cover", "skip"]);
-    expect(pvMeta({ id: "a", action: "download" })).toEqual({ label: "缺歌词", kind: "ok" });
-    expect(pvMeta({ id: "a", action: "cover", diff: { upgrade: true } })).toEqual({ label: "补时间轴", kind: "warn" });
-    expect(pvMeta({ id: "a", action: "cover" })).toEqual({ label: "差异大", kind: "bad" });
-    expect(pvMeta({ id: "a", action: "skip" })).toEqual({ label: "差异小", kind: "muted" });
-    expect(pvMeta({ id: "a", action: "locked" })).toEqual({ label: "锁定", kind: "warn" });
-    expect(pvMeta({ id: "a", action: "instrumental" })).toEqual({ label: "纯音乐", kind: "muted" });
-    expect(pvMeta({ id: "a", action: "no_slot" })).toEqual({ label: "无槽位", kind: "muted" });
-    expect(pvMeta({ id: "a", action: "no_candidate" })).toEqual({ label: "无候选", kind: "muted" });
-    expect(pvMeta({ id: "a", action: "custom" })).toEqual({ label: "custom", kind: "muted" });
-    expect(pvMeta({ id: "a" })).toEqual({ label: "未知", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "download" })).toMatchObject({ label: "缺歌词", labelKey: "ui.common.no_lyrics", kind: "ok" });
+    expect(pvMeta({ id: "a", action: "cover", diff: { upgrade: true } })).toMatchObject({ label: "补时间轴", labelKey: "ui.album_preview_modal.add_timing", kind: "warn" });
+    expect(pvMeta({ id: "a", action: "cover" })).toMatchObject({ label: "差异大", labelKey: "ui.album_preview_modal.big_difference", kind: "bad" });
+    expect(pvMeta({ id: "a", action: "skip" })).toMatchObject({ label: "差异小", labelKey: "ui.album_preview_modal.small_difference", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "locked" })).toMatchObject({ label: "锁定", labelKey: "ui.album_preview_modal.locked", kind: "warn" });
+    expect(pvMeta({ id: "a", action: "instrumental" })).toMatchObject({ label: "纯音乐", labelKey: "ui.common.instrumental", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "no_slot" })).toMatchObject({ label: "无槽位", labelKey: "ui.album_preview_modal.no_slot", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "no_candidate" })).toMatchObject({ label: "无候选", labelKey: "ui.album_preview_modal.no_candidate", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "custom" })).toMatchObject({ label: "custom", kind: "muted" });
+    expect(pvMeta({ id: "a", action: "custom" }).labelKey).toBeUndefined();
+    expect(pvMeta({ id: "a" })).toMatchObject({ label: "未知", labelKey: "ui.common.unknown", kind: "muted" });
   });
 
   it("有 LRC 时间轴时解析时间列并补齐毫秒位", () => {

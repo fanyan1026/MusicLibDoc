@@ -62,7 +62,7 @@ describe("LyricEditor 偏移与重载", () => {
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
     fireEvent.change(document.querySelector('input[type="number"]') as HTMLInputElement, { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: t("应用偏移") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_offset") }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     const toasts = useUi.getState().toasts;
@@ -71,9 +71,9 @@ describe("LyricEditor 偏移与重载", () => {
     expect(await screen.findByText(/读取完整歌词失败：.*HTTP 500/)).toBeTruthy();
     // 旧时间轴不能继续被保存回去覆盖刚应用的偏移
     expect(textarea.value).toBe("");
-    expect((screen.getByRole("button", { name: t("预检") }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: t("保存到 .lrc") }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: t("从磁盘重新载入") }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: t("ui.common.precheck") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("ui.common.save_to_lrc") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("ui.common.reload_from_disk") }) as HTMLButtonElement).disabled).toBe(false);
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/save")).toBe(false);
   });
 
@@ -88,7 +88,7 @@ describe("LyricEditor 偏移与重载", () => {
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
     fireEvent.change(document.querySelector('input[type="number"]') as HTMLInputElement, { target: { value: "500" } });
-    fireEvent.click(screen.getByRole("button", { name: t("应用偏移") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_offset") }));
 
     await waitFor(() => expect(textarea.value).toBe("[00:01.50]line"));
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -108,7 +108,7 @@ describe("LyricEditor 偏移与重载", () => {
 
     fireEvent.change(textarea, { target: { value: "[00:02.00]edited" } });
     fireEvent.change(document.querySelector('input[type="number"]') as HTMLInputElement, { target: { value: "100" } });
-    fireEvent.click(screen.getByRole("button", { name: t("应用偏移") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_offset") }));
     await waitFor(() => expect(window.confirm).toHaveBeenCalled());
     expect(onOffset).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/offset")).toBe(false);
@@ -123,7 +123,7 @@ describe("LyricEditor 偏移与重载", () => {
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
     fireEvent.change(textarea, { target: { value: "[00:02.00]edited" } });
-    fireEvent.click(screen.getByRole("button", { name: t("关闭") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.close") }));
     expect(confirmMock).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
 
@@ -140,7 +140,7 @@ describe("LyricEditor 偏移与重载", () => {
     const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
-    fireEvent.click(screen.getByRole("button", { name: t("关闭") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.close") }));
     expect(confirmMock).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -153,7 +153,7 @@ describe("LyricEditor 偏移与重载", () => {
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
     fireEvent.change(textarea, { target: { value: "[00:02.00]edited" } });
-    fireEvent.click(screen.getByRole("button", { name: t("从磁盘重新载入") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.reload_from_disk") }));
     expect(confirmMock).toHaveBeenCalledTimes(1);
     const editCalls = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/lrc/edit?track_id="));
     expect(editCalls).toHaveLength(1);
@@ -170,7 +170,7 @@ describe("LyricEditor 偏移与重载", () => {
     const textarea = screen.getByRole("dialog").querySelector("textarea") as HTMLTextAreaElement;
     await waitFor(() => expect(textarea.value).toBe("[00:01.00]line"));
 
-    fireEvent.click(screen.getByRole("button", { name: t("应用偏移") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.apply_offset") }));
     expect(onOffset).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lrc/offset")).toBe(false);
     expect(useUi.getState().toasts.some((x) => x.kind === "warn" && x.text.includes("偏移量为 0"))).toBe(true);

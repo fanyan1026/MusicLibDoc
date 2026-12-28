@@ -101,26 +101,26 @@ describe("PendingView 待整理项交互", () => {
   it("按目录前缀过滤并可显示全部；加载中、空结果与错误状态文案正确", () => {
     setPending([rowA, rowB], "/inbox/sub");
     const { rerender } = render(<PendingView />);
-    expect(screen.getByRole("heading", { name: t("待整理项") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: t("ui.common.pending_files") })).toBeTruthy();
     expect(screen.getByText("/inbox/sub")).toBeTruthy();
     expect(screen.queryByText("晨曲")).toBeNull();
     expect(screen.getByText("b.flac")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("显示全部") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.show_all") }));
     expect(screen.getByText("晨曲")).toBeTruthy();
 
     useTools.setState({ pending: null, pendingError: "", pendingLoading: true, folder: "" });
     rerender(<PendingView />);
-    expect(screen.getByText(t("正在读取待整理目录…"))).toBeTruthy();
-    expect(screen.queryByText(t("还没有预览结果"))).toBeNull();
+    expect(screen.getByText(t("ui.common.reading_inbox_folders"))).toBeTruthy();
+    expect(screen.queryByText(t("ui.common.no_preview_results_yet"))).toBeNull();
 
     useTools.setState({ pending: null, pendingError: "", pendingLoading: false, folder: "" });
     rerender(<PendingView />);
-    expect(screen.getByText(t("还没有预览结果"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.no_preview_results_yet"))).toBeTruthy();
 
     useTools.setState({ pending: { items: [], summary: { total: 0, inbox_total: 0, ready: 0, conflicts: 0, uncertain: 0 } }, pendingError: "", pendingLoading: false, folder: "" });
     rerender(<PendingView />);
-    expect(screen.getByText(t("待整理目录里没有可入库的曲目"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.no_intake_ready_tracks_in"))).toBeTruthy();
 
     useTools.setState({ pending: pending([rowA]), pendingError: "待整理目录不可读", pendingLoading: false, folder: "" });
     rerender(<PendingView />);
@@ -131,22 +131,22 @@ describe("PendingView 待整理项交互", () => {
     render(<PendingView />);
     expect(screen.getByText("扫描提示一")).toBeTruthy();
     expect(screen.getByText("冲突：同名文件")).toBeTruthy();
-    expect(screen.getByText(t("需确认"))).toBeTruthy();
-    expect(screen.getByText(t("带随行文件"))).toBeTruthy();
-    expect(screen.getByText(t("读取失败"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.needs_confirmation"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.with_companion_files"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.read_failed"))).toBeTruthy();
     expect(screen.getByText("疑似扩展名与实际格式不符")).toBeTruthy();
-    expect(screen.getAllByText(t("不可入库")).length).toBe(2);
+    expect(screen.getAllByText(t("ui.common.cannot_intake")).length).toBe(2);
     expect(screen.getByText("b.flac")).toBeTruthy();
     expect(screen.getAllByText(/未知歌手 · 未识别专辑/).length).toBeGreaterThanOrEqual(2);
 
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
     cleanup();
     render(<PendingView />);
-    expect(screen.queryByRole("button", { name: t("开始整理") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("改标签") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("入库") })).toBeNull();
-    expect(screen.getByRole("button", { name: t("预览整理") })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: t("待整理项") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("ui.common.start_organizing") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.edit_tags_2") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.ingest") })).toBeNull();
+    expect(screen.getByRole("button", { name: t("ui.common.preview_organize") })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: t("ui.common.pending_files") })).toBeTruthy();
   });
 
   it("支持单选、全选与取消全选，批量改标签后关闭并清空选择", async () => {
@@ -158,23 +158,23 @@ describe("PendingView 待整理项交互", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<PendingView />);
-    fireEvent.click(screen.getByRole("checkbox", { name: t("选择 {name}", { name: "晨曲" }) }));
+    fireEvent.click(screen.getByRole("checkbox", { name: t("ui.common.select", { name: "晨曲" }) }));
     expect(screen.getByRole("button", { name: "批量改标签（1）" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "批量改标签（1）" }));
-    expect(screen.getByText(t("批量修改标签"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.batch_edit_tags_2"))).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/专辑$/), { target: { value: "合辑" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
-    await waitFor(() => expect(screen.queryByText(t("批量修改标签"))).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
+    await waitFor(() => expect(screen.queryByText(t("ui.common.batch_edit_tags_2"))).toBeNull());
     const call = fetchMock.mock.calls.find(([u]) => String(u) === "/api/organize/tags/batch");
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ srcs: ["/inbox/a.flac"], album: "合辑" });
-    expect(screen.getByRole("button", { name: t("批量改标签") }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: t("ui.common.batch_edit_tags") }).hasAttribute("disabled")).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: t("全选") }));
-    expect(screen.getByRole("button", { name: t("取消全选") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.select_all") }));
+    expect(screen.getByRole("button", { name: t("ui.common.deselect_all") })).toBeTruthy();
     expect(screen.getByRole("button", { name: "批量改标签（4）" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("取消全选") }));
-    expect(screen.getByRole("button", { name: t("全选") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.deselect_all") }));
+    expect(screen.getByRole("button", { name: t("ui.common.select_all") })).toBeTruthy();
   });
 
   it("开始整理提交整批任务，失败时提示错误", async () => {
@@ -191,14 +191,14 @@ describe("PendingView 待整理项交互", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<PendingView />);
-    fireEvent.click(screen.getByRole("button", { name: t("开始整理") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.start_organizing") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "已开始整理，进度见任务条")).toBe(true));
     expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/organize/preview"))).toBe(true);
 
     fail = true;
     useUi.setState({ toasts: [] });
-    await waitFor(() => expect((screen.getByRole("button", { name: t("开始整理") }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: t("开始整理") }));
+    await waitFor(() => expect((screen.getByRole("button", { name: t("ui.common.start_organizing") }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.start_organizing") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("整理队列已满"))).toBe(true));
   });
 
@@ -212,15 +212,15 @@ describe("PendingView 待整理项交互", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<PendingView />);
-    fireEvent.click(screen.getAllByRole("button", { name: t("改标签") })[0]);
-    expect(screen.getByText(t("修改标签"))).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: t("ui.common.edit_tags_2") })[0]);
+    expect(screen.getByText(t("ui.common.edit_tags_3"))).toBeTruthy();
     expect((screen.getByLabelText(/标题/) as HTMLInputElement).value).toBe("晨曲");
     expect((screen.getByLabelText(/演唱者/) as HTMLInputElement).value).toBe("歌手甲");
     expect((screen.getByLabelText(/专辑$/) as HTMLInputElement).value).toBe("专辑甲");
 
     fireEvent.change(screen.getByLabelText(/标题/), { target: { value: "晨曲新版" } });
-    fireEvent.click(screen.getByRole("button", { name: t("保存标签") }));
-    await waitFor(() => expect(screen.queryByText(t("修改标签"))).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_tags") }));
+    await waitFor(() => expect(screen.queryByText(t("ui.common.edit_tags_3"))).toBeNull());
     const call = fetchMock.mock.calls.find(([u]) => String(u) === "/api/organize/tags");
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body.src).toBe("/inbox/a.flac");
@@ -242,14 +242,14 @@ describe("PendingView 待整理项交互", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<PendingView />);
-    fireEvent.click(screen.getAllByRole("button", { name: t("改路径") })[0]);
-    expect(screen.getByText(t("入库目标路径"))).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: t("ui.common.change_path") })[0]);
+    expect(screen.getByText(t("ui.common.intake_target_path"))).toBeTruthy();
     const input = screen.getByDisplayValue("/music/pop/a.flac") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "/music/新目录/a.flac" } });
-    fireEvent.click(screen.getByRole("button", { name: t("按这个路径入库") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.intake_to_this_path") }));
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({ src: "/inbox/a.flac", dst: "/music/新目录/a.flac" });
-    expect(screen.queryByText(t("入库目标路径"))).toBeNull();
+    expect(screen.queryByText(t("ui.common.intake_target_path"))).toBeNull();
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "已入库一首")).toBe(true));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/organize/preview"))).toBe(true));
   });
@@ -272,7 +272,7 @@ describe("PendingView 待整理项交互", () => {
       setPending([rowA]);
       useUi.setState({ toasts: [] });
       render(<PendingView />);
-      fireEvent.click(screen.getByRole("button", { name: t("入库") }));
+      fireEvent.click(screen.getByRole("button", { name: t("ui.common.ingest") }));
       await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === item.toast.kind && x.text === item.toast.text)).toBe(true));
       cleanup();
     }
@@ -286,7 +286,7 @@ describe("PendingView 待整理项交互", () => {
     setPending([rowA]);
     useUi.setState({ toasts: [] });
     render(<PendingView />);
-    fireEvent.click(screen.getByRole("button", { name: t("入库") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.ingest") }));
     await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("入库接口失败"))).toBe(true));
   });
 });

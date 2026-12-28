@@ -31,7 +31,7 @@ describe("LyricsListModal 目录批量下载歌词", () => {
   it("所选曲目没有所属专辑时直接报错", async () => {
     render(<LyricsListModal tracks={[track("t1", "")]} onClose={() => undefined} />);
     expect(await screen.findByText("所选曲目没有所属专辑，无法检索平台歌词")).toBeTruthy();
-    expect(screen.queryByText(t("所选曲目没有可下载的歌词候选。"))).toBeNull();
+    expect(screen.queryByText(t("ui.common.no_downloadable_lyrics_candidates_for"))).toBeNull();
   });
 
   it("并发检索多张专辑，合并可写结果、汇总错误并支持展开歌词和下载", async () => {
@@ -83,7 +83,7 @@ describe("LyricsListModal 目录批量下载歌词", () => {
         onDone={onDone}
       />,
     );
-    expect(screen.getByText(t("下载歌词"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.download_lyrics"))).toBeTruthy();
     expect(await screen.findByText("晨曲")).toBeTruthy();
     expect(screen.getByText(/没有匹配平台专辑；平台搜索失败/)).toBeTruthy();
     expect(screen.getByText("可写 1 首 · 已选 1 首")).toBeTruthy();
@@ -91,16 +91,16 @@ describe("LyricsListModal 目录批量下载歌词", () => {
     expect(screen.getByText("缺歌词")).toBeTruthy();
     expect(screen.queryByText("其他曲目")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: t("看歌词") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.view_lyrics") }));
     expect(screen.getByText(/00:01\.000 平台词/)).toBeTruthy();
     expect(screen.getByText(/00:02\.500 第二句/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("收起歌词") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.hide_lyrics") }));
     expect(screen.queryByText(/00:01\.000 平台词/)).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox"));
     expect(screen.getByText("可写 1 首 · 已选 0 首")).toBeTruthy();
-    expect((screen.getByRole("button", { name: t("执行下载") }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: t("全选可写") }));
+    expect((screen.getByRole("button", { name: t("ui.common.download") }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.select_all_writable") }));
     expect(screen.getByText("执行下载 · 1 首")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "执行下载 · 1 首" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -136,7 +136,7 @@ describe("LyricsListModal 目录批量下载歌词", () => {
 
     cleanup();
     render(<LyricsListModal tracks={[track("t1", "a1", "晨曲")]} onClose={() => undefined} />);
-    expect(await screen.findByText(t("所选曲目没有可下载的歌词候选。"))).toBeTruthy();
+    expect(await screen.findByText(t("ui.common.no_downloadable_lyrics_candidates_for"))).toBeTruthy();
     expect(screen.getByText("可写 0 首 · 已选 0 首")).toBeTruthy();
   });
 

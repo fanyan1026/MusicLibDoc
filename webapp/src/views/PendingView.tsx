@@ -12,7 +12,7 @@ import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
 import type { OrganizeOutcomeReply, OrganizeRow } from "../api/types";
 import TagEditorModal from "./shared/TagEditorModal";
-import { t as __t, trOrganizeNote, trResponseWarning } from "../i18n";
+import { t, trOrganizeNote, trResponseWarning, trText } from "../i18n";
 
 export default function PendingView() {
   const viewer = useAuth((s) => s.viewer);
@@ -88,14 +88,14 @@ export default function PendingView() {
       const note = trOrganizeNote(r);
       if (status === "placed") {
         const warn = trResponseWarning(r, "ledger");
-        if (warn) ui.toastWarn(__t("文件已落位，但{warn}", { warn }));
-        else ui.toastOk(__t("已入库一首"));
+        if (warn) ui.toastWarn(t("ui.pending.file_is_in_place_but", { warn }));
+        else ui.toastOk(t("ui.pending.one_track_added_to_library"));
       } else if (status === "skipped") {
-        ui.toastWarn(note || __t("这首已跳过，文件未移动"));
+        ui.toastWarn(note || t("ui.common.skipped_this_track_file_was"));
       } else if (status === "failed") {
-        ui.toastErr(note || __t("入库失败"));
+        ui.toastErr(note || t("ui.pending.import_failed"));
       } else {
-        ui.toastWarn(note || __t("入库结果不明，请人工确认"));
+        ui.toastWarn(note || t("ui.pending.ingest_result_unclear_please_check"));
       }
       void loadPending();
     } catch (e) {
@@ -110,39 +110,43 @@ export default function PendingView() {
     <section className="pane">
       <header className="pane-head">
         <div>
-          <h2>{__t("待整理项")}</h2>
+          <h2>{t("ui.common.pending_files")}</h2>
           <p className="muted">
-            {__t(
-              pendingError
-                ? pendingError
-                : pending
-                  ? truncated
-                    ? __t(
-                        "待整理目录共 {total} 首，当前仅预览前 {shown} 首 · 可直接入库 {ready} · 冲突 {conflicts} · 需确认 {uncertain}",
-                        { total: inboxTotal, shown: previewShown, ready: summary.ready ?? 0, conflicts: summary.conflicts ?? 0, uncertain: summary.uncertain ?? 0 },
-                      )
-                    : `共 ${inboxTotal} 首 · 可直接入库 ${summary.ready ?? 0} · 冲突 ${summary.conflicts ?? 0} · 需确认 ${summary.uncertain ?? 0}`
-                  : pendingLoading
-                    ? "正在读取待整理目录…"
-                    : "还没有预览结果",
-            )}
+            {pendingError
+              ? trText(pendingError)
+              : pending
+                ? truncated
+                  ? t("ui.pending.tracks_in_inbox_previewing_first", {
+                      total: inboxTotal,
+                      shown: previewShown,
+                      ready: summary.ready ?? 0,
+                      conflicts: summary.conflicts ?? 0,
+                      uncertain: summary.uncertain ?? 0,
+                    })
+                  : t("ui.pending.tracks_ready_conflicts_confirm", {
+                      total: inboxTotal,
+                      ready: summary.ready ?? 0,
+                      conflicts: summary.conflicts ?? 0,
+                      uncertain: summary.uncertain ?? 0,
+                    })
+                : t(pendingLoading ? "ui.common.reading_inbox_folders" : "ui.common.no_preview_results_yet")}
           </p>
         </div>
         <div className="pane-actions">
           {!viewer ? (
             <>
               <button className="btn ghost" disabled={!rows.length} onClick={toggleAll}>
-                {__t(allSelected ? "取消全选" : "全选")}
+                {t(allSelected ? "ui.common.deselect_all" : "ui.common.select_all")}
               </button>
               <button className="btn ghost" disabled={!selectedSrcs.length} onClick={() => setTagBatch(true)}>
-                {__t(selectedSrcs.length ? `批量改标签（${selectedSrcs.length}）` : "批量改标签")}
+                {selectedSrcs.length ? t("ui.pending.batch_edit_tags", { n: selectedSrcs.length }) : t("ui.common.batch_edit_tags")}
               </button>
               <button className="btn primary" disabled={busy || !rows.length} onClick={() => void run()}>
-                {__t("开始整理")}</button>
+                {t("ui.common.start_organizing")}</button>
             </>
           ) : null}
           <button className="btn ghost" onClick={() => void loadPending()}>
-            {__t("预览整理")}</button>
+            {t("ui.common.preview_organize")}</button>
         </div>
       </header>
 
@@ -153,13 +157,13 @@ export default function PendingView() {
           </span>
           <span className="spacer" />
           <button className="btn tiny" onClick={() => setFolder("")}>
-            {__t("显示全部")}</button>
+            {t("ui.common.show_all")}</button>
         </div>
       ) : null}
 
       {truncated ? (
         <p className="muted">
-          {__t("预览只列出前 {shown} 首，点「开始整理」仍会处理待整理目录里的全部 {total} 首。", { shown: previewShown, total: inboxTotal })}
+          {t("ui.pending.preview_lists_only_first_tracks", { shown: previewShown, total: inboxTotal })}
         </p>
       ) : null}
 
@@ -167,13 +171,13 @@ export default function PendingView() {
         <ul className="hints">
           {pending.warnings.map((w, i) => (
             <li key={i} className="muted">
-              {__t(w)}
+              {trText(w)}
             </li>
           ))}
         </ul>
       ) : null}
 
-      {!pendingError && pending && !rows.length ? <Empty title={__t("待整理目录里没有可入库的曲目")} hint={__t("把新歌丢进待整理目录后点「预览整理」。")} /> : null}
+      {!pendingError && pending && !rows.length ? <Empty title={t("ui.common.no_intake_ready_tracks_in")} hint={t("ui.pending.drop_new_songs_into_staging")} /> : null}
 
       {rows.length ? (
         <div className="rows">
@@ -183,12 +187,12 @@ export default function PendingView() {
             const readFailed = row.read_error_code === "read_failed";
             const ingestBlocked = row.blocked
               ? readMismatch
-                ? __t("疑似扩展名与实际格式不符，无法入库；请检查文件扩展名或换一份正确的文件")
+                ? t("ui.pending.file_extension_does_not_match")
                 : readFailed
-                  ? __t("音频读取失败，无法入库；请检查文件是否损坏或权限不足")
-                  : __t("这首缺少标签，先改标签并重新预览后再入库")
+                  ? t("ui.pending.audio_file_could_not_be")
+                  : t("ui.pending.this_track_is_missing_tags")
               : row.conflict
-                ? __t("这首有同名冲突，请用「开始整理」按覆盖策略处理，或改路径后再入库")
+                ? t("ui.pending.this_track_has_same_conflict")
                 : "";
             return (
               <div key={`${row.src}-${i}`} className="row">
@@ -198,21 +202,21 @@ export default function PendingView() {
                       type="checkbox"
                       checked={selected.has(src)}
                       onChange={() => togglePick(src)}
-                      aria-label={__t("选择 {name}", { name: row.title || src.split("/").pop() || "—" })}
+                      aria-label={t("ui.common.select", { name: row.title || src.split("/").pop() || "—" })}
                     />
-                    <strong className="ellipsis">{row.title || src.split("/").pop() || __t("未识别")}</strong>
+                    <strong className="ellipsis">{row.title || src.split("/").pop() || t("ui.pending.unrecognized")}</strong>
                   </label>
                   <span className="muted ellipsis" title={row.dst}>
-                    {row.artist || __t("未知歌手")} · {row.album || __t("未识别专辑")}
+                    {row.artist || t("ui.common.unknown_artist")} · {row.album || t("ui.pending.unrecognized_album")}
                   </span>
-                  <span className="muted ellipsis">{row.dst || (readMismatch || readFailed ? __t("目标路径算不出来，请先解决文件读取或格式问题") : __t("目标路径算不出来，需要先补标签"))}</span>
+                  <span className="muted ellipsis">{row.dst || (readMismatch || readFailed ? t("ui.pending.target_path_cannot_be_computed") : t("ui.pending.cannot_compute_target_path_fill"))}</span>
                 </div>
                 <div className="row-tags">
-                  {row.conflict ? <Badge kind="bad">{__t("冲突：{conflict}", { conflict: row.conflict })}</Badge> : null}
-                  {readMismatch ? <Badge kind="bad">{__t("疑似扩展名与实际格式不符")}</Badge> : readFailed ? <Badge kind="bad">{__t("读取失败")}</Badge> : null}
-                  {row.blocked ? <Badge kind="bad">{__t("不可入库")}</Badge> : null}
-                  {row.warn ? <Badge kind="warn">{__t("需确认")}</Badge> : null}
-                  {(row.lyric || row.cover) ? <Badge kind="info">{__t("带随行文件")}</Badge> : null}
+                  {row.conflict ? <Badge kind="bad">{t("ui.pending.conflict", { conflict: row.conflict })}</Badge> : null}
+                  {readMismatch ? <Badge kind="bad">{t("ui.pending.extension_does_not_match_actual")}</Badge> : readFailed ? <Badge kind="bad">{t("ui.common.read_failed")}</Badge> : null}
+                  {row.blocked ? <Badge kind="bad">{t("ui.common.cannot_intake")}</Badge> : null}
+                  {row.warn ? <Badge kind="warn">{t("ui.common.needs_confirmation")}</Badge> : null}
+                  {(row.lyric || row.cover) ? <Badge kind="info">{t("ui.common.with_companion_files")}</Badge> : null}
                 </div>
                 <div className="row-actions">
                   {!viewer ? (
@@ -220,9 +224,9 @@ export default function PendingView() {
                       <button
                         className="btn tiny ghost"
                         onClick={() => setTagRow(row)}
-                        title={__t("入库前改标题 / 歌手 / 专辑等标签，改完重新预览会重算目标路径")}
+                        title={t("ui.pending.edit_title_artist_album_before")}
                       >
-                        {__t("改标签")}</button>
+                        {t("ui.common.edit_tags_2")}</button>
                       <button
                         className="btn tiny"
                         disabled={!row.dst}
@@ -231,14 +235,14 @@ export default function PendingView() {
                           setDst(row.dst || "");
                         }}
                       >
-                        {__t("改路径")}</button>
+                        {t("ui.common.change_path")}</button>
                       <button
                         className="btn tiny primary"
                         disabled={!row.src || !row.dst || !!ingestBlocked || ingesting.has(src)}
                         title={ingestBlocked || undefined}
                         onClick={() => void ingest(row)}
                       >
-                        {__t("入库")}</button>
+                        {t("ui.common.ingest")}</button>
                     </>
                   ) : null}
                 </div>
@@ -250,13 +254,13 @@ export default function PendingView() {
 
       {editing ? (
         <Modal
-          title={__t("入库目标路径")}
+          title={t("ui.common.intake_target_path")}
           subtitle={editing.src || ""}
           onClose={() => setEditing(null)}
           footer={
             <>
               <button className="btn ghost" onClick={() => setEditing(null)}>
-                {__t("取消")}</button>
+                {t("ui.common.cancel")}</button>
               <button
                 className="btn primary"
                 disabled={!!editing && ingesting.has(pickKey(editing.src))}
@@ -265,12 +269,12 @@ export default function PendingView() {
                   setEditing(null);
                 }}
               >
-                {__t("按这个路径入库")}</button>
+                {t("ui.common.intake_to_this_path")}</button>
             </>
           }
         >
           <input className="input mono" value={dst} onChange={(e) => setDst(e.target.value)} />
-          <p className="muted">{__t("目标必须在音乐库目录内，扩展名不能改；服务端会再校验一次。")}</p>
+          <p className="muted">{t("ui.pending.target_must_be_inside_music")}</p>
         </Modal>
       ) : null}
 
@@ -297,7 +301,7 @@ export default function PendingView() {
         <TagEditorModal
           mode="batch"
           srcs={selectedSrcs}
-          subtitle={__t("留空的项目不会修改；批量只写公共字段")}
+          subtitle={t("ui.pending.blank_fields_stay_unchanged_batch")}
           onClose={() => setTagBatch(false)}
           onSaved={() => {
             setSelected(new Set());

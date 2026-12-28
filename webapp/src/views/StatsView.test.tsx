@@ -44,10 +44,10 @@ describe("StatsView 加载失败", () => {
     expect(alert.textContent).toContain("统计服务暂时不可用");
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: t("重试") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.retry") }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(t("入库统计"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.library_stats"))).toBeTruthy();
   });
 
   it("批量修复提交中重复点击只发一次请求", async () => {
@@ -78,7 +78,7 @@ describe("StatsView 加载失败", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<StatsView />);
-    const btn = (await screen.findByRole("button", { name: t("按问题类型批量修复") })) as HTMLButtonElement;
+    const btn = (await screen.findByRole("button", { name: t("ui.common.fix_all_by_issue_type") })) as HTMLButtonElement;
     fireEvent.click(btn);
     fireEvent.click(btn);
     await waitFor(() => expect(posts.length).toBe(1));

@@ -11,8 +11,7 @@ import { Empty } from "../components";
 import { get, post } from "../api/client";
 import { useUi } from "../stores/ui";
 import { useAuth } from "../stores/auth";
-import { t, trIssue } from "../i18n";
-import { t as __t } from "../i18n";
+import { t, trIssue, trText } from "../i18n";
 
 type StatRow = { label: string; n: number; kind?: string };
 type IssueRow = { code: string; label: string; n: number; level: string };
@@ -48,7 +47,7 @@ function Donut({ segments, center }: { segments: StatRow[]; center: string }) {
   let acc = 0;
   return (
     <div className="stat-donut-wrap">
-      <svg className="stat-donut" viewBox="0 0 110 110" role="img" aria-label={t("状态分布")}>
+      <svg className="stat-donut" viewBox="0 0 110 110" role="img" aria-label={t("ui.stats.status_distribution")}>
         <circle className="stat-donut-track" cx="55" cy="55" r={r} />
         {segments.map((s) => {
           if (!s.n) return null;
@@ -69,21 +68,21 @@ function Donut({ segments, center }: { segments: StatRow[]; center: string }) {
           );
         })}
         <text x="55" y="52" textAnchor="middle" className="stat-donut-num">
-          {__t(total)}
+          {total}
         </text>
         <text x="55" y="67" textAnchor="middle" className="stat-donut-sub">
-          {__t(center)}
+          {trText(center)}
         </text>
       </svg>
       <div className="stat-legend">
         {segments.map((s) => (
           <div key={s.label} className="stat-legend-row">
             <span className={`stat-dot ${s.kind || ""}`} />
-            <span className="stat-legend-label ellipsis" title={__t(s.label)}>
-              {__t(s.label)}
+            <span className="stat-legend-label ellipsis" title={trText(s.label)}>
+              {trText(s.label)}
             </span>
-            <span className="stat-legend-n">{__t(s.n)}</span>
-            <span className="stat-legend-pct">{__t(`${Math.round((s.n / total) * 100)}%`)}</span>
+            <span className="stat-legend-n">{s.n}</span>
+            <span className="stat-legend-pct">{`${Math.round((s.n / total) * 100)}%`}</span>
           </div>
         ))}
       </div>
@@ -98,9 +97,9 @@ function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows
     <div className="stat-bars">
       {rows.map((r, i) => (
         <div key={`${r.label}-${i}`} className="stat-bar-row">
-          <span className="stat-bar-rank">{__t(i + 1)}</span>
-          <span className="stat-bar-label ellipsis" title={translateLabel ? __t(r.label) : r.label}>
-            {translateLabel ? __t(r.label) : r.label}
+          <span className="stat-bar-rank">{i + 1}</span>
+          <span className="stat-bar-label ellipsis" title={translateLabel ? trText(r.label) : r.label}>
+            {translateLabel ? trText(r.label) : r.label}
           </span>
           <div className="stat-bar-track">
             <div
@@ -108,8 +107,8 @@ function Bars({ rows, tone = "", showPct = true, translateLabel = true }: { rows
               style={{ width: `${Math.max(2, (r.n / max) * 100)}%` }}
             />
           </div>
-          <span className="stat-bar-n">{__t(r.n)}</span>
-          {showPct ? <span className="stat-bar-pct">{__t(`${Math.round((r.n / total) * 100)}%`)}</span> : null}
+          <span className="stat-bar-n">{r.n}</span>
+          {showPct ? <span className="stat-bar-pct">{`${Math.round((r.n / total) * 100)}%`}</span> : null}
         </div>
       ))}
     </div>
@@ -149,7 +148,7 @@ export default function StatsView() {
   }, [libRev, attempt]);
 
   const categories = useMemo(
-    () => toRows(data?.categories).map((c) => ({ label: t(c.label), n: c.n })),
+    () => toRows(data?.categories).map((c) => ({ label: trText(c.label), n: c.n })),
     // lang 变化时重新翻译已取回的类别名。
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, lang],
@@ -179,14 +178,14 @@ export default function StatsView() {
       <section className="pane">
         <header className="pane-head">
           <div>
-            <h2>{t("入库统计")}</h2>
+            <h2>{t("ui.common.library_stats")}</h2>
           </div>
         </header>
         <div className="card" role="alert">
-          <p className="error">{__t("读取失败：{error}", { error: err })}</p>
+          <p className="error">{t("ui.common.read_failed_2", { error: err })}</p>
           <div className="pane-actions">
             <button className="btn" onClick={() => setAttempt((n) => n + 1)}>
-              {t("重试")}
+              {t("ui.common.retry")}
             </button>
           </div>
         </div>
@@ -199,21 +198,21 @@ export default function StatsView() {
       <section className="pane">
         <header className="pane-head">
           <div>
-            <h2>{t("入库统计")}</h2>
-            <p className="muted">{t("曲库为空时的统计没有意义，先去扫描。")}</p>
+            <h2>{t("ui.common.library_stats")}</h2>
+            <p className="muted">{t("ui.stats.stats_are_meaningless_for_empty")}</p>
           </div>
         </header>
-        <Empty title={t("还没有曲目")} hint={t("点顶栏「扫描音乐库」，或去「设置面板」填音乐库路径。")} />
+        <Empty title={t("ui.stats.no_tracks_yet")} hint={t("ui.stats.click_scan_library_in_top")} />
       </section>
     );
   }
 
   const { byStatus } = computed;
   const statusRows: StatRow[] = [
-    { label: t("正常"), n: byStatus.ok || 0, kind: "ok" },
-    { label: t("警告"), n: byStatus.warn || 0, kind: "warn" },
-    { label: t("严重问题"), n: byStatus.bad || 0, kind: "bad" },
-    { label: t("提示"), n: byStatus.info || 0, kind: "info" },
+    { label: t("ui.common.ok"), n: byStatus.ok || 0, kind: "ok" },
+    { label: t("ui.common.warning"), n: byStatus.warn || 0, kind: "warn" },
+    { label: t("ui.stats.serious_issues"), n: byStatus.bad || 0, kind: "bad" },
+    { label: t("ui.stats.notice"), n: byStatus.info || 0, kind: "info" },
   ];
   const issueRows: StatRow[] = computed.issues.slice(0, 10).map((i) => ({
     label: trIssue({ code: i.code, label: i.label }),
@@ -225,9 +224,9 @@ export default function StatsView() {
     <section className="pane stats-pane">
       <header className="pane-head">
         <div>
-          <h2>{t("入库统计")}</h2>
+          <h2>{t("ui.common.library_stats")}</h2>
           <p className="muted">
-            {__t("{tracks} 首 · {albums} 张专辑 · {duration}", {
+            {t("ui.stats.tracks_albums", {
               tracks: computed.totalTracks,
               albums: albums.length,
               duration: fmtHours(computed.duration),
@@ -241,7 +240,7 @@ export default function StatsView() {
               disabled={!computed.issues.length || fixing}
               onClick={async () => {
                 if (fixLock.current) return;
-                if (!window.confirm(t("对全库中命中这些问题的曲目执行自动修复？会原地写歌词与标签。"))) return;
+                if (!window.confirm(t("ui.stats.auto_fix_all_library_tracks"))) return;
                 fixLock.current = true;
                 setFixing(true);
                 try {
@@ -255,7 +254,7 @@ export default function StatsView() {
                 }
               }}
             >
-              {t("按问题类型批量修复")}
+              {t("ui.common.fix_all_by_issue_type")}
             </button>
           ) : null}
         </div>
@@ -263,48 +262,48 @@ export default function StatsView() {
 
       <div className="cards stat-cards">
         {[
-          { k: t("曲目"), v: stats.tracks ?? computed.totalTracks, sub: `${artistsLabel(computed.artistTotal)}` },
-          { k: t("专辑"), v: albums.length, sub: t("已入库专辑") },
-          { k: t("总时长"), v: fmtHours(computed.duration), sub: t("累计播放时长") },
-          { k: t("缺歌词"), v: stats.missing ?? 0, sub: t("待补歌词曲目") },
-          { k: t("严重"), v: stats.bad ?? 0, sub: t("严重问题曲目") },
-          { k: t("纯音乐"), v: stats.instrumental ?? 0, sub: t("已标记纯音乐") },
+          { k: t("ui.common.track"), v: stats.tracks ?? computed.totalTracks, sub: `${artistsLabel(computed.artistTotal)}` },
+          { k: t("ui.common.album"), v: albums.length, sub: t("ui.stats.albums_in_library") },
+          { k: t("ui.stats.duration"), v: fmtHours(computed.duration), sub: t("ui.stats.playback_time") },
+          { k: t("ui.common.no_lyrics"), v: stats.missing ?? 0, sub: t("ui.stats.tracks_missing_lyrics") },
+          { k: t("ui.common.serious"), v: stats.bad ?? 0, sub: t("ui.stats.tracks_with_serious_issues") },
+          { k: t("ui.common.instrumental"), v: stats.instrumental ?? 0, sub: t("ui.stats.marked_as_instrumental") },
         ].map((c) => (
           <div key={c.k} className="card stat-card">
-            <span className="card-k">{__t(c.k)}</span>
-            <strong className="card-v">{__t(c.v)}</strong>
-            <span className="stat-card-sub">{__t(c.sub)}</span>
+            <span className="card-k">{c.k}</span>
+            <strong className="card-v">{c.v}</strong>
+            <span className="stat-card-sub">{c.sub}</span>
           </div>
         ))}
       </div>
 
       <div className="stats-grid">
         <div className="stat-panel">
-          <h3 className="section-title">{t("状态分布")}</h3>
-          <Donut segments={statusRows} center={t("曲目")} />
+          <h3 className="section-title">{t("ui.stats.status_distribution")}</h3>
+          <Donut segments={statusRows} center={t("ui.common.track")} />
         </div>
         <div className="stat-panel">
-          <h3 className="section-title">{t("歌曲分类（按歌手地区）")}</h3>
+          <h3 className="section-title">{t("ui.stats.song_categories_by_artist_region")}</h3>
           {categories.length ? (
             <Bars rows={categories.slice(0, 10)} tone="accent" />
           ) : (
-            <p className="muted">{t("暂时没有分类统计，先识别歌手地区或手工归类。")}</p>
+            <p className="muted">{t("ui.stats.no_category_stats_yet_detect")}</p>
           )}
         </div>
         <div className="stat-panel stat-panel-wide">
-          <h3 className="section-title">{t("问题类型 Top 10")}</h3>
+          <h3 className="section-title">{t("ui.stats.top_10_issue_types")}</h3>
           {issueRows.length ? (
             <Bars rows={issueRows} tone="issue" />
           ) : (
-            <p className="muted">{t("没有发现问题。")}</p>
+            <p className="muted">{t("ui.stats.no_issues_found")}</p>
           )}
         </div>
         <div className="stat-panel">
-          <h3 className="section-title">{t("曲目最多的歌手")}</h3>
+          <h3 className="section-title">{t("ui.stats.artist_with_most_tracks")}</h3>
           <Bars rows={computed.artists} tone="pink" translateLabel={false} />
         </div>
         <div className="stat-panel">
-          <h3 className="section-title">{t("音频格式分布")}</h3>
+          <h3 className="section-title">{t("ui.stats.audio_format_distribution")}</h3>
           <Bars rows={computed.formats} tone="blue" />
         </div>
       </div>
@@ -313,5 +312,5 @@ export default function StatsView() {
 }
 
 function artistsLabel(n: number) {
-  return t("{n} 位歌手", { n });
+  return t("ui.stats.artists", { n });
 }

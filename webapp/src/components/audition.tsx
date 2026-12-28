@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { get, mediaUrl, post } from "../api/client";
 import { useUi } from "../stores/ui";
 import { useCanWrite } from "../stores/auth";
-import { t as __t } from "../i18n";
+import { t } from "../i18n";
 
 type AuditionLine = { t: number; text: string; row: number };
 
@@ -170,7 +170,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
     }
   };
 
-  const nowText = cur >= 0 && lines[cur] ? lines[cur].text || "♪" : __t("点播放，歌词会跟着走");
+  const nowText = cur >= 0 && lines[cur] ? lines[cur].text || "♪" : t("ui.audition.press_play_and_lyrics_will");
   const nowTime = cur >= 0 && lines[cur] ? `${fmtTime(lines[cur].t)} / ${fmtTime(lines[lines.length - 1]?.t || 0)}` : "—";
 
   return (
@@ -186,15 +186,15 @@ export function TrackAudition({ trackId }: { trackId: string }) {
           onTimeUpdate={onTime}
           onLoadedMetadata={onMeta}
         />
-        <label className="audition-vol" title={__t("试听音量")}>
-          <span className="muted">{__t("音量")}</span>
+        <label className="audition-vol" title={t("ui.audition.preview_volume")}>
+          <span className="muted">{t("ui.audition.volume")}</span>
           <input
             type="range"
             min={0}
             max={1}
             step={0.05}
             value={vol}
-            aria-label={__t("试听音量")}
+            aria-label={t("ui.audition.preview_volume")}
             onChange={(e) => {
               const v = Math.min(1, Math.max(0, Number(e.target.value) || 0));
               setVol(v);
@@ -205,31 +205,33 @@ export function TrackAudition({ trackId }: { trackId: string }) {
               }
             }}
           />
-          <span className="muted audition-vol-num">{__t(`${Math.round(vol * 100)}%`)}</span>
+          <span className="muted audition-vol-num">{`${Math.round(vol * 100)}%`}</span>
         </label>
         <div className="audition-now">
           <span className="audition-now-line">{nowText}</span>
           <span className="audition-now-meta">
-            {__t(state === "ok" ? `${nowTime} · 共 ${lines.length} 句` : "暂无歌词")}
+            {state === "ok"
+              ? t("ui.audition.lines", { time: nowTime, count: lines.length })
+              : t("ui.audition.no_lyrics_yet")}
           </span>
         </div>
       </div>
       <div className="audition-lyrics">
-        {state === "load" ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
-        {state === "err" ? <p className="error">{__t("歌词读取失败，可以点「编辑歌词」重建。")}</p> : null}
-        {state === "empty" ? <p className="muted">{__t("这首歌没有 .lrc 歌词，点「智能匹配」或「编辑歌词」补一份。")}</p> : null}
+        {state === "load" ? <p className="muted">{t("ui.common.loading_lyrics")}</p> : null}
+        {state === "err" ? <p className="error">{t("ui.audition.failed_to_load_lyrics_click")}</p> : null}
+        {state === "empty" ? <p className="muted">{t("ui.audition.this_track_has_no_lrc")}</p> : null}
         {state === "ok" ? (
           <>
             <div className="lyric-head">
-              <b>{__t(`歌词 ${lines.length} 句`)}</b>
+              <b>{t("ui.audition.lyric_lines", { count: lines.length })}</b>
               {canWrite ? (
-                <span>{__t("点任一句可跳转；点「打点」把该句起点设成当前播放位置")}</span>
+                <span>{t("ui.audition.click_line_to_seek_click")}</span>
               ) : (
-                <span>{__t("只读访客：点任一句可跳转")}</span>
+                <span>{t("ui.audition.read_only_viewer_click_line")}</span>
               )}
               {canWrite && dirty ? (
                 <button className="btn tiny primary lyric-save" disabled={saving} onClick={() => void saveLrc()}>
-                  {__t(saving ? "保存中…" : "保存打轴")}
+                  {t(saving ? "ui.common.saving" : "ui.audition.save_timing")}
                 </button>
               ) : null}
             </div>
@@ -248,9 +250,9 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                       seek(l.t);
                     }
                   }}
-                  title={__t("点这里跳到这一句；点「打点」把这一句的起点设成当前播放位置")}
+                  title={t("ui.audition.click_here_to_jump_to")}
                 >
-                  <span className="lyric-time">{__t(fmtTimeMs(l.t * 1000))}</span>
+                  <span className="lyric-time">{fmtTimeMs(l.t * 1000)}</span>
                   <span className="lyric-text">{l.text || "♪"}</span>
                   {canWrite ? (
                     <button
@@ -259,14 +261,14 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                         e.stopPropagation();
                         stamp(i);
                       }}
-                      title={__t("把这一句的起点改成当前播放位置，后面的句子同步平移")}
+                      title={t("ui.audition.set_this_line_start_to")}
                     >
-                      {__t("打点")}</button>
+                      {t("ui.audition.stamp")}</button>
                   ) : null}
                 </div>
               ))}
             </div>
-            {canWrite && dirty ? <p className="muted">{__t("时间轴有改动，点「保存打轴」写回同名 .lrc。")}</p> : null}
+            {canWrite && dirty ? <p className="muted">{t("ui.audition.timeline_changed_click_save_timing")}</p> : null}
           </>
         ) : null}
       </div>

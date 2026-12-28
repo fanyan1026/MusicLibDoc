@@ -59,12 +59,12 @@ describe("SettingsView 交互", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<SettingsView />);
-    await screen.findByText(t("设置面板"));
+    await screen.findByText(t("ui.common.settings"));
     const dirs = screen.getAllByLabelText(/音乐库目录/).find((el) => el.tagName === "TEXTAREA") as HTMLTextAreaElement | undefined;
     expect(dirs).toBeTruthy();
     fireEvent.change(dirs as HTMLTextAreaElement, { target: { value: "/music/a\n\n /music/b " } });
 
-    fireEvent.click(screen.getByRole("button", { name: t("保存音乐库") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.save_music_library") }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([u, i]) => String(u) === "/api/config" && i?.method === "POST")).toBe(true);
     });
@@ -82,8 +82,8 @@ describe("SettingsView 交互", () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse(200, { version: "2.3.21" })));
 
     render(<SettingsView />);
-    expect(screen.queryByText(t("设置面板"))).toBeNull();
-    expect(screen.queryByRole("button", { name: t("保存全部") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("保存音乐库") })).toBeNull();
+    expect(screen.queryByText(t("ui.common.settings"))).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.save_all") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.save_music_library") })).toBeNull();
   });
 });

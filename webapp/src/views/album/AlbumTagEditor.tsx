@@ -9,7 +9,7 @@ import { Modal } from "../../components";
 import { useUi } from "../../stores/ui";
 import type { Album } from "../../api/types";
 import { n, partialTagMessage, s, type Row } from "./common";
-import { t as __t } from "../../i18n";
+import { t, trText, type MessageKey } from "../../i18n";
 
 export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState({
@@ -28,7 +28,7 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
       if (res.partial) {
         const msg = partialTagMessage(changed, failed);
         setPreview(msg);
-        useUi.getState().toastErr(__t(msg));
+        useUi.getState().toastErr(trText(msg));
         if (changed > 0) onSaved();
         return;
       }
@@ -56,31 +56,31 @@ export function AlbumTagEditor({ album, onClose, onSaved }: { album: Album; onCl
 
   return (
     <Modal
-      title={__t("编辑专辑信息")}
+      title={t("ui.common.edit_album_info")}
       subtitle={album.dir}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
-            {__t("预检")}</button>
+            {t("ui.common.precheck")}</button>
           <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
-            {__t("写入整张")}</button>
+            {t("ui.common.write_album")}</button>
         </>
       }
     >
-      {preview ? <p className="muted">{__t(preview)}</p> : null}
+      {preview ? <p className="muted">{trText(preview)}</p> : null}
       {(
         [
-          ["album_name", "专辑名"],
-          ["album_artist", "专辑艺人"],
-        ] as Array<[keyof typeof form, string]>
+          ["album_name", "ui.album_extra.album_title"],
+          ["album_artist", "ui.shared_tag_editor_modal.album_artist"],
+        ] as Array<[keyof typeof form, MessageKey]>
       ).map(([k, label]) => (
         <label key={k} className="field">
-          <span className="field-label">{__t(label)}</span>
+          <span className="field-label">{t(label)}</span>
           <input className="input" value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
         </label>
       ))}
-      <p className="muted">{__t("会同时写进整张曲目的标签与库记录；文件名不改。")}</p>
+      <p className="muted">{t("ui.album_tag_editor.updates_tags_and_library_records")}</p>
     </Modal>
   );
 }

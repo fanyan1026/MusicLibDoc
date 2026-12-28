@@ -36,9 +36,9 @@ function mockMoveFetch(moveBody: unknown) {
 }
 
 async function submitMove(dst: string) {
-  fireEvent.click(screen.getByRole("button", { name: t("改路径") }));
+  fireEvent.click(screen.getByRole("button", { name: t("ui.common.change_path") }));
   fireEvent.change(screen.getByDisplayValue("/music/old.flac"), { target: { value: dst } });
-  fireEvent.click(screen.getByRole("button", { name: t("移动") }));
+  fireEvent.click(screen.getByRole("button", { name: t("ui.common.move") }));
 }
 
 beforeEach(() => {
@@ -195,7 +195,7 @@ describe("IntakeView 改路径结果反馈", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm undo" }));
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy).toHaveBeenCalledWith(t("这条入库记录来自旧账本，缺少文件大小和修改时间，无法自动校验。确认仍要把文件搬回原处吗？"));
+    expect(confirmSpy).toHaveBeenCalledWith(t("ui.common.this_intake_record_is_from"));
     expect(bodies[0]).toEqual({ id: "i1", confirm: true });
   });
 
@@ -223,7 +223,7 @@ describe("IntakeView 改路径结果反馈", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<IntakeView />);
-    fireEvent.click(screen.getByRole("button", { name: t("撤销") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.undo") }));
 
     await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
     const toast = useUi.getState().toasts[0];
@@ -258,7 +258,7 @@ describe("IntakeView 改路径结果反馈", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
 
     render(<IntakeView />);
-    fireEvent.click(screen.getByRole("button", { name: t("撤销") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.undo") }));
 
     await waitFor(() => expect(bodies.length).toBe(2));
     expect(bodies).toEqual([{ id: "i1", confirm: false }, { id: "i1", confirm: true }]);
@@ -349,7 +349,7 @@ describe("IntakeView 改路径结果反馈", () => {
     await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
     const toast = useUi.getState().toasts[0];
     expect(toast.kind).toBe("err");
-    expect(toast.text.endsWith(t("，稍后可重试"))).toBe(true);
+    expect(toast.text.endsWith(t("ui.common.retry_in_moment"))).toBe(true);
   });
 
   it("未登记分类的失败不加可重试提示", async () => {
@@ -372,6 +372,6 @@ describe("IntakeView 改路径结果反馈", () => {
     await waitFor(() => expect(useUi.getState().toasts.length).toBeGreaterThan(0));
     const toast = useUi.getState().toasts[0];
     expect(toast.kind).toBe("err");
-    expect(toast.text).not.toContain(t("，稍后可重试"));
+    expect(toast.text).not.toContain(t("ui.common.retry_in_moment"));
   });
 });

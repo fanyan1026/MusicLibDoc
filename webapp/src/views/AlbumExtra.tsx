@@ -10,7 +10,7 @@ import { get, post } from "../api/client";
 import { Badge, Modal, useJob } from "../components";
 import { useUi } from "../stores/ui";
 import type { Album, Job, Track } from "../api/types";
-import { t as __t } from "../i18n";
+import { t, trText } from "../i18n";
 import { partialTagMessage } from "./album/common";
 
 type Row = Record<string, unknown>;
@@ -108,16 +108,16 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
   const go = () => query(name, artist, plat);
   return (
     <Modal
-      title={__t("手动匹配专辑")}
-      subtitle={__t("{album} · 本地 {n} 首 · 选定后只建立平台映射", { album: album.name, n: n(album.stats?.tracks) })}
+      title={t("ui.album_extra.match_album_manually")}
+      subtitle={t("ui.album_extra.local_tracks_choosing_creates_only", { album: album.name, n: n(album.stats?.tracks) })}
       onClose={onClose}
     >
-      {error ? <p className="error">{__t(error)}</p> : null}
-      <p className="muted">{__t("名字不对、或平台上换了名字？改下面两个框，再点「手动查询」（留空 = 用本地标签里的名字）。")}</p>
+      {error ? <p className="error">{trText(error)}</p> : null}
+      <p className="muted">{t("ui.album_extra.wrong_or_renamed_on_platform")}</p>
       <div className="row-inline wrap">
         <input
           className="input"
-          placeholder={__t("专辑名")}
+          placeholder={t("ui.album_extra.album_title")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -126,7 +126,7 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
         />
         <input
           className="input"
-          placeholder={__t("歌手")}
+          placeholder={t("ui.common.artist")}
           value={artist}
           onChange={(e) => setArtist(e.target.value)}
           onKeyDown={(e) => {
@@ -134,19 +134,19 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
           }}
         />
         <select className="input" value={plat} onChange={(e) => setPlat(e.target.value)}>
-          <option value="all">{__t("全部平台都查")}</option>
+          <option value="all">{t("ui.album_extra.search_all_platforms")}</option>
           {choices.map((p) => (
             <option key={s(p.name)} value={s(p.name)}>
-              {__t(s(p.label) || s(p.name))}
+              {trText(s(p.label) || s(p.name))}
             </option>
           ))}
         </select>
         <button className="btn primary match-query" onClick={go}>
-          {__t("手动查询")}</button>
+          {t("ui.album_extra.search_manually")}</button>
       </div>
-      {running ? <p className="muted">{__t("正在多平台检索版本…（平台慢时可能要十几秒）")}</p> : null}
+      {running ? <p className="muted">{t("ui.album_extra.searching_versions_across_platforms_may")}</p> : null}
       {!running && !versions.length && !error ? (
-        <p className="muted">{__t("平台没有返回可用版本；多半是专辑名/歌手与平台不一致，改上面两个框再点「手动查询」。")}</p>
+        <p className="muted">{t("ui.album_extra.no_usable_versions_returned_likely")}</p>
       ) : null}
       {versions.length ? (
         <div className="pv-tracks">
@@ -159,20 +159,20 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
                   <div className="row-inline wrap">
                     <strong className="ellipsis">{s(v.name)}</strong>
                     {s(v.year) && n(v.year) > 0 ? <Badge kind="muted">{s(v.year)}</Badge> : null}
-                    <Badge kind="info">{__t(s(v.source))}</Badge>
+                    <Badge kind="info">{trText(s(v.source))}</Badge>
                   </div>
                   <p className="muted ellipsis">
-                    {__t("{artist} · 平台 {total} 首 / 本地 {local} 首 · 曲名命中 {hits}（{rate}%）· 评分 {score}", { artist: s(v.artist), total, local: localCount, hits: n(v.title_hits), rate, score: n(v.score) })}
+                    {t("ui.album_extra.platform_local_tracks_title_hits", { artist: s(v.artist), total, local: localCount, hits: n(v.title_hits), rate, score: n(v.score) })}
                   </p>
                 </div>
                 <button className="btn tiny primary" disabled={!!busy} onClick={() => void use(v)}>
-                  {__t("用这个")}</button>
+                  {t("ui.album_extra.use_this")}</button>
               </div>
             );
           })}
         </div>
       ) : null}
-      <p className="muted">{__t("「用这个」只改平台专辑映射与专辑名；歌词仍要回列表点「下载歌词」。关掉弹窗不影响已选版本。")}</p>
+      <p className="muted">{t("ui.album_extra.use_this_only_changes_platform")}</p>
     </Modal>
   );
 }
@@ -225,7 +225,7 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
       const failed = Array.isArray(res.failed) ? (res.failed as unknown[]).map((x) => s(x)) : [];
       const changed = n(res.changed);
       if (res.partial) {
-        useUi.getState().toastErr(__t(partialTagMessage(changed, failed)));
+        useUi.getState().toastErr(trText(partialTagMessage(changed, failed)));
         onDone();
         return;
       }
@@ -251,35 +251,35 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
 
   return (
     <Modal
-      title={__t("刮削预览")}
+      title={t("ui.common.scrape_preview")}
       subtitle={album.dir}
       onClose={onClose}
       footer={
         <>
           <button className="btn ghost" onClick={onClose}>
-            {__t("关闭")}</button>
+            {t("ui.common.close")}</button>
           <button
             className="btn primary"
             disabled={!matched || !items.length || !!busy}
             onClick={() => void write()}
-            title={__t(matched ? "按预览把曲序与标题写回这张专辑" : "没有平台曲目表，写不了")}
+            title={t(matched ? "ui.album_extra.write_track_numbers_and_titles" : "ui.album_extra.no_platform_track_list_cannot")}
           >
-            {__t("按预览写入")}</button>
+            {t("ui.album_extra.write_from_preview")}</button>
         </>
       }
     >
-      {error ? <p className="error">{__t(error)}</p> : null}
-      {!data && !error ? <p className="muted">{__t("正在读取平台曲目表…")}</p> : null}
+      {error ? <p className="error">{trText(error)}</p> : null}
+      {!data && !error ? <p className="muted">{t("ui.album_extra.loading_platform_track_list")}</p> : null}
       {data ? (
         <>
           <p>
-            <Badge kind={matched ? "ok" : "warn"}>{__t(matched ? `平台曲目表（${s(data.kind)}）` : "平台没有曲目表")}</Badge>{" "}
+            <Badge kind={matched ? "ok" : "warn"}>{matched ? t("ui.album_extra.platform_track_list", { kind: s(data.kind) }) : t("ui.album_extra.platform_has_no_track_list")}</Badge>{" "}
             <span className="muted">{s(meta.name) || album.name}{" · "}{s(meta.artist) || album.artist}</span>
           </p>
           <div className="pv-tracks">
             <div className="pv-tracks-head">
-              <b>{__t(`${views.length} 首`)}</b>
-              <span className="muted">{__t("「→」右边是建议值，写入前请核对")}</span>
+              <b>{t("ui.common.tracks", { n: views.length })}</b>
+              <span className="muted">{t("ui.album_extra.right_of_is_suggestion_check")}</span>
             </div>
             <div className="pv-track-scroll">
               {views.map((v, i) => {
@@ -296,7 +296,7 @@ export function AlbumScrapePreview({ album, onClose, onDone }: { album: Album; o
                         {sugTitle && sugTitle !== s(v.title) ? <span className="muted">{` → ${sugTitle}`}</span> : null}
                       </p>
                     </div>
-                    {s(v.match) ? <Badge kind="muted">{__t(s(v.match))}</Badge> : null}
+                    {s(v.match) ? <Badge kind="muted">{trText(s(v.match))}</Badge> : null}
                   </div>
                 );
               })}
@@ -330,20 +330,20 @@ export function LyricPreviewModal({ track, onClose }: { track: Track; onClose: (
   const info = (data?.lrc_info as Row) || {};
   const text = s(data?.lrc);
   return (
-    <Modal title={__t("预览歌词")} subtitle={track.name || track.title || track.id} onClose={onClose}>
-      {error ? <p className="error">{__t(error)}</p> : null}
-      {!data && !error ? <p className="muted">{__t("正在读取歌词…")}</p> : null}
+    <Modal title={t("ui.album_extra.preview_lyrics")} subtitle={track.name || track.title || track.id} onClose={onClose}>
+      {error ? <p className="error">{trText(error)}</p> : null}
+      {!data && !error ? <p className="muted">{t("ui.common.loading_lyrics")}</p> : null}
       {data ? (
         <>
           <p className="muted">
-            {__t("编码 {enc}", { enc: s(info.encoding) || __t("未知") })}
-            {__t(info.needs_convert ? " · 需要转码" : " · 编码正常")}
-            {__t(text ? ` · ${text.split("\n").length} 行` : "")}
+            {t("ui.album_extra.encoding", { enc: s(info.encoding) || t("ui.common.unknown") })}
+            {t(info.needs_convert ? "ui.album_extra.transcoding_needed" : "ui.album_extra.encoding_ok")}
+            {text ? t("ui.common.lines", { n: text.split("\n").length }) : null}
           </p>
           {text ? (
             <textarea className="input mono" rows={16} readOnly value={text} spellCheck={false} />
           ) : (
-            <p className="muted">{__t("这首没有同名 .lrc。先去「智能匹配」或「下载歌词」拿一份。")}</p>
+            <p className="muted">{t("ui.album_extra.no_same_lrc_for_this")}</p>
           )}
         </>
       ) : null}

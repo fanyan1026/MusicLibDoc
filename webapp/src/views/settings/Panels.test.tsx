@@ -36,13 +36,13 @@ describe("UpdatePanel 外链过滤", () => {
     render(<UpdatePanel version="2.3.21" />);
     await screen.findByText("checked");
     expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
-    expect(screen.queryByRole("link", { name: t("项目地址") })).toBeNull();
+    expect(screen.queryByRole("link", { name: t("ui.common.project_url") })).toBeNull();
   });
 
   it("正常 http(s) 项目地址仍可点击打开", async () => {
     mockUpdate("https://example.com/musiclibdoc");
     render(<UpdatePanel version="2.3.21" />);
-    const link = await screen.findByRole("link", { name: t("项目地址") });
+    const link = await screen.findByRole("link", { name: t("ui.common.project_url") });
     expect(link.getAttribute("href")).toBe("https://example.com/musiclibdoc");
     await waitFor(() => expect(link).toBeTruthy());
   });

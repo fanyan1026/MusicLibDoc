@@ -44,12 +44,12 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<AlbumTagEditor album={album} onClose={() => undefined} onSaved={() => undefined} />);
-    expect(screen.getByText(t("编辑专辑信息"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.edit_album_info"))).toBeTruthy();
     expect(screen.getByText(albumDir)).toBeTruthy();
     const nameInput = screen.getByLabelText(/专辑名/) as HTMLInputElement;
     expect(nameInput.value).toBe("晨曲专辑");
     fireEvent.change(nameInput, { target: { value: "新专辑" } });
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
 
     await waitFor(() => expect(bodies.length).toBe(1));
     expect(bodies[0]).toEqual({
@@ -61,7 +61,7 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     });
     expect(await screen.findByText("将改动 2 首")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
     expect(await screen.findByText("预检：曲目 2 只读")).toBeTruthy();
   });
 
@@ -71,10 +71,10 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     const onClose = vi.fn();
     render(<AlbumTagEditor album={album} onClose={onClose} onSaved={() => undefined} />);
 
-    fireEvent.click(screen.getByRole("button", { name: t("预检") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.precheck") }));
     expect(await screen.findByText("字段没变化，不需要写入")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: t("写入整张") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_album") }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(useUi.getState().toasts.some((x) => x.kind === "warn" && x.text === "字段没有变化，未写入")).toBe(true);
   });
@@ -91,7 +91,7 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     const onSaved = vi.fn();
     render(<AlbumTagEditor album={album} onClose={onClose} onSaved={onSaved} />);
 
-    fireEvent.click(screen.getByRole("button", { name: t("写入整张") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_album") }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "专辑信息已写入（3 首）")).toBe(true);
@@ -100,7 +100,7 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     cleanup();
     useUi.setState({ toasts: [] });
     render(<AlbumTagEditor album={album} onClose={onClose} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("写入整张") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_album") }));
     expect(await screen.findByText("写入失败：文件被占用")).toBeTruthy();
     expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("文件被占用"))).toBe(true);
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -114,7 +114,7 @@ describe("AlbumTagEditor 专辑信息编辑", () => {
     })));
     const onSaved = vi.fn();
     render(<AlbumTagEditor album={album} onClose={() => undefined} onSaved={onSaved} />);
-    fireEvent.click(screen.getByRole("button", { name: t("写入整张") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.write_album") }));
     expect(await screen.findByText(/已写入 2 首，但写入排队超时/)).toBeTruthy();
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(useUi.getState().toasts.some((x) => x.kind === "err" && x.text.includes("3.flac 只读"))).toBe(true);

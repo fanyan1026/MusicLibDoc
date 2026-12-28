@@ -10,7 +10,7 @@ import { useJob } from "../../components";
 import { useUi } from "../../stores/ui";
 import { useAuth } from "../../stores/auth";
 import type { Job } from "../../api/types";
-import { t as __t } from "../../i18n";
+import { t, trText } from "../../i18n";
 
 const s = (v: unknown) => (v == null ? "" : String(v));
 
@@ -93,7 +93,7 @@ export function RegionsPanel() {
     try {
       await post("/api/artist-regions/manual", { artist: name, category });
       useUi.getState().toastOk(
-        category ? __t("已归到「{category}」", { category: __t(category) }) : __t("已恢复自动判定"),
+        category ? t("ui.settings_regions_panel.assigned_to", { category: trText(category) }) : t("ui.settings_regions_panel.restored_to_automatic_detection"),
       );
       await load();
       dropDraft(name);
@@ -107,11 +107,11 @@ export function RegionsPanel() {
   };
 
   const forget = async (name: string) => {
-    if (!window.confirm(__t("从地区缓存里删掉「{name}」？下次识别会重新查。", { name }))) return;
+    if (!window.confirm(t("ui.settings_regions_panel.remove_from_region_cache_next", { name }))) return;
     setBusy(`f-${name}`);
     try {
       await post("/api/artist-regions/forget", { artist: name });
-      useUi.getState().toastOk(__t("已从缓存删除"));
+      useUi.getState().toastOk(t("ui.settings_regions_panel.removed_from_cache"));
       dropDraft(name);
       await load();
     } catch (e) {
@@ -125,41 +125,41 @@ export function RegionsPanel() {
     <div className="panel-actions">
       <p className="muted">
         {data
-          ? __t("已展示 {total} 位：联网识别 {online} 位，手工 {manual} 位，联网未识别保留兜底 {miss} 位，走兜底类别 {fallback} 位；内置离线兜底 {builtin} 位；默认兜底类别「{default}」", {
+          ? t("ui.settings_regions_panel.showing_online_manual_unresolved_kept", {
               total: Number(data.total) || 0,
               online: Number(data.online) || 0,
               manual: Number(data.manual) || 0,
               miss: (Number(data.onlineMiss) || 0) + (Number(data.builtinMiss) || 0),
               fallback: Number(data.fallback) || 0,
               builtin: Number(data.builtin) || 0,
-              default: __t(s(data.default)),
+              default: trText(s(data.default)),
             })
-          : __t("正在读取地区缓存…")}
+          : t("ui.settings_regions_panel.loading_region_cache")}
       </p>
       <div className="row-inline wrap">
         {!viewer ? (
           <>
-            <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={__t("只查还没有缓存结果的歌手，内置清单直接离线兜底")}>
-              {__t("开始识别歌手地区")}</button>
-            <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title={__t("联网重查内置清单和此前没查到的歌手（每次最多 400 位，约 1 秒/位）")}>
-              {__t("联网重查内置项")}</button>
+            <button className="btn ghost" disabled={!!busy} onClick={() => void check(false)} title={t("ui.settings_regions_panel.only_query_artists_without_cached")}>
+              {t("ui.settings_regions_panel.detect_artist_regions")}</button>
+            <button className="btn ghost" disabled={!!busy} onClick={() => void check(true)} title={t("ui.settings_regions_panel.recheck_built_in_list_and")}>
+              {t("ui.settings_regions_panel.recheck_built_ins_online")}</button>
           </>
         ) : null}
         <button className="btn ghost" disabled={!!busy} onClick={() => void load()}>
-          {__t("刷新表格")}</button>
+          {t("ui.settings_regions_panel.refresh_table")}</button>
         <label className="check">
           <input type="checkbox" checked={onlyUnmapped} onChange={(e) => setOnlyUnmapped(e.target.checked)} />
-          {__t("只看未归类/兜底")}</label>
+          {t("ui.settings_regions_panel.unclassified_fallback_only")}</label>
       </div>
-      {data?.truncated ? <p className="muted">{__t("表格只显示前 500 行，完整数据在 data/artist_region.json。")}</p> : null}
+      {data?.truncated ? <p className="muted">{t("ui.settings_regions_panel.table_shows_only_first_500")}</p> : null}
       {items.length ? (
         <table className="table compact">
           <thead>
             <tr>
-              <th>{__t("歌手")}</th>
-              <th>{__t("国家/地区")}</th>
-              <th>{__t("当前归类")}</th>
-              <th>{__t("手工指定")}</th>
+              <th>{t("ui.common.artist")}</th>
+              <th>{t("ui.settings_regions_panel.country_region")}</th>
+              <th>{t("ui.settings_regions_panel.current_group")}</th>
+              <th>{t("ui.settings_regions_panel.manual_override")}</th>
             </tr>
           </thead>
           <tbody>
@@ -172,11 +172,11 @@ export function RegionsPanel() {
                 <tr key={`${s(it.key)}-${i}`}>
                   <td className="ellipsis" title={name}>
                     {name}
-                    {badge ? <span className={`badge ${badge.cls}`}>{__t(badge.text)}</span> : null}
-                    {it.fallback ? <span className="badge badge-muted">{__t("兜底")}</span> : null}
+                    {badge ? <span className={`badge ${badge.cls}`}>{trText(badge.text)}</span> : null}
+                    {it.fallback ? <span className="badge badge-muted">{t("ui.settings_regions_panel.fallback")}</span> : null}
                   </td>
                   <td className="mono">{s(it.code) || s(it.area) || "—"}</td>
-                  <td>{s(it.category) ? __t(s(it.category)) : <span className="muted">{__t("未归类")}</span>}</td>
+                  <td>{s(it.category) ? trText(s(it.category)) : <span className="muted">{t("ui.settings_regions_panel.unclassified")}</span>}</td>
                   <td>
                     <div className="row-inline wrap">
                       <select
@@ -188,15 +188,15 @@ export function RegionsPanel() {
                           void manual(name, e.target.value);
                         }}
                       >
-                        <option value="">{__t("自动判定")}</option>
+                        <option value="">{t("ui.settings_regions_panel.auto_detect")}</option>
                         {cats.map((c) => (
                           <option key={s(c.name) || s(c.dir)} value={s(c.name) || s(c.dir)}>
-                            {__t(s(c.name) || s(c.dir))}
+                            {trText(s(c.name) || s(c.dir))}
                           </option>
                         ))}
                       </select>
-                      <button className="btn tiny ghost" disabled={!!busy} hidden={viewer} onClick={() => void forget(name)} title={__t("删掉缓存，下次识别重查")}>
-                        {__t("忘记")}</button>
+                      <button className="btn tiny ghost" disabled={!!busy} hidden={viewer} onClick={() => void forget(name)} title={t("ui.settings_regions_panel.delete_cache_and_re_query")}>
+                        {t("ui.settings_regions_panel.forget")}</button>
                     </div>
                   </td>
                 </tr>
@@ -205,9 +205,9 @@ export function RegionsPanel() {
           </tbody>
         </table>
       ) : (
-        <p className="muted">{__t(onlyUnmapped ? "没有未归类/兜底的歌手。" : "还没有识别结果，点「开始识别歌手地区」。")}</p>
+        <p className="muted">{t(onlyUnmapped ? "ui.settings_regions_panel.no_unclassified_or_fallback_artists" : "ui.settings_regions_panel.no_results_yet_click_detect")}</p>
       )}
-      <p className="muted">{__t("默认识别只查未知艺人；「联网重查内置项」会强制用 MusicBrainz 重查内置清单和此前没查到的歌手（每次最多 400 位），查不到的仍保留内置兜底。手工指定的优先级最高，不会被识别覆盖；「忘记」只清缓存。")}</p>
+      <p className="muted">{t("ui.settings_regions_panel.default_detection_only_queries_unknown")}</p>
     </div>
   );
 }
@@ -245,7 +245,7 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
     <div className="panel-actions">
       <div className="row-inline wrap">
         <button className="btn ghost" disabled={busy} hidden={viewer} onClick={() => void start()}>
-          {__t(busy ? "已提交…" : "开始查询别名")}
+          {t(busy ? "ui.settings_regions_panel.submitted" : "ui.settings_regions_panel.look_up_aliases")}
         </button>
         {lines.length && !viewer ? (
           <button
@@ -255,12 +255,12 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
               useUi.getState().toastOk(`已追加 ${lines.length} 条到别名清单，记得点「保存」`);
             }}
           >
-            {__t(`追加 ${lines.length} 条到别名清单`)}
+            {t("ui.settings_regions_panel.append_entries_to_alias_list", { lines: lines.length })}
           </button>
         ) : null}
-        {job.job ? <span className="badge badge-muted">{__t(`${s(job.job.status)}${job.job.message ? ` · ${s(job.job.message)}` : ""}`)}</span> : null}
+        {job.job ? <span className="badge badge-muted">{trText(`${s(job.job.status)}${job.job.message ? ` · ${s(job.job.message)}` : ""}`)}</span> : null}
       </div>
-      {summary.note ? <p className="muted">{__t(s(summary.note))}</p> : null}
+      {summary.note ? <p className="muted">{trText(s(summary.note))}</p> : null}
       {lines.length ? (
         <ul className="mini-list mono">
           {lines.slice(0, 60).map((l, i) => (
@@ -268,10 +268,10 @@ export function AliasSuggestPanel({ onApply }: { onApply: (lines: string[]) => v
               {l}
             </li>
           ))}
-          {lines.length > 60 ? <li className="muted">{__t("…还有 {n} 条", { n: lines.length - 60 })}</li> : null}
+          {lines.length > 60 ? <li className="muted">{t("ui.settings_regions_panel.and_more", { n: lines.length - 60 })}</li> : null}
         </ul>
       ) : (
-        <p className="muted">{__t("建议格式是「别名 = 主名」，只写进输入框，点保存才生效。")}</p>
+        <p className="muted">{t("ui.settings_regions_panel.suggested_format_is_alias_primary")}</p>
       )}
     </div>
   );

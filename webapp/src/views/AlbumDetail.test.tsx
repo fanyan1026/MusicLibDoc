@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Album, Track } from "../api/types";
-import { t } from "../i18n";
+import { t, trText } from "../i18n";
 import { useAuth } from "../stores/auth";
 import { useLibrary } from "../stores/library";
 import { useUi } from "../stores/ui";
@@ -104,7 +104,7 @@ describe("AlbumDetail 专辑详情", () => {
     vi.stubGlobal("fetch", mockDetailFetch());
     render(<AlbumDetail id="a1" onClose={() => undefined} />);
 
-    expect(screen.getByText(t("正在读取曲目…"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.loading_tracks"))).toBeTruthy();
     expect(await screen.findByText("晨曲专辑")).toBeTruthy();
     expect(screen.getByText("有词曲目")).toBeTruthy();
     expect(screen.getByText(/有歌词 · 12 行 · UTF-8/)).toBeTruthy();
@@ -113,20 +113,20 @@ describe("AlbumDetail 专辑详情", () => {
     expect(screen.getAllByText(/纯音乐/).length).toBeGreaterThanOrEqual(1);
 
     for (const name of ["解除匹配", "重新匹配专辑", "编辑专辑信息", "刮削预览", "歌词对比", "整张修复"]) {
-      expect(screen.getByRole("button", { name: t(name) })).toBeTruthy();
+      expect(screen.getByRole("button", { name: trText(name) })).toBeTruthy();
     }
-    expect(screen.getAllByRole("button", { name: t("智能匹配") }).length).toBe(3);
-    expect(screen.getAllByRole("button", { name: t("试听核对") }).length).toBe(3);
+    expect(screen.getAllByRole("button", { name: t("ui.common.smart_match") }).length).toBe(3);
+    expect(screen.getAllByRole("button", { name: t("ui.common.audition_verify") }).length).toBe(3);
   });
 
   it("未匹配专辑展示匹配入口，禁用解除匹配与歌词对比", async () => {
     vi.stubGlobal("fetch", mockDetailFetch());
     render(<AlbumDetail id="a2" onClose={() => undefined} />);
     expect(await screen.findByText("未匹配专辑")).toBeTruthy();
-    expect(screen.getByText(t("这张专辑还没有曲目明细。"))).toBeTruthy();
-    expect(screen.getByRole("button", { name: t("匹配专辑") })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: t("解除匹配") })).toBeNull();
-    expect((screen.getByRole("button", { name: t("歌词对比") }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(t("ui.common.this_album_has_no_track"))).toBeTruthy();
+    expect(screen.getByRole("button", { name: t("ui.common.match_album") })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: t("ui.common.unmatch") })).toBeNull();
+    expect((screen.getByRole("button", { name: t("ui.common.lyrics_compare") }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("整张修复提交专辑 ID，解除匹配需要确认并刷新详情", async () => {
@@ -136,19 +136,19 @@ describe("AlbumDetail 专辑详情", () => {
     render(<AlbumDetail id="a1" onClose={() => undefined} />);
     await screen.findByText("晨曲专辑");
 
-    fireEvent.click(screen.getByRole("button", { name: t("整张修复") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.fix_album") }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/fix/quick")).toBe(true));
     const quickCall = fetchMock.mock.calls.find(([u]) => String(u) === "/api/fix/quick");
     expect(JSON.parse(String(quickCall?.[1]?.body))).toEqual({ album_ids: ["a1"] });
     expect(useUi.getState().toasts.some((x) => x.kind === "ok" && x.text === "已提交整张修复，进度见任务条")).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: t("解除匹配") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.unmatch") }));
     expect(confirmSpy).toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/album/unmatch")).toBe(false);
 
     confirmSpy.mockReturnValue(true);
     const detailCallsBefore = fetchMock.mock.calls.filter(([u]) => String(u).startsWith("/api/library/album")).length;
-    fireEvent.click(screen.getByRole("button", { name: t("解除匹配") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.unmatch") }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/album/unmatch")).toBe(true));
     const unmatchCall = fetchMock.mock.calls.find(([u]) => String(u) === "/api/album/unmatch");
     expect(JSON.parse(String(unmatchCall?.[1]?.body))).toEqual({ album_id: "a1" });
@@ -166,17 +166,17 @@ describe("AlbumDetail 专辑详情", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { unmount } = render(<AlbumDetail id="a1" onClose={() => undefined} />);
     expect(await screen.findByText("专辑读取失败")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: t("整张修复") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.fix_album") })).toBeNull();
     unmount();
 
     vi.stubGlobal("fetch", mockDetailFetch());
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
     render(<AlbumDetail id="a1" onClose={() => undefined} />);
     expect(await screen.findByText("晨曲专辑")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: t("整张修复") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("解除匹配") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("编辑专辑信息") })).toBeNull();
-    expect(screen.queryAllByRole("button", { name: t("智能匹配") }).length).toBe(0);
-    expect(screen.getAllByRole("button", { name: t("试听核对") }).length).toBe(3);
+    expect(screen.queryByRole("button", { name: t("ui.common.fix_album") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.unmatch") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.edit_album_info") })).toBeNull();
+    expect(screen.queryAllByRole("button", { name: t("ui.common.smart_match") }).length).toBe(0);
+    expect(screen.getAllByRole("button", { name: t("ui.common.audition_verify") }).length).toBe(3);
   });
 });

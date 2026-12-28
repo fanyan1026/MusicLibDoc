@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { setLang } from "../i18n/legacy";
+import { setLang } from "../i18n";
 import { api, apiUrl, errorKind, get, getText, jobVerdict, mediaUrl, post, waitJob } from "./client";
 
 function jsonResponse(status: number, body: unknown, contentType = "application/json"): Response {

@@ -78,10 +78,10 @@ describe("LosslessView 无损检测", () => {
     expect(screen.getByText("假无损曲目")).toBeTruthy();
     expect(screen.getByText("未检测曲目")).toBeTruthy();
     expect(screen.getByText("5 首 · 无损 2 · 可疑 1 · 假无损 1 · 未检测 1")).toBeTruthy();
-    expect(screen.getByText(t("有 {n} 条损坏记录被跳过", { n: 2 }))).toBeTruthy();
-    expect(screen.getByText(t("无损"))).toBeTruthy();
-    expect(screen.getAllByText(t("假无损")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(t("未检测"))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.corrupted_records_were_skipped", { n: 2 }))).toBeTruthy();
+    expect(screen.getByText(t("ui.common.lossless"))).toBeTruthy();
+    expect(screen.getAllByText(t("ui.common.fake_lossless")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(t("ui.common.not_checked"))).toBeTruthy();
     expect(screen.getByText("截止 22050 Hz")).toBeTruthy();
     expect(screen.getByText("有效 16 bit")).toBeTruthy();
 
@@ -114,7 +114,7 @@ describe("LosslessView 无损检测", () => {
     fireEvent.click(screen.getByRole("button", { name: "全部 5" }));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("lossless=all")).length).toBeGreaterThanOrEqual(2));
     // 第二次 all 请求返回 total=3 只有一页，重置筛选后改测分页前先返回 101 首的数据。
-    expect(screen.queryByRole("button", { name: t("下一页") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.next") })).toBeNull();
   });
 
   it("超过 100 首时显示分页并加载下一页", async () => {
@@ -130,7 +130,7 @@ describe("LosslessView 无损检测", () => {
     render(<LosslessView />);
     expect(await screen.findByText("真无损曲目")).toBeTruthy();
     expect(screen.getByText("第 1 / 2 页")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: t("下一页") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.next") }));
     expect(await screen.findByText("第二页曲目")).toBeTruthy();
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("page=2"))).toBe(true);
   });
@@ -145,9 +145,9 @@ describe("LosslessView 无损检测", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<LosslessView />);
-    expect(await screen.findByRole("button", { name: t("重试查询") })).toBeTruthy();
-    expect(screen.queryByText(t("没有符合条件的曲目"))).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: t("重试查询") }));
+    expect(await screen.findByRole("button", { name: t("ui.common.retry_query") })).toBeTruthy();
+    expect(screen.queryByText(t("ui.common.no_matching_tracks"))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.retry_query") }));
     expect(await screen.findByText("真无损曲目")).toBeTruthy();
     expect(calls).toBe(2);
   });
@@ -162,7 +162,7 @@ describe("LosslessView 无损检测", () => {
 
     const { rerender } = render(<LosslessView />);
     await screen.findByText("真无损曲目");
-    fireEvent.click(screen.getByRole("button", { name: t("重新检测") }));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.re_check") }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([u]) => String(u) === "/api/lossless")).toBe(true);
     });
@@ -174,7 +174,7 @@ describe("LosslessView 无损检测", () => {
 
     useAuth.setState({ role: "viewer", viewer: true, loaded: true });
     rerender(<LosslessView />);
-    expect(screen.queryByRole("button", { name: t("重新检测") })).toBeNull();
-    expect(screen.queryByRole("button", { name: t("看频谱") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.re_check") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("ui.common.view_spectrum") })).toBeNull();
   });
 });

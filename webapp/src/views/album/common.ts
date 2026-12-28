@@ -22,7 +22,7 @@ export function pickList(summary: Record<string, unknown> | undefined, keys: str
 
 /**
  * 标签写入超时返回 partial 时的统一提示：实际已写数量 + 失败明细。
- * 返回中文原文，渲染时由 __t 统一翻译，避免在 state 里预翻译造成双重 __t。
+ * 返回中文原文，渲染时由 t 统一翻译，避免在 state 里预翻译造成双重 t。
  */
 export function partialTagMessage(changed: number, failed: string[]): string {
   const detail = failed.length ? `；失败：${failed.join("；")}` : "";
