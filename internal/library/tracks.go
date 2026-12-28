@@ -200,7 +200,7 @@ func mergeOneTrack(tracks map[string]model.Track, rec, base map[string]any) (map
 // 防止曲目记录被写坏后读写库外的任意文件。库内软链专辑按逻辑路径兜底放行，
 // 与试听/标签入口口径一致。
 func (trackRepo) LrcPathOK(rec model.Track) bool {
-	policy := store.RootPolicyForConfig(store.LoadConfig())
+	policy := store.LoadRootPolicy()
 	if !policy.CheckLoose(rec.Path).Allow {
 		return false
 	}

@@ -278,75 +278,7 @@ func lastGoodOrFallback(fallback Obj) Obj {
 	return cloneCfg(fallback)
 }
 
-// ---------------- 配置缓存 ----------------
-//
-// 为什么要有：/api/health 被前端轮询、鉴权、watch 的 30 秒自检、任务线程
-// 都会 LoadConfig；每次都真读一遍 config.json，在机械盘/休眠唤醒场景下等于
-// 持续产生块层 IO。这里缓存解析结果，命中时零文件读取。
-//
-// 一致性：每次命中前先 stat 一次（只碰 inode，不读数据块），文件身份、mtime/size
-// 任一变化就重读，所以外部手工改文件、同长度同时间戳替换文件、配置被写坏都能
-// 立刻发现；SaveConfig 成功后还会显式作废缓存，本进程写的改动下一刻就生效。
-
-type configSig struct {
-	info os.FileInfo // 文件不存在或 stat 失败时为 nil
-}
-
-// equal 判断两次 stat 看到的还是不是同一个文件版本：优先比较文件身份
-// （inode/卷序列号+文件索引），再比大小与 mtime，避免仅靠 mtime+size 时
-// 同长度文件在时间戳分辨率内被替换却命中旧缓存。
-func (s configSig) equal(other configSig) bool {
-	if s.info == nil || other.info == nil {
-		return s.info == nil && other.info == nil
-	}
-	return os.SameFile(s.info, other.info) &&
-		s.info.Size() == other.info.Size() &&
-		s.info.ModTime().Equal(other.info.ModTime())
-}
-
-type configCacheEntry struct {
-	path string
-	sig  configSig
-	cfg  Obj
-}
-
-var (
-	cfgCacheMu sync.Mutex
-	cfgCache   *configCacheEntry
-)
-
-func configFileSig() configSig {
-	info, err := os.Stat(cfgPath())
-	if err != nil {
-		return configSig{}
-	}
-	return configSig{info: info}
-}
-
-func cachedConfig() (Obj, bool) {
-	cfgCacheMu.Lock()
-	defer cfgCacheMu.Unlock()
-	e := cfgCache
-	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
-		return nil, false
-	}
-	return cloneCfg(e.cfg), true
-}
-
-// storeConfigCacheAt 只在「读到的内容」与「读前记下的签名」仍一致时调用，
-// 避免把过期内容冠上新签名。
-func storeConfigCacheAt(cfg Obj, sig configSig) {
-	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
-	cfgCacheMu.Lock()
-	cfgCache = &configCacheEntry{path: cfgPath(), sig: sig, cfg: cfg}
-	cfgCacheMu.Unlock()
-}
-
-func resetConfigCache() {
-	cfgCacheMu.Lock()
-	cfgCache = nil
-	cfgCacheMu.Unlock()
-}
+// 配置缓存实现见 config_cache.go；这里保留加载/保存/恢复主流程。
 
 // cloneCfg 深拷贝配置。类型保持原样（不走 JSON 往返），避免把整数变成 float64。
 func cloneCfg(src Obj) Obj {

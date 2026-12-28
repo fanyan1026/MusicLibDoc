@@ -29,7 +29,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 		stem := strings.TrimSuffix(filepath.Base(core.Str(track["path"])), filepath.Ext(core.Str(track["path"])))
 		target = filepath.Join(filepath.Dir(core.Str(track["path"])), stem+".lrc")
 	}
-	policy := store.RootPolicyForConfig(store.LoadConfig())
+	policy := store.LoadRootPolicy()
 	if !policy.CheckLoose(target).Allow || !policy.CheckLoose(core.Str(track["path"])).Allow {
 		return "", 0, errors.New("歌词目标路径不在音乐目录内，已拒绝写入")
 	}

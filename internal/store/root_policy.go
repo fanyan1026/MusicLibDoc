@@ -364,7 +364,13 @@ func (p *RootPolicy) AllowedSymlinkRoots() []string {
 // allowed_symlink_dirs）。库内目录软链只有真实目标落在已配置音乐根或这个
 // 白名单里才放行，避免音乐目录可被低权限用户写入时，放一个任意目录软链就
 // 把应用对库外的读写引出去。空列表 = 仅允许指向已配置音乐根内。
-var allowedSymlinkTargets atomic.Value // []string
+// 目标列表与版本号打包在同一个原子快照里，读取方不会看到新版本配旧列表。
+type allowedSymlinkState struct {
+	targets []string
+	version uint64
+}
+
+var allowedSymlinkTargets atomic.Value // allowedSymlinkState
 
 func compileAllowedSymlinkTargets(dirs []string) []string {
 	clean := make([]string, 0, len(dirs))
@@ -400,14 +406,22 @@ func resolveAllowedSymlinkRoot(p string) (string, bool) {
 }
 
 func setAllowedSymlinkTargets(dirs []string) {
-	allowedSymlinkTargets.Store(compileAllowedSymlinkTargets(dirs))
+	next := allowedSymlinkState{targets: compileAllowedSymlinkTargets(dirs)}
+	prev := loadAllowedSymlinkState()
+	next.version = prev.version + 1
+	allowedSymlinkTargets.Store(next)
+	configSnapshotVersion.Add(1)
+}
+
+func loadAllowedSymlinkState() allowedSymlinkState {
+	if v, ok := allowedSymlinkTargets.Load().(allowedSymlinkState); ok {
+		return v
+	}
+	return allowedSymlinkState{}
 }
 
 func allowedSymlinkTargetsSnapshot() []string {
-	if v, ok := allowedSymlinkTargets.Load().([]string); ok {
-		return v
-	}
-	return nil
+	return loadAllowedSymlinkState().targets
 }
 
 func (p *RootPolicy) symlinkTargetAllowed(path string) (string, bool) {

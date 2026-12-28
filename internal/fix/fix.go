@@ -133,7 +133,7 @@ func ReadLrcText(path string) (string, string, error) {
 // ---------------- 各动作 ----------------
 
 func requireMusicPath(paths ...string) error {
-	policy := store.RootPolicyForConfig(store.LoadConfig())
+	policy := store.LoadRootPolicy()
 	for _, p := range paths {
 		if p == "" {
 			continue

@@ -15,7 +15,7 @@ import (
 // 其它歌词接口都先过 TrackLrcPathOK，只有这几个「改整份歌词文本」的动作原先没有：
 // 用户改了音乐目录但还没重扫时，会把已经不属于本应用管理的目录整份改写。
 func lrcPathOK(track Obj) bool {
-	policy := store.RootPolicyForConfig(store.LoadConfig())
+	policy := store.LoadRootPolicy()
 	// 音频路径为空时只校验歌词（单测与「只补歌词」的调用方可能只带 lrc_path）。
 	if ap := core.Str(track["path"]); ap != "" && !policy.CheckLoose(ap).Allow {
 		return false
