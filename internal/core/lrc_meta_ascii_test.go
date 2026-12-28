@@ -2,7 +2,7 @@ package core
 
 import "testing"
 
-func TestNormKeyASCIIFastPath(t *testing.T) {
+func TestNormKeyASCIICases(t *testing.T) {
 	cases := map[string]string{
 		"  Hello, World! ": "helloworld",
 		"A(B)c":            "ac",
