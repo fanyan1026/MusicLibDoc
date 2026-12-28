@@ -87,7 +87,7 @@ func (j *Job) claimScanSlotLease() {
 		return
 	}
 	j.mu.Lock()
-	released := j.slotsReleased.Load() || JobState(j.Status).terminal()
+	released := j.slotsReleased.Load() || JobState(j.Status).Terminal()
 	j.mu.Unlock()
 	if released {
 		return
@@ -371,7 +371,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 		reason = "cancel_lease_expired"
 	}
 	switched := false
-	if !JobState(j.Status).terminal() {
+	if !JobState(j.Status).Terminal() {
 		if !cancelled && j.abortMsg == "" {
 			j.abortMsg = msg
 		}
@@ -468,7 +468,7 @@ func (j *Job) renewScanSlotLease() {
 	j.mu.Lock()
 	token := j.scanLease
 	status := JobState(j.Status)
-	expired := j.cancel || status.terminal() || status == JobCancelling
+	expired := j.cancel || status.Terminal() || status == JobCancelling
 	j.mu.Unlock()
 	if token == 0 || expired {
 		return

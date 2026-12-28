@@ -195,7 +195,7 @@ func (j *Job) IdleFor() time.Duration {
 
 func (j *Job) abort(msg string) {
 	j.mu.Lock()
-	if JobState(j.Status).terminal() {
+	if JobState(j.Status).Terminal() {
 		j.mu.Unlock()
 		return
 	}
@@ -230,7 +230,7 @@ func (j *Job) stopRequested() bool {
 
 func (j *Job) RequestCancel() bool {
 	j.mu.Lock()
-	if JobState(j.Status).terminal() {
+	if JobState(j.Status).Terminal() {
 		j.mu.Unlock()
 		return false
 	}
@@ -379,39 +379,16 @@ var JobLogf = func(jobID, level, msg string) {
 
 // JobState 是任务状态机的状态。Status 仍用 string 保存，避免改变 /api/jobs
 // 的 JSON 契约；所有内部迁移都必须经过 transitionLocked。
-type JobState string
+type JobState = jobruntime.State
 
 const (
-	JobQueued     JobState = "queued"
-	JobRunning    JobState = "running"
-	JobCancelling JobState = "cancelling"
-	JobDone       JobState = "done"
-	JobError      JobState = "error"
-	JobCancelled  JobState = "cancelled"
+	JobQueued     = jobruntime.StateQueued
+	JobRunning    = jobruntime.StateRunning
+	JobCancelling = jobruntime.StateCancelling
+	JobDone       = jobruntime.StateDone
+	JobError      = jobruntime.StateError
+	JobCancelled  = jobruntime.StateCancelled
 )
-
-func (s JobState) terminal() bool {
-	return s == JobDone || s == JobError || s == JobCancelled
-}
-
-// canTransition 只描述运行期状态。finalStatusLocked 是收尾的最终裁决，
-// 允许在 running/cancelling 时按取消/异常落终态，但不会覆盖已落地的终态
-// （例如保存失败写入的 error 不能被随后收尾的 cancel 标志改成 cancelled）。
-func canTransition(from, to JobState) bool {
-	switch from {
-	case "", JobQueued:
-		return to == JobRunning || to == JobDone || to == JobCancelled || to == JobError
-	case JobRunning:
-		return to == JobCancelling || to == JobDone || to == JobError || to == JobCancelled
-	case JobCancelling:
-		return to == JobDone || to == JobError || to == JobCancelled
-	case JobDone, JobError, JobCancelled:
-		return false
-	default:
-		// 兼容旧库/外部手工构造的未知状态：首次写入放行，后续仍按终态处理。
-		return true
-	}
-}
 
 // transitionLocked 执行一次状态迁移并递增 stateEpoch。终态迁移返回 false，
 // 迟到 worker 的 SetStatus("done") 不会把已取消的任务重新写成成功。
@@ -421,7 +398,7 @@ func (j *Job) transitionLocked(to JobState, reason string) bool {
 	if from == to {
 		return true
 	}
-	if !canTransition(from, to) {
+	if !jobruntime.CanTransition(from, to) {
 		JobLogf(j.ID, "WARN", "Rejected job state transition "+string(from)+" -> "+string(to)+" ("+reason+")")
 		return false
 	}

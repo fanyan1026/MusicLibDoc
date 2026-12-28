@@ -48,7 +48,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 0 纯算法/常量 | `internal/atomicfs` | no-replace 改名、目录标识与遍历去重等文件系统原语 | 仅标准库/平台包 |
 | 0 纯算法/常量 | `internal/fswalk` | 目录遍历、目录软链跟进/白名单回调、目录身份去重与跳过策略 | `atomicfs` |
 | 0 纯算法/常量 | `internal/filetx` | 同目录 staged 写入、写入前留底与失败还原、发布/不可覆盖/覆盖交换策略 | `atomicfs`、`core` |
-| 0 纯算法/常量 | `internal/jobruntime` | 后台任务命名独占槽位与 fencing lease（队列/状态机后续迁入） | 仅标准库 |
+| 0 纯算法/常量 | `internal/jobruntime` | 后台任务命名独占槽位、fencing lease 与状态迁移表（队列/状态载体/看门狗后续迁入） | 仅标准库 |
 | 0 纯算法/常量 | `internal/auditmeta` | 操作审计动作码与中文展示文案 | 仅标准库 |
 | 0 纯算法/常量 | `internal/envkeys` | 运行环境变量名常量 | 仅标准库 |
 | 0 纯算法/常量 | `internal/sysids` | 试听诊断用 Unix 属主信息 | 平台包 |

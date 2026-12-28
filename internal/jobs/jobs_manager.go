@@ -255,7 +255,7 @@ func (m *Manager) Exec(j *Job) {
 // 撤销 lease 并回收槽位，原 worker 的旧 token 无法再清槽位/通过写入口校验。
 func (m *Manager) markZombie(j *Job, msg string) {
 	j.mu.Lock()
-	if JobState(j.Status).terminal() {
+	if JobState(j.Status).Terminal() {
 		j.mu.Unlock()
 		return
 	}
