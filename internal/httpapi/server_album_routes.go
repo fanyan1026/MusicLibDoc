@@ -81,21 +81,12 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := core.Str(body["track_id"])
-	track, found := s.repo().GetTrack(id)
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+	track, ok := s.trackByIDChecked(w, r, id, "曲目音频或歌词路径不在音乐目录内，已拒绝写入")
+	if !ok {
 		return
 	}
 	rec := track.Obj()
 	base := core.CopyObj(rec)
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目音频或歌词路径不在音乐目录内，已拒绝写入", nil)
-		return
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-		return
-	}
 	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
 	cfg := store.LoadConfig()

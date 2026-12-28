@@ -71,24 +71,10 @@ func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (model.Trac
 	return s.lyricsTrackByID(w, r, r.URL.Query().Get("track"))
 }
 
-// lyricsTrackByID 是歌词相关接口共用的曲目校验入口：统一处理曲目不存在、
-// 音频/歌词路径越界与当前用户 ACL，避免各 handler 各自拼一套判定顺序。
+// lyricsTrackByID 是歌词相关接口的曲目校验入口：复用统一的
+// 存在性 → 路径边界 → ACL 判定，并保留既有的路径错误文案。
 func (s *Server) lyricsTrackByID(w http.ResponseWriter, r *http.Request, id string) (model.Track, bool) {
-	track, found := s.repo().GetTrack(id)
-	if !found {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return model.Track{}, false
-	}
-	// 与 1.8.38 app.py 的 _track_or_err 一致：只允许曲库里的音乐目录内文件
-	if !s.repo().LrcPathOK(track) {
-		WriteErrC(w, 403, "track_path_outside_library", "曲目或歌词路径不在音乐目录内", nil)
-		return model.Track{}, false
-	}
-	if !TrackACLAllows(r, track) {
-		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
-		return model.Track{}, false
-	}
-	return track, true
+	return s.trackByIDChecked(w, r, id, lyricsPathOutsideMsg)
 }
 
 // lyricsPlayInfo 汇总播放端要的采样信息与是否需要转码/修封面。
