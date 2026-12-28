@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -14,121 +13,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-// WalkFiles 是遍历入口，测试会替换它注入「读不了的目录」。
-var WalkFiles = walkFollow
-
-// walkFollow 和 filepath.Walk 一致，唯一区别是「指向目录的软链接」会被跟进。
-// 曲库常见做法是把一张专辑软链到另一个卷（/音乐/歌手/叶惠美 -> /vol2/pool/xxx）：
-// filepath.Walk 用 Lstat，不跟软链，这样的目录既不是 IsDir() 也没有音频扩展名，
-// 会被当成普通文件静默丢掉——整库替换后这些曲目算「已删除」，人工标记、核对
-// 结论、专辑匹配一起没了。跟进时按真实路径去重，软链成环不会无限递归。
-func walkFollow(root string, fn filepath.WalkFunc) error {
-	// 已进过的目录（按文件标识比较，软链/junction 与真实路径都算同一个）。
-	// 只在「跟进软链」时线性查一次：软链数量远小于目录数，不会变成 O(n²) 热点。
-	var visited []os.FileInfo
-	var walk func(p string) error
-	walk = func(p string) error {
-		return walkNode(p, fn, &visited, walk)
-	}
-	err := walk(root)
-	if err == filepath.SkipAll || err == filepath.SkipDir {
-		// 与 filepath.Walk 一致：这两个哨兵都表示「停在这里，不算失败」。
-		return nil
-	}
-	return err
-}
-
-// walkNode 遍历单个目录节点：跳过文件软链、按文件标识去重，再递归子目录。
-func walkNode(p string, fn filepath.WalkFunc, visited *[]os.FileInfo, walk func(string) error) error {
-	linkInfo, lerr := os.Lstat(p)
-	if lerr != nil {
-		return fn(p, nil, lerr)
-	}
-	info, isDirLink, terr := walkResolve(p, linkInfo)
-	if terr != nil {
-		// 断链：按「读不到」上报，进 SkippedDirs 保住旧记录。
-		return fn(p, linkInfo, terr)
-	}
-	// 只跟进「指向目录」的软链（专辑软链到另一个卷）；指向文件的软链不入库，
-	// 避免库内软链成为跟随读取根外文件的入口（ACL 只能查到逻辑路径）。跳过同时
-	// 上报 skipped：合并时 PreserveSkippedRecords 据此保住旧记录，不能直接丢掉，
-	// 否则人工标记、歌词关联、匹配元数据会随旧记录一起被当成已删除清掉。
-	if linkInfo.Mode()&os.ModeSymlink != 0 && !isDirLink {
-		return fn(p, linkInfo, errFileSymlinkSkipped)
-	}
-	// 不论是否软链，进入前都按文件标识查重：根内自链（/music/A-链接/Album ->
-	// /music/Z-真实/Album）在软链名先遍历后，真实目录不能再被扫第二遍，
-	// 否则同一物理文件会产生两条逻辑路径、入库成重复曲目。
-	if walkVisited(info, *visited) {
-		// 不能静默 return nil：未进第二遍的路径（常见是字典序靠后的真实目录，
-		// 或第二个指向同一真实目录的软链别名）在本次结果里没有记录，合并阶段
-		// 会把它当成已删除并把人工标记/核对结论一起清掉。按 skipped 上报，
-		// 让合并阶段保留该路径下的旧记录。
-		return fn(p, info, errDuplicateDirSkipped)
-	}
-	if err := fn(p, info, nil); err != nil {
-		if err == filepath.SkipDir {
-			return nil
-		}
-		return err
-	}
-	if !info.IsDir() {
-		return nil
-	}
-	*visited = append(*visited, info)
-	ents, err := os.ReadDir(p)
-	if err != nil {
-		// 目录读不了：交回上层记录并跳过，不影响兄弟目录。
-		if cerr := fn(p, info, err); cerr != nil && cerr != filepath.SkipDir {
-			return cerr
-		}
-		return nil
-	}
-	// 复用本次目录枚举预热封面缓存：扫描提交后首屏骨架构建直接命中封面路径
-	// 与封面文件 mtime，不再把同一批目录重新 ReadDir/Stat 一遍。
-	prefillCoverCache(p, ents, info.ModTime().UnixNano())
-	for _, e := range ents {
-		cerr := walk(filepath.Join(p, e.Name()))
-		if cerr == filepath.SkipAll {
-			return cerr
-		}
-		if cerr != nil && cerr != filepath.SkipDir {
-			return cerr
-		}
-	}
-	return nil
-}
-
-// walkResolve 把 Lstat 的 info 解析成「目标」的 info。
-// 返回 isDirLink 表示这是一个指向目录的软链（需要跟进去）。
-func walkResolve(p string, info os.FileInfo) (os.FileInfo, bool, error) {
-	isLink := info.Mode()&os.ModeSymlink != 0
-	if !isLink && runtime.GOOS == "windows" && !info.IsDir() {
-		// Windows 的目录 junction 不会被 Go 报成 ModeSymlink（也不算 IsDir），
-		// 只能再 Stat 一次看目标；Linux 上没有这个开销。
-		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
-			info, isLink = ti, true
-		}
-	}
-	if !isLink {
-		return info, false, nil
-	}
-	ti, err := os.Stat(p)
-	if err != nil {
-		return info, false, err
-	}
-	return ti, ti.IsDir(), nil
-}
-
-func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
-	for _, v := range visited {
-		if os.SameFile(info, v) {
-			return true
-		}
-	}
-	return false
-}
 
 // isDirLinkPath 判断路径本身是否是目录软链/junction（不跟随父路径，按 Lstat）。
 // 与 walkResolve 的识别口径一致，供 iterFilesIn 在递归前做白名单校验。
@@ -140,7 +24,7 @@ func isDirLinkPath(p string) bool {
 	if li.Mode()&os.ModeSymlink != 0 {
 		return true
 	}
-	if runtime.GOOS == "windows" && !li.IsDir() {
+	if !li.IsDir() && walkMaybeDirLink(li) {
 		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
 			return true
 		}

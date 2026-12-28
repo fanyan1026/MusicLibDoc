@@ -13,6 +13,38 @@ import (
 
 // SafeInside 是 G304/G703 抑制点的共同前置校验：只要它能把越界路径挡住，
 // 那些“路径来自已入库记录/音乐根目录枚举”的抑制才有依据，而不是无条件放行。
+func TestSafeInsideFiltersFilesystemRootMusicDir(t *testing.T) {
+	outside := t.TempDir()
+	file := filepath.Join(outside, "song.mp3")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	roots := []string{"/", string(os.PathSeparator)}
+	if filepath.VolumeName(outside) != "" {
+		roots = append(roots, filepath.VolumeName(outside)+string(os.PathSeparator))
+	}
+	for _, root := range roots {
+		if SafeInside(file, []string{root}) {
+			t.Fatalf("根目录 %q 不能作为音乐根放行任意路径", root)
+		}
+		if literalInside(file, []string{root}) {
+			t.Fatalf("根目录 %q 不能作为字面音乐根放行任意路径", root)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	dir := t.TempDir()
+	link := filepath.Join(dir, "root-link")
+	if err := os.Symlink("/", link); err != nil {
+		t.Skipf("当前系统不允许创建软链: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+	if SafeInside(file, []string{link}) {
+		t.Fatal("指向文件系统根的软链音乐根必须在 SafeInside 中被过滤")
+	}
+}
+
 func TestSafeInsideGuard(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

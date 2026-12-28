@@ -84,6 +84,9 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 		return err
 	}
 	defer cleanup()
+	committed := false
+	// 任何未提交返回都在清理前核对 staging 是否仍与原文件共享同一份数据并记审计。
+	defer auditSharedStaging(staging, realPath, &committed)
 
 	// MP3 歌词：库只清 USLT，不清 SYLT/歌词类 TXXX，先在 staging 上清掉旧歌词帧。
 	if plan.format == ".mp3" && (plan.lyrics != nil || plan.clearLyricLike) {
@@ -144,9 +147,25 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	if err := atomicfs.RenameRetry(staging, realPath); err != nil {
 		return err
 	}
+	committed = true
 	// rename 后同步父目录，让新的目录项本身也落盘。
 	syncDirLogged(filepath.Dir(realPath))
 	return nil
+}
+
+// auditSharedStaging 在未提交的返回路径上核对 staging 是否仍与原文件共享同一
+// 份数据；硬链接 staging 仍共享说明可能发生原地改写或写入未完成，记审计供排查，
+// 不改变本次返回的错误。
+func auditSharedStaging(staging, realPath string, committed *bool) {
+	if *committed || !stagingSharesOriginal(staging, realPath) {
+		return
+	}
+	store.Logf("WARN", "Tag write staging still shares source after aborted write: "+realPath)
+	aerr := store.AppendAudit("标签写入异常", "tag_write_staging_shared", realPath, "", 500,
+		"标签写入未提交，staging 与原文件仍为同一份数据；原文件可能已被原地改写或尚未改动，请检查该文件")
+	if aerr != nil {
+		store.Logf("WARN", "Failed to append tag staging audit: "+aerr.Error())
+	}
 }
 
 // syncStagedFile 把待提交的临时文件内容刷到磁盘。用读写句柄打开：

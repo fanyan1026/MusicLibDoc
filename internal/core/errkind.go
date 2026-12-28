@@ -225,6 +225,7 @@ var errKindTable = map[string]ErrKind{
 	"auth_required":              ErrKindFatal,
 	"config_restore_admin_only":  ErrKindFatal,
 	"config_restore_not_corrupt": ErrKindFatal,
+	"config_restore_unsafe_path": ErrKindFatal,
 	"first_setup_required":       ErrKindFatal,
 	"login_invalid_credentials":  ErrKindFatal,
 	"password_change_required":   ErrKindFatal,

@@ -210,8 +210,48 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	restartRequired := configRestartRequired()
 	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
 	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
+	warns = append(warns, broadMusicDirWarnings(body)...)
 	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
 		Config: configForClient(store.LoadConfig())})
+}
+
+// broadMusicDirWarnings 对 fnOS 整池挂载根（/volN）给出非阻塞告警：普通
+// 挂载点仍允许作为音乐根，但整池根覆盖入库/改名/删源可能触及池内其它应用数据。
+// 自动授权路径已在 AuthorizedPaths 拒绝池根，这里只针对管理员手工保存。
+func broadMusicDirWarnings(body RequestBody) []string {
+	v, ok := body["music_dirs"]
+	if !ok {
+		return nil
+	}
+	var warns []string
+	for _, raw := range core.ParseStringList(v) {
+		p := strings.TrimSpace(raw)
+		if !isFnOSPoolRoot(p) {
+			continue
+		}
+		warns = append(warns, "音乐目录 "+p+" 是 fnOS 存储池挂载根，扫描/整理可能覆盖整个存储池；建议改填其中的音乐子目录")
+	}
+	return warns
+}
+
+func isFnOSPoolRoot(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+		return false
+	}
+	p = strings.TrimRight(p, "/")
+	if strings.Count(p, "/") != 1 || !strings.HasPrefix(p, "/vol") {
+		return false
+	}
+	digits := p[len("/vol"):]
+	if digits == "" {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // configSaveWarnings 仅在本次确实提交并落盘了新端口、且与当前监听不同时

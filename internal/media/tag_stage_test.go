@@ -76,6 +76,32 @@ func TestStagingInPlaceDetection(t *testing.T) {
 	}
 }
 
+// 硬链接 staging 在写入中途报错返回时，也必须在清理前核对并记审计，不能只覆盖成功路径。
+func TestWriteTagsAuditsSharedStagingOnError(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", cfgDir)
+	store.InitPathsForTest()
+	audio := filepath.Join(t.TempDir(), "broken.mp3")
+	if err := os.WriteFile(audio, []byte("ID3\x03\x00\x00\x7f\x7f\x7f\x7f"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lyrics := "lyric line"
+	if err := WriteAudioTagsWithCover(audio, map[string]string{"title": "new"}, nil, &lyrics, false); err == nil {
+		t.Fatal("损坏 MP3 写标签应失败")
+	}
+	entries := store.ListAudit(50)
+	found := false
+	for _, e := range entries {
+		if e.ActionCode == "tag_write_staging_shared" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("错误返回前 staging 仍共享原文件时应记录审计事件；entries=%+v", entries)
+	}
+}
+
 // MUSICLIB_TAG_STAGE_COPY=1 时 staging 直接整份复制，一开始就独立。
 func TestForceStageCopySeparatesImmediately(t *testing.T) {
 	t.Setenv("MUSICLIB_TAG_STAGE_COPY", "1")

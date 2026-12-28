@@ -152,6 +152,76 @@ func TestProbeRejectsNonRegularFile(t *testing.T) {
 	}
 }
 
+func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
+	oldProbe := probeExecutableFn
+	release := make(chan struct{})
+	entered := make(chan struct{}, probeMaxConcurrency)
+	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+		entered <- struct{}{}
+		<-release
+		return ProbeInfo{}, false
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			close(release)
+		}
+		probeExecutableFn = oldProbe
+	}()
+	dir := t.TempDir()
+	p := NewProber(func() string { return "ffprobe" })
+	p.timeout = 40 * time.Millisecond
+	var wg sync.WaitGroup
+	for i := 0; i < probeMaxConcurrency; i++ {
+		path := filepath.Join(dir, strconv.Itoa(i)+".flac")
+		if err := os.WriteFile(path, []byte("not audio"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = p.Probe(path)
+		}()
+	}
+	for i := 0; i < probeMaxConcurrency; i++ {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("探测未进入测试钩子")
+		}
+	}
+	waited := make(chan struct{})
+	go func() { wg.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(2 * time.Second):
+		t.Fatal("超时探测未在期限后返回")
+	}
+	if !p.allSlotsStuck() {
+		t.Fatal("四个超时探测应全部标记为占槽挂起")
+	}
+	extra := filepath.Join(dir, "extra.flac")
+	if err := os.WriteFile(extra, []byte("not audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if got := p.Probe(extra); got != (ProbeInfo{}) {
+		t.Fatalf("熔断时应返回零规格，实际 %+v", got)
+	}
+	if elapsed := time.Since(start); elapsed >= p.timeout {
+		t.Fatalf("熔断后应快速失败，不应再等满超时：%v", elapsed)
+	}
+	close(release)
+	closed = true
+	deadline := time.Now().Add(2 * time.Second)
+	for p.allSlotsStuck() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if p.allSlotsStuck() {
+		t.Fatal("挂起探测结束后应释放槽位计数")
+	}
+}
+
 func TestProbeIdentityAnchorsSourceNotDerivedMtime(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "a.wav")

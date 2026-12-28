@@ -7,6 +7,49 @@ import (
 	"strings"
 )
 
+// rootPathLiteral 识别文件系统根/卷根字面路径（不依赖当前 OS 的路径方言，
+// Windows 上也要能识别配置里的 POSIX "/"）。
+func rootPathLiteral(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return false
+	}
+	if p == "/" || p == `\` {
+		return true
+	}
+	c := filepath.Clean(p)
+	if c == "/" || c == string(os.PathSeparator) {
+		return true
+	}
+	vol := filepath.VolumeName(c)
+	return vol != "" && (c == vol || c == vol+string(os.PathSeparator))
+}
+
+// unsafeConfiguredRoot 判断配置恢复源里的目录项是否是危险根：字面根/卷根、
+// 解析后落到根的软链，或已存在但无法解析的非目录。未挂载/跨平台字面路径
+// 保留，避免把离线目录或从其它系统恢复的合法路径误拒。
+func unsafeConfiguredRoot(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" || rootPathLiteral(p) {
+		return true
+	}
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	real, exists, failed := evalSymlinks(filepath.Clean(p))
+	if failed {
+		return true
+	}
+	if !exists {
+		return false
+	}
+	if rootPathLiteral(real) {
+		return true
+	}
+	info, err := os.Stat(real)
+	return err != nil || !info.IsDir()
+}
+
 // validMusicDirSyntax 只校验路径写法是否合法，不触碰磁盘。已保存的音乐目录
 // 在 NAS 挂载/存储池离线时 os.Stat 会失败，若仍用 validMusicDir 去过滤配置，
 // 用户改一个无关设置就会把这些目录从 config.json 里静默删掉。
@@ -45,16 +88,19 @@ func ValidMusicDir(p string) bool {
 	return validMusicDirSyntax(real)
 }
 
-// validAllowedSymlinkDir 校验白名单项：已存在的目录必须真实存在且不能指向
-// 文件系统根/卷根；尚未挂载的离线目录保留字面值，避免保存其他设置时被删掉，
-// 真正的边界核对由 SafeInside/symlinkTargetAllowed 在每次访问时按真实路径完成。
-func validAllowedSymlinkDir(p string) bool {
+// validConfiguredRoot 校验保存配置/软链白名单里的根目录：字面路径不能是文件系统根
+// 或卷根；已存在的路径解析软链后也不能落到根，且必须是目录。尚未挂载的离线
+// 目录保留字面合法值，避免保存其他设置或恢复离线配置时被误删。
+func validConfiguredRoot(p string) bool {
 	p = strings.TrimSpace(p)
 	if !validMusicDirSyntax(p) {
 		return false
 	}
-	real, err := filepath.EvalSymlinks(filepath.Clean(p))
-	if err != nil {
+	real, exists, failed := evalSymlinks(filepath.Clean(p))
+	if failed {
+		return false
+	}
+	if !exists {
 		return true
 	}
 	if !validMusicDirSyntax(real) {
@@ -62,6 +108,13 @@ func validAllowedSymlinkDir(p string) bool {
 	}
 	info, err := os.Stat(real)
 	return err == nil && info.IsDir()
+}
+
+// validAllowedSymlinkDir 校验白名单项：已存在的目录必须真实存在且不能指向
+// 文件系统根/卷根；尚未挂载的离线目录保留字面值，避免保存其他设置时被删掉，
+// 真正的边界核对由 SafeInside/symlinkTargetAllowed 在每次访问时按真实路径完成。
+func validAllowedSymlinkDir(p string) bool {
+	return validConfiguredRoot(p)
 }
 
 // SanitizeConfigPatch 只允许改设置页真正需要的字段。

@@ -274,6 +274,37 @@ func relationWithinRoot(rel PathRelation) bool {
 	return rel == PathInside || rel == PathSame
 }
 
+// unsafeMusicRoot 过滤配置里指向文件系统根/卷根的音乐根（含软链解析结果）。
+// 手工改配置或旧备份里若出现 "/"，不先过滤就会让 Relate(path, "/") 对任意
+// 路径都判为库内；这里失败关闭，不信任原始配置值。
+func unsafeMusicRoot(d string) bool {
+	d = strings.TrimSpace(d)
+	if d == "" || rootPathLiteral(d) {
+		return true
+	}
+	if !filepath.IsAbs(d) {
+		return false
+	}
+	if !validMusicDirSyntax(d) {
+		return true
+	}
+	clean := filepath.Clean(d)
+	fi, err := os.Lstat(clean)
+	if err == nil && fi.IsDir() {
+		return false
+	}
+	// 不存在（离线目录）按字面值放行；软链/junction 或其它已存在节点解析后
+	// 再查一次是否为文件系统根/卷根，解析失败同样失败关闭。
+	if err != nil {
+		return false
+	}
+	real, ok, failed := evalSymlinks(clean)
+	if failed {
+		return true
+	}
+	return ok && !validMusicDirSyntax(real)
+}
+
 // SafeInside 判断路径是否在允许的音乐目录内。
 // 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
 // 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
@@ -282,7 +313,7 @@ func SafeInside(path string, dirs []string) bool {
 		return false
 	}
 	for _, d := range dirs {
-		if strings.TrimSpace(d) == "" {
+		if unsafeMusicRoot(d) {
 			continue
 		}
 		if relationWithinRoot(Relate(path, d)) {
@@ -300,8 +331,7 @@ func literalInside(path string, dirs []string) bool {
 		return false
 	}
 	for _, d := range dirs {
-		d = strings.TrimSpace(d)
-		if d == "" {
+		if unsafeMusicRoot(d) {
 			continue
 		}
 		if relationWithinRoot(RelateLexical(path, d)) {

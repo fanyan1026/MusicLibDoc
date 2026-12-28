@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -35,6 +36,27 @@ func ConfigRestoreCandidate() string {
 		return p
 	}
 	return ""
+}
+
+// validateRestoredConfigPaths 拒绝恢复源里明显的越界根配置：手工修复的
+// .corrupt 或旧 lastgood 可能带着 "/"、卷根或指向根的软链，若原样写回会让
+// music_dirs / allowed_symlink_dirs 边界失效。其余字段保持历史兼容不清洗。
+func validateRestoredConfigPaths(parsed Obj) error {
+	for _, field := range []string{"music_dirs", "allowed_symlink_dirs"} {
+		v, ok := parsed[field]
+		if !ok {
+			continue
+		}
+		for _, p := range core.ParseStringList(v) {
+			if strings.TrimSpace(p) == "" || !unsafeConfiguredRoot(p) {
+				continue
+			}
+			return core.NewAppError("config_restore_unsafe_path",
+				"恢复源包含非法根目录（"+field+"）："+p,
+				model.NoteParams{"field": field, "path": p})
+		}
+	}
+	return nil
 }
 
 // RestoreConfigBackup 从 lastgood 或 .corrupt 备份恢复配置。恢复源必须是
@@ -75,6 +97,9 @@ func RestoreConfigBackup(source string) (string, error) {
 	}
 	if len(parsed) == 0 {
 		return "", core.NewAppError("config_restore_empty", "恢复源是空配置，已拒绝覆盖", nil)
+	}
+	if err := validateRestoredConfigPaths(parsed); err != nil {
+		return "", err
 	}
 	snapshotOK, err := commitConfigPair(cfgPath(), b, b)
 	if err != nil {

@@ -63,6 +63,7 @@ export const enAudit: Record<string, string> = {
   "audit.play_cache_clear": "Clear preview cache",
   "audit.scan_start": "Start scan",
   "audit.sources_probe": "Probe lyric sources",
+  "audit.tag_write_staging_shared": "Tag write staging shares source",
   "audit.track_flag": "Mark tracks",
   "audit.track_tags_edit": "Edit track tags",
   "audit.update_check": "Check/apply update",

@@ -76,6 +76,7 @@ var manualActions = map[string]Action{
 	"继续任务":   {"继续任务", "job_resume"},
 	"退出登录":   {"退出登录", "logout"},
 	"写操作":    {"写操作", "write_op"},
+	"标签写入异常": {"标签写入异常", "tag_write_staging_shared"},
 }
 
 var labelCodes = func() map[string]string {
