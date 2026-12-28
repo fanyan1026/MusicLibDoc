@@ -59,15 +59,15 @@ func validateRestoredConfigPaths(parsed Obj) error {
 				return restorePathError("config_restore_unsafe_path",
 					"恢复源包含非法根目录（"+field+"）："+p, field, p)
 			}
-			st := inspectMusicRoot(trimmed)
-			if st.class != musicRootInvalid {
+			st := ClassifyRoot(trimmed)
+			if st.Class != RootInvalid {
 				continue
 			}
-			switch st.reason {
-			case musicRootReasonNotDir:
+			switch st.Reason {
+			case RootReasonNotDir:
 				return restorePathError("config_restore_path_not_dir",
 					"恢复源路径不是目录（"+field+"）："+p, field, p)
-			case musicRootReasonUnresolvable:
+			case RootReasonUnresolvable:
 				return restorePathError("config_restore_path_unresolvable",
 					"恢复源路径无法解析，请检查权限、挂载状态或软链是否成环（"+field+"）："+p, field, p)
 			default:

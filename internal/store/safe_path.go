@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"syscall"
 )
 
@@ -274,48 +273,6 @@ func relationWithinRoot(rel PathRelation) bool {
 	return rel == PathInside || rel == PathSame
 }
 
-// SafeInside 判断路径是否在允许的音乐目录内。
-// 必须解析符号链接：NAS 音乐目录里常有软链，直接比较字面路径会让
-// 「音乐目录内的软链」被误拒，或让「指向目录外的软链」被误放行。
-func SafeInside(path string, dirs []string) bool {
-	if path == "" || len(dirs) == 0 {
-		return false
-	}
-	pAbs, ok := absCleanPath(path)
-	if !ok {
-		return false
-	}
-	var pReal string
-	pResolved, pResolveTried := false, false
-	for _, d := range dirs {
-		if unsafeRootPath(d) {
-			continue
-		}
-		rAbs, ok := absCleanPath(d)
-		if !ok {
-			continue
-		}
-		if pAbs == rAbs {
-			return true
-		}
-		if !pResolveTried {
-			pReal, pResolved = resolveForCheck(pAbs)
-			pResolveTried = true
-		}
-		if !pResolved {
-			continue
-		}
-		rReal, ok := resolveForCheck(rAbs)
-		if !ok {
-			continue
-		}
-		if relationWithinRoot(relateResolvedPaths(pReal, rReal)) {
-			return true
-		}
-	}
-	return false
-}
-
 // relateResolvedPaths 在 path/root 均已做绝对化与软链解析后判断关系，
 // 与 Relate 解析后的判定顺序一致（先相等，再路径前缀，最后祖先目录身份兜底）。
 func relateResolvedPaths(path, root string) PathRelation {
@@ -331,112 +288,6 @@ func relateResolvedPaths(path, root string) PathRelation {
 		}
 	}
 	return relateByAncestor(path, root)
-}
-
-// literalInside 只按字面路径判断是否落在配置根内，不解析软链。
-// 用于库内软链专辑的兜底：扫描跟进库内软链目录后按逻辑路径入库，其真实目标
-// 可能在另一个卷；这里只认「逻辑路径本身就在配置根内」，库外路径不会被放行。
-func literalInside(path string, dirs []string) bool {
-	if path == "" || len(dirs) == 0 {
-		return false
-	}
-	pAbs, ok := absCleanPath(path)
-	if !ok {
-		return false
-	}
-	for _, d := range dirs {
-		if unsafeRootPath(d) {
-			continue
-		}
-		rAbs, ok := absCleanPath(d)
-		if !ok {
-			continue
-		}
-		if relationWithinRoot(relateResolvedPaths(pAbs, rAbs)) {
-			return true
-		}
-	}
-	return false
-}
-
-// allowedSymlinkTargets 是管理员显式授权的软链目标根（config 的
-// allowed_symlink_dirs）。库内目录软链只有真实目标落在已配置音乐根或这个
-// 白名单里才放行，避免音乐目录可被低权限用户写入时，放一个任意目录软链就
-// 把应用对库外的读写引出去。空列表 = 仅允许指向已配置音乐根内。
-var allowedSymlinkTargets atomic.Value // []string
-
-// resolveAllowedSymlinkRoot 解析白名单目录的真实路径；不存在、不是目录、
-// 或真实路径落到文件系统根/卷根时返回 false，不能拿来做越界目标的白名单。
-func resolveAllowedSymlinkRoot(p string) (string, bool) {
-	st := inspectMusicRoot(p)
-	if st.class != musicRootReady {
-		return "", false
-	}
-	return st.real, true
-}
-
-// AllowedSymlinkRoots 返回解析后的软链白名单真实目录快照，供定时监听重试
-// 等调用方复用同一套边界口径。
-func AllowedSymlinkRoots() []string {
-	allowed := allowedSymlinkTargetsSnapshot()
-	out := make([]string, 0, len(allowed))
-	for _, d := range allowed {
-		if real, ok := resolveAllowedSymlinkRoot(d); ok {
-			out = append(out, real)
-		}
-	}
-	return out
-}
-
-// setAllowedSymlinkTargets 由配置加载/保存路径调用，维护白名单快照。
-// 传空重置为空列表；存储副本避免调用方后续修改切片影响快照。
-func setAllowedSymlinkTargets(dirs []string) {
-	clean := make([]string, 0, len(dirs))
-	for _, d := range dirs {
-		d = strings.TrimSpace(d)
-		if d == "" || !filepath.IsAbs(d) {
-			continue
-		}
-		literal := filepath.Clean(d)
-		st := inspectMusicRoot(literal)
-		if st.class == musicRootReady {
-			clean = append(clean, st.real)
-			continue
-		}
-		// 已存在但解析失败（如指向根目录/普通文件）的项直接丢弃；只有
-		// 暂时离线不存在的目录才保留字面值，等挂载后由 symlinkTargetAllowed 再解析。
-		if st.class == musicRootInvalid {
-			if _, err := os.Stat(literal); err == nil {
-				continue
-			}
-		}
-		clean = append(clean, literal)
-	}
-	allowedSymlinkTargets.Store(clean)
-}
-
-func allowedSymlinkTargetsSnapshot() []string {
-	if v, ok := allowedSymlinkTargets.Load().([]string); ok {
-		return v
-	}
-	return nil
-}
-
-// symlinkTargetAllowed 判断已经确认是目录软链的路径，其真实目标是否落在
-// 管理员显式授权的软链目标目录内。这里必须走严格 SafeInside（解析软链后
-// 比较真实路径），不能再用字面路径兜底，否则等于没有限制。
-func symlinkTargetAllowed(path string) bool {
-	allowed := allowedSymlinkTargetsSnapshot()
-	for _, d := range allowed {
-		real, ok := resolveAllowedSymlinkRoot(d)
-		if !ok {
-			continue
-		}
-		if relationWithinRoot(Relate(path, real)) {
-			return true
-		}
-	}
-	return false
 }
 
 // IsPathAbsentError 判断路径查询错误是否等价于「末级路径不存在」。
@@ -465,23 +316,4 @@ func looseLeafAllows(path string) bool {
 		return false
 	}
 	return target.IsDir()
-}
-
-// SafeInsideLoose 与 SafeInside 口径一致，额外放行「逻辑路径在配置根内、
-// 真实目标落在管理员显式授权的 allowed_symlink_dirs」的库内软链专辑。
-// 先按真实路径解析（拦截库外软链逃逸）；不通过时再按字面根兜底，且必须
-// 再核对软链目标在 allowed_symlink_dirs 内。试听、歌词、标签、CUE 等内容
-// 入口统一走这里，避免出现「同一首歌能读不能播」或「能播不能写」的口径分裂。
-// 末级文件软链（含断链）一律拒绝；末级目录软链按上述白名单放行。
-func SafeInsideLoose(path string, dirs []string) bool {
-	if path == "" || !looseLeafAllows(path) {
-		return false
-	}
-	if SafeInside(path, dirs) {
-		return true
-	}
-	if !literalInside(path, dirs) {
-		return false
-	}
-	return symlinkTargetAllowed(path)
 }

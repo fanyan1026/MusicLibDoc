@@ -577,3 +577,22 @@ func ConfigCorruptBackup() string {
 	}
 	return ""
 }
+
+// SanitizeConfigPatch 只允许改设置页真正需要的字段。
+// 以前 POST /api/config 会把任意 JSON 合并进配置，能改 access_token_hash，
+// 也能把 music_dirs 写成 "/"，让后面的路径校验形同虚设。
+//
+// 返回的补丁里，regions.map/dirs 是 ReplaceObj 而不是 Obj；调用方必须先用
+// MergeObj 叠到已保存配置上，再做断言或落盘，否则这两张表会变成空映射。
+func SanitizeConfigPatch(body Obj) Obj {
+	out := Obj{}
+	patchMusicDirs(body, out)
+	patchScores(body, out)
+	patchArtistAliases(body, out)
+	patchOrganize(body, out)
+	patchProvidersCookies(body, out)
+	patchNetwork(body, out)
+	patchJobSettings(body, out)
+	patchNotify(body, out)
+	return out
+}

@@ -28,7 +28,7 @@ func patchMusicDirs(body, out Obj) {
 		var dirs []interface{}
 		for _, x := range lineList(v) {
 			x = strings.TrimSpace(x)
-			if !validConfiguredRoot(x) {
+			if !ValidConfiguredRoot(x) {
 				continue
 			}
 			dirs = append(dirs, filepath.Clean(x))
