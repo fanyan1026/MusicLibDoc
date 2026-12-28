@@ -70,6 +70,32 @@ func TestSharedRootListCachesEmptyResult(t *testing.T) {
 	}
 }
 
+// 官方 API 成功返回空列表是权威结果：即使环境变量里还有值，也不能继续拿来
+// 给普通用户兜底；否则应用私有授权目录会被误当成「所有用户共享目录」。
+func TestSharedRootListAPIEmptyDoesNotFallbackEnv(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	share := filepath.ToSlash(t.TempDir())
+	envCalls := 0
+	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
+	authorizedPathEnv = func() []string { envCalls++; return []string{share} }
+	resetACLGate(t)
+
+	roots, ok := sharedRootList(context.Background())
+	if !ok || len(roots) != 0 {
+		t.Fatalf("API 成功返回空列表应直接作为可信空结果：got=%v ok=%v", roots, ok)
+	}
+	if envCalls != 0 {
+		t.Fatalf("API 成功返回空列表时不应回退环境变量，实际调用 %d 次", envCalls)
+	}
+	sharedRootsCache.Lock()
+	loaded := sharedRootsCache.loaded
+	sharedRootsCache.Unlock()
+	if !loaded {
+		t.Fatal("API 成功返回的空结果应写入缓存")
+	}
+}
+
 type sharedRootCtxKey struct{}
 
 // sharedRootList 必须把请求 ctx 透传给网关调用，客户端断开后能取消等待。

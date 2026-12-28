@@ -130,6 +130,24 @@ func walkVisited(info os.FileInfo, visited []os.FileInfo) bool {
 	return false
 }
 
+// isDirLinkPath 判断路径本身是否是目录软链/junction（不跟随父路径，按 Lstat）。
+// 与 walkResolve 的识别口径一致，供 iterFilesIn 在递归前做白名单校验。
+func isDirLinkPath(p string) bool {
+	li, err := os.Lstat(p)
+	if err != nil {
+		return false
+	}
+	if li.Mode()&os.ModeSymlink != 0 {
+		return true
+	}
+	if runtime.GOOS == "windows" && !li.IsDir() {
+		if ti, err := os.Stat(p); err == nil && ti.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
 // errFileSymlinkSkipped 表示该软链指向文件、不纳入索引。它不是 IO 失败：上报后
 // 计入 skipped，合并阶段据此保留旧记录，而不是把这条路径当成已删除。
 var errFileSymlinkSkipped = errors.New("symlink to file: excluded from index")
@@ -137,6 +155,10 @@ var errFileSymlinkSkipped = errors.New("symlink to file: excluded from index")
 // errDuplicateDirSkipped 表示该目录与本次已遍历的另一个目录指向同一真实目录
 // （软链成环或重复别名）。它不是 IO 失败，但必须进 SkippedDirs 保住旧记录。
 var errDuplicateDirSkipped = errors.New("duplicate directory real path: preserved prior records")
+
+// errSymlinkDirUnauthorized 表示库内目录软链的目标既不在已配置音乐根内，也不在
+// 管理员显式授权的 allowed_symlink_dirs 中，必须停止跟进（不读取/不索引/不清理）。
+var errSymlinkDirUnauthorized = errors.New("symlink directory target is not allowed: skipped")
 
 // skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
 // 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进
@@ -150,22 +172,22 @@ type skippedDir struct {
 }
 
 func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
+	return iterFilesIn(root, []string{root}, skipHidden, excludes, stop)
+}
+
+// iterFilesIn 与 iterFiles 相同，但显式接收允许的路径根（当前扫描根、全部配置
+// 音乐根）。目录软链只有真实目标落在这些根或 allowed_symlink_dirs 内才跟进，
+// 与访问层 SafeInsideLoose 使用同一口径，避免扫描索引出访问层拒绝的库外文件。
+func iterFilesIn(root string, allowedRoots []string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
 	var out []string
 	var skipped []skippedDir
 	rootClean := filepath.Clean(root)
+	if len(allowedRoots) == 0 {
+		allowedRoots = []string{root}
+	}
 	err := WalkFiles(root, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
-			// 根目录本身读不了：交回上层记入 BadRoots（保护不丢）。
-			if filepath.Clean(p) == rootClean {
-				return err
-			}
-			// 子目录/文件读不了：记下并跳过，不让一个坏目录拖垮整棵树。
-			benign := errors.Is(err, errFileSymlinkSkipped) || errors.Is(err, errDuplicateDirSkipped)
-			skipped = append(skipped, skippedDir{path: p, err: err.Error(), benign: benign})
-			if info != nil && info.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+			return recordWalkError(p, rootClean, info, err, &skipped)
 		}
 		if stop != nil && stop() {
 			return filepath.SkipAll
@@ -182,16 +204,16 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 			if strings.HasPrefix(name, ".") || excludes[name] {
 				return filepath.SkipDir
 			}
+			// 目录软链/junction 必须指向已配置音乐根或管理员显式授权的目标目录；
+			// 未授权软链在这里就停止递归，不能先读目录、也不能把库外曲目送进扫描池。
+			if sk, bad := unauthorizedDirSkip(p, allowedRoots); bad {
+				skipped = append(skipped, sk)
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if strings.HasPrefix(name, ".") {
-			// 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件
-			// 不参与扫描，随手清掉超过 1 小时的，避免长期占空间，也避开正在写的。
-			// 只清 txwrite 的精确留底名 .原名.mltx-<12 位十六进制>，
-			// 不能按子串匹配，避免误删名字里恰好含该片段的隐藏文件。
-			if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour {
-				_ = os.Remove(p)
-			}
+			cleanupStaleTxStage(p, name, info, allowedRoots)
 			if skipHidden {
 				return nil
 			}
@@ -206,6 +228,35 @@ func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func
 		return nil
 	})
 	return out, skipped, err
+}
+
+func recordWalkError(p, rootClean string, info os.FileInfo, err error, skipped *[]skippedDir) error {
+	if filepath.Clean(p) == rootClean {
+		// 根目录本身读不了：交回上层记入 BadRoots（保护不丢）。
+		return err
+	}
+	// 子目录/文件读不了：记下并跳过，不让一个坏目录拖垮整棵树。
+	benign := errors.Is(err, errFileSymlinkSkipped) || errors.Is(err, errDuplicateDirSkipped)
+	*skipped = append(*skipped, skippedDir{path: p, err: err.Error(), benign: benign})
+	if info != nil && info.IsDir() {
+		return filepath.SkipDir
+	}
+	return nil
+}
+
+func unauthorizedDirSkip(p string, allowedRoots []string) (skippedDir, bool) {
+	if !isDirLinkPath(p) || store.SafeInsideLoose(p, allowedRoots) {
+		return skippedDir{}, false
+	}
+	return skippedDir{path: p, err: errSymlinkDirUnauthorized.Error(), benign: true}, true
+}
+
+// 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件不参与扫描，
+// 随手清掉超过 1 小时的，避开正在写的；只清 txwrite 精确留底名，并核对路径归属。
+func cleanupStaleTxStage(p, name string, info os.FileInfo, allowedRoots []string) {
+	if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour && store.SafeInsideLoose(p, allowedRoots) {
+		_ = os.Remove(p)
+	}
 }
 
 // isWriteTempName 判断是否是本应用写入事务留下的临时文件。

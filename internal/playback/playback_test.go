@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -87,6 +89,49 @@ func TestProberCacheLRUEvictsOldest(t *testing.T) {
 	}
 	if len(p.cache) != probeCacheLimit {
 		t.Fatalf("缓存应保持上限 %d，实际 %d", probeCacheLimit, len(p.cache))
+	}
+}
+
+func TestProberCachesFailedProbeAndSingleflights(t *testing.T) {
+	oldProbe := probeExecutableFn
+	var calls atomic.Int32
+	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+		calls.Add(1)
+		time.Sleep(60 * time.Millisecond)
+		return ProbeInfo{}, false
+	}
+	t.Cleanup(func() { probeExecutableFn = oldProbe })
+
+	path := filepath.Join(t.TempDir(), "bad.flac")
+	if err := os.WriteFile(path, []byte("not audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := NewProber(func() string { return "ffprobe" })
+
+	results := make(chan ProbeInfo, 2)
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- p.Probe(path)
+		}()
+	}
+	wg.Wait()
+	close(results)
+	for got := range results {
+		if got != (ProbeInfo{}) {
+			t.Fatalf("坏文件探测应返回零规格，实际 %+v", got)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("同键并发探测应单飞合并，实际探测 %d 次", got)
+	}
+	if got := p.Probe(path); got != (ProbeInfo{}) {
+		t.Fatalf("失败结果应缓存并继续返回零规格，实际 %+v", got)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("失败结果短期缓存命中，不应再次探测，实际探测 %d 次", got)
 	}
 }
 

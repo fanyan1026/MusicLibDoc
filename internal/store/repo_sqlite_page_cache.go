@@ -19,6 +19,14 @@ type pageResultCache struct {
 	lossless map[string]LosslessCounts
 }
 
+func (c *pageResultCache) reset() {
+	c.mu.Lock()
+	c.version = ""
+	c.totals = nil
+	c.lossless = nil
+	c.mu.Unlock()
+}
+
 func (c *pageResultCache) ensure(version string) {
 	if c.version == version {
 		return

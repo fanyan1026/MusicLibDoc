@@ -9,7 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // symlinkDirOrSkip 建「指向目录的链接」。Windows 普通用户建不了 symlink
@@ -49,6 +53,8 @@ func TestIterFilesFollowsSymlinkedDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinkDirOrSkip(t, filepath.Join(pool, "album"), link)
+	store.SetAllowedSymlinkTargetsForTest([]string{pool})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
 
 	files, skipped, err := iterFiles(root, true, nil, nil)
 	if err != nil {
@@ -63,6 +69,47 @@ func TestIterFilesFollowsSymlinkedDir(t *testing.T) {
 	// 路径要落在软链本身之下（后续曲目主键按扫描路径算，与旧记录才对得上）
 	if filepath.Base(filepath.Dir(files[0])) != "叶惠美" {
 		t.Fatalf("应以软链路径报出曲目，实际 %q", files[0])
+	}
+}
+
+// 未在 allowed_symlink_dirs 里的库外目录软链必须整棵跳过：不能读目录、不能索引曲目，
+// 也不能在跟进前清理目标里名称匹配事务留底规则的旧隐藏文件。
+func TestIterFilesSkipsUnauthorizedSymlinkDir(t *testing.T) {
+	store.SetAllowedSymlinkTargetsForTest(nil)
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
+	root := t.TempDir()
+	pool := t.TempDir()
+	album := filepath.Join(pool, "album")
+	if err := os.MkdirAll(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	song := filepath.Join(album, "song.flac")
+	if err := os.WriteFile(song, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stage := filepath.Join(album, ".song.lrc.mltx-0123456789ab")
+	if err := os.WriteFile(stage, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(stage, past, past); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "evil")
+	symlinkDirOrSkip(t, album, link)
+
+	files, skipped, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("未授权软链目录中的曲目不能入库，实际 %v", files)
+	}
+	if len(skipped) != 1 || filepath.Clean(skipped[0].path) != filepath.Clean(link) || !skipped[0].benign || !strings.Contains(skipped[0].err, "not allowed") {
+		t.Fatalf("未授权软链目录应 benign 跳过并说明原因，实际 %+v", skipped)
+	}
+	if _, err := os.Stat(stage); err != nil {
+		t.Fatalf("未授权软链目标里的留底文件绝不能被清理：%v", err)
 	}
 }
 

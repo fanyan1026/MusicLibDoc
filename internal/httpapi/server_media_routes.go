@@ -48,7 +48,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		if moved := library.DefaultRelocator.Relocate(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
 			// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
 			// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
-			if !relocateAllowed(r, moved) {
+			if !relocateAllowed(r, moved, dirs) {
 				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
 				return
 			}

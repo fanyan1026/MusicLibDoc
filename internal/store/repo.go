@@ -354,9 +354,11 @@ func (r *sqliteRepo) openLocked() error {
 		if r.ready.Load() && r.connFileCurrent() {
 			return nil
 		}
-		// 复用连接发现磁盘库文件已删除/替换/截断：关闭旧句柄重建 schema。
+		// 复用连接发现库文件被删/替换/截断：关闭旧句柄重建 schema，并清掉分页缓存
+		// （外部替换可能未推进 DataVersion/writeRev，否则会短暂返回旧库计数）。
 		_ = r.closeLocked()
 		r.ready.Store(false)
+		r.pageCache.reset()
 	}
 	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
 	// 「父目录不可写」会变成静默成功，写盘失败反而测不出来。
@@ -400,6 +402,7 @@ func (r *sqliteRepo) openLocked() error {
 		return fmt.Errorf("%w: %w", ErrRepoReadFail, err)
 	}
 	r.ready.Store(true)
+	r.pageCache.reset()
 	r.rememberFileIDLocked()
 	return nil
 }

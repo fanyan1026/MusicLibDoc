@@ -56,7 +56,7 @@ func (w walker) Discover(roots []string) discovery {
 			d.stopped = true
 			break
 		}
-		rw := w.collectRoot(root, skipHidden, excludes, seenRealRoots)
+		rw := w.collectRoot(root, roots, skipHidden, excludes, seenRealRoots)
 		d.audio = append(d.audio, rw.audio...)
 		d.lrc = append(d.lrc, rw.lrc...)
 		d.skipped = append(d.skipped, rw.skipped...)
@@ -76,7 +76,7 @@ func (w walker) stopped() bool {
 }
 
 // collectRoot 走单个音乐根，把音频与歌词按扩展名分流。
-func (w walker) collectRoot(root string, skipHidden bool, excludes map[string]bool, seenRealRoots map[string]bool) rootWalk {
+func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, excludes map[string]bool, seenRealRoots map[string]bool) rootWalk {
 	var rw rootWalk
 	logicalRoot := filepath.Clean(root)
 	if st, err := os.Stat(logicalRoot); err != nil || !st.IsDir() {
@@ -106,7 +106,10 @@ func (w walker) collectRoot(root string, skipHidden bool, excludes map[string]bo
 		return rw
 	}
 	seenRealRoots[canonicalRoot] = true
-	files, skipped, err := iterFiles(walkRoot, skipHidden, excludes, w.shouldStop)
+	allowedRoots := make([]string, 0, len(allRoots)+1)
+	allowedRoots = append(allowedRoots, canonicalRoot)
+	allowedRoots = append(allowedRoots, allRoots...)
+	files, skipped, err := iterFilesIn(walkRoot, allowedRoots, skipHidden, excludes, w.shouldStop)
 	if walkRoot != logicalRoot {
 		files = remapPaths(files, walkRoot, logicalRoot)
 		skipped = remapSkipped(skipped, walkRoot, logicalRoot)

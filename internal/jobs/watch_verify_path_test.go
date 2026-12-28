@@ -133,6 +133,36 @@ func TestWatchFollowsLibrarySymlinkDir(t *testing.T) {
 	}
 }
 
+// 未在 allowed_symlink_dirs 中的库外目录软链不得订阅、不得递归进入。
+func TestWatchSkipsUnauthorizedSymlinkDir(t *testing.T) {
+	initJobsTestData(t)
+	store.SetAllowedSymlinkTargetsForTest(nil)
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
+	lib := t.TempDir()
+	outside := t.TempDir()
+	sub := filepath.Join(outside, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(lib, "evil-link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("当前环境无法创建软链：%v", err)
+	}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatalf("创建 watcher 失败：%v", err)
+	}
+	defer w.Close()
+	watched := map[string]bool{}
+	addWatchTree(w, lib, watched, map[string]bool{})
+	if watched[link] || watched[sub] {
+		t.Fatalf("未授权库外软链目录不应被订阅：%v", watched)
+	}
+	if !watched[lib] {
+		t.Fatalf("音乐根自身应照常订阅：%v", watched)
+	}
+}
+
 // 订阅整棵树：隐藏目录与排除目录要整支跳过，重复订阅不能重复 Add。
 func TestAddAndRemoveWatchTree(t *testing.T) {
 	initJobsTestData(t)
@@ -206,7 +236,7 @@ func TestRetryFailedWatches(t *testing.T) {
 	defer w.Close()
 
 	watched := map[string]bool{}
-	retryFailedWatches(w, watched, map[string]bool{"skip": true})
+	retryFailedWatches(w, watched, map[string]bool{"skip": true}, nil)
 
 	if !watched[live] {
 		t.Fatalf("仍存在的目录应补订阅成功，实际 %v", watched)
@@ -220,7 +250,7 @@ func TestRetryFailedWatches(t *testing.T) {
 
 	// 已订阅的条目直接清失败记录，不重复 Add。
 	markWatchFailed(live, os.ErrPermission)
-	retryFailedWatches(w, watched, map[string]bool{})
+	retryFailedWatches(w, watched, map[string]bool{}, nil)
 	if got := failedWatchDirs(); len(got) != 0 {
 		t.Fatalf("已订阅目录的失败记录应被清掉，实际 %v", got)
 	}

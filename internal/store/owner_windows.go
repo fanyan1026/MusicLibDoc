@@ -26,6 +26,16 @@ func DataDirACLResetCommand() string {
 // PreserveOwner 在 Windows 上不改变文件属主（ACL/owner 语义不同）。
 func PreserveOwner(tmp, target string) {}
 
+// isMountRoot 判断真实目录是否是盘根/卷根。
+func isMountRoot(real string) bool {
+	clean := filepath.Clean(real)
+	if clean == string(os.PathSeparator) {
+		return true
+	}
+	vol := filepath.VolumeName(clean)
+	return vol != "" && (clean == vol || clean == vol+string(os.PathSeparator))
+}
+
 // secureDirACL 把数据目录的 DACL 设为受保护状态，只授予当前账户、SYSTEM 与
 // Administrators 完全控制，并让子目录/文件继承。Windows 没有 Unix 0600 语义，
 // 数据目录放在公共位置时，受保护 DACL 才能挡住同机其他账户读取配置与初始凭据。

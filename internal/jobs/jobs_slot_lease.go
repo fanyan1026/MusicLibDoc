@@ -372,7 +372,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	}
 	switched := false
 	if !JobState(j.Status).terminal() {
-		if j.abortMsg == "" {
+		if !cancelled && j.abortMsg == "" {
 			j.abortMsg = msg
 		}
 		switched = j.transitionLocked(target, reason)
@@ -399,7 +399,10 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 		}
 		JobLogf(j.ID, "WARN", logMsg)
 	}
-	if stop != nil {
+	// 运行中任务租约到期也必须走 finish 收尾，否则 Running 槽位永久泄漏。
+	if !wasQueued && owner != nil {
+		owner.finish(j)
+	} else if stop != nil {
 		stop()
 	}
 }

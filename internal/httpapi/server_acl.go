@@ -22,8 +22,8 @@ import (
 )
 
 // 官方要求：拿到授权路径和应用账号 ACL 后，仍要按「当前使用用户」的权限决定
-// 是否展示/读取/写入。这里用 trim.file.checkUserACL 做单次校验并缓存，
-// 避免列表页对上千首曲目逐条打网关。
+// 是否读取/写入本地文件。这里用 trim.file.checkUserACL 做单次校验并缓存，
+// 避免列表页对上千首曲目逐条打网关；曲库列表本身只按路径脱敏、不逐条过滤。
 const (
 	aclCacheTTL = 60 * time.Second
 	// 判定为「无权」时只缓存很短时间：实测刚授权完的一次查询可能瞬时返回 false，
@@ -83,8 +83,10 @@ func normalizeSharedRoot(raw string) string {
 }
 
 // sharedRootList 返回应用共享授权目录，以及本次结果是否可用于共享根兜底。
-// 官方 API 查询失败（网关抖动/token 失效）或请求 ctx 取消/超时导致的降级结果
-// 只用于本次请求，不写全局缓存，避免所有普通用户在接下来 5 分钟内被误判 403。
+// 仅在官方 API 查询失败（网关抖动/token 失效、旧系统不支持）时降级到环境变量；
+// 官方成功返回空列表是权威结果（应用当前确实没有被共享的目录），不能再用
+// 可能包含应用私有授权目录的环境变量兜底放行普通用户。降级结果只用于本次请求，
+// 不写全局缓存，避免所有普通用户在接下来 5 分钟内被误判 403。
 func sharedRootList(ctx context.Context) ([]string, bool) {
 	now := time.Now()
 	sharedRootsCache.Lock()
@@ -96,7 +98,7 @@ func sharedRootList(ctx context.Context) ([]string, bool) {
 	sharedRootsCache.Unlock()
 
 	roots, err := getSharedFolders(ctx)
-	if err != nil || len(roots) == 0 {
+	if err != nil {
 		roots = authorizedPathEnv()
 	}
 	// 去掉尾部斜杠，便于 underRoot 做前缀匹配。
@@ -452,6 +454,7 @@ func TrackACLAllows(r *http.Request, rec model.Track) bool {
 // relocateAllowed 在试听路径自愈（库内旧路径失效、按文件名重新定位到新路径）后，
 // 按当前用户对新路径复查 ACL。旧路径通过校验不代表同名文件的新位置也有权限：
 // 同名文件可能被重定位到当前用户无权访问的目录，直接播放会越权。
-func relocateAllowed(r *http.Request, moved string) bool {
-	return aclAllows(r, moved)
+func relocateAllowed(r *http.Request, moved string, dirs []string) bool {
+	// 新位置既要仍在音乐目录内（防止重定位越出音乐根/软链边界），也要通过当前用户 ACL。
+	return safeInside(moved, dirs) && aclAllows(r, moved)
 }

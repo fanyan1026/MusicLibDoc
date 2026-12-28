@@ -68,6 +68,11 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
+	// postOnlyAPIs 已挡住网关只读访客；这里再显式拒绝一次，作为纵深防御。
+	if GatewayViewer(r) {
+		WriteErrC(w, 403, "viewer_readonly", "只读访客不能保存歌词候选", nil)
+		return
+	}
 	body, ok := ReadBodyOrReject(w, r)
 	if !ok {
 		return
@@ -85,6 +90,10 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	base := core.CopyObj(rec)
 	if !s.repo().LrcPathOK(track) {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目音频或歌词路径不在音乐目录内，已拒绝写入", nil)
+		return
+	}
+	if !TrackACLAllows(r, track) {
+		WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 		return
 	}
 	choice, _ := body["choice"].(map[string]any)

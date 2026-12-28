@@ -9,6 +9,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -470,6 +471,25 @@ func TestValidMusicDir(t *testing.T) {
 	}
 	if ValidMusicDir(f) {
 		t.Fatal("普通文件不是音乐目录")
+	}
+	// 指向根目录/卷根的软链不能靠字面路径通过校验。
+	// Windows 上不要在临时目录里建指向盘根的软链：Go 1.27 RemoveAll 清理临时目录
+	// 时会沿目录链接递归，可能对整盘做删除遍历；Windows 分支直接验证根路径判定。
+	if runtime.GOOS == "windows" {
+		if !isMountRoot(string(os.PathSeparator)) || !isMountRoot(filepath.VolumeName(dir)+string(os.PathSeparator)) {
+			t.Fatal("根目录/卷根必须识别为挂载根")
+		}
+		if isMountRoot(dir) {
+			t.Fatal("普通临时目录不是挂载根")
+		}
+	} else {
+		link := filepath.Join(dir, "root-link")
+		if err := os.Symlink(string(os.PathSeparator), link); err == nil {
+			t.Cleanup(func() { _ = os.Remove(link) })
+			if ValidMusicDir(link) {
+				t.Fatal("指向根目录的软链不能作为音乐目录")
+			}
+		}
 	}
 }
 

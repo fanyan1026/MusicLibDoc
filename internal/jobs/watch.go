@@ -176,7 +176,7 @@ func watchSessionOnce(m *Manager, carry []string) []string {
 	return runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m, carry)
 }
 
-func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool) {
+func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool, dirs []string) {
 	for _, dir := range failedWatchDirs() {
 		if watched[dir] {
 			clearWatchFailed(dir)
@@ -189,6 +189,12 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 		}
 		base := filepath.Base(dir)
 		if strings.HasPrefix(base, ".") || excludes[base] {
+			clearWatchFailed(dir)
+			continue
+		}
+		// 失败的目录若是软链，重试前也要核对边界：白名单被撤销后不能把
+		// 之前失败的库外软链重新订阅回来。
+		if watchIsDirLink(dir) && !store.SafeInsideLoose(dir, dirs) {
 			clearWatchFailed(dir)
 			continue
 		}
@@ -258,11 +264,12 @@ type watchSession struct {
 	tick     *time.Ticker
 }
 
-// watchSig 是会触发会话重建的三个配置量：音乐目录集合、防抖时长、排除目录签名。
+// watchSig 是会触发会话重建的配置量：音乐目录集合、防抖时长、排除目录与软链白名单。
 type watchSig struct {
 	dirs     string
 	debounce time.Duration
 	excludes string
+	symlinks string
 }
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
@@ -296,7 +303,7 @@ func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time
 	if len(s.pending) > 0 {
 		s.arm()
 	}
-	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg)}
+	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg), symlinks: allowedSymlinkSig(cfg)}
 	s.tick = time.NewTicker(watchConfigTick)
 	defer s.tick.Stop()
 	defer s.stopTimer()
@@ -333,7 +340,7 @@ func (s *watchSession) open() bool {
 func (s *watchSession) subscribe() bool {
 	for _, d := range s.dirs {
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			addWatchTree(s.watcher, s.roots.add(d), s.watched, s.excludes)
+			addWatchTreeWithAllowed(s.watcher, s.roots.add(d), s.watched, s.excludes, s.dirs)
 		}
 	}
 	if len(s.watched) == 0 {
@@ -373,7 +380,7 @@ func (s *watchSession) step(sig *watchSig) bool {
 // onConfigTick 每 30 秒兜底：补订阅失败的目录、兜底订阅「启动时不存在或
 // 运行中被删除」的音乐根，并判断配置是否变化到需要重建会话。
 func (s *watchSession) onConfigTick(sig *watchSig) bool {
-	retryFailedWatches(s.watcher, s.watched, s.excludes)
+	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
 	cur := store.LoadConfig()
 	// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
 	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
@@ -386,7 +393,7 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 		}
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
 			before := len(s.watched)
-			addWatchTree(s.watcher, real, s.watched, s.excludes)
+			addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
 			if len(s.watched) > before {
 				Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
 				s.schedule(dc)
@@ -399,7 +406,8 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 	// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除
 	// 而自动取消订阅，会持续上报事件、触发防抖扫描和日志噪音。
 	if w == nil || !core.Truthy(w["enabled"]) || nowDirs != sig.dirs ||
-		nowDebounce != sig.debounce || excludeSig(cur) != sig.excludes {
+		nowDebounce != sig.debounce || excludeSig(cur) != sig.excludes ||
+		allowedSymlinkSig(cur) != sig.symlinks {
 		return true
 	}
 	return false
@@ -481,7 +489,7 @@ func (s *watchSession) onNewPath(name string) {
 		if rerr != nil {
 			watchRoot = evReal
 		}
-		addWatchTree(s.watcher, watchRoot, s.watched, s.excludes)
+		addWatchTreeWithAllowed(s.watcher, watchRoot, s.watched, s.excludes, s.dirs)
 	}
 }
 
@@ -525,7 +533,7 @@ func (s *watchSession) onRemovedDir(name string) {
 // overflow，统一把配置的音乐目录纳入一次防抖重扫兜底（错误很少发生，
 // 不会变成周期全扫）。
 func (s *watchSession) retryAndRequeue() {
-	retryFailedWatches(s.watcher, s.watched, s.excludes)
+	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
 	for _, d := range s.dirs {
 		s.pending[d] = true
 	}

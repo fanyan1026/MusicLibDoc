@@ -20,19 +20,65 @@ func watchPathInsideDirs(path string, dirs []string) bool {
 	return store.SafeInsideLoose(path, dirs)
 }
 
+// allowedSymlinkSig 把 allowed_symlink_dirs 归一成会话重建签名：授权变化后
+// 监听树要重新遍历，否则新授权的软链专辑不会补订阅、撤销的仍会被监听。
+func allowedSymlinkSig(cfg map[string]any) string {
+	dirs := core.ParseStringList(cfg["allowed_symlink_dirs"])
+	cleaned := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if d = strings.TrimSpace(d); d != "" {
+			cleaned = append(cleaned, filepath.Clean(d))
+		}
+	}
+	sort.Strings(cleaned)
+	return strings.Join(cleaned, "\x00")
+}
+
+// watchAllowedRoots 汇集监听目录软链允许指向的根：当前遍历根、配置音乐根；
+// 库外目标是否再被管理员 authorization allowed_symlink_dirs 放行由 SafeInsideLoose 判断。
+func watchAllowedRoots(root string, dirs []string) []string {
+	out := make([]string, 0, len(dirs)+1)
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		p = filepath.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	add(root)
+	for _, d := range dirs {
+		add(d)
+	}
+	return out
+}
+
 func addWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool) {
+	// 测试/单根入口默认只允许本根内的软链；生产会话走 addWatchTreeWithAllowed
+	// 传入全部配置音乐根，库外目标再由 store 的 allowed_symlink_dirs 放行。
+	addWatchTreeWithAllowed(watcher, root, watched, excludes, nil)
+}
+
+func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool, dirs []string) {
 	root = filepath.Clean(root)
 	// 和扫描层 walkFollow 对齐：文件库常把专辑软链到另一个卷，filepath.Walk
 	// 不跟目录软链，会让这些专辑目录里的后续变化永远收不到事件。
 	// 递归由 watchWalkNode 负责：订阅键使用调用方传入的路径（可能是真实路径），
 	// 事件再由 roots.toLogicalAll 映射回配置里的逻辑路径。
+	allowedRoots := watchAllowedRoots(root, dirs)
 	var visited []os.FileInfo
-	watchWalkNode(watcher, root, true, watched, excludes, &visited)
+	watchWalkNode(watcher, root, true, watched, excludes, allowedRoots, &visited)
 }
 
 // watchWalkNode 递归订阅一个目录节点。isRoot 时按 Lstat 不跟随软链根（调用方
 // 应先解析成真实路径）；子目录里的专辑软链用 Stat 跟进并按文件标识查重防环。
-func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, visited *[]os.FileInfo) {
+// 子目录软链只有真实目标落在允许根或 allowed_symlink_dirs 内才订阅，未授权目标
+// 直接跳过且不递归，和扫描层保持同一访问边界。
+func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *[]os.FileInfo) {
 	var st os.FileInfo
 	var err error
 	if isRoot {
@@ -57,9 +103,16 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 		if strings.HasPrefix(name, ".") || excludes[name] {
 			return
 		}
-		// 软链/junction 指向已遍历目录时跳过，避免环路和重复订阅。
-		if watchIsDirLink(p) && watchDirVisited(st, *visited) {
-			return
+		// 目录软链/junction 必须指向已配置音乐根或显式授权的 allowed_symlink_dirs；
+		// 未授权目标（例如指向 / 或库外大目录）不订阅、不递归。
+		if watchIsDirLink(p) {
+			if !store.SafeInsideLoose(p, allowedRoots) {
+				return
+			}
+			// 软链/junction 指向已遍历目录时跳过，避免环路和重复订阅。
+			if watchDirVisited(st, *visited) {
+				return
+			}
 		}
 	}
 	*visited = append(*visited, st)
@@ -73,11 +126,11 @@ func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map
 			markWatchFailed(p, err)
 		}
 	}
-	watchChildren(watcher, p, watched, excludes, visited)
+	watchChildren(watcher, p, watched, excludes, allowedRoots, visited)
 }
 
 // watchChildren 遍历目录的子目录节点，跳过隐藏项与排除项，软链目录按标识查重。
-func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, visited *[]os.FileInfo) {
+func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, allowedRoots []string, visited *[]os.FileInfo) {
 	ents, err := os.ReadDir(p)
 	if err != nil {
 		return
@@ -97,7 +150,7 @@ func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool,
 		if watchDirVisited(cst, *visited) {
 			continue
 		}
-		watchWalkNode(watcher, child, false, watched, excludes, visited)
+		watchWalkNode(watcher, child, false, watched, excludes, allowedRoots, visited)
 	}
 }
 

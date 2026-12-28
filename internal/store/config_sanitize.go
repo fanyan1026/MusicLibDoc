@@ -29,8 +29,19 @@ func ValidMusicDir(p string) bool {
 	if !validMusicDirSyntax(p) {
 		return false
 	}
-	info, err := os.Stat(filepath.Clean(strings.TrimSpace(p)))
-	return err == nil && info.IsDir()
+	clean := filepath.Clean(strings.TrimSpace(p))
+	info, err := os.Stat(clean)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	// 不能只看字面路径：指向 /、卷根或挂载点的软链通过 isAbs/语法校验后，
+	// 真实路径可能是整个磁盘，必须解析软链后再拒绝一次。
+	real, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return false
+	}
+	real = filepath.Clean(real)
+	return validMusicDirSyntax(real) && !isMountRoot(real)
 }
 
 // SanitizeConfigPatch 只允许改设置页真正需要的字段。

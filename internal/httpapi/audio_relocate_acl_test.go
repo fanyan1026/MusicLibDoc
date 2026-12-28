@@ -37,7 +37,7 @@ func TestRelocateAllowedRechecksACL(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", "1001")
 
-	if relocateAllowed(r, f) {
+	if relocateAllowed(r, f, []string{dir}) {
 		t.Fatal("自愈后的新路径在 checkUserACL 返回不可读时应被拦截")
 	}
 }
@@ -55,7 +55,22 @@ func TestRelocateAllowedSharedRootFallback(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", "1000")
 
-	if !relocateAllowed(r, f) {
+	if !relocateAllowed(r, f, []string{dir}) {
 		t.Fatal("共享授权目录内、OS 可读的自愈路径应放行")
+	}
+}
+
+// 即使 ACL 允许，重定位结果也必须落在音乐目录内，不能借自愈逃出安全根。
+func TestRelocateAllowedRejectsOutsideLibrary(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	outside := filepath.ToSlash(t.TempDir())
+	f := filepath.Join(outside, "越界.flac")
+	if err := os.WriteFile(f, []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/audio?track=1", nil)
+	// 本地直连请求在 aclAllows 中放行，确保拦截来自目录边界而不是 ACL。
+	if relocateAllowed(r, f, []string{dir}) {
+		t.Fatal("音乐目录之外的重定位结果必须拒绝")
 	}
 }

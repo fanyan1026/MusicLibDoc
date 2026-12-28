@@ -22,6 +22,14 @@ const probeTimeout = 15 * time.Second
 
 const probeCacheLimit = 512
 
+// 探测失败（损坏/不支持格式）短期缓存，避免同一坏文件被反复试听时每次
+// 重新拉起 ffprobe；成功规格仍按文件身份长期缓存。
+const probeFailureTTL = 30 * time.Second
+
+// 同一时间最多并发多少个不同键的实际探测，防止大量坏文件请求把 NAS CPU
+// 打满；同一键的并发请求会被单飞合并。
+const probeMaxConcurrency = 4
+
 // ProbeInfo 是试听所需的音频流规格；零值表示没有探到可用音频信息。
 type ProbeInfo struct {
 	SampleRate int
@@ -33,23 +41,35 @@ type ProbeInfo struct {
 type probeCacheEntry struct {
 	key  string
 	info ProbeInfo
+	// expires 仅失败结果使用；成功结果为零值表示不过期。
+	expires time.Time
+}
+
+type probeCall struct {
+	done chan struct{}
+	info ProbeInfo
 }
 
 // Prober 按「路径 + 大小 + mtime」缓存音频规格。ffprobe 与内置解析共用
 // 同一份 LRU 缓存：拖动进度条时不能每个 Range 请求都重新解析整首音频，
 // 超过上限只淘汰最久未使用的条目，不能整表清空导致热门曲目全部 miss。
+// 失败结果短期缓存；同键并发探测单飞，不同键的实际探测限制并发数。
 type Prober struct {
-	mu      sync.Mutex
-	cache   map[string]*list.Element
-	order   *list.List
-	ffprobe func() string
+	mu       sync.Mutex
+	cache    map[string]*list.Element
+	order    *list.List
+	inflight map[string]*probeCall
+	sem      chan struct{}
+	ffprobe  func() string
 }
 
 func NewProber(ffprobe func() string) *Prober {
 	return &Prober{
-		cache:   make(map[string]*list.Element, probeCacheLimit),
-		order:   list.New(),
-		ffprobe: ffprobe,
+		cache:    make(map[string]*list.Element, probeCacheLimit),
+		order:    list.New(),
+		inflight: make(map[string]*probeCall),
+		sem:      make(chan struct{}, probeMaxConcurrency),
+		ffprobe:  ffprobe,
 	}
 }
 
@@ -58,23 +78,38 @@ func (p *Prober) ResetCache() {
 	p.mu.Lock()
 	p.cache = make(map[string]*list.Element, probeCacheLimit)
 	p.order = list.New()
+	p.inflight = make(map[string]*probeCall)
 	p.mu.Unlock()
 }
 
 func (p *Prober) lookup(key string) (ProbeInfo, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.lookupLocked(key, time.Now())
+}
+
+func (p *Prober) lookupLocked(key string, now time.Time) (ProbeInfo, bool) {
 	el, ok := p.cache[key]
 	if !ok {
 		return ProbeInfo{}, false
 	}
+	entry := el.Value.(probeCacheEntry)
+	if !entry.expires.IsZero() && !now.Before(entry.expires) {
+		p.order.Remove(el)
+		delete(p.cache, key)
+		return ProbeInfo{}, false
+	}
 	p.order.MoveToFront(el)
-	return el.Value.(probeCacheEntry).info, true
+	return entry.info, true
 }
 
 func (p *Prober) remember(key string, r ProbeInfo) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.rememberLocked(key, r, time.Time{})
+}
+
+func (p *Prober) rememberLocked(key string, r ProbeInfo, expires time.Time) {
 	if p.cache == nil {
 		p.cache = make(map[string]*list.Element, probeCacheLimit)
 	}
@@ -82,11 +117,11 @@ func (p *Prober) remember(key string, r ProbeInfo) {
 		p.order = list.New()
 	}
 	if el, ok := p.cache[key]; ok {
-		el.Value = probeCacheEntry{key: key, info: r}
+		el.Value = probeCacheEntry{key: key, info: r, expires: expires}
 		p.order.MoveToFront(el)
 		return
 	}
-	el := p.order.PushFront(probeCacheEntry{key: key, info: r})
+	el := p.order.PushFront(probeCacheEntry{key: key, info: r, expires: expires})
 	p.cache[key] = el
 	for p.order.Len() > probeCacheLimit {
 		oldest := p.order.Back()
@@ -127,20 +162,65 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	if v, ok := p.lookup(ks); ok {
 		return v
 	}
+	p.mu.Lock()
+	if p.inflight == nil {
+		p.inflight = make(map[string]*probeCall)
+	}
+	if call, ok := p.inflight[ks]; ok {
+		p.mu.Unlock()
+		<-call.done
+		return call.info
+	}
+	call := &probeCall{done: make(chan struct{})}
+	p.inflight[ks] = call
+	p.mu.Unlock()
 
+	info, ok := p.probePath(path)
+	p.mu.Lock()
+	sameCall := p.inflight[ks] == call
+	if sameCall {
+		delete(p.inflight, ks)
+	}
+	if sameCall {
+		if ok {
+			p.rememberLocked(ks, info, time.Time{})
+		} else {
+			p.rememberLocked(ks, ProbeInfo{}, time.Now().Add(probeFailureTTL))
+		}
+	}
+	call.info = info
+	close(call.done)
+	p.mu.Unlock()
+	if !ok {
+		return ProbeInfo{}
+	}
+	return info
+}
+
+// probeExecutableFn 供测试替换实际可执行探测；生产固定为 probeExecutable。
+var probeExecutableFn = probeExecutable
+
+func (p *Prober) probePath(path string) (info ProbeInfo, ok bool) {
+	if p.sem != nil {
+		p.sem <- struct{}{}
+		defer func() { <-p.sem }()
+	}
+	defer func() {
+		if recover() != nil {
+			info, ok = ProbeInfo{}, false
+		}
+	}()
 	if p.ffprobe != nil {
 		if exe := strings.TrimSpace(p.ffprobe()); exe != "" {
-			if r, ok := probeExecutable(path, exe); ok {
-				p.remember(ks, r)
-				return r
+			if r, found := probeExecutableFn(path, exe); found {
+				return r, true
 			}
 		}
 	}
-	if r, ok := probeFallback(path); ok {
-		p.remember(ks, r)
-		return r
+	if r, found := probeFallback(path); found {
+		return r, true
 	}
-	return ProbeInfo{}
+	return ProbeInfo{}, false
 }
 
 func probeExecutable(path, exe string) (ProbeInfo, bool) {

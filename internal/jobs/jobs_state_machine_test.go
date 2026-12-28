@@ -414,6 +414,74 @@ func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 	}
 }
 
+// 运行中卡死任务的租约到期后必须走完整 finish：否则任务永久留在 Running，
+// 并行槽位泄漏，max_parallel=1 时排队任务永远不会被调度。
+func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
+	newTestManager(t)
+	oldBusy := ScanJobBusy.Load()
+	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(func() {
+		resetScanSlotLeaseForTest()
+		ScanJobBusy.Store(oldBusy)
+	})
+
+	j := Default.NewJob("卡死扫描", "scan")
+	j.SetStatus(string(JobRunning))
+	j.claimScanSlotLease()
+	ScanJobBusy.Store(true)
+	Default.mu.Lock()
+	Default.Running[j.ID] = j
+	Default.mu.Unlock()
+
+	ran := make(chan struct{})
+	next := Default.NewJob("后续扫描", "scan")
+	next.setRun(func(next *Job) {
+		close(ran)
+		next.SetStatus(string(JobDone))
+	})
+	Default.mu.Lock()
+	Default.Queue = []*Job{next}
+	Default.mu.Unlock()
+
+	scanSlotLease.mu.Lock()
+	scanSlotLease.expires = time.Now().Add(-time.Second)
+	scanSlotLease.mu.Unlock()
+	expireScanSlotLeases(time.Now())
+
+	if j.GetStatus() != string(JobError) {
+		t.Fatalf("租约过期任务应落 error 终态，实际 %q", j.GetStatus())
+	}
+	if !j.finished.Load() || !j.slotsReleased.Load() {
+		t.Fatalf("租约过期任务应完成 finish 收尾：finished=%v slotsReleased=%v", j.finished.Load(), j.slotsReleased.Load())
+	}
+	select {
+	case <-j.finishCh:
+	default:
+		t.Fatal("租约过期任务应关闭 finishCh，通知看门狗退出")
+	}
+	Default.mu.Lock()
+	_, stillRunning := Default.Running[j.ID]
+	queued := len(Default.Queue)
+	Default.mu.Unlock()
+	if stillRunning {
+		t.Fatal("租约过期收尾后任务不应继续留在 Manager.Running 中")
+	}
+	if queued != 0 {
+		t.Fatalf("finish 应认领队列中的下一个任务，当前 Queue=%#v", Default.Queue)
+	}
+	select {
+	case <-ran:
+	case <-time.After(2 * time.Second):
+		t.Fatal("运行槽位释放后，排队任务应被调度执行")
+	}
+	select {
+	case <-next.finishCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("后续任务应完成收尾")
+	}
+}
+
 // List 不能在持有 Manager 锁时逐个拿 Job 锁做快照，否则慢任务会阻塞入队/取消。
 func TestManagerListDoesNotHoldManagerLockWhileSnapshotting(t *testing.T) {
 	newTestManager(t)
