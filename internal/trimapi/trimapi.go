@@ -9,8 +9,6 @@ package trimapi
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 )
 
@@ -121,11 +120,7 @@ func client() *http.Client {
 }
 
 func newReqID() string {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", time.Now().UnixNano())
-	}
-	return hex.EncodeToString(b)
+	return core.RandHex(8)
 }
 
 func call(req string, data interface{}, out interface{}) error {

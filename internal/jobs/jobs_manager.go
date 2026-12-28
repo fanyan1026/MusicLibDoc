@@ -3,9 +3,6 @@ package jobs
 // 任务调度：并行槽位、提交/执行、僵尸看门狗、收尾与查询。
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
@@ -117,13 +114,7 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 }
 
 func newJobID() string {
-	var suffix [4]byte
-	if _, err := rand.Read(suffix[:]); err != nil {
-		var stamp [8]byte
-		binary.LittleEndian.PutUint64(stamp[:], uint64(time.Now().UnixNano())) // #nosec G115 -- 当前纪元 UnixNano 必为正数
-		copy(suffix[:], stamp[:4])
-	}
-	return fmt.Sprintf("j%d%s", time.Now().UnixNano(), hex.EncodeToString(suffix[:]))
+	return fmt.Sprintf("j%d%s", time.Now().UnixNano(), core.RandHex(4))
 }
 
 func applyJobSlotOwnership(j *Job, kind string) {

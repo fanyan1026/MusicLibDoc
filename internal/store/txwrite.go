@@ -8,8 +8,6 @@ package store
 // 长期不保留任何历史副本，也不再做逆向撤销。
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -153,7 +151,7 @@ func stageCopy(path string) (string, error) {
 		return "", err
 	}
 	base := stageBaseName(filepath.Base(path))
-	tmp := filepath.Join(filepath.Dir(path), "."+base+".mltx-"+randHex(6))
+	tmp := filepath.Join(filepath.Dir(path), "."+base+".mltx-"+core.RandHex(6))
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm()) // #nosec G304 -- tmp 由同目录 + 固定后缀拼出
 	if err != nil {
 		return "", err
@@ -250,15 +248,6 @@ func copyOver(src, dst string) error {
 	}
 	syncDirQuiet(filepath.Dir(dst))
 	return nil
-}
-
-func randHex(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		// 读不到随机源时退化成时间戳，避免所有并发写入撞同一个留底名。
-		return fmt.Sprintf("%012x", int64(os.Getpid())*1e9+time.Now().UnixNano()%1e9)
-	}
-	return hex.EncodeToString(b)
 }
 
 // TxSweepMaxAge 是留底文件的「超龄」门槛。正常写入事务窗口是秒级，进程中途

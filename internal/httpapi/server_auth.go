@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -20,12 +18,7 @@ import (
 )
 
 func NewSessionToken() string {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		// 无法取得密码学随机数时不能签发可预测的会话令牌，直接失败关闭。
-		panic("生成会话令牌失败：" + err.Error())
-	}
-	return hex.EncodeToString(b)
+	return core.RandHex(24)
 }
 
 // ---------------- 登录防爆破 ----------------

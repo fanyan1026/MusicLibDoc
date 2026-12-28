@@ -31,6 +31,9 @@ type Relocator struct {
 	mu      sync.Mutex
 	buildMu sync.Mutex
 	indexes map[string]relocIndex
+	// gen 在每次 Reset 时递增。构建在锁外进行，写回缓存前必须确认期间没有
+	// Reset，避免旧目录/旧配置下构建的索引在清空后被重新写回并保留整个 TTL。
+	gen uint64
 }
 
 func NewRelocator() *Relocator {
@@ -44,6 +47,7 @@ var DefaultRelocator = NewRelocator()
 func (r *Relocator) Reset() {
 	r.mu.Lock()
 	r.indexes = nil
+	r.gen++
 	r.mu.Unlock()
 }
 
@@ -102,8 +106,22 @@ func (r *Relocator) ensure(dirs []string) map[string][]string {
 	if idx, ok := r.lookup(key); ok {
 		return idx
 	}
-	idx := r.buildIndex(clean)
 	r.mu.Lock()
+	gen := r.gen
+	r.mu.Unlock()
+	idx := r.buildIndex(clean)
+	r.storeBuilt(key, idx, gen)
+	return idx
+}
+
+// storeBuilt 缓存刚构建好的索引；若构建期间发生过 Reset，则丢弃这次结果，
+// 只返回给当前调用方，避免旧索引在清空后重新占位。
+func (r *Relocator) storeBuilt(key string, idx map[string][]string, gen uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if gen != r.gen {
+		return
+	}
 	if r.indexes == nil {
 		r.indexes = map[string]relocIndex{}
 	}
@@ -114,8 +132,6 @@ func (r *Relocator) ensure(dirs []string) map[string][]string {
 		}
 	}
 	r.indexes[key] = relocIndex{byName: idx, at: now}
-	r.mu.Unlock()
-	return idx
 }
 
 func (r *Relocator) lookup(key string) (map[string][]string, bool) {

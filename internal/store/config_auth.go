@@ -3,7 +3,6 @@ package store
 // 凭据：密码哈希/校验/升级、首装密码与 setup code。
 import (
 	"crypto/pbkdf2"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -36,15 +35,9 @@ const (
 	pbkdf2KeyLen = 32
 )
 
-// fillRandom 用系统随机源填满 buf。Go 1.24+ 起 crypto/rand.Read 永不返回错误，
-// 底层失败会直接中止进程，不存在降级到时间戳/PID 弱随机的问题。
-func fillRandom(buf []byte) {
-	_, _ = rand.Read(buf)
-}
-
 func hashPassword(pw string) string {
 	salt := make([]byte, 16)
-	fillRandom(salt)
+	core.FillRandom(salt)
 	key, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iters, pbkdf2KeyLen)
 	if err != nil {
 		// 理论上不会失败；失败时退回旧算法，至少不把密码写成空。
@@ -56,7 +49,7 @@ func hashPassword(pw string) string {
 
 func hashPasswordLegacy(pw string) string {
 	salt := make([]byte, 16)
-	fillRandom(salt)
+	core.FillRandom(salt)
 	h := []byte(pw)
 	saltB := salt
 	for i := 0; i < passIters; i++ {
@@ -166,7 +159,7 @@ func InitialPasswordPath() string { return filepath.Join(dataPath(), "initial-pa
 
 func randomInitialPassword() string {
 	b := make([]byte, initialPasswordLen)
-	fillRandom(b)
+	core.FillRandom(b)
 	out := make([]byte, initialPasswordLen)
 	for i, v := range b {
 		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]
@@ -316,7 +309,7 @@ func EnsureSetupCode() {
 // randomSetupCode 供 EnsureSetupCode 与测试共用，生成一次性的首启设置码。
 func randomSetupCode() string {
 	b := make([]byte, setupCodeLen)
-	fillRandom(b)
+	core.FillRandom(b)
 	out := make([]byte, setupCodeLen)
 	for i, v := range b {
 		out[i] = setupCodeAlphabet[int(v)%len(setupCodeAlphabet)]

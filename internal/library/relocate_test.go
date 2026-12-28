@@ -140,6 +140,35 @@ func TestRelocateAudioPathByFileNameAndAlbumDir(t *testing.T) {
 	}
 }
 
+func TestRelocatorDropsIndexBuiltBeforeReset(t *testing.T) {
+	r := NewRelocator()
+	dirs := []string{"/music"}
+	key, _ := relocateKey(dirs)
+	r.mu.Lock()
+	staleGen := r.gen
+	r.mu.Unlock()
+
+	// 模拟 buildIndex 进行期间调用了 Reset：构建完成时带的是旧 generation。
+	r.Reset()
+	r.storeBuilt(key, map[string][]string{
+		"old.flac": {"/music/old.flac"},
+	}, staleGen)
+	if r.fresh(key) {
+		t.Fatal("Reset 之前开始构建的索引不应在清空后写回缓存")
+	}
+
+	// 当前 generation 的构建结果正常缓存。
+	r.mu.Lock()
+	currentGen := r.gen
+	r.mu.Unlock()
+	r.storeBuilt(key, map[string][]string{
+		"new.flac": {"/music/new.flac"},
+	}, currentGen)
+	if !r.fresh(key) {
+		t.Fatal("当前 generation 的索引应正常写入缓存")
+	}
+}
+
 func TestAudioIndexCacheUntilTTLOrDirChange(t *testing.T) {
 	root := t.TempDir()
 	first := filepath.Join(root, "a.flac")

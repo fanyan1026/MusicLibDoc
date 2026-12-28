@@ -9,8 +9,6 @@ package intake
 // 存储：data/intake.json，独立小文件，不受曲库重建影响，最多保留 maxEntries 条。
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -28,9 +26,7 @@ import (
 
 // newID 生成账本条目 ID：时间前缀便于排序，随机后缀避免同秒冲突。
 func newID() string {
-	var b [6]byte
-	_, _ = rand.Read(b[:])
-	return time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
+	return time.Now().Format("20060102-150405") + "-" + core.RandHex(6)
 }
 
 // IntegrityConfig 是入库完整性校验的配置开关；Verify 为 nil 时按默认开启处理。

@@ -14,8 +14,6 @@ package intent
 
 import (
 	"bufio"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +26,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -332,11 +331,7 @@ func unfinishedIDs(entries []Entry, latest map[string]int) []string {
 // newID 生成「时间戳-随机后缀」，同一秒内并发落位也不会撞。
 func newID() string {
 	ts := strconv.FormatInt(time.Now().UnixNano(), 36)
-	var b [4]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return ts
-	}
-	return ts + "-" + hex.EncodeToString(b[:])
+	return ts + "-" + core.RandHex(4)
 }
 
 // ---------------- 进程内单例 ----------------
