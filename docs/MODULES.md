@@ -18,7 +18,7 @@
 
 | 类别 | 内容 | 超限怎么办 |
 |---|---|---|
-| 正确性硬门禁 | `go build`、`go test`、`go vet`、`-race`（状态/并发包）、`check_module_deps.py`、`check_typed_boundaries.py`、状态机与三条不变量测试 | 必须修，不能用白名单绕过 |
+| 正确性硬门禁 | `go build`、`go test`、`go vet`、`-race`（状态/并发包）、`check_module_deps.py`、`check_typed_boundaries.py`、`check_primitive_calls.py`、状态机与三条不变量测试 | 必须修，不能用白名单绕过 |
 | 安全硬门禁 | 路径边界、no-replace 改名、CSV 公式注入、凭据不落日志、访客数据裁剪 | 必须修 |
 | 发布质量硬门禁 | 版本/文档/发布说明一致性、`check_hardcode.py`、前端 dead exports、i18n 词典/静态 key/服务端码双向一致（AST 门禁） | 必须修；这些是发布质量，不是模块形状 |
 | 工程预算 | 行数、文件数、前端文件大小 | CI 只提示；先判断职责，职责单一就带理由调预算，不硬拆 |

@@ -115,6 +115,11 @@ jobs:
         # internal/store 兼容层与历史测试内，禁止在其它生产代码新增调用。
         run: python tools/check_legacy_path_calls.py
 
+      - name: Primitive call guard
+        # 已收口的底层原语不能回流：原子改名只允许 atomicfs、监听只允许 jobs、
+        # 软链解析只允许既有路径处理层；详见 docs/adr/0001-architecture-primitives.md。
+        run: python tools/check_primitive_calls.py
+
       - name: FPK permission self-test
         # 打包脚本的 Unix 权限位/校验逻辑回归测试；不依赖 fnpack，可在 CI 直接跑。
         run: python tools/test_fpk_permissions.py

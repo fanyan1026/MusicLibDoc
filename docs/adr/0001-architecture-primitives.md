@@ -1,0 +1,41 @@
+# ADR 0001：以六个核心原语收口跨包不变量
+
+## 背景
+
+项目里真正反复出错、反复打补丁的地方不是单个函数太长，而是同一类不变量散落在多个模块：路径根校验、目录遍历、文件写入事务、任务资源租约、配置校验、音频格式处理。每修一个边界就要同步改多处，行为容易漂移。
+
+## 决策
+
+按以下顺序推进渐进式重构，每一类规则只保留一个实现点，其它包只调用：
+
+| 原语 | 唯一实现点 | 说明 |
+|---|---|---|
+| 路径 | `internal/store` 的 `RootPolicy` / 根状态分类 | 读、写、建、删意图共用同一份判定；批量任务复用同一策略快照 |
+| 遍历 | `internal/fswalk` | 扫描、监听、体检共用；目录身份去重与 `DirEntry.Type()` 惰性取信息 |
+| 文件事务 | `internal/filetx` + `internal/atomicfs` | staging、校验、留底、发布、回滚与崩溃恢复由原语负责 |
+| 任务运行时 | `internal/jobruntime` | 槽位、fencing lease、TTL/排队租约、心跳集合、状态迁移表；队列与状态载体后续迁入 |
+| 配置 | 类型化配置与补丁/校验/恢复入口 | 未知字段保留在边界容器，未知字段不得在类型转换中丢失 |
+| 音频格式 | `internal/media` 的 `audioCodecs` / `tagio` 能力表 | 新增格式只登记读/写前/回退钩子与能力，不在管线里继续加格式分支 |
+
+传输层拆成两个辅助面：`internal/httpkit` 负责 JSON 响应与统一错误响应体等协议工具，`internal/httpapi` 保留路由、鉴权、网关与业务 handler；`internal/provider` 统一 HTTP 重试、限流、Cookie 降级与错误分类，平台文件只做协议与字段映射。
+
+## 约束
+
+- 不改变外部契约与现有功能；每阶段独立提交、独立验证，不做大爆炸式重写。
+- 依赖方向以 `tools/check_module_deps.py` 为准；动态 `map[string]any` 只留在配置、JSON 与迁移边界，并受 `check_typed_boundaries.py` 约束。
+- 已收口原语不能回流：`tools/check_legacy_path_calls.py` 禁止新增旧路径接口，`tools/check_primitive_calls.py` 限制 `os.Rename`、`fsnotify` 与 `filepath.EvalSymlinks` 的散落调用。
+- 不引入 ORM、DI 容器、通用 `utils` 或微服务；复杂度留在明确的原语里，而不是换个地方隐藏。
+
+## 迁移顺序与状态
+
+1. 配置与路径：`RootPolicy` 已统一，旧 `SafeInside*` 仅保留兼容层。
+2. 遍历与文件事务：`fswalk`、`filetx` 已落地并迁入主要调用点。
+3. 任务运行时：槽位、租约、状态迁移表、TTL/排队租约与心跳集合已迁入 `jobruntime`；队列、`Job` 状态载体、`watchdog` 与任务 `Task` 接口仍在后续阶段。
+4. 媒体与 Provider：`audioCodecs` 注册表与 HTTP 重试/降级已统一；完整 `Codec` 管线与平台端点拆分按需继续。
+5. HTTP 与标准化：`httpkit` 已承接响应编码与错误响应体；handler 返回值模型、`withTrack` 与路由元数据表待迁移。
+
+## 后果
+
+正面：新增格式、平台或任务类型只需改一个实现点；路径/事务/租约类修复不再跨包同步；门禁阻止旧模式回流。
+
+代价：重构期间保留少量兼容包装层，需要按调用点逐步迁移并在每阶段补不变量测试。
