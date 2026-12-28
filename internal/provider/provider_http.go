@@ -2,6 +2,7 @@ package provider
 
 // HTTP 收发：GET/POST 两条重试路径、首可用主机兜底。
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -23,8 +24,14 @@ func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]st
 	})
 }
 
-// httpGetOnce 才是「两次尝试 + 429 退避」的循环，不含 Cookie 降级。
+// httpGetOnce 是 GET 路径入口，不含 Cookie 降级。
 func httpGetOnce(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
+	return requestWithRetry(ctx, cfg, http.MethodGet, href, nil, headers, cookie)
+}
+
+// requestWithRetry 是 GET/POST 共用的「两次尝试 + 429 退避」循环：
+// 统一构造请求、默认请求头、Cookie 注入、限速、取消与重试；Cookie 降级在外层。
+func requestWithRetry(ctx context.Context, cfg Obj, method, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -33,21 +40,29 @@ func httpGetOnce(ctx context.Context, cfg Obj, href string, headers map[string]s
 		if err := throttleHostCtx(ctx, href); err != nil {
 			return nil, err
 		}
-		req, err := http.NewRequestWithContext(ctx, "GET", href, nil)
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, href, reader)
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("User-Agent", "MusicLibDoc/2.0 (Go)")
-		req.Header.Set("Accept", "application/json, text/plain, */*")
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req.Header.Set("Accept", "application/json, text/plain, */*")
+		}
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		body, retry, err, fatal := doOnce(ctx, noRedirectClient(cfg), req, href)
+		out, retry, err, fatal := doOnce(ctx, noRedirectClient(cfg), req, href)
 		if fatal {
-			return body, err
+			return out, err
 		}
 		lastErr = err
 		if attempt == 0 {
@@ -130,42 +145,8 @@ func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers
 }
 
 // postJSONOnce 与 httpGetOnce 对称：请求绑定任务的 ctx，重试退避也能被取消打断。
-// 之前用 http.NewRequest + time.Sleep，取消任务后在途 POST 要等满整个客户端超时。
 func postJSONOnce(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if err := throttleHostCtx(ctx, href); err != nil {
-			return nil, err
-		}
-		req, err := http.NewRequestWithContext(ctx, "POST", href, strings.NewReader(string(body)))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "MusicLibDoc/2.0 (Go)")
-		for k, v := range headers {
-			req.Header.Set(k, v)
-		}
-		if cookie != "" {
-			req.Header.Set("Cookie", cookie)
-		}
-		// 与 GET 同口径：不跟随重定向，3xx 交给 doOnce 转成可降级的错误。
-		// 跟随重定向会把入口 302 到登录页的 200 HTML 当成功，Cookie 降级失效。
-		out, retry, err, fatal := doOnce(ctx, noRedirectClient(cfg), req, href)
-		if fatal {
-			return out, err
-		}
-		lastErr = err
-		if attempt == 0 {
-			if err := waitRetry(ctx, retry); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return nil, lastErr
+	return requestWithRetry(ctx, cfg, http.MethodPost, href, body, headers, cookie)
 }
 
 // getFirstOK 依序试多个同源不同 CDN 的地址（NAS 到某个域名握手卡住时自动换下一个）。
