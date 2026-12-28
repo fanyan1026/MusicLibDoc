@@ -136,6 +136,32 @@ func TestCollectRootRejectsSymlinkToFilesystemRoot(t *testing.T) {
 	}
 }
 
+// 隐藏目录别名被 SkipDir 跳过后，不能占用真实目录的文件标识导致另一个合法
+// 别名也被判重复跳过，否则整张专辑会从扫描结果里消失。
+func TestIterFilesSkippedAliasDoesNotBlockRealDir(t *testing.T) {
+	root := t.TempDir()
+	pool := t.TempDir()
+	album := filepath.Join(pool, "album")
+	if err := os.MkdirAll(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(album, "song.flac"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	symlinkDirOrSkip(t, album, filepath.Join(root, ".hidden-link"))
+	symlinkDirOrSkip(t, album, filepath.Join(root, "album-link"))
+	store.SetAllowedSymlinkTargetsForTest([]string{pool})
+	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
+
+	files, _, err := iterFiles(root, true, nil, nil)
+	if err != nil {
+		t.Fatalf("遍历失败：%v", err)
+	}
+	if len(files) != 1 || filepath.Base(filepath.Dir(files[0])) != "album-link" {
+		t.Fatalf("隐藏别名不应阻塞合法别名的目录进入，实际 %v", files)
+	}
+}
+
 func TestIterFilesSymlinkLoopDoesNotRecurse(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
