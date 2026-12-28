@@ -27,6 +27,7 @@ LAYERS = {
     "internal/trimapi": 0,
     "internal/fswalk": 0,
     "internal/filetx": 0,
+    "internal/jobruntime": 0,
     # 文件/清单/音频原语
     "internal/storage": 1,
     "internal/seed": 1,

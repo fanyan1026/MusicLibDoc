@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -301,7 +302,7 @@ func (j *Job) ReleaseQueuedSlots() {
 		regionJobRunning.Store(false)
 	}
 	if j.HoldsLosslessSlot.Load() {
-		losslessJobRunning.Store(false)
+		j.releaseLosslessLease()
 	}
 }
 
@@ -511,7 +512,10 @@ type Job struct {
 	// HoldsLosslessSlot 对应「真假无损检测」：它只读音频、只写曲目上的判定字段，
 	// 但会把整库文件过一遍 IO，同时持有扫描槽位，避免扫描在它写库期间重建记录。
 	HoldsLosslessSlot atomic.Bool
-	slotsReleased     atomic.Bool
+	// losslessLease 是本任务持有的无损检测槽位凭证；须在暴露任务前写入，释放时按
+	// token 校验，防止迟到收尾清掉后来者刚获得的槽位。由 j.mu 保护。
+	losslessLease jobruntime.Lease
+	slotsReleased atomic.Bool
 	// owner 是提交该任务的 Manager，收尾时按它释放槽位、调度下一任务。
 	// 不能靠包级 Default：测试与多实例场景会把 Default 整个换掉，异步 finish
 	// 再去读 Default 就是数据竞争（go test -race 会在 cleanup 处报冲突）。

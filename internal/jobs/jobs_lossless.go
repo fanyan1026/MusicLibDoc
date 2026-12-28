@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -25,12 +25,12 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// losslessJobRunning 防止重复点「检测」同时起两个任务。
-// 与 regionJobRunning 一样，由 ReleaseQueuedSlots 在任务真正收尾时释放。
-var losslessJobRunning atomic.Bool
+// losslessSlot 防止重复点「检测」同时起两个任务；作为命名 Lease 槽位由任务持有，
+// ReleaseQueuedSlots 只释放本次获取的 token，扫描租约过期时通过 Revoke 强制回收。
+var losslessSlot = jobruntime.NewSlot("lossless")
 
 // LosslessJobBusy 报告是否还有检测任务在跑；测试靠它等任务收尾。
-func LosslessJobBusy() bool { return losslessJobRunning.Load() }
+func LosslessJobBusy() bool { return losslessSlot.Held() }
 
 const (
 	// losslessWorkers 是并发探测数。单首只解 3 段各 8 秒，瓶颈在磁盘随机读；
@@ -73,6 +73,20 @@ func (m *Manager) StartLossless(force bool, limit int) *Job {
 	return m.StartLosslessAlbums(force, limit, nil)
 }
 
+func (j *Job) setLosslessLease(l jobruntime.Lease) {
+	j.mu.Lock()
+	j.losslessLease = l
+	j.mu.Unlock()
+}
+
+func (j *Job) releaseLosslessLease() {
+	j.mu.Lock()
+	l := j.losslessLease
+	j.losslessLease = jobruntime.Lease{}
+	j.mu.Unlock()
+	l.Release()
+}
+
 // StartLosslessAlbums 启动检测；albumIDs 非空时只处理这些专辑里的曲目（专辑页「检测所选」），
 // 为空等价于整库。limit 仍按过滤后的队列截断。
 func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) *Job {
@@ -82,7 +96,8 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 	if !ScanJobBusy.CompareAndSwap(false, true) {
 		return nil
 	}
-	if !losslessJobRunning.CompareAndSwap(false, true) {
+	lease, ok := losslessSlot.TryAcquire("lossless")
+	if !ok {
 		ScanJobBusy.Store(false)
 		return nil
 	}
@@ -91,15 +106,17 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 		if limit > 0 {
 			j.TitleParams = model.NoteParams{"limit": limit}
 		}
+		// 在任务暴露到任务表前挂上槽位 lease，避免取消窗口里漏放槽位。
+		j.setLosslessLease(lease)
 	})
 	j.claimScanSlotLease()
 	out := m.Submit(j, func(j *Job) {
 		runLosslessScoped(j, force, limit, scope)
 	})
 	if out == nil {
-		// 队列满时 Submit 已调用 ReleaseQueuedSlots（带 lease token 校验）释放扫描槽位，
-		// 这里只补无损运行标志；不能再无条件 Store(false) 清掉后来者刚拿到的槽位。
-		losslessJobRunning.Store(false)
+		// Submit 已通过 ReleaseQueuedSlots 按 lease token 释放；这里只做本次 token 的
+		// 幂等兜底，绝不会清掉后来任务刚获得的槽位。
+		lease.Release()
 	}
 	return out
 }

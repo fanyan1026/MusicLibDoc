@@ -141,7 +141,7 @@ func clearAuxSlot(kind string) {
 	case "cue":
 		cueSlot.running.Store(false)
 	case "lossless":
-		losslessJobRunning.Store(false)
+		losslessSlot.Revoke()
 	}
 }
 

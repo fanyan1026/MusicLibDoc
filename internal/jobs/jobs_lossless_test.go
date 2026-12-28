@@ -168,8 +168,11 @@ func TestVerdictObjShape(t *testing.T) {
 
 func TestStartLosslessRejectsWhenBusy(t *testing.T) {
 	tempLibrary(t)
-	losslessJobRunning.Store(true)
-	defer losslessJobRunning.Store(false)
+	lease, ok := losslessSlot.TryAcquire("test-busy")
+	if !ok {
+		t.Fatal("测试准备：lossless 槽位应可占用")
+	}
+	defer lease.Release()
 	if j := Default.StartLossless(false, 0); j != nil {
 		t.Fatal("已有检测在跑时不应再起任务")
 	}
