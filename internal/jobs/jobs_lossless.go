@@ -95,12 +95,13 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 	scope := albumIDSet(albumIDs)
 	// 无损检测属于会重写曲库索引的任务，必须先抢到扫描槽位再建任务；
 	// 否则 kind=lossless 的任务结束时会把正在跑的扫描/整理槽位一起清掉。
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		return nil
 	}
 	lease, ok := losslessSlot.TryAcquire("lossless")
 	if !ok {
-		ScanJobBusy.Store(false)
+		scanSlot.Release(scanJobOwner, scanLease.Token())
 		return nil
 	}
 	j := m.newJobEx("真假无损检测", "lossless", true, func(j *Job) {
@@ -110,8 +111,8 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 		}
 		// 在任务暴露到任务表前挂上槽位 lease，避免取消窗口里漏放槽位。
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 	})
-	j.claimScanSlotLease()
 	out := m.Submit(j, func(j *Job) {
 		runLosslessScoped(j, force, limit, scope)
 	})

@@ -20,35 +20,36 @@ import (
 // cueSlot 是 CUE 分割/补标签的命名 Lease 槽位。
 //
 // 同一时间只允许一个分割/补标签任务：两个任务同时往一个目录写同名文件只会
-// 互相覆盖。cue 任务同时要占 ScanJobBusy：StartCueTag 会原地写标签并
+// 互相覆盖。cue 任务同时要占共享扫描槽位：StartCueTag 会原地写标签并
 // os.Rename 改名，若 cue 目录落在 music_dirs 内，watcher 的增量扫描会扫到
 // 改名中间态或标签只写了一半的文件，在曲库里留下错误记录。
 var cueSlot = jobruntime.NewSlot("cue")
 
 // acquireCueSlot 成对占用 cue 与扫描槽位；扫描槽位抢不到时归还 cue lease。
-func acquireCueSlot(owner string) (jobruntime.Lease, bool) {
+func acquireCueSlot(owner string) (jobruntime.Lease, jobruntime.Lease, *scanSlotJobMeta, bool) {
 	lease, ok := cueSlot.TryAcquire(owner)
 	if !ok {
-		return jobruntime.Lease{}, false
+		return jobruntime.Lease{}, jobruntime.Lease{}, nil, false
 	}
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, meta, ok := reserveScanJobSlot()
+	if !ok {
 		lease.Release()
-		return jobruntime.Lease{}, false
+		return jobruntime.Lease{}, jobruntime.Lease{}, nil, false
 	}
-	return lease, true
+	return lease, scanLease, meta, true
 }
 
 // StartCueSplit 启动一次分割。返回 nil 表示已有同类任务在跑，或有扫描/整理/
 // 全自动任务占着重任务槽位。
 func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
-	lease, ok := acquireCueSlot("cue-split")
+	lease, scanLease, scanMeta, ok := acquireCueSlot("cue-split")
 	if !ok {
 		return nil
 	}
 	j := m.newJobEx("CUE 分割", "cue", true, func(j *Job) {
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 	})
-	j.claimScanSlotLease()
 	return m.Submit(j, func(j *Job) {
 		defer j.ReleaseQueuedSlots()
 
@@ -116,14 +117,14 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 // 不走分割：一轨一个文件的 cue 本来就是分好的，缺的只是标签和文件名。
 // 补完的文件留在原目录，之后由「预览整理」按标签算路径入库。
 func (m *Manager) StartCueTag(cuePath string) *Job {
-	lease, ok := acquireCueSlot("cue-tag")
+	lease, scanLease, scanMeta, ok := acquireCueSlot("cue-tag")
 	if !ok {
 		return nil
 	}
 	j := m.newJobEx("CUE 补标签", "cue", true, func(j *Job) {
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 	})
-	j.claimScanSlotLease()
 	return m.Submit(j, func(j *Job) {
 		defer j.ReleaseQueuedSlots()
 

@@ -46,29 +46,25 @@ func TestJobStateMachineQueuedCancelThenClaimFails(t *testing.T) {
 }
 
 func TestScanSlotLeaseFencesStaleRelease(t *testing.T) {
-	oldBusy := ScanJobBusy.Load()
-	ScanJobBusy.Store(false)
 	resetScanSlotLeaseForTest()
-	t.Cleanup(func() {
-		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
-	})
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	old := &Job{ID: "old-scan"}
 	old.scanSlotHeld = true
 	old.claimScanSlotLease()
+	// 模拟旧租约被回收后新任务接管槽位。
+	scanSlot.Revoke()
 	next := &Job{ID: "new-scan"}
 	next.scanSlotHeld = true
 	next.claimScanSlotLease()
-	ScanJobBusy.Store(true)
 
 	// 旧任务的迟到释放没有资格清掉新任务刚占的槽位。
 	old.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("旧 lease 不应释放新任务的扫描槽位")
 	}
 	next.ReleaseQueuedSlots()
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("当前 lease 应能释放自己的扫描槽位")
 	}
 }
@@ -76,18 +72,12 @@ func TestScanSlotLeaseFencesStaleRelease(t *testing.T) {
 // 卡死任务标记 cancelling 后，宽限期内仍持有 lease；到期后必须自动回收槽位，
 // 否则原 goroutine 永久阻塞在 SMB/NFS IO 时扫描/整理/自动入库会一直 409。
 func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
-	oldBusy := ScanJobBusy.Load()
-	ScanJobBusy.Store(false)
 	resetScanSlotLeaseForTest()
-	t.Cleanup(func() {
-		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
-	})
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	j := &Job{ID: "stuck-scan", Status: string(JobRunning)}
 	j.scanSlotHeld = true
 	j.claimScanSlotLease()
-	ScanJobBusy.Store(true)
 	if !j.scanSlotLeaseValid() {
 		t.Fatal("刚 claim 的 lease 应有效")
 	}
@@ -101,16 +91,12 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 	}
 
 	// 模拟宽限期结束：租约清理应回收槽位并允许新持有者接管。
-	scanSlotLease.mu.Lock()
-	if scanSlotLease.expires.After(now.Add(scanSlotStuckGrace + time.Second)) {
-		scanSlotLease.mu.Unlock()
-		t.Fatal("markZombie 应把租约缩短到宽限期")
+	if exp := scanSlot.Snapshot().Expires; exp.After(now.Add(scanSlotStuckGrace + time.Second)) {
+		t.Fatalf("markZombie 应把租约缩短到宽限期，实际截止 %v", exp)
 	}
-	scanSlotLease.expires = now.Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() {
-		t.Fatal("租约到期后应回收 ScanJobBusy，让新任务能获得槽位")
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
+	if ScanSlotHeld() {
+		t.Fatal("租约到期后应回收扫描槽位，让新任务能获得槽位")
 	}
 	if j.scanSlotLeaseValid() {
 		t.Fatal("租约被回收后旧任务 lease 必须失效")
@@ -125,24 +111,21 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 	}
 	// 原 goroutine 迟到收尾：旧 token 不得清掉新任务的槽位。
 	j.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next-scan", nextToken) {
+	if !ScanSlotHeld() || !ScanSlotLeaseValid("next-scan", nextToken) {
 		t.Fatal("旧任务迟到释放清掉了新持有者的槽位")
 	}
 	ReleaseScanSlot("next-scan", nextToken)
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("新持有者正常释放后槽位应空闲")
 	}
 }
 
-// 租约到期除了 ScanJobBusy，还要回收 Fix/Download/Cue/Lossless/Auto 的独占槽位；
+// 租约到期除了 扫描槽位，还要回收 Fix/Download/Cue/Lossless/Auto 的独占槽位；
 // 旧 worker 迟到释放不能清掉新持有者的辅助槽位。
 func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
-	oldScan := ScanJobBusy.Load()
-	ScanJobBusy.Store(true)
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldScan)
 		FixJobBusy.Revoke()
 	})
 
@@ -158,19 +141,15 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	if old.scanSlotLeaseToken() == 0 {
 		t.Fatal("fix 任务应登记扫描租约")
 	}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() || FixJobBusy.Held() {
-		t.Fatalf("租约到期应回收扫描与修复槽位：scan=%v fix=%v", ScanJobBusy.Load(), FixJobBusy.Held())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
+	if ScanSlotHeld() || FixJobBusy.Held() {
+		t.Fatalf("租约到期应回收扫描与修复槽位：scan=%v fix=%v", ScanSlotHeld(), FixJobBusy.Held())
 	}
 	if old.GetStatus() != string(JobError) {
 		t.Fatalf("租约过期后卡死任务应落 error 终态，实际 %s", old.GetStatus())
 	}
 
 	// 新修复任务接管后，旧 worker 迟到释放不得清掉新持有者的槽位。
-	ScanJobBusy.Store(true)
 	nextFixLease, ok := FixJobBusy.TryAcquire("next-fix")
 	if !ok {
 		t.Fatal("测试准备：新修复任务应能占用 fix 槽位")
@@ -181,23 +160,20 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	next.auxSlot = "fix"
 	next.claimScanSlotLease()
 	old.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() || !FixJobBusy.Held() {
+	if !ScanSlotHeld() || !FixJobBusy.Held() {
 		t.Fatal("旧修复任务迟到释放清掉了新持有者的槽位")
 	}
 	next.ReleaseQueuedSlots()
-	if ScanJobBusy.Load() || FixJobBusy.Held() {
+	if ScanSlotHeld() || FixJobBusy.Held() {
 		t.Fatal("新修复任务正常释放后槽位应空闲")
 	}
 }
 
 // CUE 任务迟到收尾不能在 lease 失效时直接清掉新 CUE 任务的槽位。
 func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
-	oldScan := ScanJobBusy.Load()
-	ScanJobBusy.Store(true)
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldScan)
 		cueSlot.Revoke()
 	})
 	oldCueLease, ok := cueSlot.TryAcquire("stuck-cue")
@@ -210,15 +186,11 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	old.scanSlotHeld = true
 	old.auxSlot = "cue"
 	old.claimScanSlotLease()
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() || cueSlot.Held() {
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
+	if ScanSlotHeld() || cueSlot.Held() {
 		t.Fatal("租约到期应回收扫描与 CUE 槽位")
 	}
 
-	ScanJobBusy.Store(true)
 	nextCueLease, ok := cueSlot.TryAcquire("next-cue")
 	if !ok {
 		t.Fatal("测试准备：新 CUE 任务应能占用 cue 槽位")
@@ -229,11 +201,11 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	next.auxSlot = "cue"
 	next.claimScanSlotLease()
 	old.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() || !cueSlot.Held() {
+	if !ScanSlotHeld() || !cueSlot.Held() {
 		t.Fatal("旧 CUE 任务迟到释放清掉了新持有者的槽位")
 	}
 	next.ReleaseQueuedSlots()
-	if ScanJobBusy.Load() || cueSlot.Held() {
+	if ScanSlotHeld() || cueSlot.Held() {
 		t.Fatal("新 CUE 任务正常释放后槽位应空闲")
 	}
 }
@@ -241,13 +213,11 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 // 排队任务没有 Tick/Log 心跳：等待超过 45 分钟不能因租约到期被判失败。
 func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
-	ScanJobBusy.Store(true)
 
 	j := Default.NewJob("排队扫描", "scan")
 	j.claimScanSlotLease()
@@ -255,15 +225,11 @@ func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 		t.Fatal("排队任务应登记扫描租约")
 	}
 	Default.Queue = []*Job{j}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobQueued) {
 		t.Fatalf("排队等待不应被判失败，实际状态 %q", j.GetStatus())
 	}
-	if !j.scanSlotLeaseValid() || !ScanJobBusy.Load() {
+	if !j.scanSlotLeaseValid() || !ScanSlotHeld() {
 		t.Fatal("排队等待应续租且槽位保持占用")
 	}
 	if len(Default.Queue) != 1 || Default.Queue[0].ID != j.ID {
@@ -274,28 +240,22 @@ func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 // 状态还是 queued 但已经不在所属 Manager 队列里的孤儿任务不能无限续租。
 func TestOrphanQueuedLeaseExpiresWhenMissingFromQueue(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
-	ScanJobBusy.Store(true)
 
 	j := Default.NewJob("孤儿排队扫描", "scan")
 	j.claimScanSlotLease()
 	if len(Default.Queue) != 0 {
 		t.Fatalf("测试应构造不在队列中的孤儿任务，实际队列 %#v", Default.Queue)
 	}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobError) {
 		t.Fatalf("孤儿 queued 任务租约到期应落 error，实际状态 %q", j.GetStatus())
 	}
-	if j.scanSlotLeaseValid() || ScanJobBusy.Load() {
+	if j.scanSlotLeaseValid() || ScanSlotHeld() {
 		t.Fatal("孤儿 queued 任务不应续租，租约到期应释放扫描槽位")
 	}
 }
@@ -303,23 +263,17 @@ func TestOrphanQueuedLeaseExpiresWhenMissingFromQueue(t *testing.T) {
 // 非 Default Manager 提交的任务按自己的 owner 队列续租，不能误查包级 Default。
 func TestQueuedLeaseUsesOwnerManagerQueue(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
-	ScanJobBusy.Store(true)
 
 	mgr := NewManager()
 	j := mgr.NewJob("独立队列扫描", "scan")
 	j.claimScanSlotLease()
 	mgr.Queue = []*Job{j}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobQueued) || !j.scanSlotLeaseValid() {
 		t.Fatalf("在所属 Manager 队列中的任务应续租，状态=%q 有效=%v", j.GetStatus(), j.scanSlotLeaseValid())
 	}
@@ -328,13 +282,11 @@ func TestQueuedLeaseUsesOwnerManagerQueue(t *testing.T) {
 // 排队任务异常被回收时，终态任务必须从 Queue 摘掉，不能虚增后续任务 queue_pos。
 func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
-	ScanJobBusy.Store(true)
 
 	j := Default.NewJob("等待扫描", "scan")
 	j.mu.Lock()
@@ -343,18 +295,14 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	j.claimScanSlotLease()
 	next := Default.NewJob("后续扫描", "scan")
 	Default.Queue = []*Job{j, next}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobCancelled) {
 		t.Fatalf("已请求取消的排队任务租约到期应落 cancelled，实际 %q", j.GetStatus())
 	}
 	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
 		t.Fatalf("终态任务必须从队列摘除：%#v", Default.Queue)
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("租约到期应释放扫描槽位")
 	}
 	_, queued := Default.List()
@@ -366,32 +314,22 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 // 排队等待超过上限应主动终止，即使租约本身还在续租窗口内也不能无限占位。
 func TestQueuedLeaseTimesOutAfterMaxWait(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
-	t.Cleanup(func() {
-		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
-	})
-	ScanJobBusy.Store(true)
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	j := Default.NewJob("等待扫描", "scan")
 	j.claimScanSlotLease()
 	next := Default.NewJob("后续扫描", "scan")
 	Default.Queue = []*Job{j, next}
-	now := time.Now()
-	scanSlotLease.mu.Lock()
-	scanSlotLease.queuedSince = now.Add(-3 * time.Hour)
-	scanSlotLease.expires = now.Add(time.Hour)
-	scanSlotLease.mu.Unlock()
 
-	expireScanSlotLeases(now)
+	expireScanSlotLeases(time.Now().Add(scanSlotQueueMaxWait + time.Hour))
 	if j.GetStatus() != string(JobError) {
 		t.Fatalf("排队超时应落 error，实际 %q", j.GetStatus())
 	}
 	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
 		t.Fatalf("超时任务必须从队列摘除：%#v", Default.Queue)
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("排队超时应释放扫描槽位")
 	}
 }
@@ -399,13 +337,11 @@ func TestQueuedLeaseTimesOutAfterMaxWait(t *testing.T) {
 // 运行中已请求取消的任务，租约到期收尾必须记为 cancelled 而不是 error。
 func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
-	ScanJobBusy.Store(true)
 
 	j := Default.NewJob("运行中任务", "scan")
 	j.SetStatus("running")
@@ -414,15 +350,11 @@ func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 	j.cancel = true
 	j.transitionLocked(JobCancelling, "cancel_running")
 	j.mu.Unlock()
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobCancelled) {
 		t.Fatalf("取消中任务租约到期应落 cancelled，实际 %q", j.GetStatus())
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("租约到期应释放扫描槽位")
 	}
 }
@@ -431,18 +363,16 @@ func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 // 并行槽位泄漏，max_parallel=1 时排队任务永远不会被调度。
 func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
 	newTestManager(t)
-	oldBusy := ScanJobBusy.Load()
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
+		resetScanSlotLeaseForTest()
 	})
 
 	j := Default.NewJob("卡死扫描", "scan")
 	j.SetStatus(string(JobRunning))
 	j.claimScanSlotLease()
-	ScanJobBusy.Store(true)
 	Default.mu.Lock()
 	Default.Running[j.ID] = j
 	Default.mu.Unlock()
@@ -457,10 +387,7 @@ func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
 	Default.Queue = []*Job{next}
 	Default.mu.Unlock()
 
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
-	expireScanSlotLeases(time.Now())
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 
 	if j.GetStatus() != string(JobError) {
 		t.Fatalf("租约过期任务应落 error 终态，实际 %q", j.GetStatus())
@@ -533,12 +460,11 @@ func TestManagerListDoesNotHoldManagerLockWhileSnapshotting(t *testing.T) {
 // 非任务路径（封面 GC）同样走带 TTL 的 lease：过期能回收，旧 token 不能
 // 续租或清掉后来者。
 func TestCoverGCLeaseLifecycle(t *testing.T) {
-	oldBusy := ScanJobBusy.Load()
-	ScanJobBusy.Store(false)
 	resetScanSlotLeaseForTest()
+	oldNow := scanSlotNowForTest
 	t.Cleanup(func() {
+		scanSlotNowForTest = oldNow
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
 	})
 
 	token, ok := ClaimScanSlot("cover-gc")
@@ -551,14 +477,13 @@ func TestCoverGCLeaseLifecycle(t *testing.T) {
 	if !RenewScanSlot("cover-gc", token) {
 		t.Fatal("有效 token 应能续租")
 	}
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
+	future := time.Now().Add(scanSlotLeaseTTL + time.Second)
+	scanSlotNowForTest = func() time.Time { return future }
 	if RenewScanSlot("cover-gc", token) {
 		t.Fatal("已过期的 lease 不能靠迟到续租复活")
 	}
-	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() || ScanSlotLeaseValid("cover-gc", token) {
+	expireScanSlotLeases(future)
+	if ScanSlotHeld() || ScanSlotLeaseValid("cover-gc", token) {
 		t.Fatal("过期 lease 应被回收并失效")
 	}
 	if RenewScanSlot("cover-gc", token) {
@@ -569,30 +494,24 @@ func TestCoverGCLeaseLifecycle(t *testing.T) {
 		t.Fatal("回收后应能重新获取槽位")
 	}
 	ReleaseScanSlot("cover-gc", token)
-	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next", next) {
+	if !ScanSlotHeld() || !ScanSlotLeaseValid("next", next) {
 		t.Fatal("旧持有者释放不应影响新持有者")
 	}
 	ReleaseScanSlot("next", next)
 }
 
 func TestLegacyJobReleaseDoesNotClearClaimedLease(t *testing.T) {
-	oldBusy := ScanJobBusy.Load()
-	ScanJobBusy.Store(false)
 	resetScanSlotLeaseForTest()
-	t.Cleanup(func() {
-		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(oldBusy)
-	})
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	next := &Job{ID: "claimed-scan"}
 	next.scanSlotHeld = true
 	next.claimScanSlotLease()
-	ScanJobBusy.Store(true)
 
 	legacy := &Job{ID: "legacy-scan"}
 	legacy.scanSlotHeld = true
 	legacy.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("未 claim 的旧任务也不应清掉已 claim 的新任务槽位")
 	}
 	next.ReleaseQueuedSlots()

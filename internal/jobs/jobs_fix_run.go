@@ -50,15 +50,16 @@ func (m *Manager) StartFix(req FixRequest, title string) *Job {
 	}
 	// 修复会原地改名/写标签，必须与扫描互斥：否则监听触发的增量扫描会扫到
 	// 半写标签或改名中间态，在曲库里留下幽灵记录。抢不到就回滚修复槽。
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		lease.Release()
 		return nil
 	}
 	j := m.newJobEx(core.OrDefault(title, "修复歌词"), "fix", true, func(j *Job) {
 		j.Request = req.rawRequest()
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 	})
-	j.claimScanSlotLease()
 	dryRun := true
 	if req.DryRun != nil {
 		dryRun = *req.DryRun

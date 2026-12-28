@@ -45,14 +45,14 @@ func waitJobEnd(t *testing.T, j *Job) string {
 func TestStartCueSplitAndTagBusy(t *testing.T) {
 	newTestManager(t)
 	// 扫描槽被占：CUE 任务必须直接返回 nil，不能排队也不占自身互斥
-	ScanJobBusy.Store(true)
+	occupier := occupyScanSlotForTest(t, "other")
 	if j := Default.StartCueSplit("a.cue", "a.flac", t.TempDir(), false); j != nil {
 		t.Fatalf("扫描槽被占时不应启动 CUE 分割：%v", j.ID)
 	}
 	if j := Default.StartCueTag("a.cue"); j != nil {
 		t.Fatalf("扫描槽被占时不应启动 CUE 补标签：%v", j.ID)
 	}
-	ScanJobBusy.Store(false)
+	ReleaseScanSlot("other", occupier)
 }
 
 func TestStartCueSplitParseError(t *testing.T) {

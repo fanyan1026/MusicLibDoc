@@ -187,7 +187,7 @@ func (r *autoIngestRun) run() {
 	r.requestRescan()
 }
 
-// requestRescan 把本轮落位过的目录交给补扫队列；ScanJobBusy 还握在手里，
+// requestRescan 把本轮落位过的目录交给补扫队列；扫描槽位 还握在手里，
 // 常驻循环会在槽位释放后再跑。
 func (r *autoIngestRun) requestRescan() {
 	if len(r.rescanDirs) == 0 {
@@ -240,7 +240,7 @@ func (r *autoIngestRun) prepare() bool {
 }
 
 // releaseScanSlot 幂等释放本轮持有的扫描槽位 lease；迟到的旧持有者不能清掉
-// 新任务刚抢到的 ScanJobBusy。
+// 新任务刚抢到的 扫描槽位。
 func (r *autoIngestRun) releaseScanSlot() {
 	if r.leaseToken == 0 {
 		return

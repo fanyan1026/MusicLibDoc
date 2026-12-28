@@ -105,7 +105,7 @@ func pruneCoverThumbHits(seen map[string]bool) {
 
 // coverStoreMu 协调「写缓存文件」与「GC 删除标记」：写入持读锁，GC 只在
 // 复核引用/pin 并标记路径时持写锁, got 磁盘删除由 coverDeleting 继续隔离。
-// 只靠 ScanJobBusy 挡不住封面编辑/按需补封面，force GC 会把刚写入、
+// 只靠 扫描槽位 挡不住封面编辑/按需补封面，force GC 会把刚写入、
 // 还没进曲库引用的新封面当成无引用删掉，随后曲库落盘就指向 404。
 var coverStoreMu sync.RWMutex
 

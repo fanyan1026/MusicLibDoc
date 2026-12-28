@@ -2,7 +2,7 @@ package jobs
 
 // 整理入库任务：规划 → 逐个落位 → 记账。
 //
-// 与扫描/全自动共用 ScanJobBusy：整理期间 watcher 的增量扫描抢不到槽位，
+// 与扫描/全自动共用 扫描槽位：整理期间 watcher 的增量扫描抢不到槽位，
 // 不会把「目录刚建、文件刚复制一半」的中间态扫进库；整理结束释放槽位后，
 // watcher 的防抖重试自然会把落位目录扫进来，交给后面的刮削。
 
@@ -92,11 +92,13 @@ func organizeLedgerBatchFromConfig(cfg map[string]any) int {
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
 // （用户改了表单但没点保存），为空则用已保存配置。返回 nil 表示已有重任务在跑。
 func (m *Manager) StartOrganize(deleteSource bool, title string, override json.RawMessage) *Job {
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		return nil
 	}
-	j := m.NewJob(core.OrDefault(title, "整理入库"), "organize")
-	j.claimScanSlotLease()
+	j := m.newJobEx(core.OrDefault(title, "整理入库"), "organize", true, func(j *Job) {
+		attachScanLease(j, scanLease, scanMeta)
+	})
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override)}
 	return m.Submit(j, func(j *Job) {
 		var slotReleased atomic.Bool

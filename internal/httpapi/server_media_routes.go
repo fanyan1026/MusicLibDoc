@@ -328,18 +328,18 @@ func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 	// 旧设置页与外部脚本不用按固定间隔反复询问。
 	if r.URL.Query().Get("wait") == "1" {
 		deadline := time.Now().Add(coverGCStatusWait)
-		for jobs.ScanJobBusy.Load() && time.Now().Before(deadline) {
+		for jobs.ScanSlotHeld() && time.Now().Before(deadline) {
 			select {
 			case <-r.Context().Done():
 				// 请求被取消也返回完整 JSON，不能写 200 空正文让客户端 JSON 解析失败；
 				// 连接已断时写入失败也无副作用。
-				WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanJobBusy.Load()})
+				WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()})
 				return
 			case <-time.After(coverGCStatusPoll):
 			}
 		}
 	}
-	WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanJobBusy.Load()})
+	WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()})
 }
 
 func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +367,7 @@ func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 		CoverLimitIsSoft: true, // 软上限：只回收无引用旧图，被引用的封面不会删
 		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
 		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
-		JobBusy: jobs.ScanJobBusy.Load(),
+		JobBusy: jobs.ScanSlotHeld(),
 	})
 }
 

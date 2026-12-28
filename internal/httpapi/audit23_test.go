@@ -32,10 +32,7 @@ func TestCoverGCStatusIsCheapAndNonBlocking(t *testing.T) {
 
 	// 任务占用：GET 仍返回 200 + job_busy=true（不能像 POST 那样 409），
 	// 前端据此继续轮询而不是把按钮永久锁死。
-	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
-		t.Fatal("测试前置：扫描槽位应空闲")
-	}
-	defer jobs.ScanJobBusy.Store(false)
+	occupyScanSlotForHTTPTest(t, "other")
 	rec = httptest.NewRecorder()
 	Handler(fstest.MapFS{}).ServeHTTP(rec, req)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"job_busy":true`) {
@@ -46,10 +43,7 @@ func TestCoverGCStatusIsCheapAndNonBlocking(t *testing.T) {
 func TestCoverGCRefusesWhileScanBusy(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
-		t.Fatal("测试前置：扫描槽位应空闲")
-	}
-	defer jobs.ScanJobBusy.Store(false)
+	occupyScanSlotForHTTPTest(t, "other")
 
 	req := httptest.NewRequest(http.MethodPost, "/api/cover/gc", nil)
 	req.Header.Set("Content-Type", "application/json")
@@ -61,7 +55,7 @@ func TestCoverGCRefusesWhileScanBusy(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("扫描占用时手动清理封面应返回 409，实际 %d：%s", rec.Code, rec.Body.String())
 	}
-	if !jobs.ScanJobBusy.Load() {
+	if !jobs.ScanSlotHeld() {
 		t.Fatal("409 不得释放正在运行的扫描槽位")
 	}
 }
@@ -137,10 +131,7 @@ func TestScanSkippedDownloadHasFullList(t *testing.T) {
 func TestJobsExposesGlobalScanBusy(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	if !jobs.ScanJobBusy.CompareAndSwap(false, true) {
-		t.Fatal("测试前置：扫描槽位应空闲")
-	}
-	defer jobs.ScanJobBusy.Store(false)
+	token := occupyScanSlotForHTTPTest(t, "other")
 
 	get := func() string {
 		req := httptest.NewRequest(http.MethodGet, "/api/jobs", nil)
@@ -157,7 +148,7 @@ func TestJobsExposesGlobalScanBusy(t *testing.T) {
 	if body := get(); !strings.Contains(body, `"scan_busy":true`) {
 		t.Fatalf("扫描槽位被占用时应返回 scan_busy=true：%s", body)
 	}
-	jobs.ScanJobBusy.Store(false)
+	jobs.ReleaseScanSlot("other", token)
 	if body := get(); !strings.Contains(body, `"scan_busy":false`) {
 		t.Fatalf("槽位释放后应返回 scan_busy=false：%s", body)
 	}

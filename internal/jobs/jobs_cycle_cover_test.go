@@ -55,7 +55,7 @@ func TestStartScanWithoutMusicDirs(t *testing.T) {
 	if core.Str(j.Summary["warning"]) == "" {
 		t.Fatalf("应回传「尚未配置音乐目录」的提示：%v", j.Summary)
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("扫描结束后必须释放槽位，否则后续扫描/自动刮削永远起不来")
 	}
 }
@@ -66,14 +66,14 @@ func TestStartScanRefusesBusySlot(t *testing.T) {
 	wireAlbumMeta(t)
 	clearMusicDirs(t)
 
-	ScanJobBusy.Store(true)
+	occupyScanSlotForTest(t, "other")
 	if j := Default.StartScan(false, "扫描曲库", "std"); j != nil {
 		t.Fatalf("槽位被占时不应起任务：%v", j.ID)
 	}
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("抢不到槽位时不能把别人的标记清掉")
 	}
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 }
 
 func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
@@ -98,18 +98,18 @@ func TestRunAutoScrapeCycleEmptyLibrary(t *testing.T) {
 	if core.Str(a["last_summary"]) == "" {
 		t.Fatal("状态摘要不能为空，否则前端没有任何反馈")
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("整轮结束后扫描槽位必须已释放")
 	}
 
 	// 扫描槽位被占（例如别的代码路径刚抢到）：本轮不能硬等，直接把「本轮跳过」记成
 	// scan_busy——这条分支决定用户点按钮后能不能看到一句明确解释。
-	ScanJobBusy.Store(true)
+	occupyScanSlotForTest(t, "other")
 	Default.RunAutoScrapeCycle()
 	if a2, _ := store.LoadConfig()["auto_scrape"].(map[string]any); core.Str(a2["last_status"]) != "scan_busy" {
 		t.Fatalf("扫描槽位被占时应记 scan_busy，实际 %q", core.Str(a2["last_status"]))
 	}
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 }
 
 func TestStartWatchScanWithoutConfiguredRoots(t *testing.T) {
@@ -134,7 +134,7 @@ func TestStartWatchScanWithoutConfiguredRoots(t *testing.T) {
 	if status := waitJobEnd(t, j); status != "done" {
 		t.Fatalf("没有可扫目录应正常收尾，实际 %q", status)
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("增量扫描结束后必须释放槽位")
 	}
 }
@@ -269,14 +269,14 @@ func TestStartAutoSlotGuards(t *testing.T) {
 	busyLease.Release()
 
 	// 扫描槽被占：必须把自己刚抢到的 AutoJobBusy 还回去，否则之后再也起不来。
-	ScanJobBusy.Store(true)
+	occupyScanSlotForTest(t, "other")
 	if j := Default.StartAuto(AutoRequest{IDs: []string{"x"}}, "全自动"); j != nil {
 		t.Fatalf("扫描槽被占时不应起全自动：%v", j.ID)
 	}
 	if AutoJobBusy.Held() {
 		t.Fatal("抢不到扫描槽时必须回滚 AutoJobBusy，否则全自动永久卡死")
 	}
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 
 	// 选中范围在空曲库里对不上：报 auto_selection_missing 并释放两个槽位，
 	// 绝不能「回退全库」把整库跑一遍。
@@ -290,8 +290,8 @@ func TestStartAutoSlotGuards(t *testing.T) {
 	if core.Str(j.Summary["error"]) == "" {
 		t.Fatalf("summary 应带原因：%v", j.Summary)
 	}
-	if ScanJobBusy.Load() || AutoJobBusy.Held() {
-		t.Fatalf("失败退出也必须释放两个槽位：scan=%v auto=%v", ScanJobBusy.Load(), AutoJobBusy.Held())
+	if ScanSlotHeld() || AutoJobBusy.Held() {
+		t.Fatalf("失败退出也必须释放两个槽位：scan=%v auto=%v", ScanSlotHeld(), AutoJobBusy.Held())
 	}
 }
 

@@ -16,8 +16,7 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 	oldWait := manualWriteSlotWait
 	manualWriteSlotWait = 30 * time.Millisecond
 	t.Cleanup(func() { manualWriteSlotWait = oldWait })
-	jobs.ScanJobBusy.Store(true)
-	defer jobs.ScanJobBusy.Store(false)
+	occupyScanSlotForHTTPTest(t, "other")
 
 	s := NewServerWithManager(jobs.NewManager())
 	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
@@ -38,7 +37,6 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 
 // 租约已被回收后，handler 的写入前校验必须拒绝继续落盘。
 func TestManualWriteLeaseCheckRejectsExpiredToken(t *testing.T) {
-	jobs.ScanJobBusy.Store(false)
 	token, ok := jobs.ClaimScanSlot("manual-write")
 	if !ok {
 		t.Fatal("应能抢到空槽位")
@@ -74,7 +72,6 @@ func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 }
 
 func TestManualWriteAliveFollowsLease(t *testing.T) {
-	jobs.ScanJobBusy.Store(false)
 	if manualWriteAlive(true, 0) != nil {
 		t.Fatal("dry_run 不应创建预检租约回调")
 	}

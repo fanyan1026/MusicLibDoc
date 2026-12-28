@@ -90,7 +90,7 @@ func freeScanSlot(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if !ScanJobBusy.Load() {
+		if !ScanSlotHeld() {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)

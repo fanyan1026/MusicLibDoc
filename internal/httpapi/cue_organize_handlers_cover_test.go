@@ -16,7 +16,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -168,8 +167,7 @@ func TestHandleCueSplitRejections(t *testing.T) {
 
 	// 槽位被扫描任务占住：默认输出目录（待整理目录/专辑名）要算出来，
 	// 但抢不到槽位必须 409，且不能在待整理目录里留下空壳。
-	jobs.ScanJobBusy.Store(true)
-	defer jobs.ScanJobBusy.Store(false)
+	occupyScanSlotForHTTPTest(t, "other")
 	before, _ := os.ReadDir(dir)
 	rec := serveAdmin(t, http.MethodPost, "/api/cue/split", postJSONBody(t, map[string]any{"cue": cuePath, "audio": audio}))
 	if rec.Code != http.StatusConflict {
@@ -228,8 +226,7 @@ func TestHandleCueTagRejections(t *testing.T) {
 		t.Errorf("code=%q，应为 cue_not_multi_file", code)
 	}
 
-	jobs.ScanJobBusy.Store(true)
-	defer jobs.ScanJobBusy.Store(false)
+	occupyScanSlotForHTTPTest(t, "other")
 	if rec := serveAdmin(t, http.MethodPost, "/api/cue/tag",
 		postJSONBody(t, map[string]any{"cue": multi})); rec.Code != http.StatusConflict {
 		t.Errorf("槽位被占应 409，实际 %d：%s", rec.Code, rec.Body.String())

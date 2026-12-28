@@ -107,7 +107,7 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
 	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
 	WriteJSON(w, 200, jobsListResponse{Running: runningOut, Queued: queuedOut,
-		ScanBusy: jobs.ScanJobBusy.Load()})
+		ScanBusy: jobs.ScanSlotHeld()})
 }
 
 func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {

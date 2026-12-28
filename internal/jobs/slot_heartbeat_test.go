@@ -8,7 +8,7 @@ import (
 
 func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 	resetScanSlotLeaseForTest()
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	var nowNanos atomic.Int64
 	nowNanos.Store(base.UnixNano())
@@ -17,7 +17,7 @@ func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 	scanSlotHeartbeatEvery = 5 * time.Millisecond
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(false)
+		resetScanSlotLeaseForTest()
 		scanSlotNowForTest = nil
 		scanSlotHeartbeatEvery = oldEvery
 	})
@@ -31,9 +31,7 @@ func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 	nowNanos.Store(base.Add(40 * time.Minute).UnixNano())
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		scanSlotLease.mu.Lock()
-		exp := scanSlotLease.expires
-		scanSlotLease.mu.Unlock()
+		exp := scanSlot.Snapshot().Expires
 		if exp.After(base.Add(80 * time.Minute)) {
 			break
 		}
@@ -45,11 +43,11 @@ func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 	// 超过原始 45 分钟 TTL、但仍在续租有效期内：janitor 不应清槽。
 	nowNanos.Store(base.Add(46 * time.Minute).UnixNano())
 	expireScanSlotLeases(scanSlotNow())
-	if !ScanSlotLeaseValid("manual-write", token) || !ScanJobBusy.Load() {
+	if !ScanSlotLeaseValid("manual-write", token) || !ScanSlotHeld() {
 		t.Fatal("心跳续租后不应被 janitor 提前清槽")
 	}
 	ReleaseScanSlot("manual-write", token)
-	if ScanJobBusy.Load() || ScanSlotLeaseValid("manual-write", token) {
+	if ScanSlotHeld() || ScanSlotLeaseValid("manual-write", token) {
 		t.Fatal("释放后槽位应失效")
 	}
 }
@@ -58,13 +56,13 @@ func TestStartScanSlotHeartbeatRenewsPastTTL(t *testing.T) {
 // 停止上报后才在无进展窗口到期时回收槽位。
 func TestStartScanSlotHeartbeatProgressResetsIdleWindow(t *testing.T) {
 	resetScanSlotLeaseForTest()
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	oldEvery, oldMax := scanSlotHeartbeatEvery, scanSlotHeartbeatMax
 	scanSlotHeartbeatEvery = 5 * time.Millisecond
 	scanSlotHeartbeatMax = 60 * time.Millisecond
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(false)
+		resetScanSlotLeaseForTest()
 		scanSlotHeartbeatEvery, scanSlotHeartbeatMax = oldEvery, oldMax
 	})
 
@@ -82,12 +80,12 @@ func TestStartScanSlotHeartbeatProgressResetsIdleWindow(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("持续有进展时槽位不应被释放")
 	}
 	// 停止上报后，无进展窗口到期应主动回收。
 	waitDeadline := time.Now().Add(2 * time.Second)
-	for ScanSlotLeaseValid("manual-write", token) || ScanJobBusy.Load() {
+	for ScanSlotLeaseValid("manual-write", token) || ScanSlotHeld() {
 		if time.Now().After(waitDeadline) {
 			t.Fatal("无进展达到上限后未回收槽位")
 		}
@@ -98,13 +96,13 @@ func TestStartScanSlotHeartbeatProgressResetsIdleWindow(t *testing.T) {
 // 心跳必须有上限：handler 卡死时到达上限后主动回收槽位，不能永久占用。
 func TestStartScanSlotHeartbeatStopsAtMaxHold(t *testing.T) {
 	resetScanSlotLeaseForTest()
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	oldEvery, oldMax := scanSlotHeartbeatEvery, scanSlotHeartbeatMax
 	scanSlotHeartbeatEvery = 5 * time.Millisecond
 	scanSlotHeartbeatMax = 40 * time.Millisecond
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(false)
+		resetScanSlotLeaseForTest()
 		scanSlotHeartbeatEvery, scanSlotHeartbeatMax = oldEvery, oldMax
 	})
 
@@ -114,7 +112,7 @@ func TestStartScanSlotHeartbeatStopsAtMaxHold(t *testing.T) {
 	}
 	StartScanSlotHeartbeat("manual-write", token)
 	deadline := time.Now().Add(2 * time.Second)
-	for ScanJobBusy.Load() || ScanSlotLeaseValid("manual-write", token) {
+	for ScanSlotHeld() || ScanSlotLeaseValid("manual-write", token) {
 		if time.Now().After(deadline) {
 			t.Fatal("心跳到达上限后未回收槽位")
 		}

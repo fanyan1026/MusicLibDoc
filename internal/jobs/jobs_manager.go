@@ -283,7 +283,7 @@ func (m *Manager) markZombie(j *Job, msg string) {
 	token := j.scanLease
 	j.mu.Unlock()
 	if token != 0 {
-		shortenScanSlotLeaseOwner(j.ID, token, time.Now().Add(scanSlotStuckGrace))
+		scanSlot.Shorten(scanJobOwner, token, time.Now().Add(scanSlotStuckGrace))
 	}
 	j.LogP("error", msg, "job_stalled", nil)
 	if stop != nil {
@@ -557,7 +557,7 @@ func jobNoticeFromSnapshot(snap model.JobSnapshot) *notify.JobNotice {
 // AnyJobBusy 报告是否还有任何后台任务/维护任务在运行（供优雅退出等待）。
 // 覆盖扫描、自动、下载、修复、CUE 槽位，以及自动刮削、地区识别与无损检测。
 func AnyJobBusy() bool {
-	return ScanJobBusy.Load() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() ||
+	return ScanSlotHeld() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() ||
 		cueSlot.Held() || AutoScrapeBusy.Load() || regionSlot.Held() || losslessSlot.Held()
 }
 

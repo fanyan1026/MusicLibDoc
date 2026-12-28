@@ -294,8 +294,11 @@ func TestWaitJobsIdleReturnsImmediatelyWhenIdle(t *testing.T) {
 
 func TestWaitJobsIdleWaitsForBusyJobThenGivesUp(t *testing.T) {
 	withDataDir(t)
-	jobs.ScanJobBusy.Store(true)
-	defer jobs.ScanJobBusy.Store(false)
+	token, ok := jobs.ClaimScanSlot("test-busy")
+	if !ok {
+		t.Fatal("扫描槽位空闲时应能占用")
+	}
+	defer jobs.ReleaseScanSlot("test-busy", token)
 
 	start := time.Now()
 	waitJobsIdle(100*time.Millisecond, nil)

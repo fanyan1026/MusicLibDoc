@@ -15,10 +15,10 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// 增量扫描必须与手动/自动扫描共用 ScanJobBusy：整库扫描结束时会用「扫描
+// 增量扫描必须与手动/自动扫描共用 扫描槽位：整库扫描结束时会用「扫描
 // 开始时」的快照做 ReplaceDBWithMerge，若增量写库与它并发，扫描期间新增的
 // 曲目不在其 next 里，会被整库替换直接抹掉。所以这里不再单开槽位，而是和
-// StartScan 一样抢 ScanJobBusy；抢不到就不排队，由 watch.go 的防抖重试。
+// StartScan 一样抢 扫描槽位；抢不到就不排队，由 watch.go 的防抖重试。
 
 // watchRun 是一次增量扫描的执行状态：变化根、扫描结果、需删除的曲目与保护目录。
 type watchRun struct {
@@ -47,13 +47,15 @@ type watchRun struct {
 // startWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
 // （inotify 溢出兜底）。任务复用 Default 队列，并占用重任务槽位。
 func (m *Manager) startWatchScan(dirs []string) *Job {
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		// 手动扫描/全自动正在占用槽位：不排队，由 watch.go 防抖重试。
 		return nil
 	}
 	title := "实时监控 · 增量扫描"
-	j := m.NewJob(title, "watchscan")
-	j.claimScanSlotLease()
+	j := m.newJobEx(title, "watchscan", true, func(j *Job) {
+		attachScanLease(j, scanLease, scanMeta)
+	})
 	r := &watchRun{j: j, dirs: dirs}
 	return m.Submit(j, func(j *Job) {
 		// 幂等释放：写库完成后必须先放开槽位，trigger 里的 StartAuto 才抢得到。

@@ -7,11 +7,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
-func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
-	old := jobs.ScanJobBusy.Load()
-	jobs.ScanJobBusy.Store(true)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+func occupyScanSlotExternally(t *testing.T, owner string) uint64 {
+	t.Helper()
+	token, ok := jobs.ClaimScanSlot(owner)
+	if !ok {
+		t.Fatal("测试前置：扫描槽位应空闲")
+	}
+	t.Cleanup(func() { jobs.ReleaseScanSlot(owner, token) })
+	return token
+}
 
+func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
+	occupyScanSlotExternally(t, "other")
 	if j := jobs.Default.StartScan(false, "测试扫描", "std"); j != nil {
 		t.Fatalf("扫描槽位已占用时 jobs.StartScan 应返回 nil，got=%v", j)
 	}
@@ -21,10 +28,7 @@ func TestStartScanRefusesWhenSlotIsBusy(t *testing.T) {
 // 的增量扫描可能扫到中间态。它必须和扫描共用槽位，槽位被占时直接拒绝，且
 // 不能把 cueJobRunning 卡死在 true（否则之后所有 cue 任务都起不来）。
 func TestCueJobsRefuseWhenScanSlotBusy(t *testing.T) {
-	old := jobs.ScanJobBusy.Load()
-	jobs.ScanJobBusy.Store(true)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
-
+	token := occupyScanSlotExternally(t, "other")
 	if j := jobs.Default.StartCueSplit("x.cue", "x.flac", t.TempDir(), false); j != nil {
 		t.Fatalf("扫描槽位已占用时 CUE 分割应返回 nil，got=%v", j)
 	}
@@ -33,13 +37,13 @@ func TestCueJobsRefuseWhenScanSlotBusy(t *testing.T) {
 	}
 
 	// 失败路径必须把 cue 互斥让出来：槽位空出后应能正常启动。
-	jobs.ScanJobBusy.Store(false)
+	jobs.ReleaseScanSlot("other", token)
 	j := jobs.Default.StartCueTag("x.cue")
 	if j == nil {
 		t.Fatal("槽位空出后 CUE 任务应能启动")
 	}
-	// 等这个真实任务收尾再结束用例：它在后台 goroutine 里释放 ScanJobBusy，
-	// 不等的话释放动作会落到下一个用例，把别人刚置上的槽位清掉（-race 下必现）。
+	// 等这个真实任务收尾再结束用例：它在后台 goroutine 里释放槽位，
+	// 不等的话释放动作会落到下一个用例，把别人刚持有的槽位清掉（-race 下必现）。
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		switch j.GetStatus() {
@@ -54,40 +58,45 @@ func TestCueJobsRefuseWhenScanSlotBusy(t *testing.T) {
 }
 
 func TestQueuedScanCancelReleasesSlot(t *testing.T) {
-	old := jobs.ScanJobBusy.Load()
-	jobs.ScanJobBusy.Store(true)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
+	oldDefault := jobs.Default
+	m := &jobs.Manager{Jobs: map[string]*jobs.Job{}, Running: map[string]*jobs.Job{}}
+	jobs.Default = m
+	t.Cleanup(func() { jobs.Default = oldDefault })
+	for _, id := range []string{"b1", "b2", "b3"} {
+		m.Running[id] = &jobs.Job{ID: id, Status: "running"}
+	}
 
-	j := &jobs.Job{Kind: "scan", Status: "queued"}
+	j := jobs.Default.StartScan(false, "排队扫描", "std")
+	if j == nil {
+		t.Fatal("空槽位时应创建扫描任务")
+	}
+	if j.GetStatus() != "queued" {
+		t.Fatalf("并发槽已满时任务应排队，实际 %q", j.GetStatus())
+	}
 	if !j.RequestCancel() {
 		t.Fatal("queued scan should accept cancel")
 	}
-	if jobs.ScanJobBusy.Load() {
+	if jobs.ScanSlotHeld() {
 		t.Fatal("取消排队中的扫描后必须释放扫描槽位")
 	}
 }
 
 func TestSubmitDoesNotReviveCancelledScan(t *testing.T) {
-	old := jobs.ScanJobBusy.Load()
-	jobs.ScanJobBusy.Store(true)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(old) })
-
 	j := &jobs.Job{ID: "cancelled-submit", Kind: "scan", Status: "queued"}
 	if !j.RequestCancel() {
 		t.Fatal("queued scan should accept cancel")
 	}
 	// 模拟取消释放槽位后，另一个扫描已经成为槽位所有者。
-	jobs.ScanJobBusy.Store(true)
+	occupyScanSlotExternally(t, "next-scan")
 	m := &jobs.Manager{Jobs: map[string]*jobs.Job{}, Running: map[string]*jobs.Job{}}
 	ran := make(chan struct{})
 	m.Submit(j, func(*jobs.Job) {
-		jobs.ScanJobBusy.Store(false)
 		close(ran)
 	})
 	if j.GetStatus() != "cancelled" || len(m.Running) != 0 || len(m.Queue) != 0 {
 		t.Fatalf("已取消任务被重新提交：status=%s running=%d queued=%d", j.GetStatus(), len(m.Running), len(m.Queue))
 	}
-	if !jobs.ScanJobBusy.Load() {
+	if !jobs.ScanSlotHeld() {
 		t.Fatal("已取消任务不得释放其他扫描的槽位")
 	}
 	select {

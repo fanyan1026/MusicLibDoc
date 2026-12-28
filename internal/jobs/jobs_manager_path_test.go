@@ -24,7 +24,7 @@ func newTestManager(t *testing.T) {
 	Default = &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}, MaxPar: 3}
 	t.Cleanup(func() {
 		Default = old
-		ScanJobBusy.Store(false)
+		resetScanSlotLeaseForTest()
 		AutoJobBusy.Revoke()
 		DownloadJobBusy.Revoke()
 		FixJobBusy.Revoke()
@@ -67,8 +67,8 @@ func submitQueued(t *testing.T, j *Job, fn func(*Job)) *Job {
 // 正常收尾：状态、结束时间、最近完成任务快照都要落好，槽位要释放。
 func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	j := Default.NewJob("扫描", "scan")
+	j.claimScanSlotLease()
 	if !j.scanSlotHeld {
 		t.Fatal("扫描任务创建时就应占住扫描槽位")
 	}
@@ -82,7 +82,7 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	if j.Ended.IsZero() {
 		t.Fatal("收尾时应写 Ended，前端用它算耗时")
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("收尾必须释放扫描槽位，否则后续扫描永远 409")
 	}
 	snap := Default.LastDoneSnapshot()
@@ -98,8 +98,8 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 // 留在历史任务上等于每扫一次就往常驻内存里留一份曲库，多次全量扫描后内存一路走高。
 func TestManagerFinishDropsJobClosure(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	j := Default.NewJob("扫描", "scan")
+	j.claimScanSlotLease()
 	kept := 0
 	submitQueued(t, j, func(j *Job) {
 		kept++
@@ -123,13 +123,13 @@ func TestManagerFinishIsIdempotent(t *testing.T) {
 	}
 	Default.Running[j.ID] = j
 	Default.finish(j)
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("首次收尾应释放槽位")
 	}
 	// 模拟「下一个任务刚抢到槽位」，第二次收尾不能再放。
-	ScanJobBusy.Store(true)
+	occupyScanSlotForTest(t, "next-holder")
 	Default.finish(j)
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("重复收尾不能释放别的任务持有的槽位")
 	}
 }
@@ -205,13 +205,13 @@ func TestRequestCancelRunningJob(t *testing.T) {
 // 排队任务被取消：出队 + 释放槽位，否则扫描槽位会一直被占着。
 func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	autoLease, ok := AutoJobBusy.TryAcquire("auto")
 	if !ok {
 		t.Fatal("测试准备：auto 槽位应空闲")
 	}
 	j := Default.NewJob("全自动", "auto")
 	j.addSlotLease(autoLease)
+	j.claimScanSlotLease()
 	j.Status = "queued"
 	Default.Queue = []*Job{j}
 
@@ -221,7 +221,7 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	if len(Default.Queue) != 0 {
 		t.Fatalf("取消后必须从队列移除，队列 %#v", Default.Queue)
 	}
-	if ScanJobBusy.Load() || AutoJobBusy.Held() {
+	if ScanSlotHeld() || AutoJobBusy.Held() {
 		t.Fatal("取消排队任务必须释放它持有的扫描/自动槽位")
 	}
 	if j.GetStatus() != "cancelled" {
@@ -233,8 +233,8 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 // 提前释放槽位会让新任务和它同时写同一批文件。
 func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	j := Default.NewJob("扫描", "scan")
+	j.claimScanSlotLease()
 	j.Status = "running"
 	Default.Running[j.ID] = j
 
@@ -245,7 +245,7 @@ func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 	if !j.Cancelled() {
 		t.Fatal("僵尸任务应置取消标记")
 	}
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("标记阶段不能释放槽位")
 	}
 	last := j.Logs[len(j.Logs)-1]
@@ -258,8 +258,8 @@ func TestMarkZombieRunningKeepsSlot(t *testing.T) {
 // 否则 finish 永远不会执行，槽位永久占用。
 func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	j := Default.NewJob("扫描", "scan")
+	j.claimScanSlotLease()
 	Default.Queue = []*Job{j}
 
 	Default.markZombie(j, "排队太久")
@@ -269,7 +269,7 @@ func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 	if len(Default.Queue) != 0 {
 		t.Fatalf("应把排队僵尸摘出队列：%#v", Default.Queue)
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("排队僵尸必须释放槽位")
 	}
 }
@@ -292,7 +292,6 @@ func TestMarkZombieIgnoresFinishedJob(t *testing.T) {
 // ReleaseQueuedSlots 覆盖全部槽位类型，且只生效一次。
 func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	newTestManager(t)
-	ScanJobBusy.Store(true)
 	autoLease, ok := AutoJobBusy.TryAcquire("test-auto")
 	if !ok {
 		t.Fatal("测试准备：auto 槽位应可占用")
@@ -323,15 +322,19 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	j.scanSlotHeld = true
 	j.ReleaseQueuedSlots()
 
-	if ScanJobBusy.Load() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() || regionSlot.Held() {
-		t.Fatal("所有槽位都应释放")
+	if AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() || regionSlot.Held() {
+		t.Fatal("所有辅助槽位都应释放")
+	}
+	if ScanSlotHeld() {
+		t.Fatal("测试前置槽位不应被占用")
 	}
 	// 已释放过的任务再次释放不应清掉新任务刚抢到的槽位。
-	ScanJobBusy.Store(true)
+	holder := occupyScanSlotForTest(t, "next-holder")
 	j.ReleaseQueuedSlots()
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("重复释放不能清掉别的任务持有的槽位")
 	}
+	ReleaseScanSlot("next-holder", holder)
 }
 
 // List 要给排队任务算 queue_pos，取消中的任务算运行中；ActiveByKind 用来挡重复任务。

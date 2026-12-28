@@ -152,9 +152,9 @@ func TestScanStartGatesAndStart(t *testing.T) {
 	releaseScan()
 
 	// 槽位被别的功能占着（StartScan 抢不到）也必须是 409 而不是空任务。
-	jobs.ScanJobBusy.Store(true)
+	scanHolder := occupyScanSlotForHTTPTest(t, "other")
 	rec := serveAdmin(t, http.MethodPost, "/api/scan", `{}`)
-	jobs.ScanJobBusy.Store(false)
+	jobs.ReleaseScanSlot("other", scanHolder)
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "scan_busy" {
 		t.Fatalf("扫描槽位被占时应 409 scan_busy，实际 %d：%s", rec.Code, rec.Body.String())
 	}
@@ -248,9 +248,9 @@ func TestAutoAndVerifyRejections(t *testing.T) {
 		t.Fatalf("自动刮削运行时应 409 auto_scrape_busy，实际 %d：%s", rec.Code, rec.Body.String())
 	}
 
-	jobs.ScanJobBusy.Store(true)
+	autoHolder := occupyScanSlotForHTTPTest(t, "other")
 	rec = serveAdmin(t, http.MethodPost, "/api/auto", `{}`)
-	jobs.ScanJobBusy.Store(false)
+	jobs.ReleaseScanSlot("other", autoHolder)
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "auto_job_busy" {
 		t.Fatalf("扫描槽位被占时应 409 auto_job_busy，实际 %d：%s", rec.Code, rec.Body.String())
 	}

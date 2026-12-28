@@ -12,7 +12,8 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	}
 	// 全自动和扫描共用重任务槽位。全自动可能重新扫描、批量写歌词/标签，
 	// 不能与扫描或另一个全自动并行。
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		lease.Release()
 		return nil
 	}
@@ -21,6 +22,7 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	titleParams := decodeRawObject(req.TitleParams)
 	j := m.newJobEx(core.OrDefault(title, "全自动整理"), "auto", true, func(j *Job) {
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 		j.TitleCode = req.TitleCode
 		j.TitleParams = core.CloneObj(titleParams)
 		j.SuppressNotify = req.SuppressNotify
@@ -30,7 +32,6 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	})
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
-	j.claimScanSlotLease()
 	return m.Submit(j, func(j *Job) {
 		a := newAutoRun(j, req)
 		defer a.releaseSlots()

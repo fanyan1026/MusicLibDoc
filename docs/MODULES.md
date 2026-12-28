@@ -65,7 +65,7 @@ internal/<module>/
 | `atomicfs` | 文件系统原子原语与目录去重 | `RenameNoReplace`、`DirVisitSet` | 仅标准库/平台包 |
 | `fswalk` | 音乐库目录遍历原语（目录软链、去重、跳过回调） | `Walk`、`Options`、`Entry` | 依赖 `atomicfs`；不读业务规则与文件内容 |
 | `filetx` | 同目录文件事务原语：staged 写入、流式写入、接管已有 staging、留底还原、非覆盖/覆盖/交换发布策略 | `WriteFile`、`WriteStream`、`Staged`、`Adopt`、`Backup`、`PublishNoReplace`、`PublishOverwrite` | 依赖 `atomicfs`/`core`；不做跨目录事务与长期备份 |
-| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease 与状态迁移表 | `Slot`、`Lease`、`NewSlot`、`State`、`CanTransition` | 仅标准库；暂不含队列/状态载体/看门狗 |
+| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease、TTL/排队租约与状态迁移表 | `Slot`、`Lease`、`NewSlot`、`NewTimedSlot`、`State`、`CanTransition` | 仅标准库；暂不含队列/状态载体/看门狗 |
 | `auditmeta` | 操作审计动作码与中文展示文案 | 动作码表、`ActionLabel` | 仅标准库 |
 | `envkeys` | 运行环境变量名常量 | `TRIM_PKGVAR` 等常量 | 仅常量，无业务逻辑 |
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |
@@ -94,7 +94,7 @@ internal/<module>/
 | `app` | 读模型缓存、视图投影、单曲/批量标记写入 | `Service`、`New` | 不依赖 `jobs` |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes`、`HandlerWithManager` | 只做传输层 |
 
-类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanJobBusy`。
+类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
 `tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；新增导出面必须用 struct/DTO，确属配置、迁移或序列化边界时先评审并说明理由再登记。

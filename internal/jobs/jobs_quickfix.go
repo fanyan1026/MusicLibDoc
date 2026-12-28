@@ -90,7 +90,7 @@ func hasLocalActions(t model.Track, cfg map[string]any) bool {
 
 // newBlockedFixJob 是「参数不满足、立即报错」的占位任务。
 // 它不走修复执行流程，因此不能持有修复/扫描槽位——否则收尾时会把别人正在用的
-// FixJobBusy / ScanJobBusy 置回空闲。
+// FixJobBusy / 扫描槽位 置回空闲。
 
 func newBlockedFixJobFor(m *Manager) *Job {
 	return m.newJobEx("批量修复", "fix", false, nil)

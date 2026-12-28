@@ -16,7 +16,7 @@ func TestDropQueuedRemovesCancelledQueueEntry(t *testing.T) {
 }
 
 func TestReleaseQueuedSlotsOnlyReleasesOwnSlots(t *testing.T) {
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	lease, ok := AutoJobBusy.TryAcquire("auto")
 	if !ok {
 		t.Fatal("测试准备：auto 槽位应空闲")
@@ -25,14 +25,14 @@ func TestReleaseQueuedSlotsOnlyReleasesOwnSlots(t *testing.T) {
 	j.addSlotLease(lease)
 	j.scanSlotHeld = true
 	j.ReleaseQueuedSlots()
-	if AutoJobBusy.Held() || ScanJobBusy.Load() {
+	if AutoJobBusy.Held() || ScanSlotHeld() {
 		t.Fatalf("持有槽位的任务取消后应释放两个槽位")
 	}
 	other := &Job{Kind: "fix"}
 	AutoJobBusy.Revoke()
-	ScanJobBusy.Store(false)
+	resetScanSlotLeaseForTest()
 	other.ReleaseQueuedSlots()
-	if AutoJobBusy.Held() || ScanJobBusy.Load() {
+	if AutoJobBusy.Held() || ScanSlotHeld() {
 		t.Fatalf("非扫描/自动任务不应意外占用槽位")
 	}
 }

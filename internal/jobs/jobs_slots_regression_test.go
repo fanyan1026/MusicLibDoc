@@ -4,16 +4,16 @@ import "testing"
 
 // 无损检测必须先抢到扫描槽位；扫描/整理占着槽位时应拒绝启动，且不能把槽位改掉。
 func TestStartLosslessRefusesWhenScanBusy(t *testing.T) {
-	ScanJobBusy.Store(true)
+	occupyScanSlotForTest(t, "other")
 	t.Cleanup(func() {
-		ScanJobBusy.Store(false)
+		resetScanSlotLeaseForTest()
 		losslessSlot.Revoke()
 	})
 	if j := Default.StartLossless(true, 0); j != nil {
 		t.Fatalf("扫描槽位被占用时不应启动无损检测：%v", j)
 	}
-	if !ScanJobBusy.Load() {
-		t.Fatal("拒绝启动时不应改动 ScanJobBusy")
+	if !ScanSlotHeld() {
+		t.Fatal("拒绝启动时不应改动 扫描槽位")
 	}
 	if losslessSlot.Held() {
 		t.Fatal("拒绝启动时不应留下 lossless 槽位占用")

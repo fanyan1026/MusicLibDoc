@@ -45,15 +45,16 @@ func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 		return nil
 	}
 	// 下载同样写盘（写 .lrc、写标签），与扫描互斥；抢不到回滚下载槽。
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	scanLease, scanMeta, ok := reserveScanJobSlot()
+	if !ok {
 		lease.Release()
 		return nil
 	}
 	j := m.newJobEx(core.OrDefault(title, "匹配歌词"), "download", true, func(j *Job) {
 		j.addSlotLease(lease)
+		attachScanLease(j, scanLease, scanMeta)
 		j.Request = req.rawRequest()
 	})
-	j.claimScanSlotLease()
 	// mode: missing（只补缺，默认）/ selected（缺的补，已有只覆盖 overwrite_ids）/
 	// all（整张重下，仍默认保护 perfect/manual）。legacy overwrite=true 等价 all。
 	d := &downloadRun{

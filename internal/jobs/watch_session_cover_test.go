@@ -250,10 +250,10 @@ func TestWatchSessionFlushRetriesWhenBusy(t *testing.T) {
 		t.Fatalf("空队列不应产生挂起项：%v", s.pending)
 	}
 
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	if _, ok := claimScanSlotForTest("test-holder"); !ok {
 		t.Skip("扫描槽位被其它用例占用，跳过槽位忙的重试断言")
 	}
-	t.Cleanup(func() { ScanJobBusy.Store(false) })
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	s.pending[filepath.Clean(root)] = true
 	s.flush()
@@ -270,10 +270,10 @@ func TestWatchSessionExitCarriesPendingToNextSession(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 	s := newWatchSessionForTest(t, root)
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	if _, ok := claimScanSlotForTest("test-holder"); !ok {
 		t.Skip("扫描槽位被其它用例占用")
 	}
-	t.Cleanup(func() { ScanJobBusy.Store(false) })
+	t.Cleanup(resetScanSlotLeaseForTest)
 	s.pending[filepath.Clean(root)] = true
 	s.flush() // 模拟 runWatchSessionWithManager 退出前的收尾
 	carry := s.pendingList()
@@ -291,10 +291,10 @@ func TestWatchSessionOnceCarriesPendingWhenSlotBusy(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	if _, ok := claimScanSlotForTest("test-holder"); !ok {
 		t.Skip("扫描槽位被其它用例占用")
 	}
-	t.Cleanup(func() { ScanJobBusy.Store(false) })
+	t.Cleanup(resetScanSlotLeaseForTest)
 	oldIdle := watchLoopIdle
 	watchLoopIdle = time.Millisecond
 	t.Cleanup(func() { watchLoopIdle = oldIdle })

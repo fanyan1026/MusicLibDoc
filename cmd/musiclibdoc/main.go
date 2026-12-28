@@ -197,9 +197,9 @@ func startBackgroundGC() {
 	// 否则 GC 会把它们当成无引用删掉（与 ScanLibraryIn 提前 GC 同类竞态）。
 	go func() {
 		time.Sleep(3 * time.Minute)
-		// 自动 GC 不占任务槽位：任务一开始 ScanJobBusy 就为真，GC 检测到后
+		// 自动 GC 不占任务槽位：任务一开始扫描槽位即被占用，GC 检测到后
 		// 每个删除动作前都会收手，用户点扫描不会再被拒绝；没清完的留给下一轮。
-		scan.MaybeCoverStoreGC(func() bool { return jobs.ScanJobBusy.Load() })
+		scan.MaybeCoverStoreGC(jobs.ScanSlotHeld)
 	}()
 }
 

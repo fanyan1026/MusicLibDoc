@@ -36,22 +36,22 @@ func TestRunAutoIngestOnceGuards(t *testing.T) {
 	// 1) 开关关着：什么都不做，也不占扫描槽位
 	setOrganize(t, map[string]any{"auto_ingest": false})
 	runAutoIngestOnce()
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("自动入库关闭时不该占扫描槽位")
 	}
 
 	// 2) 扫描槽位被别人占着：本轮跳过，且不能把别人的槽位清掉
 	setOrganize(t, map[string]any{"auto_ingest": true})
-	ScanJobBusy.Store(true)
+	holder := occupyScanSlotForTest(t, "other")
 	runAutoIngestOnce()
-	if !ScanJobBusy.Load() {
+	if !ScanSlotHeld() {
 		t.Fatal("抢不到槽位时不能释放别人的扫描标记")
 	}
-	ScanJobBusy.Store(false)
+	ReleaseScanSlot("other", holder)
 
 	// 3) 开了自动入库但没配「待整理」目录：读不到清单就退出，且必须释放槽位
 	runAutoIngestOnce()
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("每轮结束必须释放扫描槽位，否则扫描永远起不来")
 	}
 }
@@ -105,7 +105,7 @@ func TestRunAutoIngestOnceStopsWhenFFmpegMissing(t *testing.T) {
 	if len(ents) != 0 {
 		t.Fatalf("ffmpeg 缺失时不该往乐库里写任何东西，实际 %d 项", len(ents))
 	}
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("这一轮结束后必须释放扫描槽位")
 	}
 }
@@ -118,7 +118,7 @@ func TestStartAutoIngestIsIdempotent(t *testing.T) {
 	// sync.Once：连调两次只应起一个轮询协程；这里只验证不 panic、不重复占槽。
 	Default.StartAutoIngest()
 	Default.StartAutoIngest()
-	if ScanJobBusy.Load() {
+	if ScanSlotHeld() {
 		t.Fatal("启动轮询不该立刻占住扫描槽位（第一拍在 60 秒后）")
 	}
 }

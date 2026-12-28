@@ -223,9 +223,7 @@ func TestStartOrganizeAbortsOnBadDirs(t *testing.T) {
 // 整理槽位被占用时第二次启动返回 nil（处理器回 409，不排两个任务）。
 func TestStartOrganizeBusy(t *testing.T) {
 	newTestManager(t)
-	if !ScanJobBusy.CompareAndSwap(false, true) {
-		t.Fatal("测试前置：扫描槽位应空闲")
-	}
+	occupyScanSlotForTest(t, "other")
 	if j := Default.StartOrganize(false, "整理", nil); j != nil {
 		t.Fatalf("扫描槽位被占时不应启动整理：%#v", j)
 	}

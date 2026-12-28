@@ -137,7 +137,7 @@ func TestCoverGCRemovesOnlyUnreferenced(t *testing.T) {
 		}
 	}
 	// 清理完必须把任务槽位放开，否则用户接下来点扫描会被 409。
-	if jobs.ScanJobBusy.Load() {
+	if jobs.ScanSlotHeld() {
 		t.Fatal("清理结束后应释放扫描槽位")
 	}
 }
@@ -146,9 +146,7 @@ func TestCoverGCRemovesOnlyUnreferenced(t *testing.T) {
 // 这时按「无引用」删掉，曲库提交后就会指向 404。
 func TestCoverGCRejectsWhileJobBusy(t *testing.T) {
 	coverGCEnv(t)
-	t.Cleanup(func() { jobs.ScanJobBusy.Store(false) })
-
-	jobs.ScanJobBusy.Store(true)
+	occupyScanSlotForHTTPTest(t, "other")
 	rec := serveAdmin(t, http.MethodPost, "/api/cover/gc", "")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("任务进行中应 409，实际 %d：%s", rec.Code, rec.Body.String())
@@ -157,7 +155,7 @@ func TestCoverGCRejectsWhileJobBusy(t *testing.T) {
 		t.Fatalf("code 应为 cover_gc_busy，实际 %q", code)
 	}
 	// 被拒的请求不能动别人的槽位。
-	if !jobs.ScanJobBusy.Load() {
+	if !jobs.ScanSlotHeld() {
 		t.Fatal("被拒的请求不该释放别人的槽位")
 	}
 }
@@ -202,7 +200,7 @@ func TestCoverGCLeaseRenewAndAbort(t *testing.T) {
 		t.Fatal("lease 失效后应标记 aborted，让接口返回明确提示")
 	}
 	// 旧 GC 的迟到释放不能清掉新持有者的槽位。
-	if !jobs.ScanJobBusy.Load() || !jobs.ScanSlotLeaseValid("next-scan", nextToken) {
+	if !jobs.ScanSlotHeld() || !jobs.ScanSlotLeaseValid("next-scan", nextToken) {
 		t.Fatal("旧 GC 收尾不应影响新持有者")
 	}
 }
@@ -251,7 +249,7 @@ func TestCoverGCGuardBranches(t *testing.T) {
 		t.Fatalf("code 应为 cover_gc_viewer_denied，实际 %q", code)
 	}
 	// 访客被拒时不能顺手占/放槽位。
-	if jobs.ScanJobBusy.Load() {
+	if jobs.ScanSlotHeld() {
 		t.Fatal("被拒的访客请求不该占用扫描槽位")
 	}
 }

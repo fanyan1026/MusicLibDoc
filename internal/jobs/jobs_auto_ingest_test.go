@@ -260,15 +260,17 @@ func TestAutoIngestPlaceOnePlacesAndRecords(t *testing.T) {
 // 也不能把旧 lease 下的任务当成仍在持有槽位。
 func TestAutoIngestStopsWhenLeaseExpired(t *testing.T) {
 	resetScanSlotLeaseForTest()
-	ScanJobBusy.Store(false)
 	t.Cleanup(func() {
+		scanSlotNowForTest = nil
 		resetScanSlotLeaseForTest()
-		ScanJobBusy.Store(false)
 	})
 	token, ok := ClaimScanSlot("auto-ingest")
 	if !ok {
 		t.Fatal("空闲时应能获取自动入库 lease")
 	}
+	oldNow := scanSlotNowForTest
+	scanSlotNowForTest = func() time.Time { return time.Now().Add(scanSlotLeaseTTL + time.Minute) }
+	t.Cleanup(func() { scanSlotNowForTest = oldNow })
 	root := t.TempDir()
 	var items []organize.Item
 	for i := 0; i < 2; i++ {
@@ -294,9 +296,6 @@ func TestAutoIngestStopsWhenLeaseExpired(t *testing.T) {
 		deleteSource: false, leaseToken: token, leaseEnforced: true,
 	}
 	// 模拟 TTL 已过但清理器尚未跑：lease 判定必须立即失效，收集循环和 placeOne 都不得搬文件。
-	scanSlotLease.mu.Lock()
-	scanSlotLease.expires = time.Now().Add(-time.Second)
-	scanSlotLease.mu.Unlock()
 	if r.leaseValid() {
 		t.Fatal("TTL 已过的自动入库 lease 不应继续有效")
 	}
@@ -315,13 +314,12 @@ func TestAutoIngestStopsWhenLeaseExpired(t *testing.T) {
 	}
 	// 旧持有者迟到的释放不能清掉新任务接管的槽位。
 	resetScanSlotLeaseForTest()
-	ScanJobBusy.Store(false)
 	next, ok := ClaimScanSlot("next-task")
 	if !ok {
 		t.Fatal("清理后新任务应能获取槽位")
 	}
 	ReleaseScanSlot("auto-ingest", token)
-	if !ScanJobBusy.Load() || !ScanSlotLeaseValid("next-task", next) {
+	if !ScanSlotHeld() || !ScanSlotLeaseValid("next-task", next) {
 		t.Fatal("旧 auto-ingest 迟到释放不应影响新持有者")
 	}
 	ReleaseScanSlot("next-task", next)

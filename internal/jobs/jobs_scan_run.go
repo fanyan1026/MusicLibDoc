@@ -28,11 +28,10 @@ func jobConfig(j *Job) (map[string]any, func()) {
 	return provider.WithCtx(cfg, j.Context())
 }
 
-// ScanJobBusy 是扫描槽位的原子占位。原先 /api/scan 先 activeByKind 再
-// StartScan，两个并发请求可以同时通过检查；自动刮削也有同样的检查-提交间隙。
-// StartScan 用 CAS 抢槽位，抢不到直接返回 nil，保证同一时刻只有一个扫描
-// 任务（包括排队中的扫描）占用队列，调用方按 nil 返回 409/跳过本轮。
-var ScanJobBusy atomic.Bool
+// 共享扫描槽位统一由 jobruntime.Slot 持有（见 jobs_slot_lease.go）。
+// 原先 /api/scan 先 activeByKind 再 StartScan，两个并发请求可以同时通过检查；
+// 现在 startScan 先原子尝试占用带 token 的扫描槽位，抢不到直接返回 nil，
+// 保证同一时刻只有一个扫描任务（包括排队中的扫描）占用队列。
 
 // AutoJobBusy 保证同一时刻只有一个全自动任务。全自动也会占扫描槽位，
 // 因此它与扫描、其它全自动任务互斥，避免并行扫描/并行写同一批 .lrc。
@@ -126,18 +125,19 @@ func (m *Manager) startScanWithHook(full bool, title string, bi string, hook fun
 // 再做不可回滚的写操作。否则槽位被别的扫描/整理/全自动占着时数据已经改了、
 // 任务却没起来。hook 在任务起跑前执行，扫描自己回写的记录不会被随后清掉。
 func (m *Manager) startScan(full, force, forceRecovery bool, title string, bi string, hook func()) *Job {
-	if !ScanJobBusy.CompareAndSwap(false, true) {
+	lease, meta, ok := reserveScanJobSlot()
+	if !ok {
 		return nil
 	}
 	if hook != nil {
 		hook()
 	}
 	j := m.newJobEx(core.OrDefault(title, "扫描曲库"), "scan", true, func(j *Job) {
+		attachScanLease(j, lease, meta)
 		// 保存启动参数：快照里的 full 从这里读，「继续扫描」也必须按同一个 full 重发，
 		// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
 		j.Request = RequestParams{"full": full, "force": force, "force_recovery": forceRecovery, "bi": bi}
 	})
-	j.claimScanSlotLease()
 	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi, started: time.Now().Unix()}
 	return m.Submit(j, func(j *Job) {
 		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
@@ -572,7 +572,7 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// 实测是扫描结束后最尖的一下。挪到任务标完成之后，前端先看到「完成」，
 	// 采样曲线上也不再把这一下算进扫描峰值；期间新扫描已启动就跳过，不跟它抢。
 	time.AfterFunc(5*time.Second, func() {
-		if ScanJobBusy.Load() {
+		if ScanSlotHeld() {
 			return
 		}
 		debug.FreeOSMemory()
@@ -582,7 +582,7 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// 中止本轮 GC，避免它拿着旧库引用快照删除新扫描正在复用的封面。
 	go func() {
 		defer store.RecoverLog("封面缓存回收", nil)
-		scan.MaybeCoverStoreGC(func() bool { return ScanJobBusy.Load() })
+		scan.MaybeCoverStoreGC(func() bool { return ScanSlotHeld() })
 	}()
 }
 
