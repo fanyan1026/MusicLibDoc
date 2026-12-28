@@ -336,8 +336,8 @@ func (r *sqliteRepo) warnSkippedTrackRows(n int) {
 
 func (r *sqliteRepo) queryTrackIDs(q TrackPageQuery, res TrackPageResult) (TrackPageResult, error) {
 	flt := r.pageFilterFor(q, true)
-	query := `SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM ` + trackScanFrom(q, flt) + flt.where + trackOrderSQL
-	rows, err := r.db.Query(query, flt.args...) // #nosec G202 -- where/排序列/表名只由固定片段拼装，值全走占位符
+	query := `SELECT tkey, COALESCE(id,''), COALESCE(album_id,''), COALESCE(album_dir,'') FROM ` + trackScanFrom(q, flt) + flt.where + trackOrderSQL // #nosec G202 -- where/排序列/表名只由固定片段拼装，值全走占位符
+	rows, err := r.db.Query(query, flt.args...)
 	if err != nil {
 		return res, fmt.Errorf("query track ids: %w", err)
 	}

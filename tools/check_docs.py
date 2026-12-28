@@ -6,6 +6,7 @@
 - go.mod 升级后 README / DEVELOPMENT / CONTRIBUTING 仍写旧的 Go 下限；
 - 曲库默认已经是 tracks.sqlite，安装文档还让人备份 tracks.json；
 - 会话实际是 7 天空闲 + 30 天绝对上限，架构文档还写 24 小时；
+- 升级向导仍写 ACL 暂时降级放行，或启动脚本注释仍写生命周期由 root 调用；
 - internal 下每个包都要有标准 `// Package xxx` 包注释，并出现在 ARCHITECTURE 分层表里。
 """
 import re
@@ -67,6 +68,12 @@ need("docs/INSTALL.md", install, "tracks.sqlite")
 
 conf = read("docs/CONFIGURATION.md")
 need("docs/CONFIGURATION.md", conf, "tracks.sqlite")
+
+wizard_upgrade = read("fpk/wizard/upgrade")
+forbid("fpk/wizard/upgrade", wizard_upgrade, "暂时降级放行")
+forbid("fpk/wizard/upgrade", wizard_upgrade, "降级放行")
+launcher = read("fpk/cmd/main")
+forbid("fpk/cmd/main", launcher, "生命周期脚本仍由飞牛以 root 调用")
 
 for rel, text in [
     ("README.md", readme),
