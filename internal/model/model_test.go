@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -50,6 +51,34 @@ func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 	is, _ := issues[0].(map[string]any)
 	if is["custom"] != "v" {
 		t.Fatalf("Issue 未知字段丢失：%#v", is)
+	}
+}
+
+// Obj(true) 必须与 Obj() 输出完全一致；区别只是浅层复用 raw 的嵌套值。
+func TestTrackReadOnlyObjMatchesObj(t *testing.T) {
+	tr := TrackFromObj(map[string]any{
+		"id": "t1", "path": "/music/a.flac", "title": "晴天", "artist": "周杰伦",
+		"duration": 269.5, "album": "叶惠美", "custom_flag": true,
+		"cover_embedded_path": "/music/a/cover.jpg",
+		"issues":              []interface{}{map[string]any{"code": "x", "level": "warn", "custom": "v"}},
+		"verify":              map[string]any{"matched": true},
+	})
+	got, want := tr.Obj(true), tr.Obj()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Obj(true) 与 Obj() 不一致：\ngot=%#v\nwant=%#v", got, want)
+	}
+	// 顶层 map 必须独立，builder 里 delete/覆盖键不影响其他调用。
+	got["title"] = "改过"
+	if tr.Obj()["title"] != "晴天" {
+		t.Fatal("Obj(true) 顶层 map 与源对象共享")
+	}
+	exact := TrackFromObj(map[string]any{
+		"id": "t2", "title": "七里香", "duration": 299,
+		"custom": map[string]any{"k": "v"},
+		"issues": []interface{}{map[string]any{"code": "x", "level": "warn"}},
+	})
+	if got, want := exact.ObjExact(true), exact.ObjExact(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ObjExact(true) 与 ObjExact() 不一致：\ngot=%#v\nwant=%#v", got, want)
 	}
 }
 

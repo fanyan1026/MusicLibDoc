@@ -39,17 +39,11 @@ func init() {
 	scan.ApplyManual = fix.ApplyManual
 	scan.ApplyVerdict = fix.ApplyVerdict
 	scan.ApplyCompare = fix.ApplyCompare
-	// trackListObjs 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝
-	// 后再 TracksToObj 二次复制：十万首库每次视图构建能省掉一整份全库克隆。
-	trackListObjs := func() []map[string]any {
-		var out []map[string]any
-		library.Tracks.Each(func(t model.Track) {
-			out = append(out, t.Obj())
-		})
-		return out
-	}
-	trackList := trackListObjs
+	// trackList 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝后再
+	// TracksToObj 二次复制；scan 另有只读浅层版本供 /api/library 视图构建。
+	trackList := trackListObjList
 	scan.TrackList = trackList
+	scan.TrackListReadOnly = trackListReadOnlyObjList
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
 	match.TrackList = trackList
@@ -232,4 +226,25 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 	}
 	fmt.Println("账号：", core.CfgStr(store.LoadConfig(), "username"))
 	return serve
+}
+
+// trackListObjList 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝
+// 后再 TracksToObj 二次复制：十万首库每次视图构建能省掉一整份全库克隆。
+func trackListObjList() []map[string]any {
+	var out []map[string]any
+	library.Tracks.Each(func(t model.Track) {
+		out = append(out, t.Obj())
+	})
+	return out
+}
+
+// trackListReadOnlyObjList 供 /api/library 视图构建：字段形态与 trackListObjList
+// 一致，但只浅层复制 raw，嵌套 issues/verify/extra 只读共享。builder 不回写
+// 这些对象，十万首首屏构建/刷新能少做一轮逐曲深拷贝。
+func trackListReadOnlyObjList() []map[string]any {
+	out := make([]map[string]any, 0)
+	library.Tracks.Each(func(t model.Track) {
+		out = append(out, t.Obj(true))
+	})
+	return out
 }

@@ -186,6 +186,8 @@ type libraryBuild struct {
 	albumMeta Obj
 	aliases   map[string]string
 	coverRefs *legacyCoverRefBatch
+	skeleton  bool // 只构建 /api/library 列表页骨架，不为十万首曲目生成 trackView
+	compact   bool // 骨架去掉 track_ids/merged_ids 与艺人 albums/album_ids 副本
 
 	artistsMap Obj
 	albumsMap  Obj
@@ -194,13 +196,31 @@ type libraryBuild struct {
 	mergedIDs  map[string][]string
 }
 
+type libraryBuildOptions struct {
+	skeleton bool
+	compact  bool
+}
+
 func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
+	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{})
+}
+
+// buildSkeletonLibrary 直接构建列表页骨架：完整视图的专辑/歌手字段与统计口径
+// 不变，但跳过每首曲目的 trackView（尤其是 viewTitle 的磁盘兜底与 issue 列表），
+// compact 时也不生成前端列表页不用的 id 副本。十万级库首屏无需构建完整逐曲视图。
+func buildSkeletonLibrary(tracks []Obj, orphans []string, albumMeta Obj, compact bool) Obj {
+	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{skeleton: true, compact: compact})
+}
+
+func buildLibraryWithOptions(tracks []Obj, orphans []string, albumMeta Obj, opts libraryBuildOptions) Obj {
 	lb := &libraryBuild{
 		tracks:     tracks,
 		orphans:    orphans,
 		albumMeta:  albumMeta,
 		aliases:    loadArtistAliasMap(),
 		coverRefs:  newLegacyCoverRefBatch(),
+		skeleton:   opts.skeleton,
+		compact:    opts.compact,
 		artistsMap: Obj{},
 		albumsMap:  Obj{},
 		byAlbum:    map[string][]Obj{},
@@ -272,7 +292,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	single := isSingleAlbum(first, len(ts))
 	alb := Obj{
 		"id": albumID, "artist": artistName, "artist_id": artistID,
-		"artist_kind": kind, "dir": dir, "tracks": []interface{}{},
+		"artist_kind": kind, "dir": dir,
 		"single": single,
 	}
 	lb.albumsMap[albumID] = alb
@@ -332,17 +352,24 @@ func (lb *libraryBuild) fillAlbumView(albumID string) Obj {
 	a["suggest"] = suggest
 	a["state"] = albumState(meta, applied)
 	fillAlbumMetaFields(a, meta, dirName, lb.mergedIDs[albumID])
+	if lb.compact {
+		delete(a, "merged_ids")
+	}
 	tr := sortAlbumTracks(ts)
 	a["discs"] = discCount(tr)
-	views := make([]interface{}, 0, len(tr))
-	for _, x := range tr {
-		views = append(views, lb.trackView(a, x))
+	if !lb.skeleton {
+		views := make([]interface{}, 0, len(tr))
+		for _, x := range tr {
+			views = append(views, lb.trackView(a, x))
+		}
+		a["tracks"] = views
 	}
-	a["tracks"] = views
 	a["stats"] = albumStats(tr)
 	single, _ := a["single"].(bool)
 	a["cover"] = coverURL(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
-	a["track_ids"] = trackIDs(tr)
+	if !lb.compact {
+		a["track_ids"] = trackIDs(tr)
+	}
 	a["path"] = a["dir"]
 	return a
 }
@@ -477,7 +504,6 @@ func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
 	for _, v := range lb.artistsMap {
 		a := v.(Obj)
 		albs := byArtist[core.Str(a["id"])]
-		a["albums"] = albs
 		a["album_count"] = len(albs)
 		cover := ""
 		for _, al := range albs {
@@ -487,24 +513,31 @@ func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
 			}
 		}
 		a["cover"] = cover
-		var ids []interface{}
-		for _, al := range albs {
-			ids = append(ids, core.Str(al["id"]))
+		if !lb.compact {
+			a["albums"] = albs
+			var ids []interface{}
+			for _, al := range albs {
+				ids = append(ids, core.Str(al["id"]))
+			}
+			a["album_ids"] = ids
+		} else {
+			// createAlbumCard 先用专辑 id 列表占位，这里 compact 必须删掉。
+			delete(a, "albums")
+			delete(a, "album_ids")
 		}
-		a["album_ids"] = ids
 		artists = append(artists, a)
 	}
 	sort.Slice(artists, func(i, j int) bool { return core.Str(artists[i]["name"]) < core.Str(artists[j]["name"]) })
 	for _, a := range artists {
-		a["stats"] = artistStats(a)
+		albs, _ := byArtist[core.Str(a["id"])]
+		a["stats"] = artistStats(albs)
 	}
 	return artists
 }
 
 // artistStats 汇总歌手下的专辑数、曲目数、缺歌词数与被抑制前的问题数。
-func artistStats(a Obj) Obj {
+func artistStats(albs []Obj) Obj {
 	total, missing, issues := 0, 0, 0
-	albs, _ := a["albums"].([]Obj)
 	for _, al := range albs {
 		st, _ := al["stats"].(Obj)
 		total += int(core.NumOr(st["tracks"], 0))

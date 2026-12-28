@@ -152,6 +152,53 @@ func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
 	}
 }
 
+// 骨架请求必须走专用骨架构建器，不能先触发完整曲库视图构建。
+func TestLibrarySnapshotUsesSkeletonBuilder(t *testing.T) {
+	oldLib, oldSkel := store.LibraryBuilder, store.SkeletonLibraryBuilder
+	t.Cleanup(func() {
+		store.LibraryBuilder, store.SkeletonLibraryBuilder = oldLib, oldSkel
+		store.LibraryCache().Reset()
+	})
+	store.LibraryCache().Reset()
+	fullCalls, skelCalls, lastCompact := 0, 0, false
+	store.LibraryBuilder = func() store.LibraryPayload {
+		fullCalls++
+		return store.LibraryPayload(fixtureLibrary())
+	}
+	store.SkeletonLibraryBuilder = func(compact bool) store.LibraryPayload {
+		skelCalls++
+		lastCompact = compact
+		album := map[string]any{
+			"id": "a1", "name": "童话", "dir": "/vol1/music/光良/a1", "path": "/vol1/music/光良/a1",
+			"stats": map[string]any{"tracks": 1},
+		}
+		return store.LibraryPayload{
+			"albums":  []map[string]any{album},
+			"artists": []map[string]any{{"id": "ar1", "name": "光良", "album_count": 1}},
+			"orphans": []map[string]any{},
+		}
+	}
+	s := New()
+	out := s.LibrarySnapshot(false, true, true)
+	if fullCalls != 0 || skelCalls != 1 || !lastCompact {
+		t.Fatalf("骨架请求不应构建完整视图：full=%d skel=%d compact=%v", fullCalls, skelCalls, lastCompact)
+	}
+	if out == nil || len(out.Albums) != 1 || len(out.Albums[0].Tracks) != 0 || len(out.Albums[0].TrackIDs) != 0 {
+		t.Fatalf("骨架构建结果不对：%+v", out)
+	}
+	if again := s.LibrarySnapshot(false, true, true); again != out || skelCalls != 1 {
+		t.Fatalf("同 revision 骨架应命中缓存：calls=%d", skelCalls)
+	}
+	// 访客视图仍必须在骨架基础上完成脱敏，并复用同一份原始骨架。
+	viewer := s.LibrarySnapshot(true, true, true)
+	if fullCalls != 0 || skelCalls != 1 {
+		t.Fatalf("访客骨架不应重建原始骨架或完整视图：full=%d skel=%d", fullCalls, skelCalls)
+	}
+	if viewer == nil || len(viewer.Albums) != 1 || viewer.Albums[0].Dir != "" || viewer.Albums[0].Path != "" {
+		t.Fatalf("访客骨架脱敏失败：%+v", viewer)
+	}
+}
+
 // 单专辑：命中、缺失、访客脱敏三条路径。
 func TestAlbumRead(t *testing.T) {
 	withLibrary(t, fixtureLibrary())

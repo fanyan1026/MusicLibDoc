@@ -13,9 +13,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// sqliteSchemaVersion 8：关键词检索补 FTS5 trigram 索引（v7 是 search_norm 全半角折叠，
-// v6 是 search_norm 列本身，v5 是目录/排序索引，v4 是扫描断点表）。
-const sqliteSchemaVersion = 8
+// sqliteSchemaVersion 9：FTS 更新触发器只在 search_norm 真变化时维护索引，
+// 避免改标记/歌词/无损结论也重写 trigram。v8 是关键词 FTS5 trigram 索引，
+// v7 是 search_norm 全半角折叠，v6 是 search_norm 列本身，
+// v5 是目录/排序索引，v4 是扫描断点表。
+const sqliteSchemaVersion = 9
 const sqliteSchemaLossless = 3
 const sqliteSchemaCheckpoint = 4
 const sqliteSchemaSearchWidth = 7
@@ -152,23 +154,26 @@ func buildSelectSQL(table string, cols []trackColumn) string {
 
 // encodeTrackRow 把一条曲目记录拆成规范化列参数；未能直接入列的字段统一留在 extra_json。
 func upsertRepoRecord(tx *sql.Tx, kind, id string, rec map[string]any) error {
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
 	switch kind {
 	case "tracks":
+		// 曲目行由 encodeTrackRow 只序列化 extra_json；这里不能再先对整个
+		// rec 做一次无用的 json.Marshal，十万级批量落库能省一倍序列化。
 		args, err := encodeTrackRow(id, rec)
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(sqlUpsertTrack, args...)
 		return err
-	case "albums":
-		_, err = tx.Exec(sqlUpsertAlbum, id, string(b))
-		return err
-	case "album_meta":
-		_, err = tx.Exec(sqlUpsertAlbumMeta, id, string(b))
+	case "albums", "album_meta":
+		b, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		if kind == "albums" {
+			_, err = tx.Exec(sqlUpsertAlbum, id, string(b))
+		} else {
+			_, err = tx.Exec(sqlUpsertAlbumMeta, id, string(b))
+		}
 		return err
 	}
 	return nil

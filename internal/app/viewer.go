@@ -271,6 +271,19 @@ func libraryForViewerObj(lib map[string]any) map[string]any {
 	return cp
 }
 
+// shallowCopyObj 只复制顶层 map。骨架投影只会 delete/替换本层键，嵌套 stats 等
+// 字段按只读约定共享，避免大库列表投影对每张专辑/歌手再做一轮深拷贝。
+func shallowCopyObj(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	out := make(map[string]any, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
 // viewerSkeletonObj 同时做「只读访客脱敏」和「骨架剥离曲目」，一次复制完成。
 // 以前先 libraryForViewer 复制整份曲库（每张专辑都复制一遍），再 Skeleton
 // 又逐张专辑复制一遍，大库首屏要多付一整轮对象分配。
@@ -279,7 +292,7 @@ func viewerSkeletonObj(lib map[string]any, compact ...bool) map[string]any {
 		return nil
 	}
 	small := len(compact) > 0 && compact[0]
-	out := core.CopyObj(lib)
+	out := shallowCopyObj(lib)
 	// 专辑骨架按 id 也能被艺人名下的同一张专辑复用，所以索引要跨两段共享。
 	byID := map[string]map[string]any{}
 	if sk, ok := skeletonAlbums(lib["albums"], byID, small); ok {
@@ -296,7 +309,7 @@ func viewerSkeletonObj(lib map[string]any, compact ...bool) map[string]any {
 
 // skeletonAlbum 去掉本地路径与曲目，只留列表页需要的字段。
 func skeletonAlbum(a map[string]any, compact bool) map[string]any {
-	c := core.CopyObj(a)
+	c := shallowCopyObj(a)
 	delete(c, "dir")
 	delete(c, "path")
 	delete(c, "tracks")
@@ -342,7 +355,7 @@ func skeletonArtists(v interface{}, byID map[string]map[string]any, compact bool
 	case []map[string]any:
 		as := make([]map[string]any, 0, len(list))
 		for _, ar := range list {
-			c := core.CopyObj(ar)
+			c := shallowCopyObj(ar)
 			if compact {
 				delete(c, "albums")
 				delete(c, "album_ids")
@@ -356,7 +369,7 @@ func skeletonArtists(v interface{}, byID map[string]map[string]any, compact bool
 		as := make([]interface{}, 0, len(list))
 		for _, it := range list {
 			if ar, ok := it.(map[string]any); ok {
-				c := core.CopyObj(ar)
+				c := shallowCopyObj(ar)
 				if compact {
 					delete(c, "albums")
 					delete(c, "album_ids")
@@ -413,13 +426,13 @@ func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 		return nil
 	}
 	small := len(compact) > 0 && compact[0]
-	out := core.CopyObj(lib)
+	out := shallowCopyObj(lib)
 	albums, _ := lib["albums"].([]map[string]any)
 	byID := make(map[string]map[string]any, len(albums))
 	if _, ok := lib["albums"]; ok {
 		sk := make([]map[string]any, 0, len(albums))
 		for _, a := range albums {
-			c := core.CopyObj(a)
+			c := shallowCopyObj(a)
 			delete(c, "tracks")
 			if small {
 				delete(c, "track_ids")
@@ -434,7 +447,7 @@ func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 	if _, ok := lib["artists"]; ok {
 		as := make([]map[string]any, 0, len(artists))
 		for _, ar := range artists {
-			c := core.CopyObj(ar)
+			c := shallowCopyObj(ar)
 			if small {
 				delete(c, "albums")
 				delete(c, "album_ids")
@@ -445,7 +458,7 @@ func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 						sub = append(sub, s)
 						continue
 					}
-					x := core.CopyObj(al)
+					x := shallowCopyObj(al)
 					delete(x, "tracks")
 					sub = append(sub, x)
 				}

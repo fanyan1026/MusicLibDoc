@@ -116,6 +116,7 @@ func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
 type pageFilter struct {
 	where string
 	args  []interface{}
+	fts   bool // where 里含 tracks_fts MATCH，允许外层走 rowid 主键反查
 }
 
 func buildTrackFilter(q TrackPageQuery, includeLossless bool) pageFilter {
@@ -202,9 +203,9 @@ func (r *sqliteRepo) pageFilterFor(q TrackPageQuery, includeLossless bool) pageF
 	base := buildTrackFilter(TrackPageQuery{Dir: q.Dir, Lossless: q.Lossless}, includeLossless)
 	cond := `rowid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)`
 	if base.where == "" {
-		return pageFilter{where: " WHERE " + cond, args: []interface{}{match}}
+		return pageFilter{where: " WHERE " + cond, args: []interface{}{match}, fts: true}
 	}
-	return pageFilter{where: base.where + " AND " + cond, args: append(base.args, match)}
+	return pageFilter{where: base.where + " AND " + cond, args: append(base.args, match), fts: true}
 }
 
 func losslessCond(raw string) (string, []interface{}) {
@@ -262,6 +263,11 @@ func trackScanFrom(q TrackPageQuery, flt pageFilter) string {
 	if flt.where == "" || normDir(q.Dir) != "" {
 		return "tracks"
 	}
+	// FTS 子查询给出候选 rowid，外层必须允许走 INTEGER PRIMARY KEY 反查；
+	// 继续加 NOT INDEXED 会迫使 SQLite 扫完整张 tracks 去验证 rowid IN。
+	if flt.fts {
+		return "tracks"
+	}
 	if strings.TrimSpace(q.Q) != "" {
 		return "tracks NOT INDEXED"
 	}
@@ -286,14 +292,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 	}
 	base := r.pageFilterFor(q, false)
 	flt := r.pageFilterFor(q, true)
-	if q.WithLossless {
-		counts, err := r.queryLosslessCounts(base)
-		if err != nil {
-			return res, err
-		}
-		res.LosslessCounts = counts
-	}
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM tracks`+flt.where, flt.args...).Scan(&res.Total); err != nil {
+	if err := r.fillPageTotals(q, base, flt, &res); err != nil {
 		return res, fmt.Errorf("count tracks: %w", err)
 	}
 	offset, okOff := safeOffset(page, size)

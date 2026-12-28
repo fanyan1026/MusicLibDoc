@@ -35,6 +35,9 @@ var (
 	ApplyCompare func(rec Obj, rules string) bool
 	// TrackList 读取完整曲目列表（曲库存取仍在 main）。
 	TrackList func() []Obj
+	// TrackListReadOnly 与 TrackList 字段一致，但返回的嵌套容器共享曲库只读数据。
+	// 只给曲库视图构建使用；未注入时回退 TrackList。
+	TrackListReadOnly func() []Obj
 	// LoadAlbumMeta 读取专辑规范名表。
 	LoadAlbumMeta func() Obj
 )

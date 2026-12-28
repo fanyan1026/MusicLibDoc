@@ -34,3 +34,28 @@ func TestLibraryCacheRevisionChangesOnReset(t *testing.T) {
 		t.Fatalf("同一份内容两次读取的 Revision 不一致：%s vs %s", r3, r4)
 	}
 }
+
+func TestLibraryCacheSkeletonWithRevision(t *testing.T) {
+	old := SkeletonLibraryBuilder
+	defer func() { SkeletonLibraryBuilder = old }()
+	calls := 0
+	SkeletonLibraryBuilder = func(compact bool) LibraryPayload {
+		calls++
+		return LibraryPayload{"compact": compact}
+	}
+	c := LibraryCache()
+	c.Reset()
+	d1, r1, ok := c.SkeletonWithRevision(true)
+	if !ok || calls != 1 || d1["compact"] != true {
+		t.Fatalf("首次骨架构建结果不对：ok=%v calls=%d data=%v", ok, calls, d1)
+	}
+	d2, r2, ok := c.SkeletonWithRevision(true)
+	if !ok || calls != 1 || r2 != r1 || d2["compact"] != true {
+		t.Fatalf("同版本骨架应命中缓存：ok=%v calls=%d rev=%s/%s", ok, calls, r1, r2)
+	}
+	c.Reset()
+	_, r3, ok := c.SkeletonWithRevision(true)
+	if !ok || calls != 2 || r3 == r1 {
+		t.Fatalf("Reset 后骨架缓存应失效：ok=%v calls=%d rev=%s/%s", ok, calls, r1, r3)
+	}
+}

@@ -27,8 +27,19 @@ const cacheMaxAge = 5 * time.Minute
 const cacheDriftGrace = 2 * time.Second
 
 func (c *LibraryCacheT) fresh(ver uint64) bool {
-	return c.data != nil && time.Since(c.at) < cacheMaxAge &&
-		(c.version == ver || time.Since(c.at) < cacheDriftGrace)
+	return c.data != nil && payloadFresh(c.at, c.version, ver)
+}
+
+func payloadFresh(at time.Time, cachedVer, ver uint64) bool {
+	age := time.Since(at)
+	return age < cacheMaxAge && (cachedVer == ver || age < cacheDriftGrace)
+}
+
+type skeletonCacheEntry struct {
+	data    LibraryPayload
+	at      time.Time
+	version uint64
+	gen     uint64
 }
 
 type LibraryCacheT struct {
@@ -38,11 +49,20 @@ type LibraryCacheT struct {
 	at      time.Time
 	gen     uint64
 	version uint64 // 构建 data 时观察到的曲库版本号
+	// skel 是骨架原始视图缓存（按 compact 区分），与完整视图一样遵循
+	// 版本失效、2 秒漂移宽限和 Reset 失效，避免只走骨架时绕过限流。
+	skel        map[bool]skeletonCacheEntry
+	skelBuildMu sync.Mutex
 }
 
 var libraryCache = &LibraryCacheT{}
 
 func LibraryCache() *LibraryCacheT { return libraryCache }
+
+// SkeletonLibraryBuilder 由装配层注入：直接构建 /api/library?skeleton=1 的骨架。
+// 与完整 LibraryBuilder 分离，避免骨架请求触发十万首曲目完整 TrackView 构建；
+// 返回 nil 表示当前环境未装配（测试/启动早期），调用方回退到完整视图再裁剪。
+var SkeletonLibraryBuilder func(compact bool) LibraryPayload
 
 // Revision 供 HTTP 层做 ETag：曲库数据版本与失效代数任一变化都说明内容可能已变。
 // 只看 DataVersion 不够 —— 改专辑元数据走的是 Reset()，不递增 DataVersion，
@@ -54,10 +74,69 @@ func (c *LibraryCacheT) Revision() string {
 	return s
 }
 
+// SkeletonWithRevision 返回列表页骨架原始视图与版本号。缓存语义与完整视图一致：
+// DataVersion 变化后重建，但扫描/整理期间同样有 2 秒漂移宽限，避免每个请求都
+// 重建十万级骨架；Reset 立即失效。未注入 builder 或 builder 返回 nil 时 ok=false，
+// 调用方回退完整视图裁剪。
+func (c *LibraryCacheT) SkeletonWithRevision(compact bool) (LibraryPayload, string, bool) {
+	if SkeletonLibraryBuilder == nil {
+		return nil, "", false
+	}
+	if data, rev, ok := c.cachedSkeleton(compact, DataVersion()); ok {
+		return data, rev, true
+	}
+	c.skelBuildMu.Lock()
+	defer c.skelBuildMu.Unlock()
+	ver := DataVersion()
+	c.mu.RLock()
+	gen := c.gen
+	c.mu.RUnlock()
+	if data, rev, ok := c.cachedSkeleton(compact, ver); ok {
+		return data, rev, true
+	}
+	builder := SkeletonLibraryBuilder
+	if builder == nil {
+		return nil, "", false
+	}
+	data := builder(compact)
+	if data == nil {
+		return nil, "", false
+	}
+	return c.storeSkeleton(compact, data, ver, gen), formatRevision(ver, gen), true
+}
+
+func (c *LibraryCacheT) cachedSkeleton(compact bool, ver uint64) (LibraryPayload, string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.skel[compact]
+	if !ok || e.gen != c.gen || !payloadFresh(e.at, e.version, ver) {
+		return nil, "", false
+	}
+	return e.data, formatRevision(e.version, e.gen), true
+}
+
+func (c *LibraryCacheT) storeSkeleton(compact bool, data LibraryPayload, ver, gen uint64) LibraryPayload {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen != c.gen {
+		return data
+	}
+	if c.skel == nil {
+		c.skel = map[bool]skeletonCacheEntry{}
+	}
+	c.skel[compact] = skeletonCacheEntry{data: data, at: time.Now(), version: ver, gen: gen}
+	return data
+}
+
+func formatRevision(ver, gen uint64) string {
+	return strconv.FormatUint(ver, 10) + "." + strconv.FormatUint(gen, 10)
+}
+
 // Reset 让缓存失效。gen 用于丢弃「构建期间发生过 Reset」的过期结果。
 func (c *LibraryCacheT) Reset() {
 	c.mu.Lock()
 	c.data = nil
+	c.skel = nil
 	c.gen++
 	c.mu.Unlock()
 }

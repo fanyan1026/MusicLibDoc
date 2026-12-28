@@ -49,17 +49,23 @@ func TestTrackSearchFTSMaintainedOnWriteUpdateDelete(t *testing.T) {
 	if got := ftsSearchTotal(t, repo, "月光"); got != 1 {
 		t.Fatalf("两字关键词回退 LIKE 应命中 1，实际 %d", got)
 	}
-	// 计划必须用上 FTS 虚拟表，不能退回整表扫描。
+	// 计划必须用上 FTS 虚拟表，并允许外层走 rowid 主键反查，不能退回整表扫描。
 	if err := repo.open(); err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	flt := repo.pageFilterFor(TrackPageQuery{Q: "moonlight"}, true)
-	plan := strings.Join(planLines(t, repo, `SELECT tkey FROM tracks NOT INDEXED`+flt.where+trackOrderSQL+` LIMIT 20`, flt.args...), " | ")
+	defer func() { _ = repo.closeLocked() }()
+	q := TrackPageQuery{Q: "moonlight"}
+	flt := repo.pageFilterFor(q, true)
+	plan := strings.Join(planLines(t, repo, `SELECT tkey FROM `+trackScanFrom(q, flt)+flt.where+trackOrderSQL+` LIMIT 20`, flt.args...), " | ")
+	t.Logf("FTS query plan: %s", plan)
 	if !strings.Contains(plan, "tracks_fts") {
 		t.Fatalf(">=3 字关键词没有走 FTS：%s", plan)
 	}
-	if err := repo.closeLocked(); err != nil {
-		t.Fatalf("close: %v", err)
+	if strings.Contains(plan, "SCAN tracks |") || strings.HasSuffix(plan, "SCAN tracks") || strings.Contains(plan, "SCAN tracks NOT INDEXED") {
+		t.Fatalf("FTS 查询外层仍整表扫描 tracks：%s", plan)
+	}
+	if !strings.Contains(plan, "INTEGER PRIMARY KEY (rowid=?)") {
+		t.Fatalf("FTS 查询没有按 rowid 反查曲目：%s", plan)
 	}
 
 	updated := lib(map[string]any{
@@ -131,5 +137,62 @@ func TestSearchFTSRebuiltOnV7Upgrade(t *testing.T) {
 	}
 	if err := raw2.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au')`).Scan(&triggers); err != nil || triggers != 3 {
 		t.Fatalf("升级后应创建 3 个 FTS 同步触发器：triggers=%d err=%v", triggers, err)
+	}
+}
+
+// v8 旧库已有 FTS 表/索引，升 v9 只替换更新触发器为条件触发，不能重建表或
+// 丢索引；触发器 SQL 必须带 search_norm 变化判断，避免非检索字段更新写放大。
+func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
+	repo := ftsRepo(t)
+	src := model.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{
+			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "Starlight", "artist": "Muse"},
+		},
+		"albums": map[string]any{}, "album_meta": map[string]any{},
+	})
+	if err := repo.Save(nil, src); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	// 模拟 v8 库：保留 FTS 表和数据，但更新触发器是旧的「任何更新都重建」版本。
+	raw, err := sql.Open("sqlite", repo.path)
+	if err != nil {
+		t.Fatalf("raw open: %v", err)
+	}
+	for _, stmt := range []string{
+		`DROP TRIGGER IF EXISTS tracks_fts_au`,
+		`CREATE TRIGGER tracks_fts_au AFTER UPDATE OF search_norm ON tracks BEGIN
+			INSERT INTO tracks_fts(tracks_fts, rowid, search_norm) VALUES('delete', old.rowid, old.search_norm);
+			INSERT INTO tracks_fts(rowid, search_norm) VALUES (new.rowid, new.search_norm);
+		END`,
+		`PRAGMA user_version = 8`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("prepare v8 (%s): %v", stmt, err)
+		}
+	}
+	_ = raw.Close()
+
+	reopened := &sqliteRepo{path: repo.path, jsonPath: repo.jsonPath}
+	if got := ftsSearchTotal(t, reopened, "starlight"); got != 1 {
+		t.Fatalf("v8 升级后旧索引应保持可查，实际命中 %d", got)
+	}
+	raw2, err := sql.Open("sqlite", repo.path)
+	if err != nil {
+		t.Fatalf("reopen raw: %v", err)
+	}
+	defer raw2.Close()
+	var ver, triggers int
+	var triggerSQL string
+	if err := raw2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != sqliteSchemaVersion {
+		t.Fatalf("user_version 应为 %d：ver=%d err=%v", sqliteSchemaVersion, ver, err)
+	}
+	if err := raw2.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au')`).Scan(&triggers); err != nil || triggers != 3 {
+		t.Fatalf("升级后应保留 3 个 FTS 触发器：triggers=%d err=%v", triggers, err)
+	}
+	if err := raw2.QueryRow(`SELECT sql FROM sqlite_master WHERE type='trigger' AND name='tracks_fts_au'`).Scan(&triggerSQL); err != nil {
+		t.Fatalf("read trigger sql: %v", err)
+	}
+	if !strings.Contains(triggerSQL, "WHEN old.search_norm IS NOT new.search_norm") {
+		t.Fatalf("v9 更新触发器缺条件判断：%s", triggerSQL)
 	}
 }

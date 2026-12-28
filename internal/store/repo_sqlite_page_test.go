@@ -104,6 +104,43 @@ func TestQueryTrackPageReportsSkippedCorruptRowsAcrossPages(t *testing.T) {
 	}
 }
 
+// 翻页/切换无损筛选复用 total 与分布缓存；仓库发生写入后缓存必须失效。
+func TestQueryTrackPageCacheInvalidatedAfterWrite(t *testing.T) {
+	repo := seedPageTestRepo(t)
+	q := TrackPageQuery{Dir: "/music/华语/", Page: 1, PageSize: 2, WithLossless: true}
+	first, err := repo.queryTrackPage(q)
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if first.Total != 4 || first.LosslessCounts == nil || first.LosslessCounts.Real != 1 {
+		t.Fatalf("first page 统计不对：%+v %+v", first, first.LosslessCounts)
+	}
+	q.Page = 2
+	second, err := repo.queryTrackPage(q)
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if second.Total != first.Total || second.LosslessCounts == nil || *second.LosslessCounts != *first.LosslessCounts {
+		t.Fatalf("翻页应复用同一份统计：first=%+v second=%+v", first.LosslessCounts, second.LosslessCounts)
+	}
+	fake, err := repo.queryTrackPage(TrackPageQuery{Dir: "/music/华语/", Lossless: "fake", WithLossless: true})
+	if err != nil || fake.Total != 1 || len(fake.Tracks) != 1 || fake.Tracks[0].ID != "id2" {
+		t.Fatalf("无损筛选应直接用分布得 total：err=%v total=%d tracks=%#v", err, fake.Total, fake.Tracks)
+	}
+	ch := newChange()
+	ch.DelTrack("k1")
+	if err := repo.SaveChange(nil, ch); err != nil {
+		t.Fatalf("delete k1: %v", err)
+	}
+	third, err := repo.queryTrackPage(TrackPageQuery{Dir: "/music/华语/", Page: 1, PageSize: 2, WithLossless: true})
+	if err != nil {
+		t.Fatalf("after write: %v", err)
+	}
+	if third.Total != 3 || third.LosslessCounts == nil || third.LosslessCounts.Real != 0 {
+		t.Fatalf("写入后分页缓存未失效：total=%d counts=%+v", third.Total, third.LosslessCounts)
+	}
+}
+
 func TestQueryTrackPageIDsOnly(t *testing.T) {
 	repo := seedPageTestRepo(t)
 	res, err := repo.queryTrackPage(TrackPageQuery{Dir: "/music/华语", IDsOnly: true})

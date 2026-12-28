@@ -44,6 +44,9 @@ type sqliteRepo struct {
 	// ftsState 缓存曲库检索 FTS 索引是否可用（0 未探测 / 1 可用 / 2 回退 LIKE）。
 	// 连接每次用完即关，但 FTS 表与触发器持久化在库文件里，进程内只需探测一次。
 	ftsState atomic.Int32
+	// writeRev 记录绕过 DbChange 的仓库直接写入（含测试 Save），分页缓存据此失效。
+	writeRev  atomic.Uint64
+	pageCache pageResultCache
 }
 
 func (r *sqliteRepo) Name() string { return "sqlite" }
@@ -392,7 +395,11 @@ func (r *sqliteRepo) Save(prev, next *model.Library) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.writeRev.Add(1)
+	return nil
 }
 
 // SaveChange 直接按显式变更集写入变化的行；SQLite 模式不再调用 diffDB。
@@ -405,7 +412,7 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 			}
 			continue
 		}
-		if err := upsertRepoRecord(tx, "tracks", id, rec.ObjExact()); err != nil {
+		if err := upsertRepoRecord(tx, "tracks", id, rec.ObjExact(true)); err != nil {
 			return err
 		}
 	}
@@ -465,7 +472,11 @@ func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.writeRev.Add(1)
+	return nil
 }
 
 // 内部 meta 键：JSON 已迁移到 SQLite 的持久标记。即使曲库后来被清空、
@@ -519,7 +530,11 @@ func (r *sqliteRepo) saveAllWithMeta(lib *model.Library, extraMeta map[string]st
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	r.writeRev.Add(1)
+	return nil
 }
 
 // sqliteIsCorrupt 区分「数据库文件本身坏了」与「暂时打不开」。

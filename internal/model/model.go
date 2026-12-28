@@ -273,14 +273,33 @@ func (t Track) Clone() Track {
 }
 
 // Obj 转回 map[string]any；Extra 先铺底，已知字段覆盖。
-func (t Track) Obj() map[string]any {
+// 默认深拷贝 raw；传 readOnly=true 时只浅层复制 raw，嵌套容器共享只读数据，
+// 供十万级列表骨架构建/落库编码等确认不回写嵌套值的边界使用，调用方不得修改
+// 返回值里的嵌套 map/slice。
+func (t Track) Obj(readOnly ...bool) map[string]any {
+	return t.obj(!(len(readOnly) > 0 && readOnly[0]))
+}
+
+func (t Track) objBase(deep bool) map[string]any {
 	o := map[string]any{}
 	if t.raw != nil {
-		o = core.CopyObj(t.raw)
+		if deep {
+			o = core.CopyObj(t.raw)
+		} else {
+			o = make(map[string]any, len(t.raw)+len(t.Extra)+24)
+			for k, v := range t.raw {
+				o[k] = v
+			}
+		}
 	}
 	for k, v := range t.Extra {
 		o[k] = v
 	}
+	return o
+}
+
+func (t Track) obj(deep bool) map[string]any {
+	o := t.objBase(deep)
 	put := func(k string, v any) {
 		if v != nil && core.Str(v) != "" {
 			o[k] = v
@@ -405,8 +424,14 @@ func (t *Track) SetExtra(key string, value any) {
 // ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
 // 旧 Obj 保留 raw 是为了兼容历史调用方；typed 落库/合并必须用这个入口，
 // 否则把 Manual 改回 false 时 raw 里的 true 会被重新写出去。
-func (t Track) ObjExact() map[string]any {
-	o := t.Obj()
+// readOnly=true 与 Obj(readOnly) 一样只浅层复用嵌套值，供落库编码使用。
+func (t Track) ObjExact(readOnly ...bool) map[string]any {
+	o := t.obj(!(len(readOnly) > 0 && readOnly[0]))
+	t.exactObj(o)
+	return o
+}
+
+func (t Track) exactObj(o map[string]any) {
 	put := func(k string, v any) {
 		if v == nil || core.Str(v) == "" {
 			delete(o, k)
@@ -454,5 +479,4 @@ func (t Track) ObjExact() map[string]any {
 	if len(t.Issues) == 0 {
 		delete(o, "issues")
 	}
-	return o
 }

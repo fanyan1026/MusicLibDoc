@@ -14,6 +14,22 @@ import (
 // （artists[].albums / album_ids、专辑的 track_ids / merged_ids），显著减小大库首屏 JSON。
 func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryView {
 	small := skel && len(compact) > 0 && compact[0]
+	if skel {
+		// 列表页只走专用骨架构建，不再先拼十万首完整 TrackView 再剥掉；
+		// 原始骨架缓存在 store，投影缓存仍按同一 revision 复用。
+		if raw, rev, ok := scan.LibraryCache.SkeletonWithRevision(small); ok {
+			if obj, ok := s.lib.get(rev, viewer, true, small); ok {
+				return obj
+			}
+			out := map[string]any(raw)
+			if viewer {
+				out = viewerSkeletonObj(out, small)
+			}
+			view := libraryViewFromObj(out)
+			s.lib.put(rev, viewer, true, small, view)
+			return view
+		}
+	}
 	// 同一次读取里拿到原始曲库和对应 revision，避免两次读取之间发生写入，
 	// 把旧投影按新 revision 缓存下来。
 	raw, rev := scan.LibraryCache.GetWithRevision()
