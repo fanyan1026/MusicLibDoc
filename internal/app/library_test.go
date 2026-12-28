@@ -115,6 +115,45 @@ func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
 	}
 }
 
+// HTTP 原始投影必须与类型化快照的 JSON 完全一致；先走 raw 再要类型化视图
+// 时方向相反也必须复用同一份投影，并且访客视图不泄露路径。
+func TestLibraryRawMatchesSnapshotJSON(t *testing.T) {
+	cases := []struct {
+		name                string
+		viewer, skel, small bool
+	}{
+		{"admin-full", false, false, false},
+		{"admin-skel", false, true, false},
+		{"admin-skel-compact", false, true, true},
+		{"viewer-full", true, false, false},
+		{"viewer-skel-compact", true, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withLibrary(t, fixtureLibrary())
+			s := New()
+			raw := s.LibraryRaw(tc.viewer, tc.skel, tc.small)
+			_ = s.LibraryRaw(tc.viewer, tc.skel, tc.small)
+			// 同一缓存键下再请求类型化视图：必须直接复用 raw，不重新投影。
+			view := s.LibrarySnapshot(tc.viewer, tc.skel, tc.small)
+			gotRaw, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatalf("raw 序列化失败：%v", err)
+			}
+			gotView, err := json.Marshal(view)
+			if err != nil {
+				t.Fatalf("view 序列化失败：%v", err)
+			}
+			if string(gotRaw) != string(gotView) {
+				t.Fatalf("raw 与类型化视图 JSON 不一致：\nraw=%s\nview=%s", gotRaw, gotView)
+			}
+			if tc.viewer && strings.Contains(string(gotRaw), "/vol1/music") {
+				t.Fatalf("访客 raw 投影泄露了本地路径：%s", gotRaw)
+			}
+		})
+	}
+}
+
 // compact 骨架与普通骨架必须各有独立缓存，且投影结果确实去掉重复字段。
 func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
 	album := map[string]any{

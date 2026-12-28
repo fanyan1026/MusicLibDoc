@@ -49,7 +49,8 @@ type coverFileModEntry struct {
 const (
 	coverReadFailedTTL = 60 * time.Second
 	// 命中封面路径后短时间不再 os.Stat 目录：大库每次重建视图要查上千张专辑，
-	// 每次 stat 在 NAS 网络盘上是明显开销；扫描结束会 CoverClear 立即清空。
+	// 每次 stat 在 NAS 网络盘上是明显开销；扫描开始会 CoverClear 清空旧条目，
+	// 扫描期间由 walker 复用目录枚举结果预热命中项与封面文件 mtime。
 	coverHitRevalidateTTL = 30 * time.Second
 	// 专辑目录没有封面时缓存空结果（仍按目录 mtime 失效），到期再重扫；
 	// 单曲目录不缓存，保持补放封面文件后的即时识别。
@@ -162,15 +163,30 @@ func hasAnyWord(name string, words []string) bool {
 	return false
 }
 
-// pickCoverFromEntries 在当前目录选出优先级最高的图片；top 为 true 时才允许
-// “任意图片”兜底。返回空表示当前目录没有合适图片。
-func pickCoverFromEntries(albumDir string, entries []os.DirEntry, top bool) string {
+// coverCandidate 是当前目录选中的封面路径与文件 mtime。
+type coverCandidate struct {
+	path string
+	mod  int64
+}
+
+// pickCoverBoth 单遍扫描目录项，同时选出 top=true（专辑目录，允许任意图片兜底）
+// 与 top=false（单曲目录，只认命名/关键字图片）两张封面。两次调用同一份 entries
+// 会重复 e.Info()（每个图片多一次 stat），扫描预热必须合并成一遍。
+func pickCoverBoth(albumDir string, entries []os.DirEntry) (top, single coverCandidate) {
 	type cand struct {
 		path string
 		rank int
 		name string
+		mod  int64
 	}
-	var cands []cand
+	better := func(c, cur cand) bool {
+		if c.rank != cur.rank {
+			return c.rank < cur.rank
+		}
+		return c.name < cur.name
+	}
+	var bestTop, bestSingle cand
+	hasTop, hasSingle := false, false
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -192,21 +208,63 @@ func pickCoverFromEntries(albumDir string, entries []os.DirEntry, top bool) stri
 		if hasAnyWord(name, coverLowPriority) {
 			rank = 3
 		}
-		if rank == 2 && !top {
-			continue
+		c := cand{path: filepath.Join(albumDir, e.Name()), rank: rank, name: name, mod: info.ModTime().UnixNano()}
+		if !hasTop || better(c, bestTop) {
+			bestTop, hasTop = c, true
 		}
-		cands = append(cands, cand{path: filepath.Join(albumDir, e.Name()), rank: rank, name: name})
-	}
-	if len(cands) == 0 {
-		return ""
-	}
-	sort.Slice(cands, func(i, j int) bool {
-		if cands[i].rank != cands[j].rank {
-			return cands[i].rank < cands[j].rank
+		// rank=2 是任意图片，只允许专辑目录兜底；单曲目录只用命名/关键字图片。
+		if rank != 2 && (!hasSingle || better(c, bestSingle)) {
+			bestSingle, hasSingle = c, true
 		}
-		return cands[i].name < cands[j].name
-	})
-	return cands[0].path
+	}
+	if hasTop {
+		top = coverCandidate{path: bestTop.path, mod: bestTop.mod}
+	}
+	if hasSingle {
+		single = coverCandidate{path: bestSingle.path, mod: bestSingle.mod}
+	}
+	return top, single
+}
+
+// pickCoverCandidate 在当前目录选出优先级最高的图片及其 mtime；top 为 true
+// 时才允许“任意图片”兜底。
+func pickCoverCandidate(albumDir string, entries []os.DirEntry, top bool) coverCandidate {
+	t, s := pickCoverBoth(albumDir, entries)
+	if top {
+		return t
+	}
+	return s
+}
+
+// pickCoverFromEntries 在当前目录选出优先级最高的图片；top 为 true 时才允许
+// “任意图片”兜底。返回空表示当前目录没有合适图片。
+func pickCoverFromEntries(albumDir string, entries []os.DirEntry, top bool) string {
+	return pickCoverCandidate(albumDir, entries, top).path
+}
+
+// prefillCoverCache 用扫描遍历时已经读到的目录项预热封面缓存。目录枚举本身
+// 是扫描的必经步骤，这里只复用同一份 entries（连同已取到的 mtime），后续
+// 首屏骨架构建就不必为每张专辑重复 ReadDir/Stat。只预热「当前目录确实找到
+// 封面」的命中项；找不到时留给 FindCover 走子目录/空结果逻辑，避免过早缓存空值。
+func prefillCoverCache(dir string, entries []os.DirEntry, dirMod int64) {
+	if len(entries) == 0 {
+		return
+	}
+	top, single := pickCoverBoth(dir, entries)
+	if top.path == "" && single.path == "" {
+		return
+	}
+	now := time.Now()
+	coverMu.Lock()
+	if top.path != "" {
+		coverCache[coverKey(dir, true)] = coverCacheEntry{path: top.path, dirMod: dirMod, checkedAt: now}
+		coverFileMods[top.path] = coverFileModEntry{mod: top.mod, checkedAt: now}
+	}
+	if single.path != "" {
+		coverCache[coverKey(dir, false)] = coverCacheEntry{path: single.path, dirMod: dirMod, checkedAt: now}
+		coverFileMods[single.path] = coverFileModEntry{mod: single.mod, checkedAt: now}
+	}
+	coverMu.Unlock()
 }
 
 func isNamedCover(name string) bool {

@@ -85,6 +85,9 @@ func walkNode(p string, fn filepath.WalkFunc, visited *[]os.FileInfo, walk func(
 		}
 		return nil
 	}
+	// 复用本次目录枚举预热封面缓存：扫描提交后首屏骨架构建直接命中封面路径
+	// 与封面文件 mtime，不再把同一批目录重新 ReadDir/Stat 一遍。
+	prefillCoverCache(p, ents, info.ModTime().UnixNano())
 	for _, e := range ents {
 		cerr := walk(filepath.Join(p, e.Name()))
 		if cerr == filepath.SkipAll {

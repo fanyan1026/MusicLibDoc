@@ -54,7 +54,9 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	skel := r.URL.Query().Get("skeleton") == "1"
 	// compact=1 进一步去掉列表页不用的重复字段，旧 skeleton=1 调用方保持原协议。
 	compact := skel && r.URL.Query().Get("compact") == "1"
-	lib := s.App.LibrarySnapshot(viewer, skel, compact)
+	// HTTP 只序列化原始投影，不构造 Go 侧类型化视图：大库首屏省掉一遍
+	// 全库 AlbumView/ArtistView（及完整视图里的 TrackView）构建。
+	lib := s.App.LibraryRaw(viewer, skel, compact)
 	// ETag 同时带上投影缓存的 revision 与库数据版本：revision 只在进程内递增，
 	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
 	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。

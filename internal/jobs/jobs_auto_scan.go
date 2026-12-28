@@ -216,10 +216,8 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		return false
 	}
 	scan.LibraryCache.Reset()
-	// 与 StartScan / startWatchScan 一致：本次可能写入了新的内嵌封面，
-	// 必须清掉「无内嵌封面 / 读取失败」等负缓存，否则旧结论会继续
-	// 让 /api/cover 走兜底或直接跳过新封面。
-	scan.CoverClear()
+	// 封面负缓存/旧目录条目已在本次扫描开始时清空，walker 已预热当前封面命中项；
+	// 这里不再整表 CoverClear，避免把刚预热的首屏封面缓存一起丢掉。
 	if err := store.ClearScanCheckpoint(); err != nil {
 		j.LogC("warn", "曲库已更新，但扫描断点清理失败："+err.Error(), "scan_checkpoint_clear_failed")
 	}

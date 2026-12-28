@@ -53,21 +53,45 @@ type libCache struct {
 	skel    bool
 	compact bool
 	obj     *LibraryView
-	valid   bool
+	// raw 是 HTTP 序列化实际使用的投影结果。HTTP 的 LibraryView.MarshalJSON
+	// 直接输出 raw，不读类型化字段；大库首屏若只为响应就构造整套 AlbumView/
+	// ArtistView/TrackView，等于白做一遍全库投影。所以 HTTP 只取 raw，类型化
+	// 视图在 Go 调用方需要时再从同一份 raw 懒构建。
+	raw   map[string]any
+	valid bool
+}
+
+func (c *libCache) matchesLocked(rev string, viewer, skel, compact bool) bool {
+	return c.valid && c.rev == rev && c.viewer == viewer && c.skel == skel && c.compact == compact
 }
 
 func (c *libCache) get(rev string, viewer, skel, compact bool) (*LibraryView, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	if !c.valid || c.rev != rev || c.viewer != viewer || c.skel != skel || c.compact != compact {
+	if !c.matchesLocked(rev, viewer, skel, compact) || c.obj == nil {
 		return nil, false
 	}
 	return c.obj, true
 }
 
-func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView) {
+func (c *libCache) getRaw(rev string, viewer, skel, compact bool) (map[string]any, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if !c.matchesLocked(rev, viewer, skel, compact) || c.raw == nil {
+		return nil, false
+	}
+	return c.raw, true
+}
+
+func (c *libCache) putRaw(rev string, viewer, skel, compact bool, raw map[string]any) {
 	c.mu.Lock()
-	c.rev, c.viewer, c.skel, c.compact, c.obj, c.valid = rev, viewer, skel, compact, obj, true
+	c.rev, c.viewer, c.skel, c.compact, c.obj, c.raw, c.valid = rev, viewer, skel, compact, nil, raw, true
+	c.mu.Unlock()
+}
+
+func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView, raw map[string]any) {
+	c.mu.Lock()
+	c.rev, c.viewer, c.skel, c.compact, c.obj, c.raw, c.valid = rev, viewer, skel, compact, obj, raw, true
 	c.mu.Unlock()
 }
 

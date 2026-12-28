@@ -4,9 +4,23 @@ package app
 // 只读不写；写路径在 tracks.go。
 
 import (
+	"encoding/json"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// LibraryRawView 是 /api/library 实际序列化的原始投影包装。它不暴露动态 map
+// 导出边界，MarshalJSON 直接编码内部缓存好的 raw；HTTP 只管把 JSON 写出去，
+// 不需要为响应再构造整套类型化 AlbumView/ArtistView/TrackView。
+type LibraryRawView struct{ raw map[string]any }
+
+func (v LibraryRawView) MarshalJSON() ([]byte, error) {
+	if v.raw == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(v.raw)
+}
 
 // LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
 // 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
@@ -21,12 +35,17 @@ func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryVi
 			if obj, ok := s.lib.get(rev, viewer, true, small); ok {
 				return obj
 			}
+			if out, ok := s.lib.getRaw(rev, viewer, true, small); ok {
+				view := libraryViewFromObj(out)
+				s.lib.put(rev, viewer, true, small, view, out)
+				return view
+			}
 			out := map[string]any(raw)
 			if viewer {
 				out = viewerSkeletonObj(out, small)
 			}
 			view := libraryViewFromObj(out)
-			s.lib.put(rev, viewer, true, small, view)
+			s.lib.put(rev, viewer, true, small, view, out)
 			return view
 		}
 	}
@@ -36,27 +55,63 @@ func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryVi
 	if obj, ok := s.lib.get(rev, viewer, skel, small); ok {
 		return obj
 	}
-	var out map[string]any
+	out, ok := s.lib.getRaw(rev, viewer, skel, small)
+	if !ok {
+		out = projectLibraryRaw(raw, viewer, skel, small)
+	}
+	view := libraryViewFromObj(out)
+	s.lib.put(rev, viewer, skel, small, view, out)
+	return view
+}
+
+// LibraryRaw 返回 /api/library 实际要序列化的原始投影（只读）。
+// HTTP JSON 只使用这份 map（LibraryView.MarshalJSON 也是直接编码 raw），
+// 大库不必为了一次响应构造十万级类型化 TrackView/AlbumView/ArtistView；
+// Go 侧需要类型化字段时仍走 LibrarySnapshot。缓存键与 LibrarySnapshot 共享，
+// 先到者构建原始投影，后到的类型化视图直接复用，不再重复复制/脱敏。
+func (s *Service) LibraryRaw(viewer, skel bool, compact ...bool) LibraryRawView {
+	small := skel && len(compact) > 0 && compact[0]
+	if skel {
+		if raw, rev, ok := scan.LibraryCache.SkeletonWithRevision(small); ok {
+			if out, ok := s.lib.getRaw(rev, viewer, true, small); ok {
+				return LibraryRawView{raw: out}
+			}
+			out := map[string]any(raw)
+			if viewer {
+				out = viewerSkeletonObj(out, small)
+			}
+			s.lib.putRaw(rev, viewer, true, small, out)
+			return LibraryRawView{raw: out}
+		}
+	}
+	raw, rev := scan.LibraryCache.GetWithRevision()
+	if out, ok := s.lib.getRaw(rev, viewer, skel, small); ok {
+		return LibraryRawView{raw: out}
+	}
+	out := projectLibraryRaw(raw, viewer, skel, small)
+	s.lib.putRaw(rev, viewer, skel, small, out)
+	return LibraryRawView{raw: out}
+}
+
+// projectLibraryRaw 把 store 里的原始曲库按 viewer/skel 投影成只读 JSON 数据。
+// 默认分支至少浅拷贝顶层 map：原始曲库是扫描层缓存引用，不能把可修改的
+// 顶层 map 直接交出去污染全局缓存（逐专辑/曲目对象按只读约定共享）。
+func projectLibraryRaw(raw map[string]any, viewer, skel, small bool) map[string]any {
 	switch {
 	case skel && viewer:
 		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-		out = viewerSkeletonObj(raw, small)
+		return viewerSkeletonObj(raw, small)
 	case skel:
-		out = skeletonObj(raw, small)
+		return skeletonObj(raw, small)
 	case viewer:
-		out = libraryForViewerObj(raw)
+		return libraryForViewerObj(raw)
 	default:
-		// 原始曲库是扫描层那份缓存对象的引用，直接交出去的话任何一个 handler
-		// 顺手改一下字段（或增删键）就会污染全局缓存。这里至少做一层浅拷贝
-		// 兜底（逐专辑/曲目对象按只读约定共享，成本只在顶层键上）。
-		out = map[string]any{}
+		out := make(map[string]any, len(raw))
 		for k, v := range raw {
 			out[k] = v
 		}
+		return out
 	}
-	view := libraryViewFromObj(out)
-	s.lib.put(rev, viewer, skel, small, view)
-	return view
 }
 
 // Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。

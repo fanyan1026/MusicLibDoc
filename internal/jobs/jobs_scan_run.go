@@ -507,7 +507,8 @@ func (r *scanRun) commitDB() bool {
 		return false
 	}
 	scan.LibraryCache.Reset()
-	scan.CoverClear()
+	// 封面缓存不在这里整表清空：Discover 开始时已清过旧条目，walker 扫描期间
+	// 已用目录枚举预热了当前封面路径与 mtime，首屏视图可立即复用。
 	if r.j.stopRequested() {
 		// 取消请求/lease 失效落在“最后一次检查”之后、写库完成之前：曲库实际上
 		// 已经更新，不能让收尾状态伪装成“扫描未改动”。summary/日志明确记 committed_after_cancel。
