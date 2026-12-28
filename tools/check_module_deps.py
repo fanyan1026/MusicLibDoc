@@ -55,6 +55,7 @@ LAYERS = {
     "internal/jobs": 6,
     "internal/app": 6,
     # 传输
+    "internal/httpkit": 7,
     "internal/httpapi": 7,
 }
 
