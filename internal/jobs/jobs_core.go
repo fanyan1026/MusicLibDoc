@@ -286,15 +286,6 @@ func (j *Job) ReleaseQueuedSlots() {
 	if !ownsSlots {
 		return
 	}
-	if j.HoldsAutoSlot.Load() {
-		AutoJobBusy.Store(false)
-	}
-	if j.HoldsDownloadSlot.Load() {
-		DownloadJobBusy.Store(false)
-	}
-	if j.HoldsCueSlot.Load() {
-		cueSlot.release(nil)
-	}
 	j.releaseSlotLeases()
 }
 

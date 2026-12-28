@@ -8,17 +8,19 @@ import (
 // 否则同类功能会一直 409 到进程重启。
 func TestCancelQueuedCueReleasesFlag(t *testing.T) {
 	resetSlotFlags()
-	cueSlot.running.Store(true)
+	cueLease, ok := cueSlot.TryAcquire("cue")
+	if !ok {
+		t.Fatal("测试准备：cue 槽位应空闲")
+	}
 	ScanJobBusy.Store(true)
 	j := Default.NewJob("CUE 分割", "cue")
-	j.HoldsScanSlot.Store(true)
-	j.HoldsCueSlot.Store(true)
+	j.addSlotLease(cueLease)
 
 	if !j.RequestCancel() {
 		t.Fatal("排队任务应可取消")
 	}
-	if cueSlot.running.Load() {
-		t.Fatal("取消排队 CUE 任务后必须释放 cueSlot.running")
+	if cueSlot.Held() {
+		t.Fatal("取消排队 CUE 任务后必须释放 cue 槽位")
 	}
 	if ScanJobBusy.Load() {
 		t.Fatal("取消排队任务后扫描槽位也必须释放")
@@ -48,7 +50,7 @@ func resetSlotFlags() {
 	AutoJobBusy.Store(false)
 	FixJobBusy.Store(false)
 	DownloadJobBusy.Store(false)
-	cueSlot.running.Store(false)
+	cueSlot.Revoke()
 	regionSlot.Revoke()
 }
 

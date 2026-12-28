@@ -191,21 +191,23 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	}
 }
 
-// CUE 任务迟到收尾通过 cueSlot.release(j) 走 ReleaseQueuedSlots，
-// 不能在 lease 失效时直接清掉新 CUE 任务的 running 标志。
+// CUE 任务迟到收尾不能在 lease 失效时直接清掉新 CUE 任务的槽位。
 func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	oldScan := ScanJobBusy.Load()
-	oldCue := cueSlot.running.Load()
 	ScanJobBusy.Store(true)
-	cueSlot.running.Store(true)
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
 		ScanJobBusy.Store(oldScan)
-		cueSlot.running.Store(oldCue)
+		cueSlot.Revoke()
 	})
+	oldCueLease, ok := cueSlot.TryAcquire("stuck-cue")
+	if !ok {
+		t.Fatal("测试准备：cue 槽位应空闲")
+	}
 
 	old := &Job{ID: "stuck-cue", Status: string(JobRunning)}
+	old.addSlotLease(oldCueLease)
 	old.HoldsScanSlot.Store(true)
 	old.HoldsCueSlot.Store(true)
 	old.claimScanSlotLease()
@@ -213,22 +215,26 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	scanSlotLease.expires = time.Now().Add(-time.Second)
 	scanSlotLease.mu.Unlock()
 	expireScanSlotLeases(time.Now())
-	if ScanJobBusy.Load() || cueSlot.running.Load() {
+	if ScanJobBusy.Load() || cueSlot.Held() {
 		t.Fatal("租约到期应回收扫描与 CUE 槽位")
 	}
 
 	ScanJobBusy.Store(true)
-	cueSlot.running.Store(true)
+	nextCueLease, ok := cueSlot.TryAcquire("next-cue")
+	if !ok {
+		t.Fatal("测试准备：新 CUE 任务应能占用 cue 槽位")
+	}
 	next := &Job{ID: "next-cue", Status: string(JobRunning)}
+	next.addSlotLease(nextCueLease)
 	next.HoldsScanSlot.Store(true)
 	next.HoldsCueSlot.Store(true)
 	next.claimScanSlotLease()
-	cueSlot.release(old)
-	if !ScanJobBusy.Load() || !cueSlot.running.Load() {
+	old.ReleaseQueuedSlots()
+	if !ScanJobBusy.Load() || !cueSlot.Held() {
 		t.Fatal("旧 CUE 任务迟到释放清掉了新持有者的槽位")
 	}
 	next.ReleaseQueuedSlots()
-	if ScanJobBusy.Load() || cueSlot.running.Load() {
+	if ScanJobBusy.Load() || cueSlot.Held() {
 		t.Fatal("新 CUE 任务正常释放后槽位应空闲")
 	}
 }

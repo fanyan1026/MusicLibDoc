@@ -29,7 +29,7 @@ func newTestManager(t *testing.T) {
 		DownloadJobBusy.Store(false)
 		FixJobBusy.Store(false)
 		regionSlot.Revoke()
-		cueSlot.release(nil)
+		cueSlot.Revoke()
 	})
 }
 
@@ -206,8 +206,12 @@ func TestRequestCancelRunningJob(t *testing.T) {
 func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	AutoJobBusy.Store(true)
+	autoLease, ok := AutoJobBusy.TryAcquire("auto")
+	if !ok {
+		t.Fatal("测试准备：auto 槽位应空闲")
+	}
 	j := Default.NewJob("全自动", "auto")
+	j.addSlotLease(autoLease)
 	j.Status = "queued"
 	Default.Queue = []*Job{j}
 
@@ -289,8 +293,14 @@ func TestMarkZombieIgnoresFinishedJob(t *testing.T) {
 func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
-	AutoJobBusy.Store(true)
-	DownloadJobBusy.Store(true)
+	autoLease, ok := AutoJobBusy.TryAcquire("test-auto")
+	if !ok {
+		t.Fatal("测试准备：auto 槽位应可占用")
+	}
+	downloadLease, ok := DownloadJobBusy.TryAcquire("test-download")
+	if !ok {
+		t.Fatal("测试准备：download 槽位应可占用")
+	}
 	fixLease, ok := FixJobBusy.TryAcquire("test-fix")
 	if !ok {
 		t.Fatal("测试准备：fix 槽位应可占用")
@@ -299,11 +309,17 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	if !ok {
 		t.Fatal("测试准备：region 槽位应可占用")
 	}
-	cueSlot.acquire()
+	cueLease, ok := cueSlot.TryAcquire("test-cue")
+	if !ok {
+		t.Fatal("测试准备：cue 槽位应可占用")
+	}
 
 	j := &Job{ID: "j1", Kind: "auto", Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j.addSlotLease(autoLease)
+	j.addSlotLease(downloadLease)
 	j.addSlotLease(fixLease)
 	j.addSlotLease(regionLease)
+	j.addSlotLease(cueLease)
 	j.HoldsScanSlot.Store(true)
 	j.HoldsAutoSlot.Store(true)
 	j.HoldsDownloadSlot.Store(true)

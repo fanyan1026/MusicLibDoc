@@ -36,12 +36,12 @@ var ScanJobBusy atomic.Bool
 
 // AutoJobBusy 保证同一时刻只有一个全自动任务。全自动也会占扫描槽位，
 // 因此它与扫描、其它全自动任务互斥，避免并行扫描/并行写同一批 .lrc。
-var AutoJobBusy atomic.Bool
+var AutoJobBusy = jobruntime.NewSlot("auto")
 
 // DownloadJobBusy 保证同一时刻只有一个下载任务。多个下载任务并发命中同一
 // 曲目会重复检索/写盘，后完成者可能用低分候选覆盖刚写入的歌词；该槽位独立于
 // 扫描/全自动，不会阻塞队列中其他类型的任务。
-var DownloadJobBusy atomic.Bool
+var DownloadJobBusy = jobruntime.NewSlot("download")
 
 // FixJobBusy 是修复槽位的命名 Lease 入口（保留旧变量名与 Load/Store 兼容查询）；
 // 同一时刻只有一个修复任务持有带 token 的租约，迟到释放不会清掉后来者的槽位。

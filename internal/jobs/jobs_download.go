@@ -40,15 +40,17 @@ type downloadRun struct {
 func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 	// 下载槽位：同一时刻只允许一个 download 任务，已有任务在跑时返回 nil，
 	// 调用方据此提示「已有下载任务在进行」。其他类型任务不受影响。
-	if !DownloadJobBusy.CompareAndSwap(false, true) {
+	lease, ok := DownloadJobBusy.TryAcquire("download")
+	if !ok {
 		return nil
 	}
 	// 下载同样写盘（写 .lrc、写标签），与扫描互斥；抢不到回滚下载槽。
 	if !ScanJobBusy.CompareAndSwap(false, true) {
-		DownloadJobBusy.Store(false)
+		lease.Release()
 		return nil
 	}
 	j := m.newJobEx(core.OrDefault(title, "匹配歌词"), "download", true, func(j *Job) {
+		j.addSlotLease(lease)
 		j.Request = req.rawRequest()
 	})
 	j.claimScanSlotLease()

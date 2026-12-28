@@ -133,13 +133,13 @@ func jobAuxSlotKind(j *Job) string {
 func clearAuxSlot(kind string) {
 	switch kind {
 	case "auto":
-		AutoJobBusy.Store(false)
+		AutoJobBusy.Revoke()
 	case "download":
-		DownloadJobBusy.Store(false)
+		DownloadJobBusy.Revoke()
 	case "fix":
 		FixJobBusy.Revoke()
 	case "cue":
-		cueSlot.running.Store(false)
+		cueSlot.Revoke()
 	case "lossless":
 		losslessSlot.Revoke()
 	}

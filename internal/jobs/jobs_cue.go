@@ -10,62 +10,47 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// cueSlots 把「cue 互斥」与「扫描槽位」合成一个整体。
+// cueSlot 是 CUE 分割/补标签的命名 Lease 槽位。
 //
 // 同一时间只允许一个分割/补标签任务：两个任务同时往一个目录写同名文件只会
 // 互相覆盖。cue 任务同时要占 ScanJobBusy：StartCueTag 会原地写标签并
 // os.Rename 改名，若 cue 目录落在 music_dirs 内，watcher 的增量扫描会扫到
 // 改名中间态或标签只写了一半的文件，在曲库里留下错误记录。
-//
-// 两个槽位必须成对释放：以前散在两个函数里，将来新增分支一旦漏调，
-// 后续所有 CUE 任务会永久 409。现在 acquire/release 都只在一个方法里。
-type cueSlots struct {
-	running atomic.Bool
-}
+var cueSlot = jobruntime.NewSlot("cue")
 
-func (s *cueSlots) acquire() bool {
-	if !s.running.CompareAndSwap(false, true) {
-		return false
+// acquireCueSlot 成对占用 cue 与扫描槽位；扫描槽位抢不到时归还 cue lease。
+func acquireCueSlot(owner string) (jobruntime.Lease, bool) {
+	lease, ok := cueSlot.TryAcquire(owner)
+	if !ok {
+		return jobruntime.Lease{}, false
 	}
 	if !ScanJobBusy.CompareAndSwap(false, true) {
-		s.running.Store(false)
-		return false
+		lease.Release()
+		return jobruntime.Lease{}, false
 	}
-	return true
+	return lease, true
 }
-
-// release 释放 cue 互斥与扫描槽位（幂等靠 ReleaseQueuedSlots 内部的 CAS）。
-// 带任务时统一走 ReleaseQueuedSlots：若扫描租约已被回收、新 cue 任务已接管，
-// 迟到的旧 worker 不能在释放前先把新任务的 cueSlot.running 清掉。
-func (s *cueSlots) release(j *Job) {
-	if j != nil {
-		j.ReleaseQueuedSlots()
-		return
-	}
-	s.running.Store(false)
-}
-
-var cueSlot cueSlots
 
 // StartCueSplit 启动一次分割。返回 nil 表示已有同类任务在跑，或有扫描/整理/
 // 全自动任务占着重任务槽位。
 func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) *Job {
-	if !cueSlot.acquire() {
+	lease, ok := acquireCueSlot("cue-split")
+	if !ok {
 		return nil
 	}
-	j := m.NewJob("CUE 分割", "cue")
-	j.HoldsScanSlot.Store(true)
+	j := m.newJobEx("CUE 分割", "cue", true, func(j *Job) {
+		j.addSlotLease(lease)
+	})
 	j.claimScanSlotLease()
-	j.HoldsCueSlot.Store(true)
-	out := m.Submit(j, func(j *Job) {
-		defer cueSlot.release(j)
+	return m.Submit(j, func(j *Job) {
+		defer j.ReleaseQueuedSlots()
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
@@ -124,10 +109,6 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 			"；源整轨与 cue 未删除，可在「预览整理」里按标签入库", "cue_split_done", model.NoteParams{"n": len(files), "dir": outDir})
 		j.SetStatus("done")
 	})
-	if out == nil {
-		cueSlot.release(j)
-	}
-	return out
 }
 
 // StartCueTag 启动一次「多 FILE cue 补标签 + 改名」。
@@ -135,15 +116,16 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 // 不走分割：一轨一个文件的 cue 本来就是分好的，缺的只是标签和文件名。
 // 补完的文件留在原目录，之后由「预览整理」按标签算路径入库。
 func (m *Manager) StartCueTag(cuePath string) *Job {
-	if !cueSlot.acquire() {
+	lease, ok := acquireCueSlot("cue-tag")
+	if !ok {
 		return nil
 	}
-	j := m.NewJob("CUE 补标签", "cue")
-	j.HoldsScanSlot.Store(true)
+	j := m.newJobEx("CUE 补标签", "cue", true, func(j *Job) {
+		j.addSlotLease(lease)
+	})
 	j.claimScanSlotLease()
-	j.HoldsCueSlot.Store(true)
-	out := m.Submit(j, func(j *Job) {
-		defer cueSlot.release(j)
+	return m.Submit(j, func(j *Job) {
+		defer j.ReleaseQueuedSlots()
 
 		sh, err := cue.ParseFile(cuePath)
 		if err != nil {
@@ -198,8 +180,4 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 			itoa(renamed)+" 个）；文件仍在 "+dir+"，可在「预览整理」里按标签入库", "cue_tag_done", model.NoteParams{"n": len(results), "renamed": renamed, "dir": dir})
 		j.SetStatus("done")
 	})
-	if out == nil {
-		cueSlot.release(j)
-	}
-	return out
 }
