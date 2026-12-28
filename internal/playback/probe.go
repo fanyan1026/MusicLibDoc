@@ -226,7 +226,12 @@ type probeResult struct {
 // probePath 在并发槽与超时保护下执行实际探测；挂起槽位占满后的熔断逻辑
 // 统一由 probeGate 负责，这里只负责把探测函数交进去。
 func (p *Prober) probePath(path string) (ProbeInfo, bool) {
-	return p.gate.run(func() (ProbeInfo, bool) {
+	gate := p.gate
+	if gate == nil {
+		// 零值 Prober 也保留超时保护（旧实现 sem 为空时仍走计时等待）。
+		gate = &probeGate{}
+	}
+	return gate.run(func() (ProbeInfo, bool) {
 		return p.probeOnce(path)
 	})
 }
