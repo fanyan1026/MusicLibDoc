@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -63,6 +64,29 @@ func TestProberCachesFallbackResult(t *testing.T) {
 	p.ResetCache()
 	if got := p.Probe(path); got != (ProbeInfo{}) {
 		t.Fatalf("清缓存后坏 WAV 不应再返回旧规格：%+v", got)
+	}
+}
+
+func TestProberCacheLRUEvictsOldest(t *testing.T) {
+	p := NewProber(nil)
+	for i := 0; i < probeCacheLimit; i++ {
+		p.remember(strconv.Itoa(i), ProbeInfo{SampleRate: i + 1})
+	}
+	if _, ok := p.lookup("0"); !ok {
+		t.Fatal("最旧条目应存在")
+	}
+	p.remember("overflow", ProbeInfo{SampleRate: 999999})
+	if _, ok := p.lookup("1"); ok {
+		t.Fatal("超过容量后应只淘汰最久未使用的条目 1")
+	}
+	if got, ok := p.lookup("0"); !ok || got.SampleRate != 1 {
+		t.Fatalf("刚访问过的条目不应被淘汰：%+v ok=%v", got, ok)
+	}
+	if got, ok := p.lookup("overflow"); !ok || got.SampleRate != 999999 {
+		t.Fatalf("新条目应写入缓存：%+v ok=%v", got, ok)
+	}
+	if len(p.cache) != probeCacheLimit {
+		t.Fatalf("缓存应保持上限 %d，实际 %d", probeCacheLimit, len(p.cache))
 	}
 }
 

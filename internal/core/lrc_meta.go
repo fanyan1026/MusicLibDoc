@@ -81,6 +81,7 @@ func NormKey(text string) string {
 }
 
 var trackNoPrefixRe = regexp.MustCompile(`(?i)^\s*(?:track|title|第|t)?\s*\d{1,3}\s*[.\-_、:）)]?\s*`)
+var lrcArtistSepRe = regexp.MustCompile(`[&/,、]`)
 
 func nameKey(text string) string {
 	s := norm.NFC.String(strings.TrimSpace(width.Narrow.String(text)))
@@ -187,12 +188,8 @@ func MetaMismatch(p Parsed, title, artist string, albums ...string) []string {
 		// sameName 要求至少两个字而误判不符。整体相等时直接通过。
 		ok := SameName(artist, mar)
 		if !ok {
-			for _, part := range regexp.MustCompile(`[&/,、]`).Split(artist, -1) {
+			for _, part := range lrcArtistSepRe.Split(artist, -1) {
 				if strings.TrimSpace(part) != "" && SameName(strings.TrimSpace(part), mar) {
-					ok = true
-					break
-				}
-				if strings.TrimSpace(part) != "" && SameName(part, mar) {
 					ok = true
 					break
 				}

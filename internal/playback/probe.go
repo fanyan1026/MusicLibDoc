@@ -5,6 +5,7 @@
 package playback
 
 import (
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -19,6 +20,8 @@ import (
 
 const probeTimeout = 15 * time.Second
 
+const probeCacheLimit = 512
+
 // ProbeInfo 是试听所需的音频流规格；零值表示没有探到可用音频信息。
 type ProbeInfo struct {
 	SampleRate int
@@ -27,35 +30,72 @@ type ProbeInfo struct {
 	Codec      string
 }
 
+type probeCacheEntry struct {
+	key  string
+	info ProbeInfo
+}
+
 // Prober 按「路径 + 大小 + mtime」缓存音频规格。ffprobe 与内置解析共用
-// 同一份缓存：拖动进度条时不能每个 Range 请求都重新解析整首音频。
+// 同一份 LRU 缓存：拖动进度条时不能每个 Range 请求都重新解析整首音频，
+// 超过上限只淘汰最久未使用的条目，不能整表清空导致热门曲目全部 miss。
 type Prober struct {
 	mu      sync.Mutex
-	cache   map[string]ProbeInfo
+	cache   map[string]*list.Element
+	order   *list.List
 	ffprobe func() string
 }
 
 func NewProber(ffprobe func() string) *Prober {
-	return &Prober{cache: map[string]ProbeInfo{}, ffprobe: ffprobe}
+	return &Prober{
+		cache:   make(map[string]*list.Element, probeCacheLimit),
+		order:   list.New(),
+		ffprobe: ffprobe,
+	}
 }
 
 // ResetCache 清空规格缓存；测试和配置切换后可调用。
 func (p *Prober) ResetCache() {
 	p.mu.Lock()
-	p.cache = map[string]ProbeInfo{}
+	p.cache = make(map[string]*list.Element, probeCacheLimit)
+	p.order = list.New()
 	p.mu.Unlock()
+}
+
+func (p *Prober) lookup(key string) (ProbeInfo, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	el, ok := p.cache[key]
+	if !ok {
+		return ProbeInfo{}, false
+	}
+	p.order.MoveToFront(el)
+	return el.Value.(probeCacheEntry).info, true
 }
 
 func (p *Prober) remember(key string, r ProbeInfo) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.cache == nil {
-		p.cache = map[string]ProbeInfo{}
+		p.cache = make(map[string]*list.Element, probeCacheLimit)
 	}
-	if len(p.cache) > 512 {
-		p.cache = map[string]ProbeInfo{}
+	if p.order == nil {
+		p.order = list.New()
 	}
-	p.cache[key] = r
-	p.mu.Unlock()
+	if el, ok := p.cache[key]; ok {
+		el.Value = probeCacheEntry{key: key, info: r}
+		p.order.MoveToFront(el)
+		return
+	}
+	el := p.order.PushFront(probeCacheEntry{key: key, info: r})
+	p.cache[key] = el
+	for p.order.Len() > probeCacheLimit {
+		oldest := p.order.Back()
+		if oldest == nil {
+			break
+		}
+		p.order.Remove(oldest)
+		delete(p.cache, oldest.Value.(probeCacheEntry).key)
+	}
 }
 
 // Probe 返回音频规格；ffprobe 不可用时回退到内置解析。
@@ -84,12 +124,9 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	}
 	// 纳秒级 mtime：同一秒内被重新写入的音频不能命中旧规格缓存。
 	ks := fmt.Sprintf("%s|%s|%d|%d", keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
-	p.mu.Lock()
-	if v, ok := p.cache[ks]; ok {
-		p.mu.Unlock()
+	if v, ok := p.lookup(ks); ok {
 		return v
 	}
-	p.mu.Unlock()
 
 	if p.ffprobe != nil {
 		if exe := strings.TrimSpace(p.ffprobe()); exe != "" {

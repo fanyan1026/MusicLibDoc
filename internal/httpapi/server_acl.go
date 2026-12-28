@@ -82,9 +82,9 @@ func normalizeSharedRoot(raw string) string {
 	return strings.TrimRight(p, "/")
 }
 
-// sharedRootList 返回应用共享授权目录，以及本次结果是否可信/可缓存。
-// 网关查询遇到请求 ctx 取消/超时导致失败时，降级结果只够本次尝试使用：
-// ok=false，不写全局缓存，避免所有用户在接下来 5 分钟内被误判 403。
+// sharedRootList 返回应用共享授权目录，以及本次结果是否可用于共享根兜底。
+// 官方 API 查询失败（网关抖动/token 失效）或请求 ctx 取消/超时导致的降级结果
+// 只用于本次请求，不写全局缓存，避免所有普通用户在接下来 5 分钟内被误判 403。
 func sharedRootList(ctx context.Context) ([]string, bool) {
 	now := time.Now()
 	sharedRootsCache.Lock()
@@ -106,18 +106,21 @@ func sharedRootList(ctx context.Context) ([]string, bool) {
 			clean = append(clean, p)
 		}
 	}
-	// 请求自己的 ctx 被客户端取消/超时导致的降级只用于本次请求，不能写进
-	// 全局缓存：否则一个刚断开的请求可能让所有普通用户在接下来 5 分钟内
-	// 拿不到共享授权目录而被误判 403。
-	ok := ctx == nil || ctx.Err() == nil
-	if ok {
+	// 只有官方查询成功且请求未取消时才写全局缓存。API 失败或请求已取消时
+	// 拿到的降级结果（可能为空）不能缓存 5 分钟，否则网关恢复后普通用户仍会
+	// 持续 403，直到缓存过期才重新查询。
+	ctxOK := ctx == nil || ctx.Err() == nil
+	if err == nil && ctxOK {
 		sharedRootsCache.Lock()
 		sharedRootsCache.roots = clean
 		sharedRootsCache.expires = now.Add(sharedRootsTTL)
 		sharedRootsCache.loaded = true
 		sharedRootsCache.Unlock()
 	}
-	return append([]string(nil), clean...), ok
+	// API 失败时环境变量兜底仍可用于本次请求（兼容旧系统）；但两者都拿不到
+	// 目录，或请求已取消时，不能把这次降级结果当作可信结果参与放行判断。
+	usable := ctxOK && (err == nil || len(clean) > 0)
+	return append([]string(nil), clean...), usable
 }
 
 // logicalAclPath 归一化「未解析软链」的逻辑路径：Abs + Clean + Windows 小写，

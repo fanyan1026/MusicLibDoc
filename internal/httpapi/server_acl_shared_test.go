@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -114,6 +115,73 @@ func TestSharedRootListCanceledContextDoesNotCacheFallback(t *testing.T) {
 	sharedRootsCache.Unlock()
 	if loaded {
 		t.Fatal("取消请求的降级结果不应写入共享目录缓存")
+	}
+}
+
+// 网关查询失败后的环境变量降级只能用于本次请求，不能写进 5 分钟全局缓存；
+// 网关恢复后下一次请求必须立即重新查询并使用新的共享目录。
+func TestSharedRootListAPIErrorFallbackNotCached(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	fallback := filepath.ToSlash(t.TempDir())
+	recovered := filepath.ToSlash(t.TempDir())
+	calls := 0
+	getSharedFolders = func(context.Context) ([]string, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("gateway unavailable")
+		}
+		return []string{recovered}, nil
+	}
+	authorizedPathEnv = func() []string { return []string{fallback} }
+	resetACLGate(t)
+
+	roots, ok := sharedRootList(context.Background())
+	if !ok || len(roots) != 1 || roots[0] != fallback {
+		t.Fatalf("API 失败时应回退环境变量用于本次请求：got=%v ok=%v", roots, ok)
+	}
+	sharedRootsCache.Lock()
+	loaded := sharedRootsCache.loaded
+	sharedRootsCache.Unlock()
+	if loaded {
+		t.Fatal("API 查询失败的环境变量降级不应写入共享目录缓存")
+	}
+	roots, ok = sharedRootList(context.Background())
+	if !ok || len(roots) != 1 || roots[0] != recovered || calls != 2 {
+		t.Fatalf("网关恢复后应立即重新查询并使用新目录：got=%v ok=%v calls=%d", roots, ok, calls)
+	}
+}
+
+// API 失败且没有环境变量兜底时不能把空结果当作可信并缓存 5 分钟，
+// 否则网关恢复前所有普通用户的共享目录 OS 兜底都会持续失效。
+func TestSharedRootListAPIErrorEmptyFallbackNotCached(t *testing.T) {
+	oldShared, oldEnv := getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() { getSharedFolders, authorizedPathEnv = oldShared, oldEnv; resetACLGate(t) })
+	recovered := filepath.ToSlash(t.TempDir())
+	calls := 0
+	getSharedFolders = func(context.Context) ([]string, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("gateway unavailable")
+		}
+		return []string{recovered}, nil
+	}
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+
+	roots, ok := sharedRootList(context.Background())
+	if ok || len(roots) != 0 {
+		t.Fatalf("API 失败且无环境变量兜底时不应视为可信结果：got=%v ok=%v", roots, ok)
+	}
+	sharedRootsCache.Lock()
+	loaded := sharedRootsCache.loaded
+	sharedRootsCache.Unlock()
+	if loaded {
+		t.Fatal("API 查询失败的空降级结果不应写入共享目录缓存")
+	}
+	roots, ok = sharedRootList(context.Background())
+	if !ok || len(roots) != 1 || roots[0] != recovered || calls != 2 {
+		t.Fatalf("网关恢复后应重新查询并拿到共享目录：got=%v ok=%v calls=%d", roots, ok, calls)
 	}
 }
 
