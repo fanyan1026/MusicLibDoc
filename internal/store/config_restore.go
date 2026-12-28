@@ -39,8 +39,9 @@ func ConfigRestoreCandidate() string {
 }
 
 // validateRestoredConfigPaths 拒绝恢复源里明显的越界根配置：手工修复的
-// .corrupt 或旧 lastgood 可能带着 "/"、卷根或指向根的软链，若原样写回会让
-// music_dirs / allowed_symlink_dirs 边界失效。其余字段保持历史兼容不清洗。
+// .corrupt 或旧 lastgood 可能带着 "/"、卷根、相对路径（如 ".."）或指向根的
+// 软链，若原样写回会让 music_dirs / allowed_symlink_dirs 边界失效。
+// 其余字段保持历史兼容不清洗。
 func validateRestoredConfigPaths(parsed Obj) error {
 	for _, field := range []string{"music_dirs", "allowed_symlink_dirs"} {
 		v, ok := parsed[field]
@@ -48,12 +49,16 @@ func validateRestoredConfigPaths(parsed Obj) error {
 			continue
 		}
 		for _, p := range core.ParseStringList(v) {
-			if strings.TrimSpace(p) == "" || !unsafeRootPath(p) {
+			if strings.TrimSpace(p) == "" {
 				continue
 			}
-			return core.NewAppError("config_restore_unsafe_path",
-				"恢复源包含非法根目录（"+field+"）："+p,
-				model.NoteParams{"field": field, "path": p})
+			// 保存/扫描入口都只接受绝对路径；恢复源里的 "."、".."、"../music"
+			// 会被 Relate 按进程 CWD 解析，可能扩大成远超预期的根目录，必须拒绝。
+			if !filepath.IsAbs(strings.TrimSpace(p)) || unsafeRootPath(p) {
+				return core.NewAppError("config_restore_unsafe_path",
+					"恢复源包含非法根目录（"+field+"）："+p,
+					model.NoteParams{"field": field, "path": p})
+			}
 		}
 	}
 	return nil

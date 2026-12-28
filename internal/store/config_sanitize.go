@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 )
 
 // rootPathLiteral 识别文件系统根/卷根字面路径（不依赖当前 OS 的路径方言，
@@ -93,12 +95,22 @@ func danglingOfflineRoot(p string) bool {
 
 // unsafeRootPath 判断配置里的目录项是否是危险根：空值/字面根/卷根、解析后
 // 落到根或无法解析的已存在路径。非绝对路径保持历史宽松行为（跨平台字面值）。
+// 热路径（SafeInside/literalInside）对 Lstat 即确认的普通目录走 O(1) 快路径，
+// 只有软链/junction/异常节点才做完整路径解析，避免每个请求重复解析所有音乐根。
 func unsafeRootPath(p string) bool {
 	p = strings.TrimSpace(p)
 	if p == "" || rootPathLiteral(p) {
 		return true
 	}
 	if !filepath.IsAbs(p) {
+		return false
+	}
+	clean := filepath.Clean(p)
+	fi, err := os.Lstat(clean)
+	if err == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 && !atomicfs.MaybeDirLink(fi) {
+		return false
+	}
+	if err != nil && IsPathAbsentError(err) {
 		return false
 	}
 	return inspectMusicRoot(p).class == musicRootInvalid

@@ -125,7 +125,8 @@ func TestSaveConfigRefreshesLastGoodSnapshot(t *testing.T) {
 	cfg := LoadConfig()
 	cfg["username"] = "alice"
 	SetPassword(cfg, "newpass1")
-	cfg["music_dirs"] = []string{"/music/new"}
+	musicDir := filepath.Join(t.TempDir(), "music", "new")
+	cfg["music_dirs"] = []string{musicDir}
 	if err := SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
@@ -152,7 +153,7 @@ func TestSaveConfigRefreshesLastGoodSnapshot(t *testing.T) {
 		t.Fatal("恢复后应保留最新密码而不是旧密码")
 	}
 	dirs := core.ParseStringList(got["music_dirs"])
-	if len(dirs) != 1 || dirs[0] != "/music/new" {
+	if len(dirs) != 1 || dirs[0] != filepath.Clean(musicDir) {
 		t.Fatalf("恢复后应保留最新目录配置：%v", dirs)
 	}
 }

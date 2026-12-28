@@ -2,18 +2,25 @@ package store
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestRestoreConfigBackupRejectsUnsafeRootPaths(t *testing.T) {
+	nested := filepath.Join(t.TempDir(), "music", "new")
+	nestedJSON := strings.ReplaceAll(nested, `\`, `\\`)
 	for name, body := range map[string]string{
 		"music root":      `{"username":"alice","music_dirs":["/"]}`,
 		"volume root":     `{"username":"alice","music_dirs":["C:\\"]}`,
 		"symlink root":    `{"username":"alice","allowed_symlink_dirs":["/"]}`,
-		"nested music ok": `{"username":"bob","music_dirs":["/music/new"]}`,
+		"relative parent": `{"username":"alice","music_dirs":[".."]}`,
+		"relative music":  `{"username":"alice","music_dirs":["../music"]}`,
+		"relative dot":    `{"username":"alice","allowed_symlink_dirs":["."]}`,
+		"nested music ok": `{"username":"bob","music_dirs":["` + nestedJSON + `"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name == "volume root" && runtime.GOOS != "windows" {

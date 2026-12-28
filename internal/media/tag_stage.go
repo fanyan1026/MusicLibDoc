@@ -83,21 +83,27 @@ func stageAudioFile(path string) (string, func(), error) {
 	return staging, cleanup, nil
 }
 
-// stagingSharesOriginal 报告 staging 与原文件是否仍指向同一份数据。
-// 硬链接 staging 在“库改写”之前与原文件同 inode；万一某个写入实现改成原地写，
-// staging 就还是那份原件——此时 rename 提交等于把被污染的数据当成结果。
-// 提交前必须用本函数确认 staging 已经独立。
-func stagingSharesOriginal(staging, original string) bool {
+// stagingShareState 报告 staging 与原文件是否仍指向同一份数据，以及判定是否可靠。
+// 判定失败时 known=false，由不同调用方决定失败关闭还是仅记录日志。
+func stagingShareState(staging, original string) (shared, known bool) {
 	a, err := os.Stat(staging) // #nosec G304 -- staging 为本次写入的临时文件
 	if err != nil {
-		// 判定不了就按「共享」处理：宁可拒绝提交，也不把可能被污染的 staging 当成结果。
-		return true
+		return false, false
 	}
 	b, err := os.Stat(original) // #nosec G304 -- original 为已校验的真实音频路径
 	if err != nil {
-		return true
+		return false, false
 	}
-	return os.SameFile(a, b)
+	return os.SameFile(a, b), true
+}
+
+// stagingSharesOriginal 报告 staging 与原文件是否仍指向同一份数据。
+// 硬链接 staging 在“库改写”之前与原文件同 inode；万一某个写入实现改成原地写，
+// staging 就还是那份原件——此时 rename 提交等于把被污染的数据当成结果。
+// 提交前必须用本函数确认 staging 已经独立；无法判定时按共享处理（失败关闭）。
+func stagingSharesOriginal(staging, original string) bool {
+	shared, known := stagingShareState(staging, original)
+	return !known || shared
 }
 
 func copyAudioFile(srcPath, dstPath string) error {

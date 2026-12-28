@@ -116,8 +116,8 @@ func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
 	go func() {
 		defer g.release()
 		info, ok := fn()
-		state.finish(g)
 		result <- probeResult{info: info, ok: ok}
+		state.finish(g)
 	}()
 	timer := time.NewTimer(g.wait())
 	defer timer.Stop()
@@ -126,6 +126,13 @@ func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
 		state.finish(g)
 		return r.info, r.ok, true
 	case <-timer.C:
+		// 定时器与结果同时就绪时优先取已完成的结果，避免把已成功的探测误判为超时。
+		select {
+		case r := <-result:
+			state.finish(g)
+			return r.info, r.ok, true
+		default:
+		}
 		state.timeout(g)
 		return ProbeInfo{}, false, true
 	}

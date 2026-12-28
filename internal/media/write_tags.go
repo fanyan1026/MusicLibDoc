@@ -86,7 +86,7 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	defer cleanup()
 	committed := false
 	// 任何未提交返回都在清理前核对 staging 是否仍与原文件共享同一份数据并记审计。
-	defer auditSharedStaging(staging, realPath, &committed)
+	defer auditSharedStaging(staging, realPath, before, &committed)
 
 	// MP3 歌词：库只清 USLT，不清 SYLT/歌词类 TXXX，先在 staging 上清掉旧歌词帧。
 	if plan.format == ".mp3" && (plan.lyrics != nil || plan.clearLyricLike) {
@@ -154,15 +154,32 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 }
 
 // auditSharedStaging 在未提交的返回路径上核对 staging 是否仍与原文件共享同一
-// 份数据；硬链接 staging 仍共享说明可能发生原地改写或写入未完成，记审计供排查，
+// 份数据且原文件元数据已变化（疑似原位改写）；普通失败（库校验失败、回读失败
+// 等未改动原件的路径）不记告警审计。判定不了（文件已清理/Stat 失败）只记日志，
 // 不改变本次返回的错误。
-func auditSharedStaging(staging, realPath string, committed *bool) {
-	if *committed || !stagingSharesOriginal(staging, realPath) {
+func auditSharedStaging(staging, realPath string, before os.FileInfo, committed *bool) {
+	if *committed {
 		return
 	}
-	store.Logf("WARN", "Tag write staging still shares source after aborted write: "+realPath)
+	shared, known := stagingShareState(staging, realPath)
+	if !known {
+		store.Logf("WARN", "无法确认标签写入 staging 共享状态: "+realPath)
+		return
+	}
+	if !shared {
+		return
+	}
+	current, err := os.Stat(realPath) // #nosec G304 -- realPath 为已校验的真实音频路径
+	if err != nil {
+		store.Logf("WARN", "无法读取标签写入原文件状态: "+realPath)
+		return
+	}
+	if before != nil && current.Size() == before.Size() && current.ModTime().Equal(before.ModTime()) {
+		return
+	}
+	store.Logf("WARN", "Tag write staging still shares source with changed metadata after aborted write: "+realPath)
 	aerr := store.AppendAudit("标签写入异常", "tag_write_staging_shared", realPath, "", 500,
-		"标签写入未提交，staging 与原文件仍为同一份数据；原文件可能已被原地改写或尚未改动，请检查该文件")
+		"标签写入未提交，staging 与原文件仍为同一份数据且原文件元数据已变化；疑似发生原地改写，请检查该文件")
 	if aerr != nil {
 		store.Logf("WARN", "Failed to append tag staging audit: "+aerr.Error())
 	}

@@ -76,8 +76,9 @@ func TestStagingInPlaceDetection(t *testing.T) {
 	}
 }
 
-// 硬链接 staging 在写入中途报错返回时，也必须在清理前核对并记审计，不能只覆盖成功路径。
-func TestWriteTagsAuditsSharedStagingOnError(t *testing.T) {
+// 硬链接 staging 在写入中途失败但未改动原件（如损坏 MP3 校验失败）时，
+// 属于普通写入失败，不应记成“疑似原地改写”的 500 异常审计。
+func TestWriteTagsSkipsAuditForUnchangedStagingOnError(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", cfgDir)
 	store.InitPathsForTest()
@@ -89,16 +90,52 @@ func TestWriteTagsAuditsSharedStagingOnError(t *testing.T) {
 	if err := WriteAudioTagsWithCover(audio, map[string]string{"title": "new"}, nil, &lyrics, false); err == nil {
 		t.Fatal("损坏 MP3 写标签应失败")
 	}
-	entries := store.ListAudit(50)
-	found := false
-	for _, e := range entries {
+	if hasSharedStagingAudit() {
+		t.Fatalf("普通写入失败且原件未变化时不应记录异常审计；entries=%+v", store.ListAudit(50))
+	}
+}
+
+func hasSharedStagingAudit() bool {
+	for _, e := range store.ListAudit(50) {
 		if e.ActionCode == "tag_write_staging_shared" {
-			found = true
-			break
+			return true
 		}
 	}
-	if !found {
-		t.Fatalf("错误返回前 staging 仍共享原文件时应记录审计事件；entries=%+v", entries)
+	return false
+}
+
+// 只有 staging 仍与原文件共享、且原件元数据已经变化（疑似原位改写）才记审计；
+// Stat 失败等无法判定状态只记日志，不产生异常审计。
+func TestAuditSharedStagingReportsOnlyOnChangedMetadata(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", cfgDir)
+	store.InitPathsForTest()
+	dir := t.TempDir()
+	orig := makeFakeAudio(t, dir)
+	staging, cleanup, err := stageAudioFile(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if !stagingSharesOriginal(staging, orig) {
+		t.Skip("当前临时目录不支持硬链接 staging，跳过共享 inode 场景")
+	}
+	before, err := os.Stat(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	committed := false
+	auditSharedStaging(filepath.Join(dir, "gone-staging"), orig, before, &committed)
+	auditSharedStaging(staging, orig, before, &committed)
+	if hasSharedStagingAudit() {
+		t.Fatal("未改动原件或状态无法判定时不应记异常审计")
+	}
+	if err := os.WriteFile(staging, []byte("in-place-mutated-longer"), 0o644); err != nil { // #nosec G306 -- 测试临时文件
+		t.Fatal(err)
+	}
+	auditSharedStaging(staging, orig, before, &committed)
+	if !hasSharedStagingAudit() {
+		t.Fatal("staging 仍共享且原件元数据已变化时应记录审计事件")
 	}
 }
 

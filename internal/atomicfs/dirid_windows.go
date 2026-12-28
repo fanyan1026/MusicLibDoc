@@ -4,6 +4,8 @@ package atomicfs
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -18,7 +20,7 @@ type DirID struct {
 
 // DirIDOf 用目录句柄读取卷序列号与文件索引；失败时由调用方退回 os.SameFile。
 func DirIDOf(path string, _ os.FileInfo) (DirID, bool) {
-	p, err := windows.UTF16PtrFromString(path)
+	p, err := windows.UTF16PtrFromString(dirExtendedPath(path))
 	if err != nil {
 		return DirID{}, false
 	}
@@ -43,4 +45,17 @@ func DirIDOf(path string, _ os.FileInfo) (DirID, bool) {
 func MaybeDirLink(info os.FileInfo) bool {
 	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
 	return ok && data.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+// dirExtendedPath 给超过 MAX_PATH 的绝对路径补 \\?\ 前缀；未开启系统长路径
+// 支持时，裸路径直接调 CreateFile 会失败并退回 os.SameFile。
+func dirExtendedPath(path string) string {
+	if len(path) < 248 || !filepath.IsAbs(path) ||
+		strings.HasPrefix(path, `\\?\`) || strings.HasPrefix(path, `\\.\`) {
+		return path
+	}
+	if strings.HasPrefix(path, `\\`) {
+		return `\\?\UNC\` + strings.TrimPrefix(path, `\\`)
+	}
+	return `\\?\` + path
 }
