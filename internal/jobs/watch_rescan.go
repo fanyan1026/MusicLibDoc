@@ -282,7 +282,9 @@ func (n *watchAutoNotice) markIncomplete() {
 }
 
 func (n *watchAutoNotice) send() {
-	if len(n.views) == 0 {
+	// 没有任何批次但已经标记失败（首批 StartAuto 没起来）也必须通知：
+	// 此时 views 为空，但 status/err 里带着失败原因。
+	if len(n.views) == 0 && n.status == "done" && n.err == "" {
 		return
 	}
 	out := combineWatchAutoNotice(n.views, n.total, n.status)
@@ -364,6 +366,7 @@ func runWatchAutoBatch(m *Manager, cfg map[string]any, part []string, notice *wa
 	}, title)
 	if autoJob == nil {
 		notice.markIncomplete()
+		setAutoScrapeState("error", notice.err, autoStatePart("auto_watch_start_failed", notice.err, nil))
 		return false
 	}
 	// autoJob 由参数 m 创建/持有；必须用同一个 m 等超时，不能走 waitJob(Default,...)：

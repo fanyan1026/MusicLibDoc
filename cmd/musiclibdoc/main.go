@@ -77,10 +77,6 @@ func main() {
 	if !applyCLIActions(o) {
 		return
 	}
-	// 管理动作（改密码/修库等）走完后再开启长连接复用，避免 CLI 动作期间
-	// 持有库文件句柄；后续常驻服务进程复用同一个 SQLite 连接。
-	store.EnableConnectionReuse()
-
 	store.Logf("INFO", fmt.Sprintf("乐库医生 %s（Go 静态二进制）启动，数据目录 %s", core.Version, store.DataDir()))
 	if pw, created := store.EnsureInitialAuth(); created && pw != "" {
 		store.Logf("INFO", "已创建内置管理员 admin，初始密码见 "+store.InitialPasswordPath()+`（首次登录后必须修改）`)
@@ -88,6 +84,9 @@ func main() {
 	// 没有任何管理员凭据（例如 config 保存失败）时保证设置码文件存在，
 	// 否则首设分支的 AUTH-01 校验永远没有码可比对，局域网内可被抢注。
 	store.EnsureSetupCode()
+	// 管理动作与首次启动的凭据/设置码初始化都完成后再开启长连接复用：
+	// 不在这些可能触发建库/修复的启动路径上长期持有 SQLite 连接。
+	store.EnableConnectionReuse()
 	// 已上架飞牛应用中心，版本更新由应用中心负责，不再启动无效的后台轮询。
 	// /api/update 仍保留只读兼容响应。
 	// 入库账本维护（30 天归档、placed→scanned 自愈）放到后台每小时跑，

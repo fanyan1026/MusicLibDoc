@@ -24,7 +24,7 @@ if ! "$CMD_DIR/main" start; then
         DATA_PREV="${TRIM_PKGVAR:-}/backups/data.prev"
         if [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$DATA_PREV" ]; then
             echo "正在恢复升级前数据备份：$DATA_PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json; do
+            for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json intake.json intent.jsonl; do
                 if [ -f "$DATA_PREV/$f" ]; then
                     cp -p "$DATA_PREV/$f" "$TRIM_PKGVAR/$f" || {
                         echo "回滚失败：无法恢复数据文件 $TRIM_PKGVAR/$f" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"

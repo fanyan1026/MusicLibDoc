@@ -82,13 +82,16 @@ func normalizeSharedRoot(raw string) string {
 	return strings.TrimRight(p, "/")
 }
 
-func sharedRootList(ctx context.Context) []string {
+// sharedRootList 返回应用共享授权目录，以及本次结果是否可信/可缓存。
+// 网关查询遇到请求 ctx 取消/超时导致失败时，降级结果只够本次尝试使用：
+// ok=false，不写全局缓存，避免所有用户在接下来 5 分钟内被误判 403。
+func sharedRootList(ctx context.Context) ([]string, bool) {
 	now := time.Now()
 	sharedRootsCache.Lock()
 	if sharedRootsCache.loaded && now.Before(sharedRootsCache.expires) {
 		out := append([]string(nil), sharedRootsCache.roots...)
 		sharedRootsCache.Unlock()
-		return out
+		return out, true
 	}
 	sharedRootsCache.Unlock()
 
@@ -106,14 +109,15 @@ func sharedRootList(ctx context.Context) []string {
 	// 请求自己的 ctx 被客户端取消/超时导致的降级只用于本次请求，不能写进
 	// 全局缓存：否则一个刚断开的请求可能让所有普通用户在接下来 5 分钟内
 	// 拿不到共享授权目录而被误判 403。
-	if ctx == nil || ctx.Err() == nil {
+	ok := ctx == nil || ctx.Err() == nil
+	if ok {
 		sharedRootsCache.Lock()
 		sharedRootsCache.roots = clean
 		sharedRootsCache.expires = now.Add(sharedRootsTTL)
 		sharedRootsCache.loaded = true
 		sharedRootsCache.Unlock()
 	}
-	return append([]string(nil), clean...)
+	return append([]string(nil), clean...), ok
 }
 
 // logicalAclPath 归一化「未解析软链」的逻辑路径：Abs + Clean + Windows 小写，
@@ -304,10 +308,15 @@ func aclCachedRead(ctx context.Context, userID string, uid int, path string) boo
 		// 不存在或应用无权读取路径状态时三项全 false）。参考官方应用的做法，
 		// 这类目录改以应用进程的实际 OS 权限为准；个人授权目录仍严格沿用 ACL。
 		// 只有「在共享授权目录内」且「OS 层确实可读」才放行，避免越权。
-		if underSharedRoot(path, sharedRootList(ctx)) && osCanRead(path) {
+		if roots, ok := sharedRootList(ctx); ok && underSharedRoot(path, roots) && osCanRead(path) {
 			allow = true
 			osFallback = true
 		}
+	}
+	// 请求已经取消/超时的结果不能写缓存：第一次取消请求的 deny 若被记住，
+	// 后续正常请求在短 TTL 内会直接 403，连 checkUserACL 都不会重查。
+	if ctx != nil && ctx.Err() != nil {
+		return false
 	}
 	return aclRemember(key, allow, osFallback, path, now)
 }

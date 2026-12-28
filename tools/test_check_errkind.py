@@ -22,7 +22,12 @@ import check_errkind as c  # noqa: E402
 class MiniRepo:
     """在临时目录里搭一个最小可扫描的仓库结构。"""
 
-    def __init__(self, table_codes: dict[str, str], emitted: list[tuple[str, str]]) -> None:
+    def __init__(
+        self,
+        table_codes: dict[str, str],
+        emitted: list[tuple[str, str]],
+        extra_files: dict[str, str] | None = None,
+    ) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         core = root / "internal" / "core"
@@ -42,6 +47,10 @@ class MiniRepo:
         )
         (api / "server_x.go").write_text(
             "package httpapi\n\nimport \"net/http\"\n\n" + calls + "\n", encoding="utf-8")
+        for rel, text in (extra_files or {}).items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
         self.root = root
 
     def patches(self):
@@ -85,6 +94,55 @@ class EmittedRegexTest(unittest.TestCase):
         # gofmt 会把参数多的调用折成多行；换行不能让发射点变回「看不见」。
         src = 'WriteErrC(\n\tresp,\n\thttp.StatusConflict,\n\t"busy_code",\n\t"忙",\n\tnil,\n)'
         self.assertEqual(c.RE_EMIT.findall(src), ["busy_code"])
+
+
+class DynamicCodeExtractionTest(unittest.TestCase):
+    def test_struct_literal_top_level_code_only(self) -> None:
+        src = '''
+func f() *TagEditFail {
+    return &TagEditFail{Status: 400, Code: "cover_empty",
+        Params: TagEditFailParams{DetailCode: "nested_detail_code"}}
+}
+'''
+        self.assertEqual(
+            c.struct_literal_codes(src, ("TagEditFail", "IntakeError"), "Code"),
+            {"cover_empty"},
+        )
+
+    def test_prepared_error_code(self) -> None:
+        src = 'return Prepared{ErrorCode: "play_transcode_failed"}'
+        self.assertEqual(
+            c.struct_literal_codes(src, ("Prepared",), "ErrorCode"),
+            {"play_transcode_failed"},
+        )
+
+    def test_dynamic_struct_missing_from_table_is_reported(self) -> None:
+        repo = MiniRepo(
+            {"auto_cycle_busy": "ErrKindTransient"},
+            [("w", "auto_cycle_busy")],
+            {
+                "internal/app/x.go": 'package app\nfunc f() *TagEditFail {\n\treturn &TagEditFail{Code: "zz_dynamic_probe", Status: 400}\n}\n',
+                "internal/playback/x.go": 'package playback\nfunc g() Prepared { return Prepared{ErrorCode: "zz_play_probe"} }\n',
+            },
+        )
+        try:
+            self.assertEqual(repo.run_main(), 1)
+        finally:
+            repo.close()
+
+    def test_fix_flag_and_region_parse_sources_are_scanned(self) -> None:
+        repo = MiniRepo(
+            {"auto_cycle_busy": "ErrKindTransient"},
+            [("w", "auto_cycle_busy")],
+            {
+                "internal/fix/flags.go": 'package fix\nfunc f() (bool, string) { return false, "zz_flag_probe" }\n',
+                "internal/httpapi/server_regions.go": 'package httpapi\nfunc g() (string, string, string, string, string) { return "", "", "", "zz_region_probe", "x" }\n',
+            },
+        )
+        try:
+            self.assertEqual(repo.run_main(), 1)
+        finally:
+            repo.close()
 
 
 class GateBehaviourTest(unittest.TestCase):

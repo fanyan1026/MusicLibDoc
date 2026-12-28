@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func newTestJob() *Job {
@@ -24,6 +25,30 @@ func newTestJob() *Job {
 		Started: time.Now(),
 		Logs:    []model.JobLog{},
 		Summary: map[string]any{},
+	}
+}
+
+// 任务结束时必须清掉曲库聚合视图缓存，避免 2 秒版本漂移宽限让收尾刷新读到旧数据。
+func TestJobFinishResetsLibraryCache(t *testing.T) {
+	old := store.LibraryBuilder
+	defer func() { store.LibraryBuilder = old }()
+	calls := 0
+	store.LibraryBuilder = func() store.LibraryPayload {
+		calls++
+		return store.LibraryPayload{"calls": calls}
+	}
+	store.LibraryCache().Reset()
+	_ = store.LibraryCache().Get()
+	if calls != 1 {
+		t.Fatalf("首次构建应调用 builder 1 次，实际 %d", calls)
+	}
+	j := &Job{ID: "finish-cache", Kind: "fix", Status: "done", Started: time.Now(),
+		Logs: []model.JobLog{}, Summary: model.NoteParams{}}
+	j.SuppressNotify = true
+	NewManager().finish(j)
+	_ = store.LibraryCache().Get()
+	if calls != 2 {
+		t.Fatalf("任务结束后曲库缓存应立即失效，builder 应再调用一次，实际 %d", calls)
 	}
 }
 
@@ -82,7 +107,7 @@ func TestJobSnapshotJSONProtocol(t *testing.T) {
 	}
 	for _, k := range []string{
 		"id", "title", "kind", "status", "stage", "progress", "total", "elapsed",
-		"message", "logs", "summary", "live_items", "events", "event_seq",
+		"message", "logs", "summary", "live_items", "events", "event_seq", "log_seq",
 		"message_code", "message_params", "queue_pos", "full",
 	} {
 		if _, ok := body[k]; !ok {

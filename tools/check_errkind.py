@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """错误分类门禁：保证 errorResponse.kind 与真实错误码始终对得上。
 
-三条规则：
-1. 所有经 WriteErrC 发出的错误码都必须在 internal/core/errkind.go 登记；
+规则：
+1. 所有经 WriteErrC 字面量发出的错误码，以及在结构体/helper 里动态产生、
+   最终会作为错误响应返回的错误码（TagEditFail / IntakeError / Prepared /
+   批量失败明细 / fix.SetFlag / parseRegionManual），都必须在
+   internal/core/errkind.go 登记；
 2. 已登记的码必须仍然出现在 Go 源码里（防止改码后留下孤儿条目）；
 3. 成功备注（intake_note_* / intake_undo_*）不是错误，不能登记。
+
+动态错误码不是 WriteErrC 字面量，曾经漏掉 19 个；新增动态来源时要同步扩展
+这里，不要把它们当成普通字符串漏过去。
 """
 
 from __future__ import annotations
@@ -32,6 +38,82 @@ RE_TABLE = re.compile(r'"([a-z0-9_]+)":\s+ErrKind(?:Transient|Manual|Fatal)')
 # 第一参数不限定变量名：helper 里把它叫 resp/rw/out 时也必须能被发现（曾经只认 w，漏检）。
 RE_EMIT = re.compile(r'WriteErrC\(\s*[A-Za-z_][A-Za-z0-9_]*\s*,\s*[^,\n]+,\s*"([a-z0-9_]+)"')
 RE_LITERAL = re.compile(r'"([a-z][a-z0-9_]{2,})"')
+RE_FIX_FLAG_FAIL = re.compile(r'\breturn\s+false\s*,\s*"([a-z0-9_]+)"')
+RE_REGION_PARSE_FAIL = re.compile(r'\breturn\s+""\s*,\s*""\s*,\s*""\s*,\s*"([a-z0-9_]+)"')
+
+
+def struct_literal_codes(src: str, names: tuple[str, ...], field: str) -> set[str]:
+    """提取指定结构体字面量的顶层字符串字段，忽略嵌套结构体里的同名字段。"""
+    start_re = re.compile(r"\b(?:" + "|".join(names) + r")\s*\{")
+    field_re = re.compile(rf'^\s*{field}\s*:\s*"([a-z0-9_]+)"')
+    codes: set[str] = set()
+    for m in start_re.finditer(src):
+        i = m.end()
+        depth = 1
+        body_start = i
+        while i < len(src) and depth > 0:
+            ch = src[i]
+            if ch == '"':
+                i += 1
+                while i < len(src):
+                    if src[i] == "\\":
+                        i += 2
+                        continue
+                    if src[i] == '"':
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "`":
+                end = src.find("`", i + 1)
+                i = len(src) if end < 0 else end + 1
+                continue
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        body = src[body_start : i - 1]
+        for seg in _split_top_level(body):
+            hit = field_re.match(seg)
+            if hit:
+                codes.add(hit.group(1))
+    return codes
+
+
+def _split_top_level(body: str) -> list[str]:
+    """按顶层逗号切结构体字面量字段，跳过嵌套括号和字符串。"""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    i = 0
+    while i < len(body):
+        ch = body[i]
+        if ch == '"':
+            i += 1
+            while i < len(body):
+                if body[i] == "\\":
+                    i += 2
+                    continue
+                if body[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "`":
+            end = body.find("`", i + 1)
+            i = len(body) if end < 0 else end + 1
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(body[start:i])
+            start = i + 1
+        i += 1
+    parts.append(body[start:])
+    return parts
 
 
 def read_text(path: Path) -> str:
@@ -44,10 +126,18 @@ def registered() -> set[str]:
 
 def emitted() -> set[str]:
     codes: set[str] = set()
-    for path in sorted(HTTP_DIR.glob("*.go")):
+    for path in sorted(GO_ROOT.rglob("*.go")):
         if path.name.endswith("_test.go"):
             continue
-        codes.update(RE_EMIT.findall(read_text(path)))
+        src = read_text(path)
+        codes.update(RE_EMIT.findall(src))
+        codes.update(struct_literal_codes(src, ("TagEditFail", "IntakeError"), "Code"))
+        codes.update(struct_literal_codes(src, ("TagEditFailureItem", "OrganizeTagBatchErrorItem"), "ErrorCode"))
+        codes.update(struct_literal_codes(src, ("Prepared",), "ErrorCode"))
+        if path.parent.name == "fix":
+            codes.update(RE_FIX_FLAG_FAIL.findall(src))
+        if path.parent.name == "httpapi":
+            codes.update(RE_REGION_PARSE_FAIL.findall(src))
     return codes
 
 
@@ -72,7 +162,7 @@ def main() -> int:
 
     for code in sorted(emitted() - table):
         problems.append(
-            f"WriteErrC 发出了未登记分类的错误码 {code}：请在 internal/core/errkind.go 补一条"
+            f"错误响应可能发出未登记分类的错误码 {code}：请在 internal/core/errkind.go 补一条"
         )
 
     literals = all_literals()

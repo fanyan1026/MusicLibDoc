@@ -85,10 +85,10 @@ func TestUnderSharedRootBounds(t *testing.T) {
 		authorizedPathEnv = func() []string { return nil }
 		resetACLGate(t)
 
-		roots := sharedRootList(context.Background())
+		roots, ok := sharedRootList(context.Background())
 		want := filepath.ToSlash(filepath.Clean(root))
-		if len(roots) != 1 || roots[0] != want {
-			t.Fatalf("sharedRootList 应经过 normalizeSharedRoot：got=%v want=[%s]", roots, want)
+		if !ok || len(roots) != 1 || roots[0] != want {
+			t.Fatalf("sharedRootList 应经过 normalizeSharedRoot：got=%v want=[%s] ok=%v", roots, want, ok)
 		}
 		if !underSharedRoot(filepath.Join(root, "album", "disc1", "song.mp3"), roots) {
 			t.Fatal("共享根列表归一化后的库内路径应放行")
@@ -114,7 +114,10 @@ func TestUnderSharedRootBounds(t *testing.T) {
 		authorizedPathEnv = func() []string { return nil }
 		resetACLGate(t)
 
-		roots := sharedRootList(context.Background())
+		roots, ok := sharedRootList(context.Background())
+		if !ok {
+			t.Fatal("正常请求的 sharedRootList 结果应可信")
+		}
 		if runtime.GOOS == "windows" {
 			want := []string{"C:/", "C:/Music", "//server/share/Music"}
 			if len(roots) != len(want) {
@@ -145,10 +148,10 @@ func TestUnderSharedRootBounds(t *testing.T) {
 		authorizedPathEnv = func() []string { return []string{root + string(os.PathSeparator)} }
 		resetACLGate(t)
 
-		roots := sharedRootList(context.Background())
+		roots, ok := sharedRootList(context.Background())
 		want := filepath.ToSlash(filepath.Clean(root))
-		if len(roots) != 1 || roots[0] != want {
-			t.Fatalf("应回退到环境变量并归一化：got=%v want=[%s]", roots, want)
+		if !ok || len(roots) != 1 || roots[0] != want {
+			t.Fatalf("应回退到环境变量并归一化：got=%v want=[%s] ok=%v", roots, want, ok)
 		}
 	})
 

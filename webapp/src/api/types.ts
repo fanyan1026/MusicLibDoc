@@ -132,6 +132,7 @@ export type Job = {
   done?: number;
   elapsed?: number;
   event_seq?: number;
+  log_seq?: number;
   queue_pos?: number | null;
   events?: JobStage[];
   logs?: Array<{ l?: string; m?: string; t?: string }>;

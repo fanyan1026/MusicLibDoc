@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"runtime/debug"
@@ -408,15 +409,65 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// guardResponseWriter 记录响应头是否已经发出：未发出时 handler panic 可以
+// 补一个 500 JSON；已经写出部分响应时只能中断连接，不能往半截流里追加 JSON。
+// 同时保留 Flusher / ReadFrom / Unwrap，避免破坏试听、下载等流式响应。
+type guardResponseWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *guardResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *guardResponseWriter) WriteHeader(code int) {
+	// 1xx 信息头不提交最终响应，后续仍可能写 200/500。
+	if code >= 100 && code < 200 {
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	w.wroteHeader = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *guardResponseWriter) Write(p []byte) (int, error) {
+	w.wroteHeader = true
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *guardResponseWriter) Flush() {
+	w.wroteHeader = true
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *guardResponseWriter) ReadFrom(src io.Reader) (int64, error) {
+	w.wroteHeader = true
+	if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		return rf.ReadFrom(src)
+	}
+	return io.Copy(w.ResponseWriter, src)
+}
+
 func GuardedHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// handler 崩溃时 net/http 只会断开连接，前端拿到的是「请求失败」这种网络错误，
-		// 日志里的栈也对不上是哪一次点击。这里补一条带方法与路径的崩溃记录：不改响应、
-		// 不包 ResponseWriter，试听/下载的 Flush/ReadFrom 不受影响。
+		// handler 崩溃时 net/http 默认只断开/清空响应：未写响应头的请求会
+		// 拿到空 200 或网络错误，日志里的栈也对不上哪一次点击。这里记录崩溃栈，
+		// 未写响应时补 500 JSON；已写出部分响应时主动中断连接，避免把半截流
+		// 当成完整响应。显式 panic(http.ErrAbortHandler) 保持标准库静默语义。
+		gw := &guardResponseWriter{ResponseWriter: w}
 		defer func() {
 			if rec := recover(); rec != nil {
+				if rec == http.ErrAbortHandler {
+					panic(rec)
+				}
 				store.Logf("ERROR", fmt.Sprintf("HTTP 处理崩溃 %s %s：%v\n%s",
 					r.Method, r.URL.Path, rec, debug.Stack()))
+				if gw.wroteHeader {
+					panic(http.ErrAbortHandler)
+				}
+				w.Header().Del("Content-Length")
+				WriteErrC(w, http.StatusInternalServerError, "internal_error", "服务内部错误，请查看运行日志", nil)
 			}
 		}()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -441,6 +492,6 @@ func GuardedHandler(next http.Handler) http.Handler {
 			WriteErrC(w, http.StatusForbidden, "csrf_rejected", "跨站请求已被拒绝", nil)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(gw, r)
 	})
 }

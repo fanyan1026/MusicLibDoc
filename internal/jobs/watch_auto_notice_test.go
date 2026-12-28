@@ -210,6 +210,54 @@ func TestCombineWatchAutoNoticeFallbackError(t *testing.T) {
 	}
 }
 
+// 首批和后续批次 StartAuto 失败时都要发通知，并同步更新自动刮削状态摘要。
+func TestWatchAutoStartFailureNotifiesAndUpdatesState(t *testing.T) {
+	useTempStore(t)
+	resetAutoStateThrottle()
+	t.Cleanup(func() {
+		resetAutoStateThrottle()
+		AutoJobBusy.Store(false)
+	})
+	m := NewManager()
+	var got []*notify.JobNotice
+	m.notifyJob = func(n *notify.JobNotice) { got = append(got, n) }
+
+	// 首批启动失败：views 为空，也必须发出 error 通知。
+	AutoJobBusy.Store(true)
+	first := newWatchAutoNotice(m, 2)
+	if runWatchAutoBatch(m, store.LoadConfig(), []string{"t1", "t2"}, first) {
+		t.Fatal("AutoJobBusy 被占用时首批启动应失败")
+	}
+	first.send()
+	if len(got) != 1 {
+		t.Fatalf("首批启动失败应发送一条汇总通知，实际 %d 条", len(got))
+	}
+	if n := got[0]; n.Status != "error" || n.Kind != "auto" || n.Summary.Error == "" {
+		t.Fatalf("首批启动失败通知内容不对：%#v", n)
+	}
+	snap := m.AutoScrapeSnapshot()
+	if snap.LastStatus != "error" || snap.LastSummary == "" {
+		t.Fatalf("首批启动失败应更新自动刮削状态：%#v", snap)
+	}
+	if part := singleAutoSummaryPart(t, snap.LastSummaryParts); core.Str(part["code"]) != "auto_watch_start_failed" {
+		t.Fatalf("首批启动失败摘要应带 auto_watch_start_failed：%v", part)
+	}
+
+	// 后续批次启动失败：保留已成功批次，整条汇总标记 error。
+	later := newWatchAutoNotice(m, 3)
+	later.record(model.JobSnapshot{Status: "done", Summary: model.NoteParams{"downloaded": 1}}, "done")
+	if runWatchAutoBatch(m, store.LoadConfig(), []string{"t3"}, later) {
+		t.Fatal("AutoJobBusy 被占用时后续批次启动应失败")
+	}
+	later.send()
+	if len(got) != 2 {
+		t.Fatalf("后续批次启动失败应再发一条汇总通知，实际 %d 条", len(got))
+	}
+	if n := got[1]; n.Status != "error" || n.Summary.Downloaded != 1 || n.Summary.Error == "" {
+		t.Fatalf("后续批次启动失败通知内容不对：%#v", n)
+	}
+}
+
 // mergeTrackState 不能把刚迁移好的基线和 dirty 丢掉：扫描期间被编辑过的曲目
 // 会走 trackKeepsWhole 整条保留分支，也必须在保留记录上完成基线规范化。
 func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {

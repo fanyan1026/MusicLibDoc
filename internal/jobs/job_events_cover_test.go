@@ -62,6 +62,20 @@ func TestEmitEventSeqRingAndIncremental(t *testing.T) {
 	}
 }
 
+// 日志追加要推进 log_seq（即使日志被环形截断），快照带出单调序号。
+func TestJobLogSeqAdvancesWithLogs(t *testing.T) {
+	j := &Job{ID: "log-seq"}
+	if got := j.Snapshot().LogSeq; got != 0 {
+		t.Fatalf("初始 log_seq 应为 0，实际 %d", got)
+	}
+	j.Logf("info", "第一条")
+	j.Logf("warn", "第二条")
+	snap := j.Snapshot()
+	if snap.LogSeq != 2 || len(snap.Logs) != 2 {
+		t.Fatalf("两次日志后 log_seq 应为 2，实际 log_seq=%d logs=%d", snap.LogSeq, len(snap.Logs))
+	}
+}
+
 // 逐项结果行要映射成 track_id/name/action/code/message/params 齐全的事件；
 // 没有 reason_code 的行按类型给稳定默认码，前端不必为缺码写特例。
 func TestEmitItemMapsOutcomeRow(t *testing.T) {

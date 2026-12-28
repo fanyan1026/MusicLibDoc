@@ -26,48 +26,54 @@ if [ -n "$APPDEST" ] && [ -f "$APPDEST/server/MusicLibDoc" ]; then
     }
 fi
 
-if [ -x "$CMD_DIR/main" ]; then
-    if ! "$CMD_DIR/main" stop; then
-        echo "升级失败：停止旧服务失败，已终止升级（避免新旧进程抢端口）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-        exit 1
-    fi
-    # stop 返回 0 也可能因为 PID 文件丢失而没真正停掉；status=0 表示仍在运行。
-    if "$CMD_DIR/main" status >/dev/null 2>&1; then
-        echo "升级失败：旧进程仍在运行，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-        exit 1
-    fi
-    # 再确认端口已释放：进程可能没有 PID 文件（手工启动/异常退出），
-    # 只要旧监听还在，覆盖二进制后新版就起不来。
+if [ ! -x "$CMD_DIR/main" ]; then
+    echo "升级失败：找不到可执行的 $CMD_DIR/main" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+if ! "$CMD_DIR/main" stop; then
+    echo "升级失败：停止旧服务失败，已终止升级（避免新旧进程抢端口）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+# stop 返回 0 也可能因为 PID 文件丢失而没真正停掉；status=0 表示仍在运行。
+if "$CMD_DIR/main" status >/dev/null 2>&1; then
+    echo "升级失败：旧进程仍在运行，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    exit 1
+fi
+# 再确认端口已释放：进程可能没有 PID 文件（手工启动/异常退出），
+# 只要旧监听还在，覆盖二进制后新版就起不来。
+PORT="${TRIM_SERVICE_PORT:-8899}"
+if [ -n "$PKGVAR" ] && [ -f "$PKGVAR/port" ]; then
+    PORT=$(tr -d '[:space:]' < "$PKGVAR/port")
+fi
+case "$PORT" in
+    ''|*[!0-9]*) PORT=8899 ;;
+esac
+if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
     PORT=8899
-    if [ -n "$PKGVAR" ] && [ -f "$PKGVAR/port" ]; then
-        PORT=$(tr -d '[:space:]' < "$PKGVAR/port")
+fi
+if command -v ss >/dev/null 2>&1; then
+    if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
+        echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
     fi
-    case "$PORT" in
-        ''|*[!0-9]*) PORT=8899 ;;
-    esac
-    if command -v ss >/dev/null 2>&1; then
-        if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
-            echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            exit 1
-        fi
-    elif command -v netstat >/dev/null 2>&1; then
-        if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
-            echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            exit 1
-        fi
+elif command -v netstat >/dev/null 2>&1; then
+    if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
+        echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        exit 1
     fi
 fi
 
-# 旧进程停下后备份会被新版本原地升级的数据。只备份曲库数据库、旧 JSON、配置和
-# SQLite 边上可能残留的 WAL/SHM；启动失败回滚旧二进制时一并恢复，避免旧程序读到
-# 新 schema 的数据库起不来。备份目录整体重建，不混入上一次升级的旧文件。
+# 旧进程停下后备份会被新版本原地升级的数据。只备份曲库数据库、旧 JSON、配置、
+# 入库账本/意图日志和 SQLite 边上可能残留的 WAL/SHM；启动失败回滚旧二进制时
+# 一并恢复，避免旧程序读到新 schema 的数据库或半写的账本/意图日志起不来。
+# 备份目录整体重建，不混入上一次升级的旧文件。
 if [ -n "$PKGVAR" ] && [ -d "$PKGVAR" ]; then
     DATA_PREV="$PKGVAR/backups/data.prev"
     mkdir -p "$PKGVAR/backups" && rm -rf "$DATA_PREV" && mkdir -p "$DATA_PREV" || {
         echo "升级失败：无法准备数据备份目录 $DATA_PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
         exit 1
     }
-    for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json; do
+    for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json intake.json intent.jsonl; do
         if [ -f "$PKGVAR/$f" ]; then
             cp -p "$PKGVAR/$f" "$DATA_PREV/$f" || {
                 echo "升级失败：备份数据文件 $f 失败，已终止升级以免无法回滚" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"

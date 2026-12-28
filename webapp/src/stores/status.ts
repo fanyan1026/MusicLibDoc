@@ -65,7 +65,8 @@ function sameJob(a: Job | null, b: Job | null): boolean {
     a.message_code !== b.message_code ||
     a.title_code !== b.title_code ||
     a.full !== b.full ||
-    a.queue_pos !== b.queue_pos
+    a.queue_pos !== b.queue_pos ||
+    a.log_seq !== b.log_seq
   ) {
     return false;
   }

@@ -59,8 +59,9 @@ func TestSharedRootListCachesEmptyResult(t *testing.T) {
 	resetACLGate(t)
 
 	for i := 0; i < 3; i++ {
-		if roots := sharedRootList(context.Background()); len(roots) != 0 {
-			t.Fatalf("没有共享授权目录时应返回空，得到 %v", roots)
+		roots, ok := sharedRootList(context.Background())
+		if !ok || len(roots) != 0 {
+			t.Fatalf("没有共享授权目录时应返回空且结果可信，得到 %v ok=%v", roots, ok)
 		}
 	}
 	if calls != 1 {
@@ -83,7 +84,7 @@ func TestSharedRootListPassesContext(t *testing.T) {
 	resetACLGate(t)
 
 	ctx := context.WithValue(context.Background(), sharedRootCtxKey{}, "request")
-	_ = sharedRootList(ctx)
+	_, _ = sharedRootList(ctx)
 	if !got {
 		t.Fatal("sharedRootList 应把调用方 ctx 传给 getSharedAccessibleFolders")
 	}
@@ -101,9 +102,12 @@ func TestSharedRootListCanceledContextDoesNotCacheFallback(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	roots := sharedRootList(ctx)
+	roots, ok := sharedRootList(ctx)
 	if len(roots) != 1 || roots[0] != share {
 		t.Fatalf("取消请求应能看到本次降级目录，实际 %v", roots)
+	}
+	if ok {
+		t.Fatal("取消请求的共享目录结果不应标记为可信")
 	}
 	sharedRootsCache.Lock()
 	loaded := sharedRootsCache.loaded
@@ -151,5 +155,49 @@ func TestACLSharedRootMissingFileStillDenies(t *testing.T) {
 
 	if aclAllows(gatewayUserReq("1001"), missing) {
 		t.Fatal("共享授权目录内但不存在的路径不应放行")
+	}
+}
+
+// 第一次请求 ctx 取消、网关返回不可读且共享根为空时，不能把 deny 写进缓存；
+// 第二个正常请求必须重新查询 ACL，并在共享根可读时放行。
+func TestACLCanceledRequestDoesNotPoisonDenyCache(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	f := filepath.Join(dir, "a.flac")
+	if err := os.WriteFile(f, []byte("fLaC"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
+	t.Cleanup(func() {
+		trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv = oldAvail, oldCheck, oldShared, oldEnv
+		resetACLGate(t)
+	})
+	trimAPIAvailable = func() bool { return true }
+	calls := 0
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
+		calls++
+		return []trimapi.ACL{{Path: paths[0], Readable: false}}, nil
+	}
+	getSharedFolders = func(ctx context.Context) ([]string, error) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return []string{dir}, nil
+	}
+	authorizedPathEnv = func() []string { return nil }
+	resetACLGate(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	canceledReq := httptest.NewRequest(http.MethodGet, "/api/lyrics?track=1", nil)
+	canceledReq = canceledReq.WithContext(context.WithValue(ctx, gatewayCtxKey{}, true))
+	canceledReq.Header.Set("X-Trim-Userid", "1001")
+	if aclAllows(canceledReq, f) {
+		t.Fatal("取消请求没有可信共享根，不应放行")
+	}
+	if !aclAllows(gatewayUserReq("1001"), f) {
+		t.Fatal("正常请求应重新查询并在共享根内放行，不能被前一次取消请求的 deny 污染")
+	}
+	if calls < 2 {
+		t.Fatalf("正常请求应重新调用 checkUserACL，实际仅调用 %d 次", calls)
 	}
 }

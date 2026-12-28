@@ -156,6 +156,19 @@ describe("useStatus 轮询刷新与失效", () => {
     await useStatus.getState().refresh();
     expect(sub).toHaveBeenCalledTimes(1);
     expect(useStatus.getState().running[0].progress).toBe(2);
+
+    // 进度/事件序号不变但日志追加：log_seq 变化必须更新，日志面板才能看到新行。
+    const logged = job("r1", "running", "scan", {
+      progress: 2,
+      total: 10,
+      event_seq: 2,
+      log_seq: 2,
+      logs: [{ m: "new log" }],
+    });
+    api.get.mockResolvedValueOnce({ stats, job: job("d1", "done"), running: [logged], queued: [] });
+    await useStatus.getState().refresh();
+    expect(sub).toHaveBeenCalledTimes(2);
+    expect(useStatus.getState().running[0].logs).toEqual([{ m: "new log" }]);
     unsub();
 
     // 离线时即使数据相同，恢复也要把 online 改回 true。

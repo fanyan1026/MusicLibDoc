@@ -45,6 +45,7 @@ func (j *Job) logf(level, msg, code string, params model.NoteParams) {
 		entry.LogParams = core.CloneObj(params)
 	}
 	j.Logs = append(j.Logs, entry)
+	j.LogSeq++
 	if len(j.Logs) > 400 {
 		j.Logs = j.Logs[len(j.Logs)-400:]
 	}
@@ -355,7 +356,7 @@ func (j *Job) snapshot(after int) model.JobSnapshot {
 		Stage: j.Stage, Progress: j.Progress, Total: j.Total,
 		Elapsed: elapsed, Message: j.Message, Logs: logs,
 		Summary: model.NoteParams(core.CloneObj(j.Summary)), LiveItems: live,
-		Events: events, EventSeq: j.EventSeq,
+		Events: events, EventSeq: j.EventSeq, LogSeq: j.LogSeq,
 	}
 	if j.MessageCode != "" {
 		out.MessageCode = j.MessageCode
@@ -477,7 +478,9 @@ type Job struct {
 	// 只保留最近 maxJobEvents 条，完整结果仍在 Summary 里。
 	Events   []model.JobEvent
 	EventSeq int
-	Summary  model.NoteParams
+	// LogSeq 每次追加日志递增，供前端判断运行中任务快照是否有新日志。
+	LogSeq  int
+	Summary model.NoteParams
 	// Request 保存启动任务时的原始请求字段，供“继续/只重试失败项”复用同样的
 	// 动作与选项。不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
 	Request  RequestParams

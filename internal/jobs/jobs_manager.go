@@ -365,13 +365,7 @@ func (m *Manager) finish(j *Job) {
 		stop := j.stop
 		j.Run = nil // 闭包持有整库快照，收尾立刻摘掉，否则历史任务会把曲库钉在内存里
 		j.mu.Unlock()
-		// 成绩单要在 stop() 之前取：统计挂在任务 ctx 上，取消本身不影响读取，
-		// 但日志必须赶在任务标记为结束前落进去，前端才不会漏这一行。
-		j.recordSourceStats()
-		if stop != nil {
-			stop()
-		}
-		j.ReleaseQueuedSlots()
+		cleanupAfterRun(j, stop)
 		// 收尾只碰自己归属的 Manager：测试与多实例会把包级 Default 整个替换，
 		// 若在这里读 Default，异步 finish 会与替换写并发（-race 必报）。
 		mgr := j.owner
@@ -412,6 +406,18 @@ func (m *Manager) finish(j *Job) {
 			go mgr.Exec(next)
 		}
 	})
+}
+
+// cleanupAfterRun 在任务收尾时取成绩单、释放任务资源并清曲库视图缓存。
+// 曲库视图有 2 秒版本漂移宽限，任务结束立刻清一次，前端收尾刷新不会读到
+// 任务期间残留的旧视图；成绩单必须在 stop() 前取，日志才能赶在结束前落进去。
+func cleanupAfterRun(j *Job, stop func()) {
+	j.recordSourceStats()
+	store.LibraryCache().Reset()
+	if stop != nil {
+		stop()
+	}
+	j.ReleaseQueuedSlots()
 }
 
 // jobShouldNotify 决定任务结束是否发任务级通知。实时监控的分批任务带

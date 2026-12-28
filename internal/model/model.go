@@ -60,20 +60,22 @@ type LiveItem struct {
 // 始终输出的字段保持非空 JSON 形态；仅有消息码/标题码时输出对应参数，
 // 排队任务才带 queue_pos，扫描/全自动任务才带 full（包括 false）。
 type JobSnapshot struct {
-	ID            string     `json:"id"`
-	Title         string     `json:"title"`
-	Kind          string     `json:"kind"`
-	Status        string     `json:"status"`
-	Stage         string     `json:"stage"`
-	Progress      int        `json:"progress"`
-	Total         int        `json:"total"`
-	Elapsed       int        `json:"elapsed"`
-	Message       string     `json:"message"`
-	Logs          []JobLog   `json:"logs"`
-	Summary       NoteParams `json:"summary"`
-	LiveItems     []LiveItem `json:"live_items"`
-	Events        []JobEvent `json:"events"`
-	EventSeq      int        `json:"event_seq"`
+	ID        string     `json:"id"`
+	Title     string     `json:"title"`
+	Kind      string     `json:"kind"`
+	Status    string     `json:"status"`
+	Stage     string     `json:"stage"`
+	Progress  int        `json:"progress"`
+	Total     int        `json:"total"`
+	Elapsed   int        `json:"elapsed"`
+	Message   string     `json:"message"`
+	Logs      []JobLog   `json:"logs"`
+	Summary   NoteParams `json:"summary"`
+	LiveItems []LiveItem `json:"live_items"`
+	Events    []JobEvent `json:"events"`
+	EventSeq  int        `json:"event_seq"`
+	// LogSeq 单调递增：日志追加（含环形截断）时递增，前端据此判断是否需要更新快照。
+	LogSeq        int        `json:"log_seq"`
 	MessageCode   string     `json:"message_code,omitempty"`
 	MessageParams NoteParams `json:"message_params,omitempty"`
 	TitleCode     string     `json:"title_code,omitempty"`
