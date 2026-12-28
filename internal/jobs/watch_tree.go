@@ -9,8 +9,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -118,93 +118,42 @@ func addWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]boo
 	addWatchTreeWithAllowed(watcher, root, watched, excludes, nil)
 }
 
+// addWatchTreeWithAllowed 用统一遍历原语订阅目录树。根必须是已解析的真实目录；
+// 子目录软链/junction 只有目标落在允许根或 allowed_symlink_dirs 内才订阅。
 func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool, dirs []string) {
 	root = filepath.Clean(root)
-	// 和扫描层 walkFollow 对齐：文件库常把专辑软链到另一个卷，filepath.Walk
-	// 不跟目录软链，会让这些专辑目录里的后续变化永远收不到事件。
-	// 递归由 watchWalkNode 负责：订阅键使用调用方传入的路径（可能是真实路径），
-	// 事件再由 roots.toLogicalAll 映射回配置里的逻辑路径。
+	if st, err := os.Lstat(root); err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return
+	}
 	allowedRoots := watchAllowedRoots(root, dirs)
 	policy := store.NewRootPolicy(allowedRoots)
-	visited := atomicfs.NewDirVisitSet()
-	watchWalkNode(watcher, root, true, watched, excludes, policy, visited)
+	_ = fswalk.Walk(root, fswalk.Options{
+		FollowDirLinks: true,
+		LinkAllowed: func(p string) bool {
+			return policy.CheckLoose(p).Allow
+		},
+		SkipName: func(name string, _ bool) bool {
+			return strings.HasPrefix(name, ".") || excludes[name]
+		},
+		OnDir: func(e fswalk.Entry) error {
+			watchSubscribeDir(watcher, e.Path, watched)
+			return nil
+		},
+	})
 }
 
-// watchWalkNode 递归订阅一个目录节点。isRoot 时按 Lstat 不跟随软链根（调用方
-// 应先解析成真实路径）；子目录里的专辑软链用 Stat 跟进并按文件标识查重防环。
-// 子目录软链只有真实目标落在允许根或 allowed_symlink_dirs 内才订阅，未授权目标
-// 直接跳过且不递归，和扫描层保持同一访问边界。
-func watchWalkNode(watcher *fsnotify.Watcher, p string, isRoot bool, watched map[string]bool, excludes map[string]bool, policy *store.RootPolicy, visited *atomicfs.DirVisitSet) {
-	var st os.FileInfo
-	var err error
-	if isRoot {
-		// 根由调用方先经 roots.add 解析成真实路径；若调用方直接传入软链根，
-		// 这里按 Lstat 语义不跟随，避免把未解析的软链根当成真实目录订阅。
-		// 子目录里的专辑软链仍在下面的递归分支用 Stat 跟进。
-		st, err = os.Lstat(p)
-		if err != nil || st == nil || !st.IsDir() {
-			return
-		}
-		if st.Mode()&os.ModeSymlink != 0 {
-			return
-		}
-	} else {
-		st, err = os.Stat(p)
-		if err != nil || st == nil || !st.IsDir() {
-			return
-		}
-	}
-	if !isRoot {
-		name := filepath.Base(p)
-		if strings.HasPrefix(name, ".") || excludes[name] {
-			return
-		}
-		// 目录软链/junction 必须指向已配置音乐根或显式授权的 allowed_symlink_dirs；
-		// 未授权目标（例如指向 / 或库外大目录）不订阅、不递归。
-		if watchIsDirLink(p) && !policy.CheckLoose(p).Allow {
-			return
-		}
-	}
-	visit, dup := visited.Check(p, st)
-	if dup {
+// watchSubscribeDir 幂等订阅一个目录；失败记录到重试表，不能静默漏掉变化。
+func watchSubscribeDir(watcher *fsnotify.Watcher, p string, watched map[string]bool) {
+	if watched[p] {
 		return
 	}
-	visited.Record(visit)
-	if !watched[p] {
-		if err := watcher.Add(p); err == nil {
-			watched[p] = true
-			clearWatchFailed(p)
-		} else {
-			// 不能静默丢订阅：inotify 达到上限、权限不足或目录消失都会让
-			// 该目录内的变化永久漏掉。记录失败并在会话内周期性重试。
-			markWatchFailed(p, err)
-		}
-	}
-	watchChildren(watcher, p, watched, excludes, policy, visited)
-}
-
-// watchChildren 遍历目录的子目录节点，跳过隐藏项与排除项，软链目录按标识查重。
-func watchChildren(watcher *fsnotify.Watcher, p string, watched map[string]bool, excludes map[string]bool, policy *store.RootPolicy, visited *atomicfs.DirVisitSet) {
-	ents, err := os.ReadDir(p)
-	if err != nil {
+	err := watcher.Add(p)
+	if err == nil {
+		watched[p] = true
+		clearWatchFailed(p)
 		return
 	}
-	for _, e := range ents {
-		name := e.Name()
-		if strings.HasPrefix(name, ".") || excludes[name] {
-			continue
-		}
-		// ReadDir 返回的条目类型对普通文件为 0，对目录/软链等类型准确；
-		// 文件系统不支持 dirent 类型时标准库已在 ReadDir 内补做 Lstat。
-		typ := e.Type()
-		if typ == 0 || (typ&os.ModeSymlink == 0 && !typ.IsDir()) {
-			continue
-		}
-		child := filepath.Join(p, name)
-		// 目录统一在 watchWalkNode 里按文件标识查重：软链名先于真实目录被遍历时，
-		// 真实目录晚到也不能被 Add 第二遍，否则同一物理目录收到重复 inotify 事件。
-		watchWalkNode(watcher, child, false, watched, excludes, policy, visited)
-	}
+	markWatchFailed(p, err)
 }
 
 func watchIsDirLink(p string) bool {

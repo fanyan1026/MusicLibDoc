@@ -25,6 +25,7 @@ LAYERS = {
     "internal/sysids": 0,
     "internal/tagio": 0,
     "internal/trimapi": 0,
+    "internal/fswalk": 0,
     # 文件/清单/音频原语
     "internal/storage": 1,
     "internal/seed": 1,

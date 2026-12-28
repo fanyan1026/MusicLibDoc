@@ -18,7 +18,6 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
@@ -72,107 +72,76 @@ type dirProbeChild struct {
 	logical string
 }
 
-// dirProbeWalker 负责收集需要写入探测的子目录：与扫描遍历口径一致，跟进
-// 指向目录的软链/junction，同时用 os.SameFile 去重防止环；排除判定沿用
-// 目录名 basename。展示路径始终使用用户配置根下的逻辑路径。
-// 软链/junction 必须通过 SafeInsideLoose 白名单校验：体检会实际建临时文件，
-// 不能让库内软链把写探测引到库外目录（扫描读取与体检写入的边界不同）。
+// dirProbeWalker 收集需要写入探测的子目录。遍历、软链跟进、按文件标识去重都由
+// fswalk 统一实现；这里只把回调翻译成体检结果：逻辑路径展示、失败原因归类、
+// 排除项与软链白名单沿用体检自己的口径。
 type dirProbeWalker struct {
-	p        *DirProbe
-	policy   *RootPolicy
-	excludes map[string]bool
-	visited  []os.FileInfo
-	children []dirProbeChild
-}
-
-func (w *dirProbeWalker) seen(info os.FileInfo) bool {
-	for _, v := range w.visited {
-		if os.SameFile(info, v) {
-			return true
-		}
-	}
-	return false
+	p           *DirProbe
+	policy      *RootPolicy
+	excludes    map[string]bool
+	walkRoot    string
+	logicalRoot string
+	children    []dirProbeChild
 }
 
 func (w *dirProbeWalker) addFail(dir, reason string) {
 	w.p.Failed = append(w.p.Failed, DirProbeFailure{Dir: dir, Reason: reason})
 }
 
-// childDirInfo 解析一个目录项是否是目录；软链/junction 返回 linked=true。
-// 返回 nil 表示该项是文件、不可访问（已记录失败）或无需纳入体检。
-func (w *dirProbeWalker) childDirInfo(ent os.DirEntry, childPhys, childLogical string) (os.FileInfo, bool) {
-	if ent.IsDir() {
-		fi, err := ent.Info()
-		if err != nil {
-			fi, err = os.Stat(childPhys)
-		}
-		if err != nil {
-			w.addFail(childLogical, storage.DescribeFSAccessError(err, childLogical, false))
-			return nil, false
-		}
-		return fi, false
+// logicalPath 把物理遍历路径映射回用户配置根下的逻辑路径；根是软链时两者前缀不同。
+func (w *dirProbeWalker) logicalPath(phys string) string {
+	if w.walkRoot == w.logicalRoot {
+		return phys
 	}
-	isLink := ent.Type()&os.ModeSymlink != 0
-	if !isLink && runtime.GOOS != "windows" {
-		return nil, false
+	rel, err := filepath.Rel(w.walkRoot, phys)
+	if err != nil || rel == "." {
+		return w.logicalRoot
 	}
-	// os.ReadDir 不跟随软链；Windows 的目录 junction 甚至不算 ModeSymlink，
-	// 需要 Stat 一次看目标是不是目录。
-	fi, err := os.Stat(childPhys)
-	if err != nil {
-		if isLink {
-			w.addFail(childLogical, "软链接无法解析（目标不存在或当前账号无权访问）："+err.Error())
-		}
-		return nil, false
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return phys
 	}
-	if !fi.IsDir() {
-		return nil, false
-	}
-	return fi, true
+	return filepath.Join(w.logicalRoot, rel)
 }
 
-func (w *dirProbeWalker) walkDir(phys, logical string) {
-	entries, err := os.ReadDir(phys)
-	if err != nil {
-		w.addFail(logical, storage.DescribeFSAccessError(err, logical, false))
+// onDirRead 只在子目录成功读取后记录；不可读目录由 onError 记失败且不计数。
+func (w *dirProbeWalker) onDirRead(e fswalk.Entry) {
+	if e.IsRoot {
 		return
 	}
-	w.walkEntries(phys, logical, entries)
+	logical := w.logicalPath(e.Path)
+	w.children = append(w.children, dirProbeChild{phys: e.Path, logical: logical})
+	w.p.SubTotal++
 }
 
-func (w *dirProbeWalker) walkEntries(phys, logical string, entries []os.DirEntry) {
-	for _, ent := range entries {
-		if dirProbeCancel.Load() {
-			return
-		}
-		name := ent.Name()
-		if strings.HasPrefix(name, ".") || w.excludes[name] {
-			continue
-		}
-		childPhys := filepath.Join(phys, name)
-		childLogical := filepath.Join(logical, name)
-		info, linked := w.childDirInfo(ent, childPhys, childLogical)
-		if info == nil {
-			continue
-		}
-		if linked && !w.policy.CheckLoose(childLogical).Allow {
-			continue // 不跟随指向音乐库/授权软链目标之外的目录软链
-		}
-		if w.seen(info) {
-			continue // 重复目录别名或软链成环：与扫描一致只算一次
-		}
-		// 先确认该目录能列出内容再计入子目录并探测，避免不可读目录在
-		// 收集阶段报一次失败、写探测阶段又报一次重复失败。
-		childEntries, err := os.ReadDir(childPhys)
-		if err != nil {
-			w.addFail(childLogical, storage.DescribeFSAccessError(err, childLogical, false))
-			continue
-		}
-		w.visited = append(w.visited, info)
-		w.children = append(w.children, dirProbeChild{phys: childPhys, logical: childLogical})
-		w.p.SubTotal++
-		w.walkEntries(childPhys, childLogical, childEntries)
+func (w *dirProbeWalker) onError(e fswalk.Entry, err error) {
+	logical := w.logicalPath(e.Path)
+	if e.Kind == fswalk.KindBrokenLink {
+		w.addFail(logical, "软链接无法解析（目标不存在或当前账号无权访问）："+err.Error())
+		return
 	}
+	w.addFail(logical, storage.DescribeFSAccessError(err, logical, false))
+}
+
+func (w *dirProbeWalker) walk() {
+	_ = fswalk.Walk(w.walkRoot, fswalk.Options{
+		FollowDirLinks: true,
+		LinkAllowed: func(phys string) bool {
+			// 体检会实际建临时文件，库内软链只能指向已配置根或白名单目标。
+			return w.policy.CheckLoose(w.logicalPath(phys)).Allow
+		},
+		SkipName: func(name string, _ bool) bool {
+			return strings.HasPrefix(name, ".") || w.excludes[name]
+		},
+		Stop: dirProbeCancel.Load,
+		OnDirRead: func(e fswalk.Entry, _ []os.DirEntry) error {
+			w.onDirRead(e)
+			return nil
+		},
+		OnError: func(e fswalk.Entry, err error) error {
+			w.onError(e, err)
+			return nil
+		},
+	})
 }
 
 // probeOneRootFull 完整体检一个音乐根：根 + 全部子目录，不设数量上限。
@@ -216,11 +185,11 @@ func probeOneRootFull(root string, dirs []string, excludes map[string]bool) DirP
 	}
 	// 字典序：os.ReadDir 已按文件名排序，DFS 收集结果稳定可复现。排除判定与
 	// 扫描/watch 同口径：exclude_dirs 存目录名（basename），且跳过隐藏目录。
-	walker := &dirProbeWalker{p: &p, policy: NewRootPolicy(dirs), excludes: excludes}
-	if rootInfo, err := os.Stat(walkRoot); err == nil {
-		walker.visited = append(walker.visited, rootInfo)
+	walker := &dirProbeWalker{
+		p: &p, policy: NewRootPolicy(dirs), excludes: excludes,
+		walkRoot: walkRoot, logicalRoot: root,
 	}
-	walker.walkDir(walkRoot, root)
+	walker.walk()
 	for _, c := range walker.children {
 		if dirProbeCancel.Load() {
 			break
