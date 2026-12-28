@@ -140,7 +140,6 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	oldScan := ScanJobBusy.Load()
 	oldFix := FixJobBusy.Load()
 	ScanJobBusy.Store(true)
-	FixJobBusy.Store(true)
 	resetScanSlotLeaseForTest()
 	t.Cleanup(func() {
 		resetScanSlotLeaseForTest()
@@ -148,7 +147,12 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 		FixJobBusy.Store(oldFix)
 	})
 
+	oldFixLease, ok := FixJobBusy.TryAcquire("stuck-fix")
+	if !ok {
+		t.Fatal("测试准备：fix 槽位应可占用")
+	}
 	old := &Job{ID: "stuck-fix", Status: string(JobRunning)}
+	old.addSlotLease(oldFixLease)
 	old.HoldsScanSlot.Store(true)
 	old.HoldsFixSlot.Store(true)
 	old.claimScanSlotLease()
@@ -168,8 +172,12 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 
 	// 新修复任务接管后，旧 worker 迟到释放不得清掉新持有者的槽位。
 	ScanJobBusy.Store(true)
-	FixJobBusy.Store(true)
+	nextFixLease, ok := FixJobBusy.TryAcquire("next-fix")
+	if !ok {
+		t.Fatal("测试准备：新修复任务应能占用 fix 槽位")
+	}
 	next := &Job{ID: "next-fix", Status: string(JobRunning)}
+	next.addSlotLease(nextFixLease)
 	next.HoldsScanSlot.Store(true)
 	next.HoldsFixSlot.Store(true)
 	next.claimScanSlotLease()

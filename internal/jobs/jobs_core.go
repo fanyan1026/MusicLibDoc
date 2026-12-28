@@ -292,15 +292,10 @@ func (j *Job) ReleaseQueuedSlots() {
 	if j.HoldsDownloadSlot.Load() {
 		DownloadJobBusy.Store(false)
 	}
-	if j.HoldsFixSlot.Load() {
-		FixJobBusy.Store(false)
-	}
 	if j.HoldsCueSlot.Load() {
 		cueSlot.release(nil)
 	}
-	if j.HoldsRegionSlot.Load() || j.HoldsLosslessSlot.Load() {
-		j.releaseSlotLease()
-	}
+	j.releaseSlotLeases()
 }
 
 // claimRunning 在任务自己的锁内完成「检查是否已取消 + 置为 running」，
@@ -509,9 +504,9 @@ type Job struct {
 	// HoldsLosslessSlot 对应「真假无损检测」：它只读音频、只写曲目上的判定字段，
 	// 但会把整库文件过一遍 IO，同时持有扫描槽位，避免扫描在它写库期间重建记录。
 	HoldsLosslessSlot atomic.Bool
-	// slotLease 是本任务持有的命名槽位凭证（当前用于 region/lossless）；须在暴露任务
-	// 前写入，释放时按 token 校验，防止迟到收尾清掉后来者刚获得的槽位。由 j.mu 保护。
-	slotLease     jobruntime.Lease
+	// slotLeases 是本任务持有的命名槽位凭证；须在暴露任务前写入，释放时按 token
+	// 校验，防止迟到收尾清掉后来者刚获得的槽位。由 j.mu 保护。
+	slotLeases    []jobruntime.Lease
 	slotsReleased atomic.Bool
 	// owner 是提交该任务的 Manager，收尾时按它释放槽位、调度下一任务。
 	// 不能靠包级 Default：测试与多实例场景会把 Default 整个换掉，异步 finish

@@ -137,7 +137,7 @@ func clearAuxSlot(kind string) {
 	case "download":
 		DownloadJobBusy.Store(false)
 	case "fix":
-		FixJobBusy.Store(false)
+		FixJobBusy.Revoke()
 	case "cue":
 		cueSlot.running.Store(false)
 	case "lossless":

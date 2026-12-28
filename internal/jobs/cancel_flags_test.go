@@ -33,7 +33,7 @@ func TestCancelQueuedRegionReleasesFlag(t *testing.T) {
 		t.Fatal("测试准备：region 槽位应可占用")
 	}
 	j := Default.NewJob("识别歌手地区", "region")
-	j.setSlotLease(lease)
+	j.addSlotLease(lease)
 
 	if !j.RequestCancel() {
 		t.Fatal("排队任务应可取消")

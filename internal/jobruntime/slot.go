@@ -86,3 +86,54 @@ func (s *Slot) Held() bool {
 	defer s.mu.Unlock()
 	return s.held
 }
+
+// Load 是旧 atomic.Bool 槽位布尔值的只读兼容接口，语义等同 Held。
+// 新代码直接使用 Held/TryAcquire。
+func (s *Slot) Load() bool { return s.Held() }
+
+// Store 是旧 atomic.Bool 槽位布尔值的迁移兼容接口：Store(false) 等价于强制回收，
+// Store(true) 占用槽位。生产路径必须使用 TryAcquire/Lease 管理槽位，避免绕过 fencing。
+func (s *Slot) Store(held bool) {
+	if s == nil {
+		return
+	}
+	if !held {
+		s.Revoke()
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held {
+		return
+	}
+	s.seq++
+	s.held = true
+	s.owner = "legacy"
+	s.token = s.seq
+}
+
+// CompareAndSwap 是旧 atomic.Bool 槽位布尔值的迁移兼容接口；仅用于保留旧测试夹具和
+// 过渡调用方，生产任务路径应使用 TryAcquire 获取 Lease。
+func (s *Slot) CompareAndSwap(old, new bool) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held != old {
+		return false
+	}
+	if new {
+		if !s.held {
+			s.seq++
+			s.held = true
+			s.owner = "legacy"
+			s.token = s.seq
+		}
+		return true
+	}
+	s.held = false
+	s.owner = ""
+	s.token = 0
+	return true
+}

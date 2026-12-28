@@ -42,19 +42,21 @@ type fixRun struct {
 }
 
 func (m *Manager) StartFix(req FixRequest, title string) *Job {
-	// 修复槽位：CAS 抢占，抢不到直接返回 nil（调用方按 409 提示）。
-	// 槽位归属在 NewJob 暴露指针之前写好，排队期间被取消也能正确释放。
-	if !FixJobBusy.CompareAndSwap(false, true) {
+	// 修复槽位：按 token 获取命名 Lease，抢不到直接返回 nil（调用方按 409 提示）。
+	// 槽位归属在 NewJob 暴露指针之前绑定，排队期间被取消也能正确释放。
+	lease, ok := FixJobBusy.TryAcquire("fix")
+	if !ok {
 		return nil
 	}
 	// 修复会原地改名/写标签，必须与扫描互斥：否则监听触发的增量扫描会扫到
 	// 半写标签或改名中间态，在曲库里留下幽灵记录。抢不到就回滚修复槽。
 	if !ScanJobBusy.CompareAndSwap(false, true) {
-		FixJobBusy.Store(false)
+		lease.Release()
 		return nil
 	}
 	j := m.newJobEx(core.OrDefault(title, "修复歌词"), "fix", true, func(j *Job) {
 		j.Request = req.rawRequest()
+		j.addSlotLease(lease)
 	})
 	j.claimScanSlotLease()
 	dryRun := true

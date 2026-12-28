@@ -291,7 +291,10 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	ScanJobBusy.Store(true)
 	AutoJobBusy.Store(true)
 	DownloadJobBusy.Store(true)
-	FixJobBusy.Store(true)
+	fixLease, ok := FixJobBusy.TryAcquire("test-fix")
+	if !ok {
+		t.Fatal("测试准备：fix 槽位应可占用")
+	}
 	regionLease, ok := regionSlot.TryAcquire("test-region")
 	if !ok {
 		t.Fatal("测试准备：region 槽位应可占用")
@@ -299,7 +302,8 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	cueSlot.acquire()
 
 	j := &Job{ID: "j1", Kind: "auto", Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}}
-	j.setSlotLease(regionLease)
+	j.addSlotLease(fixLease)
+	j.addSlotLease(regionLease)
 	j.HoldsScanSlot.Store(true)
 	j.HoldsAutoSlot.Store(true)
 	j.HoldsDownloadSlot.Store(true)

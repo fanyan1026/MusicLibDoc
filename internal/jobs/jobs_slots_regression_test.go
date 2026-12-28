@@ -29,7 +29,7 @@ func TestLosslessSlotLateReleaseDoesNotClearNewHolder(t *testing.T) {
 	t.Cleanup(func() { losslessSlot.Revoke() })
 	oldJob := &Job{}
 	oldJob.HoldsLosslessSlot.Store(true)
-	oldJob.setSlotLease(oldLease)
+	oldJob.addSlotLease(oldLease)
 	// 模拟租约回收后新任务接管槽位。
 	losslessSlot.Revoke()
 	newLease, ok := losslessSlot.TryAcquire("new-job")

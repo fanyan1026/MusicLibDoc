@@ -79,7 +79,7 @@ func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
 	}
 	j := m.newJobEx(title, "region", true, func(j *Job) {
 		// 在任务暴露到任务表前绑定 lease，避免取消窗口里漏放槽位。
-		j.setSlotLease(lease)
+		j.addSlotLease(lease)
 	})
 	r := &regionRun{j: j, force: opts.Force}
 	out := m.Submit(j, func(j *Job) {

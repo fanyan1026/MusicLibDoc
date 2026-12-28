@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -42,12 +43,9 @@ var AutoJobBusy atomic.Bool
 // 扫描/全自动，不会阻塞队列中其他类型的任务。
 var DownloadJobBusy atomic.Bool
 
-// FixJobBusy 保证同一时刻只有一个修复任务。文件级 LockPath 只保证同一物理
-// 路径串行：重命名音频会改路径，锁键随之变化，锁不住两个修复之间的「计划
-// 过期」竞态（对旧路径写失败 / 写到改名前的文件）；且并发修复的进度、统计、
-// 日志互相穿插覆盖（见 jobs_retry.go 的说明）。修复是人工触发的低频写盘
-// 操作，串行化只损失几乎用不到的并行吞吐，换来确定的执行语义与一半的 IO 峰值。
-var FixJobBusy atomic.Bool
+// FixJobBusy 是修复槽位的命名 Lease 入口（保留旧变量名与 Load/Store 兼容查询）；
+// 同一时刻只有一个修复任务持有带 token 的租约，迟到释放不会清掉后来者的槽位。
+var FixJobBusy = jobruntime.NewSlot("fix")
 
 // scanRunBeforeCommitHook 仅供测试在扫描写库前注入并发写入；生产保持 nil。
 var scanRunBeforeCommitHook func()
