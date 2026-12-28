@@ -45,33 +45,3 @@ func DataDirACLResetCommand() string { return "" }
 
 // secureDirACL 在非 Windows 平台由 MkdirAll 的 0750 模式与 umask 控制权限，无需额外动作。
 func secureDirACL(string) error { return nil }
-
-// isMountRoot 判断真实目录是否是根目录或挂载点根：指向 / 的软链在解析后
-// 会落在这里被拒绝；普通顶层目录（/music 等）与父目录同设备，仍允许。
-func isMountRoot(real string) bool {
-	clean := filepath.Clean(real)
-	if clean == string(os.PathSeparator) {
-		return true
-	}
-	parent := filepath.Dir(clean)
-	if parent == clean {
-		return true
-	}
-	fi, err := os.Stat(clean)
-	if err != nil || fi == nil || !fi.IsDir() {
-		return false
-	}
-	pi, err := os.Stat(parent)
-	if err != nil || pi == nil || !pi.IsDir() {
-		return false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false
-	}
-	pst, ok := pi.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false
-	}
-	return st.Dev != pst.Dev
-}

@@ -75,12 +75,25 @@ func (w walker) stopped() bool {
 	return w.shouldStop != nil && w.shouldStop()
 }
 
+// rootPrecheck 返回音乐根预检失败原因；空串表示通过。
+// 配置保存只校验新增目录；旧配置或手改 config 仍可能把音乐根配成指向 /
+// 或卷根的软链。遍历前按真实路径再校验一次，避免整盘被当成音乐库扫描。
+func rootPrecheck(logicalRoot string) string {
+	if st, err := os.Stat(logicalRoot); err != nil || !st.IsDir() {
+		return "Directory does not exist; skipped: "
+	}
+	if !store.ValidMusicDir(logicalRoot) {
+		return "Music directory resolves to filesystem root; skipped: "
+	}
+	return ""
+}
+
 // collectRoot 走单个音乐根，把音频与歌词按扩展名分流。
 func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, excludes map[string]bool, seenRealRoots map[string]bool) rootWalk {
 	var rw rootWalk
 	logicalRoot := filepath.Clean(root)
-	if st, err := os.Stat(logicalRoot); err != nil || !st.IsDir() {
-		Logf("WARN", "Directory does not exist; skipped: "+logicalRoot)
+	if msg := rootPrecheck(logicalRoot); msg != "" {
+		Logf("WARN", msg+logicalRoot)
 		rw.bad = true
 		return rw
 	}

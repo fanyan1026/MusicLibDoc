@@ -113,6 +113,29 @@ func TestIterFilesSkipsUnauthorizedSymlinkDir(t *testing.T) {
 	}
 }
 
+// 旧配置/手改配置里指向文件系统根的软链音乐根不能进入遍历，必须按坏根记下，
+// 否则扫描会把整盘当成音乐库。
+func TestCollectRootRejectsSymlinkToFilesystemRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("不在 Windows 临时目录创建指向盘根的链接，避免清理阶段沿链接遍历整盘")
+	}
+	root := t.TempDir()
+	link := filepath.Join(root, "root-link")
+	if err := os.Symlink(string(os.PathSeparator), link); err != nil {
+		t.Skipf("本机不能建软链：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+
+	w := newWalker(nil, nil)
+	rw := w.collectRoot(link, []string{link}, true, nil, map[string]bool{})
+	if !rw.bad {
+		t.Fatal("指向文件系统根的音乐根必须按坏根处理")
+	}
+	if len(rw.audio) != 0 || len(rw.lrc) != 0 {
+		t.Fatalf("坏根不应产出任何曲目/歌词，实际 audio=%d lrc=%d", len(rw.audio), len(rw.lrc))
+	}
+}
+
 func TestIterFilesSymlinkLoopDoesNotRecurse(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {

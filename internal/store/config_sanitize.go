@@ -34,14 +34,15 @@ func ValidMusicDir(p string) bool {
 	if err != nil || !info.IsDir() {
 		return false
 	}
-	// 不能只看字面路径：指向 /、卷根或挂载点的软链通过 isAbs/语法校验后，
-	// 真实路径可能是整个磁盘，必须解析软链后再拒绝一次。
+	// 不能只看字面路径：指向 /、卷根的软链通过 isAbs/语法校验后，
+	// 真实路径可能是整个磁盘，必须解析软链后再按根路径语法拒绝一次。
+	// 注意只拒绝文件系统/卷根，不拒绝普通挂载点（如 /vol1 或外接盘挂载的
+	// 音乐根目录本身），否则合法配置的音乐根会被误判为无效。
 	real, err := filepath.EvalSymlinks(clean)
 	if err != nil {
 		return false
 	}
-	real = filepath.Clean(real)
-	return validMusicDirSyntax(real) && !isMountRoot(real)
+	return validMusicDirSyntax(real)
 }
 
 // SanitizeConfigPatch 只允许改设置页真正需要的字段。
