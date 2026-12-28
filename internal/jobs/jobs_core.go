@@ -274,7 +274,7 @@ func (j *Job) ReleaseQueuedSlots() {
 		return
 	}
 	ownsSlots := true
-	if j.HoldsScanSlot.Load() || j.Kind == "scan" {
+	if j.scanSlotHeld || j.Kind == "scan" {
 		if j.releaseScanSlotLease() {
 			ScanJobBusy.Store(false)
 		} else {
@@ -458,20 +458,10 @@ type Job struct {
 	// finishCh 在任务收尾时关闭，看门狗用它立即退出，不必等下一个 30 秒 tick。
 	// 测试手工构造的 Job 可能为 nil，看门狗仍需兼容（退回轮询 finished）。
 	finishCh chan struct{}
-	// 任务是否持有全自动/扫描槽位；排队任务被取消时需要据此释放，避免误清
-	// 别的任务持有的槽位。NewJob 会先把指针放进任务表，列表接口可能立刻
-	// 暴露 ID 并触发取消，因此这两个标记必须用原子读写，不能是裸 bool。
-	HoldsAutoSlot     atomic.Bool
-	HoldsScanSlot     atomic.Bool
-	HoldsDownloadSlot atomic.Bool
-	HoldsFixSlot      atomic.Bool
-	// CUE 与地区识别有各自独立的运行标志（不是槽位），排队期间被取消也必须在
-	// ReleaseQueuedSlots 里一并释放，否则同类功能会一直 409 到重启。
-	HoldsCueSlot    atomic.Bool
-	HoldsRegionSlot atomic.Bool
-	// HoldsLosslessSlot 对应「真假无损检测」：它只读音频、只写曲目上的判定字段，
-	// 但会把整库文件过一遍 IO，同时持有扫描槽位，避免扫描在它写库期间重建记录。
-	HoldsLosslessSlot atomic.Bool
+	// scanSlotHeld / auxSlot 在任务暴露前写入、之后只读：前者说明是否持有共享
+	// 扫描槽位，后者是辅助独占槽位类型（auto/download/fix/cue/lossless）。
+	scanSlotHeld bool
+	auxSlot      string
 	// slotLeases 是本任务持有的命名槽位凭证；须在暴露任务前写入，释放时按 token
 	// 校验，防止迟到收尾清掉后来者刚获得的槽位。由 j.mu 保护。
 	slotLeases    []jobruntime.Lease

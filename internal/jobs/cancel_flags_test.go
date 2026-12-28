@@ -62,7 +62,7 @@ func TestCancelQueuedWatchScanReleasesScanBusy(t *testing.T) {
 	t.Cleanup(resetScanSlotLeaseForTest)
 	ScanJobBusy.Store(true)
 	j := Default.NewJob("实时监控 · 增量扫描", "watchscan")
-	if !j.HoldsScanSlot.Load() {
+	if !j.scanSlotHeld {
 		t.Fatal("watchscan 创建时就应持有扫描槽位标记")
 	}
 	if !j.RequestCancel() {

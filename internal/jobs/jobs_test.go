@@ -600,8 +600,7 @@ func TestJobMetadataInitializedBeforeExposure(t *testing.T) {
 	wg.Wait()
 
 	blocked := newBlockedFixJobFor(Default)
-	if blocked.HoldsFixSlot.Load() || blocked.HoldsScanSlot.Load() {
-		t.Fatalf("占位任务从构造起就不应持槽位：fix=%v scan=%v",
-			blocked.HoldsFixSlot.Load(), blocked.HoldsScanSlot.Load())
+	if blocked.scanSlotHeld || blocked.auxSlot != "" {
+		t.Fatalf("占位任务从构造起就不应持槽位：scan=%v aux=%q", blocked.scanSlotHeld, blocked.auxSlot)
 	}
 }

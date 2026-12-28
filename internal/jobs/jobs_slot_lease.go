@@ -108,26 +108,13 @@ func (j *Job) claimScanSlotLease() {
 	}
 }
 
-// jobAuxSlotKind 返回任务除扫描槽位外还占用的独占槽位类型。
-// 这些标志必须在 lease 到期时一起回收，否则卡死任务会让同类功能一直 409。
+// jobAuxSlotKind 返回任务除扫描槽位外还占用的独占槽位类型（暴露前只读字段）。
+// 这些类型必须在 lease 到期时一起回收，否则卡死任务会让同类功能一直 409。
 func jobAuxSlotKind(j *Job) string {
 	if j == nil {
 		return ""
 	}
-	switch {
-	case j.HoldsAutoSlot.Load():
-		return "auto"
-	case j.HoldsDownloadSlot.Load():
-		return "download"
-	case j.HoldsFixSlot.Load():
-		return "fix"
-	case j.HoldsCueSlot.Load():
-		return "cue"
-	case j.HoldsLosslessSlot.Load():
-		return "lossless"
-	default:
-		return ""
-	}
+	return j.auxSlot
 }
 
 func clearAuxSlot(kind string) {

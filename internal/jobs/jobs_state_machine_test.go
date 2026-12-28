@@ -55,10 +55,10 @@ func TestScanSlotLeaseFencesStaleRelease(t *testing.T) {
 	})
 
 	old := &Job{ID: "old-scan"}
-	old.HoldsScanSlot.Store(true)
+	old.scanSlotHeld = true
 	old.claimScanSlotLease()
 	next := &Job{ID: "new-scan"}
-	next.HoldsScanSlot.Store(true)
+	next.scanSlotHeld = true
 	next.claimScanSlotLease()
 	ScanJobBusy.Store(true)
 
@@ -85,7 +85,7 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 	})
 
 	j := &Job{ID: "stuck-scan", Status: string(JobRunning)}
-	j.HoldsScanSlot.Store(true)
+	j.scanSlotHeld = true
 	j.claimScanSlotLease()
 	ScanJobBusy.Store(true)
 	if !j.scanSlotLeaseValid() {
@@ -152,8 +152,8 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	}
 	old := &Job{ID: "stuck-fix", Status: string(JobRunning)}
 	old.addSlotLease(oldFixLease)
-	old.HoldsScanSlot.Store(true)
-	old.HoldsFixSlot.Store(true)
+	old.scanSlotHeld = true
+	old.auxSlot = "fix"
 	old.claimScanSlotLease()
 	if old.scanSlotLeaseToken() == 0 {
 		t.Fatal("fix 任务应登记扫描租约")
@@ -177,8 +177,8 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	}
 	next := &Job{ID: "next-fix", Status: string(JobRunning)}
 	next.addSlotLease(nextFixLease)
-	next.HoldsScanSlot.Store(true)
-	next.HoldsFixSlot.Store(true)
+	next.scanSlotHeld = true
+	next.auxSlot = "fix"
 	next.claimScanSlotLease()
 	old.ReleaseQueuedSlots()
 	if !ScanJobBusy.Load() || !FixJobBusy.Held() {
@@ -207,8 +207,8 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 
 	old := &Job{ID: "stuck-cue", Status: string(JobRunning)}
 	old.addSlotLease(oldCueLease)
-	old.HoldsScanSlot.Store(true)
-	old.HoldsCueSlot.Store(true)
+	old.scanSlotHeld = true
+	old.auxSlot = "cue"
 	old.claimScanSlotLease()
 	scanSlotLease.mu.Lock()
 	scanSlotLease.expires = time.Now().Add(-time.Second)
@@ -225,8 +225,8 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	}
 	next := &Job{ID: "next-cue", Status: string(JobRunning)}
 	next.addSlotLease(nextCueLease)
-	next.HoldsScanSlot.Store(true)
-	next.HoldsCueSlot.Store(true)
+	next.scanSlotHeld = true
+	next.auxSlot = "cue"
 	next.claimScanSlotLease()
 	old.ReleaseQueuedSlots()
 	if !ScanJobBusy.Load() || !cueSlot.Held() {
@@ -585,12 +585,12 @@ func TestLegacyJobReleaseDoesNotClearClaimedLease(t *testing.T) {
 	})
 
 	next := &Job{ID: "claimed-scan"}
-	next.HoldsScanSlot.Store(true)
+	next.scanSlotHeld = true
 	next.claimScanSlotLease()
 	ScanJobBusy.Store(true)
 
 	legacy := &Job{ID: "legacy-scan"}
-	legacy.HoldsScanSlot.Store(true)
+	legacy.scanSlotHeld = true
 	legacy.ReleaseQueuedSlots()
 	if !ScanJobBusy.Load() {
 		t.Fatal("未 claim 的旧任务也不应清掉已 claim 的新任务槽位")

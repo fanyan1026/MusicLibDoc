@@ -96,7 +96,6 @@ func (m *Manager) StartOrganize(deleteSource bool, title string, override json.R
 		return nil
 	}
 	j := m.NewJob(core.OrDefault(title, "整理入库"), "organize")
-	j.HoldsScanSlot.Store(true)
 	j.claimScanSlotLease()
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override)}
 	return m.Submit(j, func(j *Job) {

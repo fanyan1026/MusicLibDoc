@@ -69,7 +69,7 @@ func TestManagerFinishReleasesSlotAndRecordsLastDone(t *testing.T) {
 	newTestManager(t)
 	ScanJobBusy.Store(true)
 	j := Default.NewJob("扫描", "scan")
-	if !j.HoldsScanSlot.Load() {
+	if !j.scanSlotHeld {
 		t.Fatal("扫描任务创建时就应占住扫描槽位")
 	}
 	submitQueued(t, j, func(j *Job) {
@@ -320,12 +320,7 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 	j.addSlotLease(fixLease)
 	j.addSlotLease(regionLease)
 	j.addSlotLease(cueLease)
-	j.HoldsScanSlot.Store(true)
-	j.HoldsAutoSlot.Store(true)
-	j.HoldsDownloadSlot.Store(true)
-	j.HoldsFixSlot.Store(true)
-	j.HoldsCueSlot.Store(true)
-	j.HoldsRegionSlot.Store(true)
+	j.scanSlotHeld = true
 	j.ReleaseQueuedSlots()
 
 	if ScanJobBusy.Load() || AutoJobBusy.Held() || DownloadJobBusy.Held() || FixJobBusy.Held() || regionSlot.Held() {
@@ -377,34 +372,29 @@ func TestManagerListAndActiveByKind(t *testing.T) {
 	}
 }
 
-// NewJob 按任务类型占住对应槽位；标题码走 newJobC。
+// NewJob 按任务类型记录扫描槽位归属与辅助独占槽位；标题码走 newJobC。
 func TestNewJobHoldsSlotsByKind(t *testing.T) {
 	newTestManager(t)
 	cases := []struct {
-		kind          string
-		fix, dl, auto bool
-		cue, region   bool
+		kind    string
+		scan    bool
+		auxSlot string
 	}{
-		{"scan", false, false, false, false, false},
-		{"organize", false, false, false, false, false},
-		{"watchscan", false, false, false, false, false},
-		{"auto", false, false, true, false, false},
-		{"download", false, true, false, false, false},
-		{"fix", true, false, false, false, false},
-		{"cue", false, false, false, true, false},
-		{"cue_tag", false, false, false, true, false},
-		{"region", false, false, false, false, true},
+		{"scan", true, ""},
+		{"organize", true, ""},
+		{"watchscan", true, ""},
+		{"auto", true, "auto"},
+		{"download", true, "download"},
+		{"fix", true, "fix"},
+		{"cue", true, "cue"},
+		{"cue_tag", true, "cue"},
+		{"lossless", true, "lossless"},
+		{"region", false, ""},
 	}
 	for _, c := range cases {
 		j := Default.NewJob("t", c.kind)
-		if j.HoldsFixSlot.Load() != c.fix || j.HoldsDownloadSlot.Load() != c.dl ||
-			j.HoldsAutoSlot.Load() != c.auto || j.HoldsCueSlot.Load() != c.cue ||
-			j.HoldsRegionSlot.Load() != c.region {
-			t.Fatalf("%s 槽位标记不符：%#v", c.kind, j)
-		}
-		wantScan := c.kind != "region"
-		if j.HoldsScanSlot.Load() != wantScan {
-			t.Fatalf("%s 的扫描槽位标记应为 %v", c.kind, wantScan)
+		if j.scanSlotHeld != c.scan || j.auxSlot != c.auxSlot {
+			t.Fatalf("%s 槽位归属不符：scan=%v aux=%q", c.kind, j.scanSlotHeld, j.auxSlot)
 		}
 		if j.Status != "queued" {
 			t.Fatalf("%s 新任务状态应为 queued，实际 %q", c.kind, j.Status)

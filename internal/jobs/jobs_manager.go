@@ -98,9 +98,9 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 	j.owner = m
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
-	// RequestCancel 会看到 false 而漏放槽位，之后所有扫描/自动都被 409 卡住。
+	// RequestCancel 会漏放槽位，之后所有扫描/自动都被 409 卡住。
 	if holdsSlots {
-		applyJobSlotOwnership(j, kind)
+		j.scanSlotHeld, j.auxSlot = slotOwnershipForKind(kind)
 	}
 	if init != nil {
 		init(j)
@@ -117,29 +117,28 @@ func newJobID() string {
 	return fmt.Sprintf("j%d%s", time.Now().UnixNano(), core.RandHex(4))
 }
 
-func applyJobSlotOwnership(j *Job, kind string) {
+// slotOwnershipForKind 说明某类任务是否持有共享扫描槽位，以及除扫描外还占用的
+// 辅助独占槽位类型。返回的字段在任务暴露前写入、之后只读，不再用多组布尔标记。
+func slotOwnershipForKind(kind string) (holdsScan bool, auxSlot string) {
 	switch kind {
 	case "scan", "organize", "watchscan":
-		j.HoldsScanSlot.Store(true)
+		return true, ""
 	case "auto":
-		j.HoldsAutoSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+		return true, "auto"
 	case "download":
-		j.HoldsDownloadSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+		return true, "download"
 	case "fix":
-		j.HoldsFixSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+		return true, "fix"
 	case "cue", "cue_tag":
-		j.HoldsCueSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+		return true, "cue"
 	case "region":
-		j.HoldsRegionSlot.Store(true)
+		return false, ""
 	case "lossless":
 		// 要过一遍全库文件做解码，与扫描共用重任务槽位：扫描会重建曲目对象，
 		// 两边同时写会把刚写进去的判定字段冲掉。
-		j.HoldsLosslessSlot.Store(true)
-		j.HoldsScanSlot.Store(true)
+		return true, "lossless"
+	default:
+		return false, ""
 	}
 }
 
