@@ -144,6 +144,36 @@ func TestRootPolicyRejectsRootReplacedByFilesystemRootSymlink(t *testing.T) {
 	}
 }
 
+func TestRootPolicyLexicalCacheRevalidatesRoot(t *testing.T) {
+	root := t.TempDir()
+	song := filepath.Join(root, "song.flac")
+	if err := os.WriteFile(song, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	policy := NewRootPolicy([]string{root})
+	if !policy.CheckStrict(song).Allow {
+		t.Fatal("根内文件应放行")
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("not a dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if policy.CheckStrict(song).Allow {
+		t.Fatal("根被替换为普通文件后必须拒绝，不能复用旧的词法根缓存")
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !policy.CheckStrict(song).Allow {
+		t.Fatal("根恢复为目录后应重新放行")
+	}
+}
+
 func TestRootPolicyForConfig(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

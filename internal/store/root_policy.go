@@ -218,20 +218,23 @@ type policyRoot struct {
 	raw    string
 	abs    string
 	usable bool
+	// lexicalReal 记录该根解析后就是自身绝对路径（不含祖先软链）。
+	// 每次判定仍会 Lstat 根目录复核其未变成软链/junction。
+	lexicalReal atomic.Bool
 }
 
 // RootPolicy 是音乐根与软链白名单的不可变策略快照。
 // 根字面路径是否危险仍在每次判定时复核，避免快照创建后根被替换成
 // 指向文件系统根的软链/junction 而绕过边界。
 type RootPolicy struct {
-	roots           []policyRoot
+	roots           []*policyRoot
 	allowedSymlinks []string
 }
 
 func newRootPolicyWithAllowedSnapshot(musicDirs, allowed []string) *RootPolicy {
 	p := &RootPolicy{allowedSymlinks: allowed}
 	for _, d := range musicDirs {
-		pr := policyRoot{raw: d}
+		pr := &policyRoot{raw: d}
 		pr.abs, pr.usable = absCleanPath(d)
 		p.roots = append(p.roots, pr)
 	}
@@ -303,8 +306,10 @@ func (p *RootPolicy) checkStrict(path string) PolicyDecision {
 	var pReal string
 	pResolved, pResolveTried := false, false
 	unresolvable := false
-	for _, r := range p.roots {
-		if !r.usable || unsafeRootPath(r.raw) {
+	for i := range p.roots {
+		r := p.roots[i]
+		regular, safe := r.checkRootSafe()
+		if !safe {
 			continue
 		}
 		if pAbs == r.abs {
@@ -318,7 +323,7 @@ func (p *RootPolicy) checkStrict(path string) PolicyDecision {
 			unresolvable = true
 			continue
 		}
-		rReal, ok := resolveForCheck(r.abs)
+		rReal, ok := r.liveReal(regular)
 		if !ok {
 			unresolvable = true
 			continue
@@ -338,8 +343,9 @@ func (p *RootPolicy) literalInside(path string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	for _, r := range p.roots {
-		if !r.usable || unsafeRootPath(r.raw) {
+	for i := range p.roots {
+		r := p.roots[i]
+		if _, safe := r.checkRootSafe(); !safe {
 			continue
 		}
 		if relationWithinRoot(relateResolvedPaths(pAbs, r.abs)) {
@@ -347,6 +353,42 @@ func (p *RootPolicy) literalInside(path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// checkRootSafe 复核根当前是否仍是允许作为音乐根的路径。regular 表示
+// Lstat 确认根是普通目录（非软链/junction），可走解析结果快路径。
+func (r *policyRoot) checkRootSafe() (regular bool, safe bool) {
+	if !r.usable {
+		return false, false
+	}
+	p := strings.TrimSpace(r.raw)
+	if p == "" || rootPathLiteral(p) {
+		return false, false
+	}
+	fi, err := os.Lstat(r.abs)
+	if err == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 && !atomicfs.MaybeDirLink(fi) {
+		return true, true
+	}
+	if err != nil && IsPathAbsentError(err) {
+		return false, true
+	}
+	if unsafeRootPath(r.raw) {
+		return false, false
+	}
+	return false, true
+}
+
+// liveReal 返回根解析后的真实路径。普通目录若首次解析结果就是自身绝对
+// 路径，后续仅靠 Lstat 复核即可复用该结论，避免对每个根重复解析软链。
+func (r *policyRoot) liveReal(regular bool) (string, bool) {
+	if regular && r.lexicalReal.Load() {
+		return r.abs, true
+	}
+	real, ok := resolveForCheck(r.abs)
+	if ok && regular && real == r.abs {
+		r.lexicalReal.Store(true)
+	}
+	return real, ok
 }
 
 // AllowedSymlinkRoots 返回解析后的软链白名单真实目录快照。
