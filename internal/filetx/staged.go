@@ -2,6 +2,7 @@ package filetx
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -129,12 +130,21 @@ func (s *Staged) Abort() {
 
 // WriteFile 用 staged 写入完整替换目标文件；任何一步失败都清理临时文件且不覆盖原目标。
 func WriteFile(dst string, data []byte, opts Options) error {
+	return WriteStream(dst, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	}, opts)
+}
+
+// WriteStream 用回调把内容流式写入 staged 临时文件，再刷盘、关闭并发布。
+// 适合大文件重写：不把整个目标内容攒进内存，失败时同样清理临时文件且不触碰原目标。
+func WriteStream(dst string, fn func(io.Writer) error, opts Options) error {
 	st, err := NewStage(dst, opts)
 	if err != nil {
 		return err
 	}
 	defer st.Abort()
-	if _, err := st.Write(data); err != nil {
+	if err := fn(st); err != nil {
 		return err
 	}
 	if opts.Mode != 0 {

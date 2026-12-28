@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -456,7 +457,7 @@ func TestPublishNoReplace(t *testing.T) {
 	part := filepath.Join(dir, ".part.lrc")
 	os.WriteFile(part, []byte("歌词"), 0o644)
 	dst := filepath.Join(dir, "01.lrc")
-	if err := publishNoReplace(part, dst); err != nil {
+	if err := filetx.PublishNoReplace(part, dst); err != nil {
 		t.Fatalf("发布失败：%v", err)
 	}
 	if _, err := os.Stat(dst); err != nil {
@@ -468,14 +469,14 @@ func TestPublishNoReplace(t *testing.T) {
 
 	part2 := filepath.Join(dir, ".part2.lrc")
 	os.WriteFile(part2, []byte("新歌词"), 0o644)
-	if err := publishNoReplace(part2, dst); !errors.Is(err, os.ErrExist) {
+	if err := filetx.PublishNoReplace(part2, dst); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("目标已存在应返回 ErrExist：%v", err)
 	}
 	if b, _ := os.ReadFile(dst); string(b) != "歌词" {
 		t.Fatalf("已有目标被改了：%s", b)
 	}
 
-	if err := publishNoReplace(filepath.Join(dir, "缺.lrc"), filepath.Join(dir, "x.lrc")); err == nil {
+	if err := filetx.PublishNoReplace(filepath.Join(dir, "缺.lrc"), filepath.Join(dir, "x.lrc")); err == nil {
 		t.Fatal("中间文件不存在应报错")
 	}
 }

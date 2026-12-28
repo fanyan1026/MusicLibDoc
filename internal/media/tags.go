@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -78,36 +78,23 @@ func syncDirLogged(path string) {
 }
 
 func writeAtomicStreamMode(path string, mode os.FileMode, fn func(io.Writer) error) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".ldtmp-*")
+	// 仍用 .ldtmp-* 兼容扫描/收集器对音频写入残骸的识别；staged 生命周期交给 filetx。
+	// exFAT/NTFS/SMB/CIFS 不支持 chmod，权限设置失败不能阻断写标签。
+	// SMB/NFS/exFAT 常在 sync 阶段才报 ENOSPC/EIO，这里必须把错误当成写失败，
+	// 否则未落盘的半截内容会被 rename 成正式文件。
+	err := filetx.WriteStream(path, fn, filetx.Options{
+		TempPattern:    ".ldtmp-*",
+		Mode:           mode,
+		ModeBestEffort: true,
+		Prepare: func(stage, dst string) error {
+			store.PreserveOwner(stage, dst)
+			return nil
+		},
+	})
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	if err := fn(f); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	// exFAT/NTFS/SMB/CIFS 不支持 chmod，权限设置失败不能阻断写标签。
-	_ = f.Chmod(mode)
-	// rename 前刷文件内容；目录同步放在 rename 后 best-effort，减少掉电后
-	// “目录项已更新、内容没落盘”的空文件窗口。
-	// SMB/NFS/exFAT 常在 sync 阶段才报 ENOSPC/EIO，这里必须把错误当成写失败，
-	// 否则未落盘的半截内容会被 rename 成正式文件。
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	store.PreserveOwner(tmp, path)
-	if err := atomicfs.RenameRetry(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
+	// 目录同步在 rename 后 best-effort，失败记 WARN：写音频后要能在日志里看到线索。
 	syncDirLogged(filepath.Dir(path))
 	return nil
 }

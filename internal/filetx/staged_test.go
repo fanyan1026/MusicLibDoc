@@ -2,6 +2,7 @@ package filetx
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,6 +139,31 @@ func TestWriteFileVerifyAndPrepareFailure(t *testing.T) {
 	}
 	if left := stageEntries(t, dir); len(left) != 0 {
 		t.Fatalf("失败后临时文件应清理：%v", left)
+	}
+}
+
+func TestWriteStreamCallbackFailureCleansTemp(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "song.flac")
+	if err := os.WriteFile(dst, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("stream aborted")
+	err := WriteStream(dst, func(w io.Writer) error {
+		_, _ = w.Write([]byte("partial"))
+		return sentinel
+	}, Options{TempPattern: ".ldtmp-*"})
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("应返回流回调错误：%v", err)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != "original" {
+		t.Fatalf("流写入失败不应覆盖原文件：%q", got)
+	}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".ldtmp-") {
+			t.Fatalf("流写入失败后应清理临时文件：%s", e.Name())
+		}
 	}
 }
 

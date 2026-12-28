@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
@@ -221,105 +221,14 @@ func copySidecarAlive(src, dst string, alive func() bool) error {
 		_ = os.Remove(part)
 		return ErrLeaseExpired
 	}
-	if err := publishNoReplace(part, dst); err != nil {
+	if err := filetx.PublishNoReplace(part, dst); err != nil {
 		_ = os.Remove(part)
 		return err
 	}
 	return nil
 }
 
-// publishNoReplace 把已经写完的临时文件发布到最终名，但绝不覆盖发布瞬间
-// 才出现的同名目标。placeSidecars 的 Stat 检查与这里的发布之间存在竞态：
-// 用户/其他任务可能在两步之间创建同名歌词或封面，直接 Rename 会覆盖它。
-//
-// 优先用硬链接（原子地“目标不存在才成功”）。文件系统不支持硬链接时，先把内容
-// 完整复制到同目录的临时名并 fsync，再发布：绝不在复制前占用最终名。旧实现用
-// O_EXCL 直接建 final 再复制，进程在复制途中被杀就在正式文件名下留下一个截断
-// 文件，后续整理会把它当“已存在的目标”跳过，用户视角是文件坏了。
-func publishNoReplace(part, dst string) error {
-	if err := os.Link(part, dst); err == nil {
-		_ = os.Remove(part)
-		// 硬链接只是多了一个目录项，父目录不 fsync 的话掉电后可能一起消失。
-		syncPublishDir(filepath.Dir(dst))
-		return nil
-	} else if errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if err := copyThenPublish(part, dst); err != nil {
-		return err
-	}
-	_ = os.Remove(part)
-	return nil
-}
-
-// copyThenPublish 是不支持硬链接时的回退：内容先落到同目录临时名并 fsync，
-// 再原子发布。发布失败时临时文件会被清掉，正式名始终保持“不存在”或“完整”。
-func copyThenPublish(part, dst string) error {
-	st, err := os.Stat(part)
-	if err != nil {
-		return err
-	}
-	in, err := os.Open(part) // #nosec G304 -- part 是 copySidecar 刚创建的本次中间文件
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".mldpublish-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if err := fillPublishTemp(tmp, in, st.Mode()); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Link(tmpName, dst); err == nil {
-		_ = os.Remove(tmpName)
-		syncPublishDir(filepath.Dir(dst))
-		return nil
-	} else if errors.Is(err, fs.ErrExist) {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	// 连硬链接都不支持（FUSE/SMB 挂载常见）：只剩改名可用，而且必须是
-	// no-replace 的改名。旧实现「先 Stat 再 os.Rename」在两步之间留了个窗口，
-	// 别人这时创建的同名歌词/封面会被 POSIX rename 直接盖掉——用户文件没了，
-	// 我们自己还不报错。平台没有 no-replace 原语时宁可失败关闭。
-	if err := atomicfs.RenameNoReplace(tmpName, dst); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	syncPublishDir(filepath.Dir(dst))
-	return nil
-}
-
-// syncPublishDir 发布后 fsync 父目录，失败静默：部分文件系统不支持目录
-// fsync（Windows 打开目录就会失败），这类噪音不该盖住真正的写入错误。
-func syncPublishDir(dir string) {
-	d, err := os.Open(dir) // #nosec G304 -- dir 是刚发布文件的父目录，只用于目录 fsync
-	if err != nil {
-		return
-	}
-	_ = d.Sync()
-	_ = d.Close()
-}
-
-// fillPublishTemp 把 src 写进已打开的临时文件并落盘，任何一步失败都关掉句柄。
-func fillPublishTemp(tmp *os.File, src *os.File, mode fs.FileMode) error {
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := io.Copy(tmp, src); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	return tmp.Close()
-}
+// publishNoReplace 已迁入 filetx.PublishNoReplace（非覆盖发布核心原语）。
 
 func conflictNote(conflict string) string {
 	switch conflict {

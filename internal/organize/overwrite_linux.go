@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"golang.org/x/sys/unix"
 )
 
@@ -37,7 +38,7 @@ func publishOverwrite(src, dst, backup string) error {
 	if sameExistingFile(src, backup) {
 		// 交换出来的确实是备份里的旧目标：目标位置已是新文件，旧内容仍由 backup 持有。
 		_ = os.Remove(src)
-		syncPublishDir(filepath.Dir(dst))
+		filetx.SyncDirQuiet(filepath.Dir(dst))
 		return nil
 	}
 	// 目标在备份后被别的进程替换：换回原位，恢复并发文件；返回 ErrExist 交上层按冲突处理。

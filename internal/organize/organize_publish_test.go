@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 )
 
 func TestPublishNoReplaceKeepsExistingTarget(t *testing.T) {
@@ -26,7 +27,7 @@ func TestPublishNoReplaceKeepsExistingTarget(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := publishNoReplace(part, dst)
+	err := filetx.PublishNoReplace(part, dst)
 	if !errors.Is(err, fs.ErrExist) {
 		t.Fatalf("目标已存在时必须返回 ErrExist，实际 %v", err)
 	}
@@ -48,7 +49,7 @@ func TestPublishNoReplacePublishesCompleteFile(t *testing.T) {
 	if err := os.WriteFile(part, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishNoReplace(part, dst); err != nil {
+	if err := filetx.PublishNoReplace(part, dst); err != nil {
 		t.Fatalf("发布失败：%v", err)
 	}
 	got, err := os.ReadFile(dst)

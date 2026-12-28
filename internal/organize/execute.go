@@ -22,6 +22,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -362,7 +363,7 @@ func (r *execRun) checkSourceStable() bool {
 
 // commit 把中间文件挪到目标位置；需要覆盖时先备份旧文件。
 //
-// 非覆盖路径用 publishNoReplace 原子发布（硬链接优先，否则 O_EXCL 复制），
+// 非覆盖路径用 filetx.PublishNoReplace 原子发布（硬链接优先，否则 O_EXCL 复制），
 // 绝不覆盖发布瞬间才出现的同名目标；覆盖路径先把旧文件挪成备份，让 rename
 // 面对的位置是空的，Windows 上 rename 不能直接顶替已存在的文件，靠这个顺序跨平台一致。
 func (r *execRun) commit() bool {
@@ -393,7 +394,7 @@ func (r *execRun) commit() bool {
 		}
 	} else {
 		// 原子不覆盖发布：发布瞬间目标才出现则跳过，不顶替它。
-		if err := publishNoReplace(r.part, r.it.Dst); err != nil {
+		if err := filetx.PublishNoReplace(r.part, r.it.Dst); err != nil {
 			if errors.Is(err, fs.ErrExist) {
 				_ = os.Remove(r.part)
 				return r.skip("organize_target_appeared", "提交前目标已出现（可能是别的进程刚写入），未覆盖", nil)

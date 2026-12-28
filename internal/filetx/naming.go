@@ -61,3 +61,6 @@ func syncDirQuiet(path string) {
 	_ = d.Sync()
 	_ = d.Close()
 }
+
+// SyncDirQuiet 发布后 best-effort 同步父目录；不支持目录 fsync 的文件系统静默忽略。
+func SyncDirQuiet(path string) { syncDirQuiet(path) }
