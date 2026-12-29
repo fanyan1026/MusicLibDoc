@@ -10,6 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -105,6 +106,7 @@ type verifyRun struct {
 	hadIDs   bool
 	targets  []string
 	cfg      map[string]any
+	rt       *provider.Runtime
 	full     bool
 
 	good, warn, wrong, unknown int
@@ -135,9 +137,9 @@ func (r *verifyRun) run() {
 		return
 	}
 	r.j.SetTotal(len(r.targets))
-	cfg, doneCfg := jobConfig(r.j)
-	defer doneCfg()
+	cfg, rt := jobConfig(r.j)
 	r.cfg = cfg
+	r.rt = rt
 	// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
 	defer r.flushPending()
 	for i, id := range r.targets {
@@ -220,7 +222,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	// base 必须在 checkTrack 之前取：识别出的 instrumental 会写回 track，
 	// 先克隆会把这条结论丢掉，三方合并时又按「任务没改这个字段」回退库里的旧值。
 	base := track.Clone()
-	res := checkTrackWithRepo(track, r.cfg, 5, 2, 0.3, 0.55, r.j.tracks())
+	res := checkTrackWithRepo(track, r.cfg, r.rt, 5, 2, 0.3, 0.55, r.j.tracks())
 	if res.Instrumental {
 		track.Instrumental = true
 		if core.Str(track.Extra["instrumental_by"]) == "" {
@@ -349,13 +351,12 @@ type resolveTask struct {
 
 func (t resolveTask) Run(j *Job) {
 	ids, force := t.ids, t.force
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
+	_, rt := jobConfig(j)
 	// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
 	// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
 	j.SetTotal(len(ids))
 	j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
-	matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
+	matched, failed, failedItems := albummeta.ResolveAlbumsEx(rt, ids, force,
 		func(done, total int) {
 			j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
 				"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
@@ -384,9 +385,8 @@ type candidatesTask struct {
 
 func (t candidatesTask) Run(j *Job) {
 	req := t.req
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
-	res, err := albummeta.CandidatesPayload(cfg, albummeta.CandidateQuery{
+	_, rt := jobConfig(j)
+	res, err := albummeta.CandidatesPayload(rt, albummeta.CandidateQuery{
 		TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
 	})
 	if err != nil {
@@ -410,10 +410,9 @@ func (t candidatesTask) Run(j *Job) {
 type artistAliasesTask struct{}
 
 func (t artistAliasesTask) Run(j *Job) {
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
+	_, rt := jobConfig(j)
 	j.SetStage("查询", "正在逐个查询网易云歌手别名…")
-	res := match.SuggestOnlineArtistAliasesWithCfg(cfg, j.Context())
+	res := match.SuggestOnlineArtistAliasesWithCfg(rt, j.Context())
 	if j.stopRequested() {
 		j.SetStatus("cancelled")
 		return
@@ -430,9 +429,8 @@ type albumVersionsTask struct {
 
 func (t albumVersionsTask) Run(j *Job) {
 	req := t.req
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
-	res := albummeta.AlbumVersionsForAPI(cfg, req.AlbumID, req.AlbumName,
+	_, rt := jobConfig(j)
+	res := albummeta.AlbumVersionsForAPI(rt, req.AlbumID, req.AlbumName,
 		req.Artist, req.Platforms)
 	j.SetSummary(res)
 	j.SetStatus("done")
@@ -446,9 +444,8 @@ type albumPreviewTask struct {
 
 func (t albumPreviewTask) Run(j *Job) {
 	m, albumID, forceAll := t.m, t.albumID, t.forceAll
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
-	res, err := previewAlbumDownloadWithRepo(cfg, albumID, forceAll, m.repo())
+	_, rt := jobConfig(j)
+	res, err := previewAlbumDownloadWithRepo(rt, albumID, forceAll, m.repo())
 	if err != nil {
 		params := core.DetailParams(err)
 		j.SetStageC("失败", err.Error(), "album_preview_error", params)

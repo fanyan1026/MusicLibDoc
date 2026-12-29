@@ -23,7 +23,7 @@ func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	}
 	cfg["providers"] = prov
 
-	got, err := CandidatesPayload(cfg, CandidateQuery{TrackID: "x"})
+	got, err := CandidatesPayload(testRuntime(cfg), CandidateQuery{TrackID: "x"})
 	if err != nil {
 		t.Fatalf("全平台关闭时不该报错：%v", err)
 	}

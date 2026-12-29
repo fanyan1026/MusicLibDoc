@@ -52,7 +52,7 @@ func parseKugouRows(body []byte) []map[string]interface{} {
 	return res.Data.Info
 }
 
-func searchKugou(cfg Obj, track Obj, limit int) []Candidate {
+func searchKugou(cfg *Runtime, track Obj, limit int) []Candidate {
 	if !ProviderOn(cfg, "kugou") {
 		return nil
 	}
@@ -107,7 +107,7 @@ type kugouCandidate struct {
 	Singer    string `json:"singer"`
 }
 
-func kugouLyricCandidates(cfg Obj, hash string) ([]kugouCandidate, error) {
+func kugouLyricCandidates(cfg *Runtime, hash string) ([]kugouCandidate, error) {
 	v := url.Values{}
 	v.Set("ver", "1")
 	v.Set("man", "yes")
@@ -215,7 +215,7 @@ func kugouIsVariant(song string) bool {
 	return kugouASCIIVariantRE.MatchString(s)
 }
 
-func kugouLyricEx(cfg Obj, songID string) (string, error) {
+func kugouLyricEx(cfg *Runtime, songID string) (string, error) {
 	if !ProviderOn(cfg, "kugou") {
 		return "", nil
 	}
@@ -274,7 +274,7 @@ var kugouSource = &Source{
 	Aliases:  []string{"酷狗", "kugou", "kugou music"},
 	Priority: 4, // 酷我 3 之后、LRCLIB 6 之前
 	OptIn:    true,
-	On:       func(cfg Obj) bool { return ProviderOn(cfg, "kugou") },
+	On:       func(cfg *Runtime) bool { return ProviderOn(cfg, "kugou") },
 	Search:   searchKugou,
 	Lyric:    kugouLyricEx,
 }

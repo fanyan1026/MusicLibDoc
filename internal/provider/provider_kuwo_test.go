@@ -33,7 +33,7 @@ func TestSearchKuwoParsesAbsList(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := Obj{"providers": Obj{"kuwo": true}}
+	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
 	got := searchKuwo(on, Obj{"title": "童话", "artist": "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 MUSICRID 应被跳过：%+v", got)
@@ -68,7 +68,7 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := Obj{"providers": Obj{"kuwo": true}}
+	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
 	text, err := kuwoLyricEx(on, "MUSIC_126543")
 	if err != nil {
 		t.Fatalf("取歌词不该报错：%v", err)
@@ -82,7 +82,7 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
 	// 关闭平台后连请求都不该发生
-	cfg := Obj{"providers": Obj{"kuwo": false}}
+	cfg := runtimeFromObj(Obj{"providers": Obj{"kuwo": false}})
 	if got, err := kuwoLyricEx(cfg, "126543"); got != "" || err != nil {
 		t.Fatalf("关闭平台后应直接返回空：%q %v", got, err)
 	}
@@ -97,11 +97,11 @@ func TestKuwoLyricBusinessStatusRecordedInDiag(t *testing.T) {
 	}))
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
-	cfg := Obj{"providers": Obj{"kuwo": true}, "_diag": &searchDiag{}}
+	cfg := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}}).WithDiag()
 	if got, err := kuwoLyricEx(cfg, "MUSIC_126544"); got != "" || err == nil {
 		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
-	errs, items := DiagSnapshotAndClear(cfg)
+	errs, items := cfg.DiagSnapshotAndClear()
 	if len(errs) != 1 || !strings.Contains(core.Str(errs[0]), "301") || len(items) != 1 {
 		t.Fatalf("业务 status 301 应记入诊断且区分无版权：errs=%v items=%v", errs, items)
 	}
@@ -122,7 +122,7 @@ func TestKuwoLyricBadJSONAndStatusAreErrors(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := Obj{"providers": Obj{"kuwo": true}}
+	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
 	if got, err := kuwoLyricEx(on, "MUSIC_badjson"); got != "" || err == nil {
 		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
 	}

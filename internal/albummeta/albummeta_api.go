@@ -106,23 +106,23 @@ func realTagsForTrack(rec Obj) Obj {
 	return out
 }
 
-// CandidatesPayload 执行单曲多源检索并返回候选列表。cfg 需由 jobConfig(j)
-// 注入任务 ctx，使在途网络请求可取消；diag 仅用于本次检索的错误汇总。
-func CandidatesPayload(cfg Obj, req CandidateQuery) (Obj, error) {
+// CandidatesPayload 执行单曲多源检索并返回候选列表。cfg 是带任务取消
+// 上下文的 provider 运行时；诊断只挂在本轮派生的运行时上，请求之间隔离。
+func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (Obj, error) {
 	id := req.TrackID
 	rec := TrackByID(id)
 	if rec == nil {
 		return nil, fmt.Errorf("曲目不存在")
 	}
 	probe := probeForCandidates(req)
-	diag := &provider.SearchDiag{}
-	cfg["_diag"] = diag
+	rt := cfg.WithDiag()
 	// 每个来源最多检索 20 条，全部拉正文，过滤掉没有歌词正文的条目。
 	const candidateLimit = 20
-	cands := provider.SearchAllOnly(probe, cfg, candidateLimit, candidateSourceFilter(req))
-	enriched := core.EnrichCandidates(probe, cands, cfg, len(cands))
-	// DiagItems 依赖 cfg["_diag"]；快照和清理固定在一起，避免以后又先删后取。
-	errors, errorItems := provider.DiagSnapshotAndClear(cfg)
+	cands := provider.SearchAllOnly(probe, rt, candidateLimit, candidateSourceFilter(req))
+	enriched := core.EnrichCandidates(probe, cands, len(cands), func(c *core.Candidate) string {
+		return provider.EnsureLyric(rt, c)
+	})
+	errors, errorItems := rt.DiagSnapshotAndClear()
 	out := make([]interface{}, 0, len(enriched))
 	for _, e := range enriched {
 		if strings.TrimSpace(e.Text) == "" {
@@ -198,7 +198,7 @@ func AlbumMetaKey(s string) string {
 
 func runeLen(s string) int { return len([]rune(s)) }
 
-func AlbumDetailFor(cfg Obj, source, albumID string) *AlbumDetail {
+func AlbumDetailFor(cfg *provider.Runtime, source, albumID string) *AlbumDetail {
 	albumID = strings.TrimSpace(albumID)
 	if albumID == "" {
 		return nil
@@ -283,7 +283,7 @@ func stripFallbackPrefix(s string) string {
 }
 
 // AlbumVersionsForAPI 同步返回 /api/album/versions 的结果，字段保持兼容。
-func AlbumVersionsForAPI(cfg Obj, albumID, albumNameQ, artistQ, platforms string) Obj {
+func AlbumVersionsForAPI(cfg *provider.Runtime, albumID, albumNameQ, artistQ, platforms string) Obj {
 	tracks := albumTracksOf(albumID)
 	if len(tracks) == 0 {
 		return albumVersionsMissing(albumID, albumNameQ, artistQ)
@@ -387,7 +387,7 @@ func albumPlatformFilter(platforms string) []string {
 
 // albumArtistAlbums 组装「同艺人的其它专辑」：先取通用检索结果，
 // 再按平台补一批「歌手专辑」里与检索词相近的（与 1.8.38 app.py 一致）。
-func albumArtistAlbums(cfg Obj, who, hint string, plats []string) []interface{} {
+func albumArtistAlbums(cfg *provider.Runtime, who, hint string, plats []string) []interface{} {
 	out := []interface{}{}
 	for _, a := range albumSearchArtist(cfg, who, 12) {
 		if a.Artist != "" && core.PSim(who, a.Artist) < 0.5 {
@@ -416,7 +416,7 @@ func albumArtistAlbums(cfg Obj, who, hint string, plats []string) []interface{} 
 }
 
 // ResolveAlbums 批量规范化（同步版本，供全自动任务内部复用）。
-func ResolveAlbums(cfg Obj, albumIDs []string, force bool) (Obj, Obj) {
+func ResolveAlbums(cfg *provider.Runtime, albumIDs []string, force bool) (Obj, Obj) {
 	items, failed, _ := ResolveAlbumsEx(cfg, albumIDs, force, nil, nil, nil)
 	return items, failed
 }
@@ -453,7 +453,7 @@ func MergeResolvedAlbumChanges(cur, changed, items Obj) {
 // ResolveAlbumsEx 在批量规范化基础上支持进度回调与取消检查。
 // onProgress(done, total) 在每张专辑处理前调用；cancelled 返回 true 时提前中止，
 // 已解析成功的专辑仍会落盘，避免丢失中途结果。
-func ResolveAlbumsEx(cfg Obj, albumIDs []string, force bool,
+func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 	onProgress func(done, total int), cancelled func() bool,
 	onMatched func(albumID string, meta Obj)) (Obj, Obj, Obj) {
 	metas := LoadAlbumMeta()

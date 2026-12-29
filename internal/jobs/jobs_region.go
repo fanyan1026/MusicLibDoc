@@ -44,7 +44,7 @@ type RegionOptions struct {
 // regionRun 是一次歌手地区识别的执行状态：缓存增量、细分配置与库形状。
 type regionRun struct {
 	j       *Job
-	cfg     map[string]any
+	rt      *provider.Runtime
 	cache   map[string]seed.RegionEntry
 	delta   map[string]seed.RegionEntry
 	sp      organize.RegionSplit
@@ -96,9 +96,8 @@ func (r *regionRun) Run(*Job) { r.execute() }
 // execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
 func (r *regionRun) execute() {
 	cfgSnap := store.LoadConfigSnapshot()
-	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
-	defer doneCfg()
-	r.cfg = cfg
+	_, rt := jobConfigFromSnapshot(r.j, cfgSnap)
+	r.rt = rt
 	org := organize.ConfigFromSnapshot(cfgSnap)
 	r.regions = org.Regions
 	r.root = org.Root
@@ -231,7 +230,7 @@ func (r *regionRun) lookupOne(i int, key string) {
 	var lastErr error
 	okCount := 0
 	for _, cand := range artistLookupCandidates(name) {
-		got, err := provider.MusicBrainzArtistInfoCtx(ctx, r.cfg, cand)
+		got, err := provider.MusicBrainzArtistInfoCtx(ctx, r.rt, cand)
 		if err != nil {
 			lastErr = err
 			if r.j.Context().Err() != nil {

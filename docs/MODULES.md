@@ -81,7 +81,7 @@ internal/<module>/
 | `media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面、M4A box | `ReadAudio`、`WriteAudioTagsWithCover`、封面缓存 | 依赖 `core`/`store`/`tagio`；新增格式先登记 `audioCodecs` |
 | `lyrics` | LRC 读取、摘要、保存目标、偏移、双语合并 | `Read`、`Summarize`、`TargetPath`、`CheckOffset` | 依赖 `core`；不写库、不写 HTTP |
 | `playback` | 探测、选源、FLAC 去封面、M4A faststart、试听缓存 | `Prober`、`Prepare`、`Cache` | 不依赖 `store`/`scan`/`jobs`/`httpapi` |
-| `provider` | 各平台检索、歌词、封面、Cookie 能力 | `Source`、`Registry`、`CheckExternalURL` | 不依赖 `scan` |
+| `provider` | 各平台检索、歌词、封面、Cookie 能力；`Runtime` 由 `store` 类型化配置快照构造并承载任务上下文、检索预算与每轮诊断 | `Source`、`Registry`、`Runtime`、`CheckExternalURL` | 不依赖 `scan`；不收动态配置 map |
 | `match` | 候选打分、槽位、在线别名 | `ChooseForTrack`、`PickLyric` | 依赖 `core`/`store`/`provider`/`scan` |
 | `scan` | 遍历、配对、并发池、单曲分析、结果收口 | `Walker`、`Pairer`、`scanPool`、`scanWriter` | 不依赖 `organize` |
 | `albummeta` | 平台专辑搜索/详情、匹配结果组装、标签刮削 | `ResolveAlbums`、`BuildAlbumNameMeta` | 依赖下层，不反向 |

@@ -343,12 +343,12 @@ type VerifyResult struct {
 	Instrumental bool    `json:"instrumental,omitempty"`
 }
 
-func checkTrackWithRepo(rec model.Track, cfg map[string]any, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
+func checkTrackWithRepo(rec model.Track, cfg map[string]any, rt *provider.Runtime, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
 	local, readErr := readVerifyBody(rec, repo)
 	if out, ok := verifyLocalPrecheck(rec, cfg, local, readErr); ok {
 		return out
 	}
-	return verifyRemote(rec, cfg, local, limitPer, topN, low, mid)
+	return verifyRemote(rec, rt, local, limitPer, topN, low, mid)
 }
 
 // verifyLocalPrecheck 只拦截不进入联网核对的本地情况：纯音乐、读取失败、
@@ -385,7 +385,7 @@ func verifyBase(id, name, status, detail string, sim float64, source string) Ver
 		Sim: sim, Source: source}
 }
 
-func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, topN int, low, mid float64) VerifyResult {
+func verifyRemote(rec model.Track, cfg *provider.Runtime, local string, limitPer, topN int, low, mid float64) VerifyResult {
 	id, name := rec.ID, rec.Name
 	if limitPer <= 0 {
 		limitPer = 5
@@ -393,10 +393,7 @@ func verifyRemote(rec model.Track, cfg map[string]any, local string, limitPer, t
 	if topN <= 0 {
 		topN = 2
 	}
-	minScore := core.CfgInt(cfg, "min_match_score")
-	if minScore <= 0 {
-		minScore = 65
-	}
+	minScore := cfg.MinMatchScore()
 	sampleLines := len(VerifyLyricLines(local))
 	shortSample := sampleLines > 0 && sampleLines < 3
 	cands := provider.SearchAll(rec.Obj(), cfg, limitPer)

@@ -13,13 +13,13 @@ import (
 
 // QqLyricEx 把网络/解析失败与「平台没有歌词」分开返回，供自动下载区分
 // 「可重试的失败」与「确实无歌词」。
-func QqLyricEx(cfg Obj, songmid string) (string, error) {
+func QqLyricEx(cfg *Runtime, songmid string) (string, error) {
 	text, _, err := QqLyricTransEx(cfg, songmid)
 	return text, err
 }
 
 // QqLyricTransEx 额外回传「是否合入了官方翻译（trans 字段）」，供上层记来源。
-func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
+func QqLyricTransEx(cfg *Runtime, songmid string) (string, bool, error) {
 	if songmid == "" {
 		return "", false, nil
 	}
@@ -30,7 +30,7 @@ func QqLyricTransEx(cfg Obj, songmid string) (string, bool, error) {
 	return qqLyricFromLegacy(cfg, songmid, err)
 }
 
-func qqLyricFromMusicu(cfg Obj, songmid string) (string, bool, error) {
+func qqLyricFromMusicu(cfg *Runtime, songmid string) (string, bool, error) {
 	payload := map[string]interface{}{
 		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": "0"},
 		"req_0": map[string]interface{}{
@@ -70,7 +70,7 @@ func qqLyricFromMusicu(cfg Obj, songmid string) (string, bool, error) {
 	return merged, inserted > 0, nil
 }
 
-func qqLyricFromLegacy(cfg Obj, songmid string, primaryErr error) (string, bool, error) {
+func qqLyricFromLegacy(cfg *Runtime, songmid string, primaryErr error) (string, bool, error) {
 	q := QqBaseQuery(cfg, "")
 	q.Del("key")
 	q.Set("songmid", songmid)

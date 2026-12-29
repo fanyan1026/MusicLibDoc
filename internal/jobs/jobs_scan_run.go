@@ -18,20 +18,20 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// jobConfig 把该任务的取消上下文挂到本次任务专用的 cfg 浅克隆上。
-// 任务内所有歌词源 HTTP 请求会在取消时立刻中断；返回的清理函数注销注册表。
-func jobConfig(j *Job) (map[string]any, func()) {
+// jobConfig 返回本次任务使用的配置 map 与带任务取消上下文的 provider 运行时。
+// map 只服务仍需原始配置的扫描/歌词选项路径，provider 请求一律走类型化 Runtime。
+func jobConfig(j *Job) (map[string]any, *provider.Runtime) {
 	return jobConfigFromSnapshot(j, store.LoadConfigSnapshot())
 }
 
 // jobConfigFromSnapshot 与 jobConfig 相同，但复用调用方已读取的同一份配置
 // 快照，避免任务内类型化读取与 map 兼容边界看到不同版本的配置。
-func jobConfigFromSnapshot(j *Job, snap *store.Config) (map[string]any, func()) {
-	cfg := snap.SnapshotObj()
-	if j == nil {
-		return cfg, func() {}
+func jobConfigFromSnapshot(j *Job, snap *store.Config) (map[string]any, *provider.Runtime) {
+	rt := provider.NewRuntime(snap)
+	if j != nil {
+		rt = rt.WithContext(j.Context())
 	}
-	return provider.WithCtx(cfg, j.Context())
+	return snap.SnapshotObj(), rt
 }
 
 // 共享扫描槽位统一由 jobruntime.Slot 持有（见 jobs_slot_lease.go）。
@@ -165,8 +165,7 @@ func (r *scanRun) Run(j *Job) {
 // execute 推进一次扫描：准备 → 扫描 → 三道保护 → 合并旧记录 → 写库 → 收尾。
 func (r *scanRun) execute(releaseSlot func()) {
 	cfgSnap := store.LoadConfigSnapshot()
-	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
-	defer doneCfg()
+	cfg, _ := jobConfigFromSnapshot(r.j, cfgSnap)
 	r.cfg = cfg
 	r.cfgSnap = cfgSnap
 	// 降权盖住整次任务：扫描之后还有收尾判重和一口气写完整个曲库，

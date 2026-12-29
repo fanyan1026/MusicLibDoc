@@ -67,14 +67,12 @@ func init() {
 	albummeta.ManualOf = fix.ManualOf
 	albummeta.Logf = store.Logf
 
-	// 拉正文能力与艺人归一化的单向注入：core 不能依赖 provider，provider 不能
-	// 反向依赖 scan，所以统一由装配层把实现推过去。
-	core.EnsureLyric = provider.EnsureLyric
+	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
 	provider.ArtistNormKey = scan.ArtistNormKey
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
-func albumSongsMeta(cfg map[string]any, source, albumID string) []interface{} {
+func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []interface{} {
 	det := albummeta.AlbumDetailFor(cfg, source, albumID)
 	if det == nil || len(det.SongsMeta) == 0 {
 		return nil

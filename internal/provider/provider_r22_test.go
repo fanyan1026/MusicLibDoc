@@ -28,39 +28,32 @@ func TestParseQQAlbumDetailRejectsErrorCode(t *testing.T) {
 
 // 检索预算必须真的给 ctx 加时限，并且清理后不残留注册项。
 func TestWithSearchBudgetBoundsContext(t *testing.T) {
-	cfg := Obj{"providers": Obj{}}
-	scfg, done := WithSearchBudget(cfg)
-	ctx := ctxOf(scfg)
-	if _, ok := ctx.Deadline(); !ok {
-		t.Fatal("检索 cfg 的上下文必须带截止时间")
+	cfg := runtimeFromObj(Obj{"providers": Obj{}})
+	scfg, cancel := WithSearchBudget(cfg)
+	if _, ok := Ctx(scfg).Deadline(); !ok {
+		t.Fatal("检索运行时上下文必须带截止时间")
 	}
-	if _, ok := cfg[requestCtxKey]; ok {
-		t.Fatal("原 cfg 不应被写入运行时键")
+	if _, ok := Ctx(cfg).Deadline(); ok {
+		t.Fatal("原运行时不应被写入预算截止时间")
 	}
-	done()
-	if err := ctx.Err(); err == nil {
+	cancel()
+	if err := Ctx(scfg).Err(); err == nil {
 		t.Fatal("清理后上下文应已取消")
-	}
-	if v, ok := scfg[requestCtxKey].(string); ok {
-		if _, loaded := requestCtxs.Load(v); loaded {
-			t.Fatal("清理后注册表不应残留")
-		}
 	}
 }
 
 // 任务被取消时，检索上下文的错误立刻可见（各源的重试循环靠它提前退出）。
 func TestSearchBudgetInheritsTaskCancel(t *testing.T) {
-	base, cancel := context.WithCancel(context.Background())
-	cfg, doneTask := WithCtx(Obj{}, base)
-	defer doneTask()
-	scfg, doneBudget := WithSearchBudget(cfg)
-	defer doneBudget()
-	cancel()
-	if err := ctxOf(scfg).Err(); err == nil {
+	base, cancelTask := context.WithCancel(context.Background())
+	cfg := runtimeFromObj(Obj{}).WithContext(base)
+	scfg, cancelBudget := WithSearchBudget(cfg)
+	defer cancelBudget()
+	cancelTask()
+	if err := Ctx(scfg).Err(); err == nil {
 		t.Fatal("任务取消后检索上下文应立刻取消")
 	}
 	// 预算不改变总时长语义：最多 SearchBudget。
-	if d, ok := ctxOf(scfg).Deadline(); ok && time.Until(d) > SearchBudget {
+	if d, ok := Ctx(scfg).Deadline(); ok && time.Until(d) > SearchBudget {
 		t.Fatalf("预算超出 SearchBudget：%v", time.Until(d))
 	}
 }

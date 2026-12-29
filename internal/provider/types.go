@@ -9,7 +9,6 @@ import (
 type Obj = map[string]any
 type Candidate = core.Candidate
 
-type SearchDiag = searchDiag
 type NeteaseArtist = neteaseArtist
 
 // ArtistNormKey 由装配层注入，避免 provider 依赖扫描层的归一化规则。

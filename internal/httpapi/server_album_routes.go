@@ -19,7 +19,7 @@ import (
 // pickLyricCandidate 定位用户在候选弹窗里选中的歌词候选：前端带回正文时
 // 不再检索第二次（平台限流时原实现会 404 / 任务失败）；否则按 source+id
 // / source+title 重新匹配。只服务本文件的候选保存路由，所以留在传输层。
-func pickLyricCandidate(rec, cfg, choice map[string]any) (*core.Candidate, bool) {
+func pickLyricCandidate(rec map[string]any, cfg *provider.Runtime, choice map[string]any) (*core.Candidate, bool) {
 	src := core.Str(choice["source"])
 	cid := core.Str(choice["id"])
 	if text := core.Str(choice["text"]); text != "" {
@@ -87,10 +87,11 @@ func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	base := core.CopyObj(rec)
 	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
-	cfg := store.LoadConfigSnapshot().SnapshotObj()
+	snap := store.LoadConfigSnapshot()
+	cfg := snap.SnapshotObj()
 	lyricOpt := core.LyricOptionsFromReq(body)
 	cfg["bi"] = lyricOpt.Bi
-	hit, ok := pickLyricCandidate(rec, cfg, choice)
+	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(snap), choice)
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 	}

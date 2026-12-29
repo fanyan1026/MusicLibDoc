@@ -167,7 +167,7 @@ func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	cfg := store.LoadConfigSnapshot().SnapshotObj()
+	cfg := provider.NewRuntime(store.LoadConfigSnapshot())
 	now := time.Now().Unix()
 	// 体检平台清单来自注册表：有 Cookie 键的平台都要体检，返回键用平台内部代号
 	// （前端传回来的也是这个键）。新增平台不需要在这里加一行。

@@ -37,7 +37,7 @@ func parseNeteaseSongs(body []byte) []map[string]interface{} {
 	return songs
 }
 
-func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
+func neteaseQuery(cfg *Runtime, q string, n int) []map[string]interface{} {
 	v := url.Values{}
 	v.Set("s", q)
 	v.Set("type", "1")
@@ -72,7 +72,7 @@ func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
 	}
 	return nil
 }
-func SearchNetease(cfg Obj, track Obj, limit int) []Candidate {
+func SearchNetease(cfg *Runtime, track Obj, limit int) []Candidate {
 	if !ProviderOn(cfg, "netease") {
 		return nil
 	}

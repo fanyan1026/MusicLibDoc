@@ -41,14 +41,14 @@ func TestQQMusicKeyCreatedAt(t *testing.T) {
 }
 
 func TestCookieHealthUnset(t *testing.T) {
-	if h := provider.NeteaseCookieHealth(map[string]any{}, "  "); h.State != "unset" || h.Code != "cookie_unset" {
+	if h := provider.NeteaseCookieHealth(provider.NewRuntime(nil), "  "); h.State != "unset" || h.Code != "cookie_unset" {
 		t.Errorf("netease unset = %+v", h)
 	}
-	if h := provider.QqCookieHealth(map[string]any{}, ""); h.State != "unset" || h.Code != "cookie_unset" {
+	if h := provider.QqCookieHealth(provider.NewRuntime(nil), ""); h.State != "unset" || h.Code != "cookie_unset" {
 		t.Errorf("qq unset = %+v", h)
 	}
 	// 有 uin 但没有 Cookie 主体时不能误报「未填写」。
-	if h := provider.QqCookieHealth(map[string]any{}, "qm_keyst=abc"); h.Code != "cookie_missing_uin" {
+	if h := provider.QqCookieHealth(provider.NewRuntime(nil), "qm_keyst=abc"); h.Code != "cookie_missing_uin" {
 		t.Errorf("qq missing uin = %+v", h)
 	}
 }

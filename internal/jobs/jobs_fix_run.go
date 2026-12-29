@@ -93,8 +93,7 @@ func (r *fixRun) Run(j *Job) {
 	if !r.prepare() {
 		return
 	}
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
+	cfg, _ := jobConfig(j)
 	cfg["bi"] = r.lyricOpt.Bi
 	r.cfg = cfg
 	if !r.run() {

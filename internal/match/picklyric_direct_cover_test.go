@@ -106,7 +106,7 @@ func directMeta(source string) Obj {
 func TestPickLyricDirectAlbumPerfect(t *testing.T) {
 	withNeteaseLyric(t, lyricSpans(1, 180), 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, true)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, true)
 	if res == nil || res.How != "album_perfect" || res.Score != 95 {
 		t.Fatalf("应走 album_perfect/95 分：%#v", res)
 	}
@@ -122,7 +122,7 @@ func TestPickLyricDirectAlbumPerfect(t *testing.T) {
 func TestPickLyricDirectNormal(t *testing.T) {
 	withNeteaseLyric(t, lyricSpans(1, 180), 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, false)
 	if res == nil || res.How != "direct" || res.Score != 95 {
 		t.Fatalf("应走 direct/95 分：%#v", res)
 	}
@@ -136,7 +136,7 @@ func TestPickLyricDirectNormal(t *testing.T) {
 func TestPickLyricDirectRejectsMedley(t *testing.T) {
 	withNeteaseLyric(t, lyricSpans(1, 400), 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, false)
 	if res != nil {
 		t.Fatalf("串烧歌词不应被采用：%#v", res)
 	}
@@ -149,7 +149,7 @@ func TestPickLyricDirectRejectsMedley(t *testing.T) {
 func TestPickLyricDirectLowCoverage(t *testing.T) {
 	withNeteaseLyric(t, lyricSpans(1, 60), 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, false)
 	if res == nil || res.How != "direct_lowcov" || res.Score != 90 {
 		t.Fatalf("应走 direct_lowcov/90 分：%#v", res)
 	}
@@ -164,7 +164,7 @@ func TestPickLyricDirectAcceptsShortSongWithoutDuration(t *testing.T) {
 		lrcLine(11, "第三句") + "\n" + lrcLine(16, "第四句")
 	withNeteaseLyric(t, lrc, 0)
 	logf, _ := captureLog()
-	res := PickLyric(directTrack(0), Obj{}, directSlot(0), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(0), testRuntime(nil), directSlot(0), directMeta("网易云"), logf, 0, 0, false)
 	if res == nil || res.How != "direct_lowcov" || res.Score != 90 {
 		t.Fatalf("4 行短曲应走 direct_lowcov/90 分：%#v", res)
 	}
@@ -174,7 +174,7 @@ func TestPickLyricDirectAcceptsShortSongWithoutDuration(t *testing.T) {
 func TestPickLyricDirectRejectsPlaceholderLines(t *testing.T) {
 	withNeteaseLyric(t, lrcLine(1, "第一句")+"\n"+lrcLine(20, "第二句"), 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(0), Obj{}, directSlot(0), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(0), testRuntime(nil), directSlot(0), directMeta("网易云"), logf, 0, 0, false)
 	if res != nil {
 		t.Fatalf("一两行占位歌词不应被采用：%#v", res)
 	}
@@ -187,7 +187,7 @@ func TestPickLyricDirectRejectsPlaceholderLines(t *testing.T) {
 func TestPickLyricDirectNoTimeline(t *testing.T) {
 	withNeteaseLyric(t, "第一句\n第二句\n第三句", 0)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, false)
 	if res != nil {
 		t.Fatalf("没有时间轴时不应返回候选：%#v", res)
 	}
@@ -201,7 +201,7 @@ func TestPickLyricDirectNoTimeline(t *testing.T) {
 func TestPickLyricDirectError(t *testing.T) {
 	withNeteaseLyric(t, "", http.StatusInternalServerError)
 	logf, lines := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), directMeta("网易云"), logf, 0, 0, false)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), directMeta("网易云"), logf, 0, 0, false)
 	if res == nil || res.How != "direct_error" || res.Err == nil {
 		t.Fatalf("网络失败应走 direct_error 并带 Err：%#v", res)
 	}
@@ -214,7 +214,7 @@ func TestPickLyricDirectError(t *testing.T) {
 func TestPickLyricDirectDefaultsSource(t *testing.T) {
 	hits := withNeteaseLyric(t, lyricSpans(1, 180), 0)
 	logf, _ := captureLog()
-	res := PickLyric(directTrack(200), Obj{}, directSlot(200), Obj{}, logf, 0, 0, true)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), Obj{}, logf, 0, 0, true)
 	if res == nil || res.How != "album_perfect" || res.Cand.Source != "网易云" {
 		t.Fatalf("缺 source 应回落网易云：%#v", res)
 	}

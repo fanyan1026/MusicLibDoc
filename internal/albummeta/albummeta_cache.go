@@ -21,11 +21,11 @@ import (
 )
 
 // AlbumSearch 保持老的对外语义（主专辑平台的「歌手 + 线索」检索）。
-func AlbumSearch(cfg Obj, artist, albumHint string, limit int) []AlbumItem {
+func AlbumSearch(cfg *provider.Runtime, artist, albumHint string, limit int) []AlbumItem {
 	return albumSearchCached(cfg, primaryAlbumSource(), artist, albumHint, limit)
 }
 
-func albumSearchArtist(cfg Obj, artist string, limit int) []AlbumItem {
+func albumSearchArtist(cfg *provider.Runtime, artist string, limit int) []AlbumItem {
 	if strings.TrimSpace(artist) == "" {
 		return nil
 	}
@@ -34,7 +34,7 @@ func albumSearchArtist(cfg Obj, artist string, limit int) []AlbumItem {
 
 // albumSearchCached 给任意平台的 AlbumSearch 套 10 分钟缓存并做空结果负缓存。
 // 查询词归一在各平台自己的 AlbumSearch 里（比如网易云的 3 档递减），这里只管缓存。
-func albumSearchCached(cfg Obj, src *provider.Source, artist, albumHint string, limit int) []AlbumItem {
+func albumSearchCached(cfg *provider.Runtime, src *provider.Source, artist, albumHint string, limit int) []AlbumItem {
 	if src == nil || src.AlbumSearch == nil {
 		return nil
 	}
@@ -85,7 +85,7 @@ const (
 	artistAlbumsTTL     = 15 * time.Minute
 )
 
-func AlbumDetailNetease(cfg Obj, albumID string) *AlbumDetail {
+func AlbumDetailNetease(cfg *provider.Runtime, albumID string) *AlbumDetail {
 	if albumID == "" {
 		return nil
 	}
@@ -127,7 +127,7 @@ func AlbumDetailNetease(cfg Obj, albumID string) *AlbumDetail {
 // artistAlbumsCached 给任意带 ArtistAlbums 能力的平台套一层「按歌手名 15 分钟」缓存：
 // 抓取逻辑（smartbox 找歌 → 取歌手 mid → 分页取专辑）全在平台文件里，
 // 这里只管同一个歌手名在窗口内只打一次接口。
-func artistAlbumsCached(cfg Obj, src *provider.Source, artist string, limit int) []AlbumItem {
+func artistAlbumsCached(cfg *provider.Runtime, src *provider.Source, artist string, limit int) []AlbumItem {
 	if src == nil || src.ArtistAlbums == nil {
 		return nil
 	}
@@ -181,7 +181,7 @@ func albumSources(platforms []string) []*provider.Source {
 	return out
 }
 
-func DetailCached(cfg Obj, source, albumID string) *AlbumDetail {
+func DetailCached(cfg *provider.Runtime, source, albumID string) *AlbumDetail {
 	ck := source + "\x00" + albumID
 	AlbumDetailCacheMu.Lock()
 	if hit, ok := AlbumDetailCache[ck]; ok {

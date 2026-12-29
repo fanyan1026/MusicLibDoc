@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -74,12 +75,12 @@ func TestOpenListenersSocketFailures(t *testing.T) {
 func TestAlbumSongsMetaNilWithoutDetail(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	if got := albumSongsMeta(map[string]any{}, "未知平台", "12345"); got != nil {
+	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(map[string]any{})), "未知平台", "12345"); got != nil {
 		t.Fatalf("没有详情应返回 nil：%#v", got)
 	}
 
 	// 真连不上平台时也必须落到 nil，而不是把错误当详情传出。
-	if got := albumSongsMeta(store.LoadConfig(), "qq", ""); got != nil {
+	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(store.LoadConfig())), "qq", ""); got != nil {
 		t.Fatalf("空专辑 id 应返回 nil：%#v", got)
 	}
 }

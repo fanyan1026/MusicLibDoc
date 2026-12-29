@@ -16,7 +16,7 @@ import (
 
 // QqAlbumDetail 按专辑 mid 取详情：先试老接口 fcg_v8_album_info_cp，拿不到再退
 // musicu 的 GetAlbumDetail。不带缓存（缓存由 albummeta 统管，跨平台一套 TTL）。
-func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
+func QqAlbumDetail(cfg *Runtime, albumMid string) *core.AlbumDetail {
 	if albumMid == "" {
 		return nil
 	}
@@ -69,7 +69,7 @@ func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
 }
 
 // qqAlbumInfoQuery 是老接口的固定参数（uin 走登录态，其余是常量）。
-func qqAlbumInfoQuery(cfg Obj, albumMid string) url.Values {
+func qqAlbumInfoQuery(cfg *Runtime, albumMid string) url.Values {
 	q := url.Values{}
 	q.Set("albummid", albumMid)
 	q.Set("format", "json")
@@ -195,7 +195,7 @@ func parseQQMusicuAlbumDetailWithReason(body []byte) (*core.AlbumDetail, string)
 }
 
 // QqSongDetail 取单曲的专辑/歌手信息（歌手 mid 是「按歌手抓专辑列表」的入口）。
-func QqSongDetail(cfg Obj, songmid string) map[string]interface{} {
+func QqSongDetail(cfg *Runtime, songmid string) map[string]interface{} {
 	if songmid == "" {
 		return nil
 	}
@@ -260,7 +260,7 @@ func qqSongRows(raw map[string]interface{}) []interface{} {
 }
 
 // QqAlbumListBySinger 按歌手 mid 分页取专辑列表（每页至少 100 条，最多翻 3 页）。
-func QqAlbumListBySinger(cfg Obj, singerMid string, limit int) []core.AlbumItem {
+func QqAlbumListBySinger(cfg *Runtime, singerMid string, limit int) []core.AlbumItem {
 	if singerMid == "" {
 		return nil
 	}
@@ -322,7 +322,7 @@ type qqAlbumItemRow struct {
 }
 
 // qqAlbumListPage 取一页歌手专辑；total 用于判断是否已经翻到底。
-func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRow, int, error) {
+func qqAlbumListPage(cfg *Runtime, singerMid string, begin, num int) ([]qqAlbumItemRow, int, error) {
 	payload := map[string]interface{}{
 		"comm": map[string]interface{}{"ct": 24, "cv": 0, "uin": QqLoginUin(cfg)},
 		"req_0": map[string]interface{}{
@@ -367,7 +367,7 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 
 // QqArtistAlbums 按歌手名取专辑列表：先用 smartbox 找到歌，从歌里取歌手 mid，
 // 再抓该歌手的专辑列表。不带缓存（albummeta 侧按歌手名缓存 15 分钟）。
-func QqArtistAlbums(cfg Obj, artist string, limit int) []core.AlbumItem {
+func QqArtistAlbums(cfg *Runtime, artist string, limit int) []core.AlbumItem {
 	if artist == "" {
 		return nil
 	}
@@ -405,7 +405,7 @@ func QqArtistAlbums(cfg Obj, artist string, limit int) []core.AlbumItem {
 
 // QqAlbumSearch 搜专辑：先读 smartbox 的 album.itemlist，条数不够再用「歌 → 专辑」
 // 补几条（同一条目按 mid 去重）。
-func QqAlbumSearch(cfg Obj, key string, limit int) []core.AlbumItem {
+func QqAlbumSearch(cfg *Runtime, key string, limit int) []core.AlbumItem {
 	if limit <= 0 {
 		limit = 8
 	}
@@ -444,7 +444,7 @@ func QqAlbumSearch(cfg Obj, key string, limit int) []core.AlbumItem {
 }
 
 // qqSmartboxAlbums 读 smartbox 里的专辑列表；seen 用于后续「歌 → 专辑」补位去重。
-func qqSmartboxAlbums(cfg Obj, key string, limit int, seen map[string]bool) []core.AlbumItem {
+func qqSmartboxAlbums(cfg *Runtime, key string, limit int, seen map[string]bool) []core.AlbumItem {
 	body, err := NewClient(cfg).Get(QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
 		ProviderCookie(cfg, "qq"))
 	if err != nil {

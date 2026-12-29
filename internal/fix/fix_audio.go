@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -50,7 +51,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 }
 func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	cfg := store.LoadConfigSnapshot()
-	pr := match.ChooseForTrack(track, cfg.SnapshotObj(), nil)
+	pr := match.ChooseForTrack(track, provider.NewRuntime(cfg), nil)
 	if pr == nil || pr.Text == "" {
 		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", cfg.MinMatchScore)
 	}

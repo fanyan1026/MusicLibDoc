@@ -27,7 +27,7 @@
 
 正面：鉴权白名单、保存前目录校验等高频只读路径不再每请求深拷贝整份配置；缓存快照的不可变约束清晰，可用 `ConfigSnapshotVersion` 做派生缓存失效。
 
-代价：完整类型化配置迁移仍按调用点渐进推进，不一次性替换 `Obj`；默认值与范围钳制统一在 `store.ConfigFromObj`，领域 `ConfigFromSnapshot` 只消费生效字段，新增有默认值的配置必须先落到 store schema 与对比测试；`httpapi`/`jobs` 中少量仍以 `map` 传递运行时配置的内部入口暂经 `store.ConfigFromObj` 转快照衔接，后续随任务请求参数类型化继续收敛。剩余生产 `LoadConfig()` 仅限写配置/启动鉴权/恢复边界与 `LoadRootPolicy`/快照构建的缓存回退，不再作为只读业务入口。
+代价：完整类型化配置迁移仍按调用点渐进推进，不一次性替换 `Obj`；默认值与范围钳制统一在 `store.ConfigFromObj`，领域 `ConfigFromSnapshot` 只消费生效字段，新增有默认值的配置必须先落到 store schema 与对比测试；`provider` 运行时已改由类型化快照构造，`jobs` 的 `jobConfig` 仍需为扫描/歌词选项保留原始配置 map 兼容边界，后续随扫描参数类型化继续收敛。剩余生产 `LoadConfig()` 仅限写配置/启动鉴权/恢复边界与 `LoadRootPolicy`/快照构建的缓存回退，不再作为只读业务入口。
 
 
 ## 从窄访问器收敛到类型化快照
@@ -48,3 +48,10 @@
 - 整理域新增 `organize.ConfigFromSnapshot`：地区页视图、入库统计分类器与缓存键（改用 `ConfigSnapshotVersion` 不再每请求 JSON 序列化配置）、预览、整理/自动入库/地区识别任务及手动入库兼容入口全部改走类型化快照；`organize.ConfigFrom` 降为仅测试使用的 `configFromMap`，类型边界基线再减少一项。
 - 只读业务层迁移收尾：登录/改密校验改读类型化快照（`Config.AuthCredentials` / `PasswordOK` / `PasswordHashNeedsUpgrade`），配置响应、平台状态/探测、诊断、歌词候选保存、专辑元数据、匹配缓存、歌词替换、任务配置边界与目录体检全部改用 `LoadConfigSnapshot()` 或其显式 `SnapshotObj()` 边界；生产 `LoadConfig()` 只剩写配置/启动鉴权/恢复与 `LoadRootPolicy`/快照缓存的内部回退。
 - 配置补丁收敛：删除 `ConfigPatch` 双轨 DTO，设置页 POST `/api/config` 统一先 `ValidateConfigPatch(body, LoadConfigSnapshot())` 再 `SanitizeConfigPatch(body)`；handler 不再自行解析 `music_dirs`、`listen_port` 或相对 `organize.root/inbox`；恢复校验与补丁校验共用 `validateConfigRootPath`，保留恢复流程既有错误码与离线目录兼容语义。
+
+## provider 运行时上下文类型化
+
+- `internal/provider` 新增 `Runtime`（`provider_runtime.go`），只从类型化配置快照构造，集中承载 `providers` 开关、`cookies`、`net.prefer_ipv4`/`proxy`、LRCLib `contact`/`app_id` 与旧 `lrclib.enabled` 覆盖、`min_match_score`；`store.LRCLibConfig` 增加 `Enabled`/`EnabledSet` 保持旧开关优先于 `providers.lrclib`。
+- 删除 `WithCtx` 的 `__mld_request_ctx` 魔法键、包级 `requestCtxs` 注册表与 `_diag` 魔法键：任务取消上下文通过 `Runtime.WithContext(ctx)` 浅拷贝派生，取消即可中断在途请求；检索预算通过 `WithSearchBudget(cfg)` 在任务上下文上叠加时限；每轮请求诊断通过 `WithDiag()` 挂载独立收集器，`DiagSnapshotAndClear()` 一次性取走并清理。
+- `provider` 全部平台回调、公共入口与调用方（`jobs`/`httpapi`/`match`/`albummeta`/`fix`/`cmd` 装配）改为传 `*provider.Runtime`；`core.EnsureLyric` 全局注入点取消，`EnrichCandidates` 改为显式回调参数，标签刮削显式接收 `model.LyricConfig`，`bootstrap.go` 不再注册全局抓正文函数。
+- `jobs.jobConfig` / `jobConfigFromSnapshot` 从同一份配置快照同时返回扫描/歌词兼容 map 与 `*provider.Runtime`，任务内 provider 调用使用 runtime，未引入第二套配置解析；配置保存不再需要剔除魔法键，扫描断点指纹也不再对运行时键做特殊跳过。

@@ -94,14 +94,14 @@ func MergeTranslationCount(lyric, trans string) (string, int) {
 
 // neteaseLyricEx 与 neteaseLyric 相同，但把「网络/风控失败」和「平台确实没有
 // 歌词」分开：前者返回 error，调用方可以标成可重试的失败而不是当成无歌词。
-func neteaseLyricEx(cfg Obj, songID string) (string, error) {
+func neteaseLyricEx(cfg *Runtime, songID string) (string, error) {
 	text, _, err := neteaseLyricTransEx(cfg, songID)
 	return text, err
 }
 
 // neteaseLyricTransEx 在返回正文的同时说明「这份正文有没有合入平台译文」：
 // tlyric 命中就是官方双语歌词，比按字形猜语种可靠。
-func neteaseLyricTransEx(cfg Obj, songID string) (string, bool, error) {
+func neteaseLyricTransEx(cfg *Runtime, songID string) (string, bool, error) {
 	var lastErr error
 	for _, level := range []string{"1", "3"} {
 		v := url.Values{}

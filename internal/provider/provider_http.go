@@ -15,23 +15,23 @@ import (
 // Client 绑定一份配置快照，提供平台适配层共用的 HTTP 入口。
 // 它不缓存连接池（连接池由 ProviderClient 管理），只是把传输策略收口到一处。
 type Client struct {
-	cfg Obj
+	cfg *Runtime
 }
 
-func NewClient(cfg Obj) Client { return Client{cfg: cfg} }
+func NewClient(cfg *Runtime) Client { return Client{cfg: cfg} }
 
-func HttpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
+func HttpGet(cfg *Runtime, href string, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).Get(href, headers, cookie)
 }
 
 // HttpGetCtx 是带 Cookie 的 GET 入口：被鉴权类错误挡住（3xx/401/403）时，
 // 换空 Cookie 再试一次，仍失败才报错。降级逻辑见 provider_cookie_fallback.go。
-func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
+func HttpGetCtx(ctx context.Context, cfg *Runtime, href string, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).GetCtx(ctx, href, headers, cookie)
 }
 
 func (c Client) Get(href string, headers map[string]string, cookie string) ([]byte, error) {
-	return c.GetCtx(ctxOf(c.cfg), href, headers, cookie)
+	return c.GetCtx(Ctx(c.cfg), href, headers, cookie)
 }
 
 func (c Client) GetCtx(ctx context.Context, href string, headers map[string]string, cookie string) ([]byte, error) {
@@ -92,7 +92,7 @@ func (c Client) requestWithRetry(ctx context.Context, method, href string, body 
 
 // noRedirectClient 浅拷贝同一个 client（共享 Transport，不会新建连接池），只把重定向
 // 改成「原样返回」：入口 302 到登录页时能拿到 3xx 本身，进而触发空 Cookie 重试。
-func noRedirectClient(cfg Obj) *http.Client {
+func noRedirectClient(cfg *Runtime) *http.Client {
 	cl := *ProviderClient(cfg)
 	cl.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &cl
@@ -148,17 +148,17 @@ func doOnce(ctx context.Context, cl *http.Client, req *http.Request, href string
 	return nil, retry, err, false
 }
 
-func PostJSON(cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+func PostJSON(cfg *Runtime, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).PostJSON(href, body, headers, cookie)
 }
 
 // PostJSONCtx 是带 Cookie 的 POST 入口，Cookie 降级规则与 GET 一致。
-func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+func PostJSONCtx(ctx context.Context, cfg *Runtime, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).PostJSONCtx(ctx, href, body, headers, cookie)
 }
 
 func (c Client) PostJSON(href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return c.PostJSONCtx(ctxOf(c.cfg), href, body, headers, cookie)
+	return c.PostJSONCtx(Ctx(c.cfg), href, body, headers, cookie)
 }
 
 func (c Client) PostJSONCtx(ctx context.Context, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
@@ -174,12 +174,12 @@ func (c Client) postJSONOnce(ctx context.Context, href string, body []byte, head
 }
 
 // GetFirstOK 依序试多个同源不同 CDN 的地址（NAS 到某个域名握手卡住时自动换下一个）。
-func GetFirstOK(cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+func GetFirstOK(cfg *Runtime, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).GetFirstOK(hosts, headers, cookie)
 }
 
 func (c Client) GetFirstOK(hosts []string, headers map[string]string, cookie string) ([]byte, error) {
-	return c.GetFirstOKCtx(ctxOf(c.cfg), hosts, headers, cookie)
+	return c.GetFirstOKCtx(Ctx(c.cfg), hosts, headers, cookie)
 }
 
 // GetFirstOKCtx 每个候选请求都绑定任务的 ctx；任务取消后不再继续试下一个域名。
@@ -202,6 +202,6 @@ func (c Client) GetFirstOKCtx(ctx context.Context, hosts []string, headers map[s
 }
 
 // getFirstOKCtx 保留给包内兼容测试与旧调用点。
-func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+func getFirstOKCtx(ctx context.Context, cfg *Runtime, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
 	return NewClient(cfg).GetFirstOKCtx(ctx, hosts, headers, cookie)
 }

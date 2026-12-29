@@ -441,7 +441,7 @@ func HeadKey(text string) string {
 }
 
 // enrichCandidates 等价 match.enrich：为前 topN 个候选拉正文并评估，多源首句一致给共识分。
-func EnrichCandidates(track map[string]any, cands []Candidate, cfg map[string]any, topN int) []Enriched {
+func EnrichCandidates(track map[string]any, cands []Candidate, topN int, ensureLyric func(*Candidate) string) []Enriched {
 	if topN <= 0 {
 		topN = 4
 	}
@@ -464,10 +464,10 @@ func EnrichCandidates(track map[string]any, cands []Candidate, cfg map[string]an
 		if i >= topN {
 			break
 		}
-		// EnsureLyric 由装配层注入；单独跑 core 包时可能为空，用候选自带正文兜底。
+		// ensureLyric 由调用方注入；候选自带正文时也可直接缺省。
 		text := c.Text
-		if EnsureLyric != nil {
-			text = EnsureLyric(cfg, &c)
+		if ensureLyric != nil {
+			text = ensureLyric(&c)
 		}
 		// 覆盖率必须按本地音频时长算：平台候选是剪辑版/加长版时，
 		// 用候选自己的时长会把本来合格的歌词判成覆盖不足。本地时长未知时保持 0，

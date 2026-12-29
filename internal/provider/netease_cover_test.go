@@ -40,7 +40,7 @@ func TestNeteaseQueryPrefersSearchEndpoint(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	songs := neteaseQuery(Obj{}, "第一首 某人", 8)
+	songs := neteaseQuery(runtimeFromObj(Obj{}), "第一首 某人", 8)
 	if len(songs) != 1 {
 		t.Fatalf("应命中 /api/search/get/web 的结果：%+v", songs)
 	}
@@ -61,7 +61,7 @@ func TestNeteaseQueryFallsBackToCloudSearch(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	songs := neteaseQuery(Obj{}, "随便", 8)
+	songs := neteaseQuery(runtimeFromObj(Obj{}), "随便", 8)
 	if len(songs) != 1 || strings.TrimSpace(core.Str(songs[0]["name"])) != "第二首" {
 		t.Fatalf("主接口空结果应回落到 cloudsearch：%+v", songs)
 	}
@@ -74,7 +74,7 @@ func TestNeteaseQueryAllEndpointsFail(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	if got := neteaseQuery(Obj{}, "随便", 8); got != nil {
+	if got := neteaseQuery(runtimeFromObj(Obj{}), "随便", 8); got != nil {
 		t.Fatalf("两个入口都失败应返回 nil：%+v", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestNeteaseLyricExFallsBackToHigherLevel(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	lyric, err := neteaseLyricEx(Obj{}, "11")
+	lyric, err := neteaseLyricEx(runtimeFromObj(Obj{}), "11")
 	if err != nil {
 		t.Fatalf("lv=3 有正文时不该报错：%v", err)
 	}
@@ -111,7 +111,7 @@ func TestNeteaseLyricExEmptyMeansNoLyric(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	text, err := neteaseLyricEx(Obj{}, "0")
+	text, err := neteaseLyricEx(runtimeFromObj(Obj{}), "0")
 	if text != "" || err != nil {
 		t.Fatalf("空正文应是「无歌词」而不是失败：text=%q err=%v", text, err)
 	}
@@ -125,7 +125,7 @@ func TestNeteaseLyricExHTTPFailureReturnsError(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	if _, err := neteaseLyricEx(Obj{}, "0"); err == nil {
+	if _, err := neteaseLyricEx(runtimeFromObj(Obj{}), "0"); err == nil {
 		t.Fatal("接口不可用必须返回错误")
 	}
 }

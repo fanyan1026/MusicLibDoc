@@ -43,7 +43,6 @@ func (t autoTask) Run(j *Job) {
 	a := newAutoRun(j, t.req)
 	defer a.releaseSlots()
 	a.prepare()
-	defer a.closeConfig()
 	if !a.runPipeline() {
 		return
 	}

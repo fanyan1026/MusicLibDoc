@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -20,7 +21,7 @@ type autoRun struct {
 	req      AutoRequest
 	cfg      map[string]any
 	cfgSnap  *store.Config
-	cfgDone  func()
+	rt       *provider.Runtime
 	lyricOpt core.LyricWriteOptions
 
 	full     bool
@@ -84,15 +85,9 @@ func (a *autoRun) releaseSlots() {
 	}
 }
 
-func (a *autoRun) closeConfig() {
-	if a.cfgDone != nil {
-		a.cfgDone()
-	}
-}
-
 func (a *autoRun) prepare() {
 	a.cfgSnap = store.LoadConfigSnapshot()
-	a.cfg, a.cfgDone = jobConfigFromSnapshot(a.j, a.cfgSnap)
+	a.cfg, a.rt = jobConfigFromSnapshot(a.j, a.cfgSnap)
 	// 自动整理落位的曲目：路径由整理决定，自动流程只补歌词，不写标签、不改名。
 	a.ownedPaths, a.ownedErr = organizeOwnedPaths()
 	if a.ownedErr != nil {

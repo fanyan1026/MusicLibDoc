@@ -77,7 +77,7 @@ func TestSuggestOnlineAliasesGroupsAndLines(t *testing.T) {
 		{"name": "   ", "album_count": 5},
 	}))
 
-	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), context.Background())
 	if core.NumOr(out["requested"], 0) != 4 {
 		t.Fatalf("参与查询的应只有 4 位：%v", out["requested"])
 	}
@@ -113,7 +113,7 @@ func TestSuggestOnlineAliasesFailures(t *testing.T) {
 		{"name": "失败歌手", "album_count": 1},
 		{"name": "周杰伦", "album_count": 5},
 	}))
-	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), context.Background())
 	if core.NumOr(out["failed"], 0) != 1 {
 		t.Fatalf("应有 1 次失败：%#v", out["failed"])
 	}
@@ -139,7 +139,7 @@ func TestSuggestOnlineAliasesTimeout(t *testing.T) {
 	setLibraryViewForTest(artistLibrary([]Obj{{"name": "周杰伦", "album_count": 2}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, ctx)
+	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), ctx)
 	if out["timed_out"] != true {
 		t.Fatalf("取消后应 timed_out=true：%#v", out)
 	}
@@ -162,7 +162,7 @@ func TestSuggestOnlineAliasesTruncates(t *testing.T) {
 	setLibraryViewForTest(artistLibrary(artists))
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
 	defer cancel()
-	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, ctx)
+	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), ctx)
 	if core.NumOr(out["requested"], 0) != 300 || core.NumOr(out["truncated"], 0) != 5 {
 		t.Fatalf("应截到 300 位、截掉 5 位：requested=%v truncated=%v", out["requested"], out["truncated"])
 	}

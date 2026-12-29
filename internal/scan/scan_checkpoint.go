@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -38,22 +37,6 @@ type scanCheckpoint struct {
 	disabled    bool
 }
 
-// stableConfig 去掉运行时注入键后返回一份浅拷贝。
-// jobConfig 会通过 provider.WithCtx 往 cfg 里塞每次任务唯一的 __mld_request_ctx，
-// 这类键若参与指纹，同一份配置每跑一次任务指纹都变，BeginScanCheckpoint 就会
-// 清表重扫，续扫功能等于不存在。约定：以 __ 开头的键都是
-// 运行时注入的，不参与指纹。
-func stableConfig(cfg Obj) Obj {
-	out := make(Obj, len(cfg))
-	for k, v := range cfg {
-		if strings.HasPrefix(k, "__") {
-			continue
-		}
-		out[k] = v
-	}
-	return out
-}
-
 func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
 	rs := append([]string{}, roots...)
 	sort.Strings(rs)
@@ -62,7 +45,7 @@ func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
 		"full":  full,
 		"rules": RulesVer,
 		"roots": rs,
-		"cfg":   stableConfig(cfg),
+		"cfg":   cfg,
 	})
 	if err != nil {
 		// 指纹算不出来时不能猜：宁可禁用断点（这轮从头扫、不写断点），

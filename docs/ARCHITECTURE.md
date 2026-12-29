@@ -82,7 +82,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
-依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。
+依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。`provider.Runtime` 由 `store` 类型化配置快照构造（`provider.NewRuntime(store.LoadConfigSnapshot())`），任务取消上下文、检索预算与每轮诊断通过运行时浅拷贝派生，不再向配置 map 注入 `__mld_request_ctx`/`_diag` 魔法键，也不再维护全局上下文注册表。
 
 `internal/httpapi` 不持有包级服务实例：`type Server struct { App *app.Service; tracks library.TrackRepository; jobs *jobs.Manager }`；生产入口用 `httpapi.HandlerWithManager(webFS, jobsManager)` 注入同一个 `Manager`，`NewServer()`/`Handler(assets)` 只是使用默认依赖的测试/兜底构造器。
 

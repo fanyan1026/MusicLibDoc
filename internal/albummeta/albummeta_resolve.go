@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -172,7 +173,7 @@ func mergeSameVersion(items []Obj) []Obj {
 }
 
 // TrackMatchCandidates 等价 albummeta.track_match_candidates：按「歌手全部专辑 × 曲目表重合度」找。
-func TrackMatchCandidates(cfg Obj, artist string, localTitles []string, trackCount, limit, maxDetail int, platforms []string) []Obj {
+func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []string, trackCount, limit, maxDetail int, platforms []string) []Obj {
 	var titles []string
 	for _, t := range localTitles {
 		if strings.TrimSpace(t) != "" {
@@ -271,7 +272,7 @@ func TrackMatchCandidates(cfg Obj, artist string, localTitles []string, trackCou
 }
 
 // resolvePy 等价 albummeta.resolve：给出 auto / auto_version / review / none 三档。
-func resolvePy(cfg Obj, artist, albumHint string, trackCount int, localTitles []string) Obj {
+func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) Obj {
 	hint := scan.CleanAlbumName(albumHint)
 	versions := albumVersionsPy(cfg, artist, hint, localTitles, trackCount, 8, 16, nil)
 	if len(versions) == 0 {
@@ -370,7 +371,7 @@ func BuildAlbumNameMeta(in AlbumNameInput) model.AlbumMetaFields {
 	songsMeta := in.SongsMeta
 	tracksTotal := in.TracksTotal
 	if pid != "" && len(songs) == 0 {
-		if det := AlbumDetailFor(store.LoadConfigSnapshot().SnapshotObj(), source, pid); det != nil {
+		if det := AlbumDetailFor(provider.NewRuntime(store.LoadConfigSnapshot()), source, pid); det != nil {
 			songs = core.ToAnySlice(det.Songs)
 			songsMeta = SongsMetaAny(det.SongsMeta)
 			if tracksTotal == 0 {

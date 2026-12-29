@@ -245,7 +245,7 @@ func (a *autoRun) albumStage() bool {
 	if len(ids) == 0 {
 		return true
 	}
-	items, failed := albummeta.ResolveAlbums(a.cfg, ids, false)
+	items, failed := albummeta.ResolveAlbums(a.rt, ids, false)
 	if a.stopped() {
 		a.cancel()
 		return false

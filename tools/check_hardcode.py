@@ -67,7 +67,7 @@ ALLOW_URL = {
         "https://u.y.qq.com/cgi-bin/musicu.fcg",
     },
     # 代理地址补协议前缀：只判断/拼接 "http://"，不涉及具体主机。
-    "internal/provider/provider_infra.go": {"http://"},
+    "internal/provider/provider_runtime.go": {"http://"},
     # 飞牛本地开放 API 的固定入口。
     "internal/trimapi/trimapi.go": {"http://localhost/api/v1/trimapp"},
     # 封面 URL 的协议嗅探（只判断前缀，不拼主机）。

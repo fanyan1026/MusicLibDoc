@@ -44,16 +44,16 @@ func TestSourcesRegistryShape(t *testing.T) {
 
 // 没有体检能力的平台要明确返回 false，而不是返回一个「看起来正常」的零值结果。
 func TestCookieHealthForReportsMissingCapability(t *testing.T) {
-	if _, ok := CookieHealthFor(Obj{}, "lrclib", ""); ok {
+	if _, ok := CookieHealthFor(runtimeFromObj(Obj{}), "lrclib", ""); ok {
 		t.Fatal("LRCLIB 不该有 Cookie 体检能力")
 	}
-	if _, ok := CookieHealthFor(Obj{}, "不存在的平台", "x"); ok {
+	if _, ok := CookieHealthFor(runtimeFromObj(Obj{}), "不存在的平台", "x"); ok {
 		t.Fatal("未知平台不该有 Cookie 体检能力")
 	}
-	if h, ok := CookieHealthFor(Obj{}, "netease", "  "); !ok || h.State != "unset" {
+	if h, ok := CookieHealthFor(runtimeFromObj(Obj{}), "netease", "  "); !ok || h.State != "unset" {
 		t.Fatalf("网易云体检应返回 unset，实际 ok=%v state=%q", ok, h.State)
 	}
-	if h, ok := CookieHealthFor(Obj{}, "qq", ""); !ok || h.State != "unset" {
+	if h, ok := CookieHealthFor(runtimeFromObj(Obj{}), "qq", ""); !ok || h.State != "unset" {
 		t.Fatalf("QQ 体检应返回 unset，实际 ok=%v state=%q", ok, h.State)
 	}
 }
@@ -105,7 +105,7 @@ func TestSourceByAnyMatchesNameLabelAlias(t *testing.T) {
 // 注册表条数，也钉「能力标志」与「Cookie 键」的口径 —— 一旦谁把能力写成按名字
 // 判断，这个用例会先炸。
 func TestListSourcesShape(t *testing.T) {
-	got := ListSources(Obj{})
+	got := ListSources(runtimeFromObj(Obj{}))
 	if len(got) != 5 {
 		t.Fatalf("ListSources 返回 %d 条，想要 5 条", len(got))
 	}

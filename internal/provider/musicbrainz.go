@@ -72,7 +72,7 @@ func luceneEscape(s string) string {
 // 采信顺序：主名或别名归一后完全一致；都找不到时，才接受高分结果
 // （score ≥ 95，且必须带国家码），避免搜索接口因中文括号、大小写等写法差异
 // 返回了同名艺人却被直接丢弃。
-func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArtistInfo, error) {
+func MusicBrainzArtistInfoCtx(ctx context.Context, cfg *Runtime, name string) (MBArtistInfo, error) {
 	var res MBArtistInfo
 	name = strings.TrimSpace(name)
 	if name == "" {

@@ -91,7 +91,7 @@ func TestJobContextCancelled(t *testing.T) {
 func TestPostJSONCtxHonoursCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := provider.PostJSONCtx(ctx, map[string]any{}, "http://127.0.0.1:1/nope", []byte("{}"), nil, "")
+	_, err := provider.PostJSONCtx(ctx, testRuntime(nil), "http://127.0.0.1:1/nope", []byte("{}"), nil, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("已取消的 ctx 应返回 context.Canceled，实际 %v", err)
 	}
@@ -258,10 +258,10 @@ func TestProviderRejectsOversizedResponses(t *testing.T) {
 		call func() ([]byte, error)
 	}{
 		{name: "GET", call: func() ([]byte, error) {
-			return provider.HttpGetCtx(context.Background(), map[string]any{}, srv.URL+"/get", nil, "")
+			return provider.HttpGetCtx(context.Background(), testRuntime(nil), srv.URL+"/get", nil, "")
 		}},
 		{name: "POST", call: func() ([]byte, error) {
-			return provider.PostJSONCtx(context.Background(), map[string]any{}, srv.URL+"/post", []byte("{}"), nil, "")
+			return provider.PostJSONCtx(context.Background(), testRuntime(nil), srv.URL+"/post", []byte("{}"), nil, "")
 		}},
 	}
 	for _, tt := range tests {
@@ -276,8 +276,7 @@ func TestProviderRejectsOversizedResponses(t *testing.T) {
 
 func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	cfg, cleanup := provider.WithCtx(map[string]any{}, ctx)
-	defer cleanup()
+	cfg := testRuntime(nil).WithContext(ctx)
 	cancel()
 	if !errors.Is(provider.ContextErr(cfg), context.Canceled) {
 		t.Fatalf("ContextErr 未返回取消错误：%v", provider.ContextErr(cfg))

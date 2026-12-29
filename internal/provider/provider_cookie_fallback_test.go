@@ -12,12 +12,12 @@ import (
 	"testing"
 )
 
-// withStats 把一份统计挂到 cfg 的 ctx 上，返回 cfg 与读取快照的函数。
-func withStats(t *testing.T) (Obj, func() *RunStatsSnapshot) {
+// withStats 把一份统计挂到 Runtime 的 ctx 上，返回 Runtime 与读取快照的函数。
+func withStats(t *testing.T) (*Runtime, func() *RunStatsSnapshot) {
 	t.Helper()
-	cfg, done := WithCtx(Obj{}, WithRunStats(context.Background()))
-	t.Cleanup(done)
-	return cfg, func() *RunStatsSnapshot { return statsOf(ctxOf(cfg)).Snapshot() }
+	ctx := WithRunStats(context.Background())
+	rt := runtimeFromObj(Obj{}).WithContext(ctx)
+	return rt, func() *RunStatsSnapshot { return statsOf(Ctx(rt)).Snapshot() }
 }
 
 // cookieServer 造一个「只认空 Cookie」的服务：带 Cookie 先返回 bad，去掉后返回 200。
@@ -46,7 +46,7 @@ func TestHttpGetFallsBackToAnonymous(t *testing.T) {
 	for _, bad := range []int{http.StatusFound, http.StatusUnauthorized, http.StatusForbidden} {
 		srv, _ := cookieServer(t, bad)
 		cfg, snap := withStats(t)
-		body, err := HttpGetCtx(ctxOf(cfg), cfg, srv.URL, nil, "MUSIC_U=expired")
+		body, err := HttpGetCtx(Ctx(cfg), cfg, srv.URL, nil, "MUSIC_U=expired")
 		if err != nil {
 			t.Fatalf("状态码 %d 时降级失败：%v", bad, err)
 		}
@@ -66,7 +66,7 @@ func TestHttpGetKeepsCookieErrWhenFallbackFails(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	cfg, _ := withStats(t)
-	_, err := HttpGetCtx(ctxOf(cfg), cfg, srv.URL, nil, "MUSIC_U=expired")
+	_, err := HttpGetCtx(Ctx(cfg), cfg, srv.URL, nil, "MUSIC_U=expired")
 	var ae *authErr
 	if !errors.As(err, &ae) || ae.status != http.StatusUnauthorized {
 		t.Fatalf("应返回带 Cookie 的鉴权错误，实际 %v", err)
@@ -81,7 +81,7 @@ func TestHttpGetNoCookieIfNotAuth(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	cfg, snap := withStats(t)
-	if _, err := HttpGetCtx(ctxOf(cfg), cfg, srv.URL, nil, "MUSIC_U=ok"); err == nil {
+	if _, err := HttpGetCtx(Ctx(cfg), cfg, srv.URL, nil, "MUSIC_U=ok"); err == nil {
 		t.Fatalf("400 应报错")
 	}
 	if got := atomic.LoadInt32(&hits); got != 1 {
@@ -101,7 +101,7 @@ func TestHttpGetNoCookieFallbackOn429(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	cfg, snap := withStats(t)
-	if _, err := HttpGetCtx(ctxOf(cfg), cfg, srv.URL, nil, "MUSIC_U=ok"); err == nil {
+	if _, err := HttpGetCtx(Ctx(cfg), cfg, srv.URL, nil, "MUSIC_U=ok"); err == nil {
 		t.Fatalf("429 应报错")
 	}
 	// 429 本身会重试一次（两次尝试），但不能再多出「空 Cookie」那一轮。
@@ -119,7 +119,7 @@ func TestHttpGetNoCookieNoStatsWhenAnonymous(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	cfg, _ := withStats(t)
-	if _, err := HttpGetCtx(ctxOf(cfg), cfg, srv.URL, nil, ""); err != nil {
+	if _, err := HttpGetCtx(Ctx(cfg), cfg, srv.URL, nil, ""); err != nil {
 		t.Fatalf("匿名请求应成功：%v", err)
 	}
 }

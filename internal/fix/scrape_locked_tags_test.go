@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -59,7 +60,7 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 		t.Fatal("前置条件：该曲目应处于歌词锁定状态")
 	}
 
-	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsRange(nil, map[string]any{}, []map[string]any{track},
+	tagged, _, failed, cancelled := albummeta.ScrapeAudioTagsRange(nil, provider.NewRuntime(store.ConfigFromObj(nil)), model.LyricConfig{}, []map[string]any{track},
 		func(map[string]any) bool { return true }, nil, false, 0, 100)
 	if cancelled || failed > 0 {
 		t.Fatalf("刮削异常：failed=%d cancelled=%v", failed, cancelled)
@@ -93,7 +94,7 @@ func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	track := map[string]any{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
 		"instrumental": true, "manual": map[string]any{"instrumental": true}}
-	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, map[string]any{}, []map[string]any{track},
+	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, provider.NewRuntime(store.ConfigFromObj(nil)), model.LyricConfig{}, []map[string]any{track},
 		func(map[string]any) bool { return true }, nil, true, 0, 100)
 	if failed > 0 || tagged != 1 {
 		t.Fatalf("预检应计入歌词锁定曲目，tagged=%d failed=%d", tagged, failed)

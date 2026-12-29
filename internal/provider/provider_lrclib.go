@@ -10,24 +10,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func LrclibUA(cfg Obj) string {
-	lr, _ := cfg["lrclib"].(Obj)
-	if lr != nil {
-		if c := core.Str(lr["contact"]); c != "" {
-			return "MusicLibDoc/2.0 (" + c + ")"
-		}
+func LrclibUA(cfg *Runtime) string {
+	if cfg != nil && cfg.lrclibContact != "" {
+		return "MusicLibDoc/2.0 (" + cfg.lrclibContact + ")"
 	}
 	return "MusicLibDoc/2.0"
 }
 
 // LrclibAppID 返回 App-Id 请求头：设置里清空时仍用产品内置标识，
 // 保证每个安装都带上可识别的应用名，而不是默认空值。
-func LrclibAppID(cfg Obj) string {
-	lr, _ := cfg["lrclib"].(Obj)
-	if lr != nil {
-		if id := core.Str(lr["app_id"]); id != "" {
-			return id
-		}
+func LrclibAppID(cfg *Runtime) string {
+	if cfg != nil && cfg.lrclibAppID != "" {
+		return cfg.lrclibAppID
 	}
 	return "MusicLibDoc"
 }
@@ -46,7 +40,7 @@ func lrclibDuration(track Obj) string {
 	}
 	return strconv.Itoa(int(core.MathRound(d, 0)))
 }
-func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
+func searchLRCLIB(cfg *Runtime, track Obj, limit int) []Candidate {
 	base := LRCLIBAPIBase
 	hdrs := map[string]string{"User-Agent": LrclibUA(cfg), "App-Id": LrclibAppID(cfg)}
 	dur := lrclibDuration(track)
@@ -114,9 +108,9 @@ var lrclibSource = &Source{
 	Aliases:      []string{"lrclib.net"},
 	NeedsContact: true,
 	Priority:     6, // 唯一能保证「正文随候选带回」的源，排最前兜底
-	On:           func(cfg Obj) bool { return ProviderOn(cfg, "lrclib") },
-	Advice: func(cfg Obj) (string, string, string) {
-		if lr, ok := cfg["lrclib"].(Obj); ok && core.Str(lr["contact"]) != "" {
+	On:           func(cfg *Runtime) bool { return ProviderOn(cfg, "lrclib") },
+	Advice: func(cfg *Runtime) (string, string, string) {
+		if cfg != nil && cfg.lrclibContact != "" {
 			return "ok", "", ""
 		}
 		return "warn", "LRCLIB 对匿名客户端限流较严，建议在「歌词选项」填联系邮箱；遇到 429 或提示受限时尤其需要",

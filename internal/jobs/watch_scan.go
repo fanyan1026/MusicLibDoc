@@ -76,8 +76,7 @@ func (r *watchRun) Run(j *Job) {
 // execute 取配置 → 归一化变化目录 → 扫描 → 三道保护 → 写库 → 收尾。
 func (r *watchRun) execute(releaseSlot func()) {
 	cfgSnap := store.LoadConfigSnapshot()
-	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
-	defer doneCfg()
+	cfg, _ := jobConfigFromSnapshot(r.j, cfgSnap)
 	// 和手动扫描用同一档降权：增量扫描是后台触发的，更该把 CPU 让给下载与
 	// 转码。降权要盖住收尾判重与写库，所以整段 defer。
 	restorePrio := scan.StartScanPriority(cfg)

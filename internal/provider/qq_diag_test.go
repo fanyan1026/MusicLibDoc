@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-func diagTextForTest(cfg Obj) string {
+func diagTextForTest(cfg *Runtime) string {
 	var parts []string
-	for _, e := range DiagList(cfg) {
+	for _, e := range cfg.DiagList() {
 		if s, ok := e.(string); ok {
 			parts = append(parts, s)
 		}
@@ -18,7 +18,7 @@ func diagTextForTest(cfg Obj) string {
 	return strings.Join(parts, "\n")
 }
 
-func newDiagCfg() Obj { return Obj{"_diag": &searchDiag{}} }
+func newDiagCfg() *Runtime { return runtimeFromObj(Obj{}).WithDiag() }
 
 // QQ 各入口在传输失败、坏 JSON、空曲目等路径上都必须留下诊断；
 // 正常成功、合法空结果以及「老接口失败但 musicu 兜底成功」不应误报。

@@ -10,6 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
 // downloadRun 是一次批量下载歌词的全部状态。
@@ -26,6 +27,7 @@ type downloadRun struct {
 	lyricOpt     core.LyricWriteOptions
 
 	cfg     map[string]any
+	rt      *provider.Runtime
 	targets []string
 
 	downloaded      []downloadDoneItem
@@ -85,10 +87,10 @@ func (d *downloadRun) Run(j *Job) {
 	if !d.prepare() {
 		return
 	}
-	cfg, doneCfg := jobConfig(j)
-	defer doneCfg()
+	cfg, rt := jobConfig(j)
 	cfg["bi"] = d.lyricOpt.Bi
 	d.cfg = cfg
+	d.rt = rt
 	if !d.run() {
 		return
 	}
@@ -222,7 +224,7 @@ func (d *downloadRun) keepExistingLyric(track model.Track, id string) bool {
 func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Track) {
 	name := track.Name
 	rec := track.Obj()
-	pr := match.ChooseForTrack(rec, d.cfg, d.j.Logf)
+	pr := match.ChooseForTrack(rec, d.rt, d.j.Logf)
 	if pr != nil && pr.Err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
 			ReasonCode: "platform_lyrics_failed", ReasonParams: core.DetailParams(pr.Err)})

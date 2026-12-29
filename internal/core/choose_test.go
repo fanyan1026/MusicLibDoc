@@ -220,7 +220,7 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 		delete(albummeta.AlbumDetailCache, detailKey)
 		albummeta.AlbumDetailCacheMu.Unlock()
 	}()
-	got := albummeta.TrackMatchCandidates(map[string]any{}, artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
+	got := albummeta.TrackMatchCandidates(provider.NewRuntime(nil), artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
 	if len(got) != 1 || core.Str(got[0]["source"]) != "网易云" || core.Str(got[0]["id"]) != "net-only" {
 		t.Fatalf("平台限定被回退候选绕过：%v", got)
 	}

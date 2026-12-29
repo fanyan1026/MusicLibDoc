@@ -72,7 +72,7 @@ func TestNeteaseAlbumQueryParsesAlbums(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := provider.NeteaseAlbumQuery(Obj{}, "第一张 某人", 8)
+	got := provider.NeteaseAlbumQuery(testRuntime(nil), "第一张 某人", 8)
 	if len(got) != 2 {
 		t.Fatalf("应解析出两张专辑：%+v", got)
 	}
@@ -88,7 +88,7 @@ func TestNeteaseAlbumQueryParsesAlbums(t *testing.T) {
 		t.Fatalf("没有发布时间时年份应为 0：%d", got[1].Year)
 	}
 	// limit 截断
-	if got := provider.NeteaseAlbumQuery(Obj{}, "第一张", 1); len(got) != 1 {
+	if got := provider.NeteaseAlbumQuery(testRuntime(nil), "第一张", 1); len(got) != 1 {
 		t.Fatalf("limit 应截断：%+v", got)
 	}
 }
@@ -109,7 +109,7 @@ func TestNeteaseAlbumQueryFallsBack(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := provider.NeteaseAlbumQuery(Obj{}, "随便", 8)
+	got := provider.NeteaseAlbumQuery(testRuntime(nil), "随便", 8)
 	if len(got) != 1 || got[0].Name != "回退专辑" {
 		t.Fatalf("主入口空结果应回落到 cloudsearch：%+v", got)
 	}
@@ -131,13 +131,13 @@ func TestAlbumSearchUsesCacheAndQueryFallback(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 
 	cfg := Obj{}
-	first := AlbumSearch(cfg, "某人", "目标专辑", 5)
+	first := AlbumSearch(testRuntime(cfg), "某人", "目标专辑", 5)
 	if len(first) != 1 || first[0].Name != "目标专辑" {
 		t.Fatalf("应检索到目标专辑：%+v", first)
 	}
 	// 命中缓存：第二次不该再打接口
 	before := calls
-	second := AlbumSearch(cfg, "某人", "目标专辑", 5)
+	second := AlbumSearch(testRuntime(cfg), "某人", "目标专辑", 5)
 	if calls != before {
 		t.Fatalf("10 分钟缓存内不该重复请求，实际多了 %d 次", calls-before)
 	}
@@ -146,7 +146,7 @@ func TestAlbumSearchUsesCacheAndQueryFallback(t *testing.T) {
 	}
 	// 查不到时按三档查询词依次试，最多 3 次
 	calls = 0
-	if got := AlbumSearch(cfg, "某人", "没有这张", 5); len(got) != 0 {
+	if got := AlbumSearch(testRuntime(cfg), "某人", "没有这张", 5); len(got) != 0 {
 		t.Fatalf("查不到应返回空：%+v", got)
 	}
 	if calls > 6 {
@@ -174,7 +174,7 @@ func TestAlbumDetailNeteaseParsesSongsAndCaches(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 
 	cfg := Obj{}
-	d := AlbumDetailNetease(cfg, "4001")
+	d := AlbumDetailNetease(testRuntime(cfg), "4001")
 	if d == nil {
 		t.Fatal("应能拿到专辑详情")
 	}
@@ -190,7 +190,7 @@ func TestAlbumDetailNeteaseParsesSongsAndCaches(t *testing.T) {
 	}
 	// 12 小时缓存：第二次不再请求
 	before := calls
-	if d2 := AlbumDetailNetease(cfg, "4001"); d2 == nil || calls != before {
+	if d2 := AlbumDetailNetease(testRuntime(cfg), "4001"); d2 == nil || calls != before {
 		t.Fatalf("命中详情缓存时不该再请求，多打了 %d 次", calls-before)
 	}
 }
@@ -203,10 +203,10 @@ func TestAlbumDetailNeteaseEmptyAndFailure(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	if d := AlbumDetailNetease(Obj{}, "5001"); d != nil {
+	if d := AlbumDetailNetease(testRuntime(nil), "5001"); d != nil {
 		t.Fatalf("0 曲目应返回 nil：%+v", d)
 	}
-	if d := AlbumDetailNetease(Obj{}, ""); d != nil {
+	if d := AlbumDetailNetease(testRuntime(nil), ""); d != nil {
 		t.Fatal("空专辑 ID 必须返回 nil")
 	}
 }
@@ -250,7 +250,7 @@ func TestQqAlbumDetailInfoThenMusicuFallback(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	d := provider.QqAlbumDetail(Obj{}, "mid1")
+	d := provider.QqAlbumDetail(testRuntime(nil), "mid1")
 	if d == nil || d.Name != "老接口专辑" || d.Size != 2 || d.Discs != 2 {
 		t.Fatalf("老接口解析错误：%+v", d)
 	}
@@ -258,7 +258,7 @@ func TestQqAlbumDetailInfoThenMusicuFallback(t *testing.T) {
 		t.Fatalf("songname 缺失时应回落 title：%+v", d.Songs)
 	}
 	// 空 mid：不请求
-	if d := provider.QqAlbumDetail(Obj{}, ""); d != nil {
+	if d := provider.QqAlbumDetail(testRuntime(nil), ""); d != nil {
 		t.Fatal("空专辑 mid 必须返回 nil")
 	}
 }
@@ -276,7 +276,7 @@ func TestQqAlbumDetailFallsBackToMusicu(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	d := provider.QqAlbumDetail(Obj{}, "mid2")
+	d := provider.QqAlbumDetail(testRuntime(nil), "mid2")
 	if d == nil || d.Name != "musicu 专辑" || d.Year != 2010 || len(d.Songs) != 2 {
 		t.Fatalf("musicu 回退解析错误：%+v", d)
 	}
@@ -289,7 +289,7 @@ func TestQqSongDetail(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	det := provider.QqSongDetail(Obj{}, "song1")
+	det := provider.QqSongDetail(testRuntime(nil), "song1")
 	if det == nil {
 		t.Fatal("应能拿到单曲详情")
 	}
@@ -299,7 +299,7 @@ func TestQqSongDetail(t *testing.T) {
 	if det["duration"] != float64(180) {
 		t.Fatalf("时长错误：%+v", det["duration"])
 	}
-	if got := provider.QqSongDetail(Obj{}, ""); got != nil {
+	if got := provider.QqSongDetail(testRuntime(nil), ""); got != nil {
 		t.Fatal("空 songmid 必须返回 nil")
 	}
 }
@@ -324,7 +324,7 @@ func TestQqAlbumListBySingerPaging(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := provider.QqAlbumListBySinger(Obj{}, "smid", 3)
+	got := provider.QqAlbumListBySinger(testRuntime(nil), "smid", 3)
 	if len(got) != 3 {
 		t.Fatalf("应翻页拿到 3 张：%+v", got)
 	}
@@ -337,7 +337,7 @@ func TestQqAlbumListBySingerPaging(t *testing.T) {
 	if got[2].Year != 2003 {
 		t.Fatalf("publicTime 回落失败：%+v", got[2])
 	}
-	if got := provider.QqAlbumListBySinger(Obj{}, "", 3); got != nil {
+	if got := provider.QqAlbumListBySinger(testRuntime(nil), "", 3); got != nil {
 		t.Fatal("空歌手 mid 必须返回 nil")
 	}
 }
@@ -357,7 +357,7 @@ func TestQqAlbumSearchUsesSmartboxAlbumList(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	got := provider.QqAlbumSearch(Obj{}, "专辑", 4)
+	got := provider.QqAlbumSearch(testRuntime(nil), "专辑", 4)
 	if len(got) != 3 {
 		t.Fatalf("重复 mid 应去重：%+v", got)
 	}
@@ -377,7 +377,7 @@ func TestDetailCachedTreatsEmptyAsFailure(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 
 	// 成功但 0 曲目：必须按失败处理（否则 has_detail 会长期为 false）
-	if d := DetailCached(Obj{}, "netease", "6001"); d != nil {
+	if d := DetailCached(testRuntime(nil), "netease", "6001"); d != nil {
 		t.Fatalf("0 曲目不应作为成功结果返回：%+v", d)
 	}
 	// 失败只缓存 10 分钟，这里只验证缓存里存的是 nil（不是真的详情）
@@ -393,7 +393,7 @@ func TestDetailCachedTreatsEmptyAsFailure(t *testing.T) {
 	}))
 	defer srv2.Close()
 	withAlbumEndpoints(t, srv2.URL)
-	if d := DetailCached(Obj{}, "netease", "6002"); d == nil || len(d.Songs) != 1 {
+	if d := DetailCached(testRuntime(nil), "netease", "6002"); d == nil || len(d.Songs) != 1 {
 		t.Fatalf("正常详情应返回：%+v", d)
 	}
 }

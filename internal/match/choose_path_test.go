@@ -44,7 +44,7 @@ func TestPickLyricDirectWithoutTextReturnsNil(t *testing.T) {
 	slot := Obj{"song_id": "123", "title": "歌", "no": "1", "duration": 200}
 	logf, lines := captureLog()
 
-	if got := PickLyric(track, Obj{}, slot, albumMeta, logf, 0, 0, false); got != nil {
+	if got := PickLyric(track, testRuntime(nil), slot, albumMeta, logf, 0, 0, false); got != nil {
 		t.Fatalf("没有正文时不应返回候选：%#v", got)
 	}
 	if len(*lines) != 1 || !strings.Contains((*lines)[0], "不按歌名换源") {
@@ -60,17 +60,17 @@ func TestPickLyricDirectTrustedSkipsMinScore(t *testing.T) {
 	track := Obj{"id": "t1", "album_id": "a1", "name": "歌"}
 	albumMeta := Obj{"a1": Obj{"source": "未知平台"}}
 	slot := Obj{"song_id": "9", "title": "歌", "no": "2"}
-	if got := PickLyric(track, map[string]any{"min_match_score": 90}, slot, albumMeta, nil, 3, 4, true); got != nil {
+	if got := PickLyric(track, testRuntime(map[string]any{"min_match_score": 90}), slot, albumMeta, nil, 3, 4, true); got != nil {
 		t.Fatalf("trusted 直取无正文也应返回 nil：%#v", got)
 	}
 }
 
 // trusted 只影响直取，不影响按歌名检索（槽位缺 song_id）时的最低匹配分门槛。
 func TestTrustedPickerStillEnforcesMinScoreOnSearch(t *testing.T) {
-	if p := newPicker(Obj{}, map[string]any{"min_match_score": 80}, nil, nil, 3, 4, true); p.minScore != 80 {
+	if p := newPicker(Obj{}, testRuntime(map[string]any{"min_match_score": 80}), nil, nil, 3, 4, true); p.minScore != 80 {
 		t.Fatalf("trusted=true 时 search 的 minScore 应为 80，实际 %d", p.minScore)
 	}
-	if p := newPicker(Obj{}, Obj{}, nil, nil, 3, 4, true); p.minScore != 65 {
+	if p := newPicker(Obj{}, testRuntime(nil), nil, nil, 3, 4, true); p.minScore != 65 {
 		t.Fatalf("未配置 min_match_score 时默认应为 65，实际 %d", p.minScore)
 	}
 }
@@ -81,7 +81,7 @@ func TestPickLyricNoCandidatesWithoutProviders(t *testing.T) {
 	track := Obj{"id": "t1", "title": "晴天", "artist": "周杰伦", "duration": 269}
 	logf, lines := captureLog()
 
-	if got := PickLyric(track, cfg, nil, nil, logf, 3, 4, false); got != nil {
+	if got := PickLyric(track, testRuntime(cfg), nil, nil, logf, 3, 4, false); got != nil {
 		t.Fatalf("没有任何候选时不应返回结果：%#v", got)
 	}
 	if len(*lines) != 1 || !strings.Contains((*lines)[0], "未找到可信匹配") {
@@ -212,7 +212,7 @@ func TestChooseForTrackWithoutLyricText(t *testing.T) {
 	}
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}}
 
-	if got := ChooseForTrack(Obj{"id": "t1", "album_id": "a3"}, cfg, nil); got != nil {
+	if got := ChooseForTrack(Obj{"id": "t1", "album_id": "a3"}, testRuntime(cfg), nil); got != nil {
 		t.Fatalf("平台直取不到正文时应返回 nil：%#v", got)
 	}
 }
@@ -250,7 +250,7 @@ func TestSuggestOnlineAliasesWithEmptyLibrary(t *testing.T) {
 	t.Cleanup(func() { restoreLibraryBuilder(oldBuilder) })
 	setLibraryViewForTest(map[string]any{})
 
-	out := SuggestOnlineArtistAliasesWithCfg(map[string]any{}, context.Background())
+	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), context.Background())
 	if core.NumOr(out["checked"], -1) != 0 || core.NumOr(out["requested"], -1) != 0 {
 		t.Fatalf("没有艺人时 checked/requested 都应为 0：%#v", out)
 	}

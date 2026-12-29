@@ -116,18 +116,6 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 	if err := configWriteBlockedError(); err != nil {
 		return nil, err
 	}
-	// 任务内使用的 cfg 克隆会带一个内部取消上下文标记（普通字符串），
-	// 绝不能把它写进 config.json。
-	if _, ok := cfg["__mld_request_ctx"]; ok {
-		cp := make(Obj, len(cfg))
-		for k, v := range cfg {
-			if k == "__mld_request_ctx" {
-				continue
-			}
-			cp[k] = v
-		}
-		cfg = cp
-	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		// 以前忽略序列化错误会把 config.json 写成空内容，配置全丢。

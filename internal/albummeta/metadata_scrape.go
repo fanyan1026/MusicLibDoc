@@ -17,7 +17,7 @@ import (
 )
 
 // albumCoverBytes 取用于写入音频的封面：优先平台封面，其次专辑目录封面。
-func albumCoverBytes(cfg Obj, meta Obj, dir string) []byte {
+func albumCoverBytes(cfg *provider.Runtime, meta Obj, dir string) []byte {
 	if u := core.Str(meta["cover_url"]); u != "" {
 		if b := provider.FetchCoverImage(cfg, u); len(b) > 0 {
 			return b
@@ -73,14 +73,15 @@ type tagPending struct {
 
 // tagScrape 是一次标签刮削的执行状态：专辑元数据、封面缓存与待保存批次。
 type tagScrape struct {
-	j       ScrapeJob
-	cfg     Obj
-	source  []Obj
-	inScope func(Obj) bool
-	getRec  func(string) Obj
-	dryRun  bool
-	from    int
-	to      int
+	j        ScrapeJob
+	cfg      *provider.Runtime
+	lyricCfg model.LyricConfig
+	source   []Obj
+	inScope  func(Obj) bool
+	getRec   func(string) Obj
+	dryRun   bool
+	from     int
+	to       int
 
 	metas     Obj
 	coverMemo map[string][]byte
@@ -94,10 +95,10 @@ type tagScrape struct {
 // ScrapeAudioTagsRange 与 ScrapeAudioTagsFor 相同，但把逐曲进度映射到
 // [from, to] 这段百分比里。全自动任务的总进度是 0–100，标签阶段从 80 开始；
 // 如果用曲目序号直接 Tick，进度会从 80 倒退甚至超过 100。
-func ScrapeAudioTagsRange(j ScrapeJob, cfg Obj, source []Obj, inScope func(Obj) bool,
+func ScrapeAudioTagsRange(j ScrapeJob, cfg *provider.Runtime, lyricCfg model.LyricConfig, source []Obj, inScope func(Obj) bool,
 	getRec func(string) Obj, dryRun bool, from, to int) (tagged, covers, saveFailed int, cancelled bool) {
 	s := &tagScrape{
-		j: j, cfg: cfg, source: source, inScope: inScope, getRec: getRec,
+		j: j, cfg: cfg, lyricCfg: lyricCfg, source: source, inScope: inScope, getRec: getRec,
 		dryRun: dryRun, from: from, to: to,
 		metas:     LoadAlbumMeta(),
 		coverMemo: map[string][]byte{},
@@ -265,14 +266,9 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 	return true
 }
 
-func lyricConfigOf(cfg map[string]any) model.LyricConfig {
-	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
-	return model.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
-}
-
 // queue 复检后收进待保存批次。
 func (s *tagScrape) queue(rec, base Obj, updates map[string]string, cover []byte) {
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigOf(s.cfg)).Obj()
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), s.lyricCfg).Obj()
 	fresh["edited_at"] = time.Now().Unix()
 	ApplyManual(fresh, ManualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})

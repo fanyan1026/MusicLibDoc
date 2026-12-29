@@ -33,7 +33,7 @@ var (
 	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位。
 	TrackSlotMap func(tracks []Obj, meta Obj) (map[string]Obj, string)
 	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
-	AlbumSongsMeta func(cfg Obj, source, albumID string) []interface{}
+	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []interface{}
 )
 
 // PickResult 是候选选择结果。
@@ -106,7 +106,7 @@ func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
 	albumCalcMu.Unlock()
 
 	if len(core.AsList(m["songs_meta"])) == 0 && core.Str(m["id"]) != "" && core.Str(m["source"]) != "" && AlbumSongsMeta != nil {
-		if songs := AlbumSongsMeta(store.LoadConfigSnapshot().SnapshotObj(), core.Str(m["source"]), core.Str(m["id"])); len(songs) > 0 {
+		if songs := AlbumSongsMeta(provider.NewRuntime(store.LoadConfigSnapshot()), core.Str(m["source"]), core.Str(m["id"])); len(songs) > 0 {
 			m["songs_meta"] = songs
 		}
 	}
@@ -181,7 +181,7 @@ func pickLog(logf func(string, string)) func(string, string) {
 // picker 是一次选词执行的入参与阈值：track/cfg/emit 之外只有四个判定参数。
 type picker struct {
 	track     Obj
-	cfg       Obj
+	cfg       *provider.Runtime
 	albumMeta Obj
 	emit      func(string, string)
 	minScore  int
@@ -191,7 +191,7 @@ type picker struct {
 }
 
 // PickLyric 等价 choose.pick。
-func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
+func PickLyric(track Obj, cfg *provider.Runtime, slot Obj, albumMeta Obj,
 	logf func(string, string), limitPer, topN int, trusted bool) *PickResult {
 	p := newPicker(track, cfg, albumMeta, logf, limitPer, topN, trusted)
 	var res *PickResult
@@ -208,7 +208,7 @@ func PickLyric(track Obj, cfg Obj, slot Obj, albumMeta Obj,
 	return res
 }
 
-func newPicker(track, cfg, albumMeta Obj, logf func(string, string), limitPer, topN int, trusted bool) *picker {
+func newPicker(track Obj, cfg *provider.Runtime, albumMeta Obj, logf func(string, string), limitPer, topN int, trusted bool) *picker {
 	if limitPer <= 0 {
 		limitPer = 3
 	}
@@ -219,7 +219,7 @@ func newPicker(track, cfg, albumMeta Obj, logf func(string, string), limitPer, t
 		emit: pickLog(logf), topN: topN, limitPer: limitPer, trusted: trusted}
 	// 即使专辑版本 trusted，落到按歌名检索的槽位（没有 song_id）仍必须卡
 	// 最低匹配分，不能因为 trusted 就接受任意低分候选。
-	p.minScore = core.CfgInt(cfg, "min_match_score")
+	p.minScore = cfg.MinMatchScore()
 	if p.minScore <= 0 {
 		p.minScore = 65
 	}
@@ -315,7 +315,7 @@ func (p *picker) search() *PickResult {
 	}
 	var enriched []Enriched
 	if len(syncCands) > 0 {
-		enriched = core.EnrichCandidates(p.track, syncCands, p.cfg, p.topN)
+		enriched = core.EnrichCandidates(p.track, syncCands, p.topN, func(c *Candidate) string { return provider.EnsureLyric(p.cfg, c) })
 		var lowcov []Enriched
 		ranked := rankEnriched(enriched)
 		for i := range ranked {
@@ -409,7 +409,7 @@ func AnalyzeDirectLyric(text string, track Obj, platformDuration float64) Qualit
 }
 
 // ChooseForTrack 组装槽位 + trusted 后调用 PickLyric（下载/重下都走这里）。
-func ChooseForTrack(rec Obj, cfg Obj, logf func(string, string)) *PickResult {
+func ChooseForTrack(rec Obj, cfg *provider.Runtime, logf func(string, string)) *PickResult {
 	albumMeta := LoadAlbumMeta()
 	slot := SlotForTrack(rec, albumMeta)
 	trusted := slot != nil && AlbumPerfect(rec, albumMeta)

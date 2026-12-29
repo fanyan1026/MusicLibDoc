@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -124,7 +125,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 func TestPickLyricCandidateUsesProvidedText(t *testing.T) {
 	rec := map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"}
 	text := "[00:01.00]故事的小黄花"
-	hit, ok := pickLyricCandidate(rec, map[string]any{}, map[string]any{
+	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(store.ConfigFromObj(map[string]any{})), map[string]any{
 		"source": "netease", "id": "n1", "text": text,
 	})
 	if !ok || hit == nil || hit.Source != "netease" || hit.ID != "n1" || hit.Text != text {

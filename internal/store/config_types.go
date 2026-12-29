@@ -60,10 +60,13 @@ type NetConfig struct {
 	Proxy      string
 }
 
-// LRCLibConfig 是 LRCLib 接口配置。
+// LRCLibConfig 是 LRCLib 接口配置。Enabled/EnabledSet 保留旧版
+// lrclib.enabled 开关的显式值，存在时优先于 providers.lrclib。
 type LRCLibConfig struct {
-	Contact string
-	AppID   string
+	Contact    string
+	AppID      string
+	Enabled    bool
+	EnabledSet bool
 }
 
 // JobsConfig 是任务队列配置。
@@ -227,7 +230,11 @@ func parseLRCLibConfig(v interface{}) LRCLibConfig {
 	if m == nil {
 		return LRCLibConfig{}
 	}
-	return LRCLibConfig{Contact: core.Str(m["contact"]), AppID: core.Str(m["app_id"])}
+	out := LRCLibConfig{Contact: core.Str(m["contact"]), AppID: core.Str(m["app_id"])}
+	if enabled, ok := m["enabled"].(bool); ok {
+		out.Enabled, out.EnabledSet = enabled, true
+	}
+	return out
 }
 
 func parseJobsConfig(v interface{}) JobsConfig {

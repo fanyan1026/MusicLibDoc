@@ -156,13 +156,13 @@ func TestRewriteMP3KeepsTXXXLyricUnlessDropping(t *testing.T) {
 
 func TestProviderClientCacheAndProxyDial(t *testing.T) {
 	cfg := map[string]any{"net": map[string]any{"prefer_ipv4": true, "proxy": ""}}
-	c1 := provider.ProviderClient(cfg)
-	c2 := provider.ProviderClient(cfg)
+	c1 := provider.ProviderClient(testRuntime(cfg))
+	c2 := provider.ProviderClient(testRuntime(cfg))
 	if c1 != c2 {
 		t.Fatalf("相同网络配置没有复用 http.Client")
 	}
 	cfg2 := map[string]any{"net": map[string]any{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7890"}}
-	c3 := provider.ProviderClient(cfg2)
+	c3 := provider.ProviderClient(testRuntime(cfg2))
 	if c3 == c1 {
 		t.Fatalf("换了代理仍复用了旧 http.Client")
 	}
@@ -199,18 +199,18 @@ func TestProviderClientCacheBounded(t *testing.T) {
 	}
 
 	// 同一个代理写不写末尾斜杠应命中同一个缓存槽。
-	cA := provider.ProviderClient(cfg(7900))
-	cB := provider.ProviderClient(map[string]any{"net": map[string]any{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}})
+	cA := provider.ProviderClient(testRuntime(cfg(7900)))
+	cB := provider.ProviderClient(testRuntime(map[string]any{"net": map[string]any{"prefer_ipv4": true, "proxy": "http://127.0.0.1:7900/"}}))
 	if cA != cB {
 		t.Fatalf("同一代理的两种写法没有复用 http.Client")
 	}
 
 	bKey := providerClientKey(7901)
-	provider.ProviderClient(cfg(7901))
+	provider.ProviderClient(testRuntime(cfg(7901)))
 	// 访问一次 A，把它移到 LRU 末尾；此时 B 才应该是最久未使用。
-	provider.ProviderClient(cfg(7900))
+	provider.ProviderClient(testRuntime(cfg(7900)))
 	for i := 2; i <= 7; i++ {
-		provider.ProviderClient(cfg(7900 + i))
+		provider.ProviderClient(testRuntime(cfg(7900 + i)))
 	}
 
 	if got := provider.ClientCacheLen(); got != provider.ClientCacheMax {
@@ -224,7 +224,7 @@ func TestProviderClientCacheBounded(t *testing.T) {
 	bClient.Transport = tracker
 
 	// 再创建第 9 个，应该淘汰最久未使用的 B，而不是刚访问过的 A。
-	provider.ProviderClient(cfg(7908))
+	provider.ProviderClient(testRuntime(cfg(7908)))
 
 	n := provider.ClientCacheLen()
 	aThere := provider.ClientCacheGet(providerClientKey(7900)) != nil

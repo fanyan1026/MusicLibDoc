@@ -109,7 +109,7 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 
 	localTitles := []string{"第一首", "第二首", "第三首"}
-	versions := albumVersionsPy(Obj{}, "某人", "目标专辑", localTitles, 3, 8, 16, nil)
+	versions := albumVersionsPy(testRuntime(nil), "某人", "目标专辑", localTitles, 3, 8, 16, nil)
 	if len(versions) != 1 {
 		t.Fatalf("应得到 1 个版本：%v", versions)
 	}
@@ -131,7 +131,7 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 	}
 
 	// 曲目表 3 首全中、版本数一致 → auto
-	meta := resolvePy(Obj{}, "某人", "目标专辑", 3, localTitles)
+	meta := resolvePy(testRuntime(nil), "某人", "目标专辑", 3, localTitles)
 	if meta == nil {
 		t.Fatal("应给出匹配结果")
 	}
@@ -155,7 +155,7 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 
 	// 曲目表只中 1 首，且名字/歌手都对得上 → has_detail 但 title_rate < 0.7，
 	// 既不能自动确认也不能算「换版本」，只能进待确认。
-	partial := resolvePy(Obj{}, "某人", "目标专辑", 3, []string{"第一首", "别的歌", "另一首"})
+	partial := resolvePy(testRuntime(nil), "某人", "目标专辑", 3, []string{"第一首", "别的歌", "另一首"})
 	if partial == nil {
 		t.Fatal("部分命中也应给出结果")
 	}
@@ -165,7 +165,7 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 
 	// 名字线索完全不符（name_score 很低，版本列表被过滤成空）时，退到
 	// 「该歌手全部专辑 × 曲目表重合度」兜底：三首全中，仍是 auto。
-	fb := resolvePy(Obj{}, "某人", "毫无关系的名字", 3, localTitles)
+	fb := resolvePy(testRuntime(nil), "某人", "毫无关系的名字", 3, localTitles)
 	if fb == nil {
 		t.Fatal("名字不符时应靠曲目表兜底，而不是直接放弃")
 	}
@@ -176,7 +176,7 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 		t.Fatalf("兜底命中应自动确认：%v %v", fb["state"], fb["id"])
 	}
 	// 歌名完全对不上 → 兜底也拿不到重合度，返回 nil
-	if got := resolvePy(Obj{}, "某人", "毫无关系的名字", 3, []string{"甲", "乙", "丙"}); got != nil {
+	if got := resolvePy(testRuntime(nil), "某人", "毫无关系的名字", 3, []string{"甲", "乙", "丙"}); got != nil {
 		t.Fatalf("曲目表也对不上应返回 nil：%v", got)
 	}
 }
@@ -188,7 +188,7 @@ func TestTrackMatchCandidates(t *testing.T) {
 
 	// 专辑名线索不存在（搜索词全空 → albumSearchArtist 用歌手名搜到「目标专辑」），
 	// 靠曲目表重合度兜底。
-	got := TrackMatchCandidates(Obj{}, "某人", []string{"第一首", "第二首", "第三首"}, 3, 12, 8, nil)
+	got := TrackMatchCandidates(testRuntime(nil), "某人", []string{"第一首", "第二首", "第三首"}, 3, 12, 8, nil)
 	if len(got) != 1 {
 		t.Fatalf("应命中 1 张：%v", got)
 	}
@@ -200,10 +200,10 @@ func TestTrackMatchCandidates(t *testing.T) {
 		t.Fatalf("title_rate=%v", c["title_rate"])
 	}
 	// 歌名全空 / 歌手为空 → 直接返回 nil，不发请求
-	if got := TrackMatchCandidates(Obj{}, "某人", []string{"  ", ""}, 3, 12, 8, nil); got != nil {
+	if got := TrackMatchCandidates(testRuntime(nil), "某人", []string{"  ", ""}, 3, 12, 8, nil); got != nil {
 		t.Fatalf("空歌名应返回 nil：%v", got)
 	}
-	if got := TrackMatchCandidates(Obj{}, "", []string{"第一首"}, 3, 12, 8, nil); got != nil {
+	if got := TrackMatchCandidates(testRuntime(nil), "", []string{"第一首"}, 3, 12, 8, nil); got != nil {
 		t.Fatalf("空歌手应返回 nil：%v", got)
 	}
 }
@@ -213,7 +213,7 @@ func TestAlbumVersionsForAPIMissingAlbum(t *testing.T) {
 	TrackList = func() []Obj { return []Obj{{"id": "t1", "album_id": "别的专辑"}} }
 	defer func() { TrackList = orig }()
 
-	got := AlbumVersionsForAPI(Obj{}, "5001", "目标专辑", "某人", "")
+	got := AlbumVersionsForAPI(testRuntime(nil), "5001", "目标专辑", "某人", "")
 	if got["error"] == nil || core.Str(got["error"]) == "" {
 		t.Fatalf("专辑不在曲库应给出原因：%v", got["error"])
 	}
@@ -246,7 +246,7 @@ func TestAlbumVersionsForAPI(t *testing.T) {
 	}
 	defer func() { TrackList = orig }()
 
-	got := AlbumVersionsForAPI(Obj{}, "5001", "", "", "netease")
+	got := AlbumVersionsForAPI(testRuntime(nil), "5001", "", "", "netease")
 	if n := int(core.NumOr(got["local_count"], -1)); n != 3 {
 		t.Fatalf("local_count=%d", n)
 	}
@@ -269,13 +269,13 @@ func TestAlbumVersionsForAPI(t *testing.T) {
 	}
 
 	// platforms 写 "qq" 时只允许 QQ，网易云结果要被过滤掉（QQ 侧没有数据 → 无版本）
-	onlyQQ := AlbumVersionsForAPI(Obj{}, "5001", "", "", "qq")
+	onlyQQ := AlbumVersionsForAPI(testRuntime(nil), "5001", "", "", "qq")
 	if v, _ := onlyQQ["versions"].([]interface{}); len(v) != 0 {
 		t.Fatalf("限定 QQ 时不应出现网易云版本：%v", onlyQQ["versions"])
 	}
 
 	// 用户手动查询框里的兜底显示名要先剥掉
-	manual := AlbumVersionsForAPI(Obj{}, "5001", "未分类专辑（目标专辑）", "某人", "netease")
+	manual := AlbumVersionsForAPI(testRuntime(nil), "5001", "未分类专辑（目标专辑）", "某人", "netease")
 	if core.Str(manual["query"]) != "目标专辑" {
 		t.Fatalf("兜底前缀未剥离：%v", manual["query"])
 	}
@@ -286,10 +286,10 @@ func TestAlbumDetailForRouting(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	if got := AlbumDetailFor(Obj{}, "网易云", "  "); got != nil {
+	if got := AlbumDetailFor(testRuntime(nil), "网易云", "  "); got != nil {
 		t.Fatalf("空 id 应返回 nil：%v", got)
 	}
-	got := AlbumDetailFor(Obj{}, "网易云", "3001")
+	got := AlbumDetailFor(testRuntime(nil), "网易云", "3001")
 	if got == nil || got.Name != "目标专辑" || len(got.Songs) != 3 {
 		t.Fatalf("网易云分流失败：%+v", got)
 	}
@@ -297,7 +297,7 @@ func TestAlbumDetailForRouting(t *testing.T) {
 		t.Fatalf("年份应取自详情：%+v", got)
 	}
 	// 大小写不敏感：来源里带 QQ 就走 QQ 接口（此测试服务器没有 QQ 入口 → nil）
-	if got := AlbumDetailFor(Obj{}, "QQ音乐", "abc"); got != nil {
+	if got := AlbumDetailFor(testRuntime(nil), "QQ音乐", "abc"); got != nil {
 		t.Fatalf("QQ 入口缺失时应返回 nil：%+v", got)
 	}
 }
@@ -330,7 +330,7 @@ func TestScrapeAudioTagsRangeSkips(t *testing.T) {
 	inScope := func(rec Obj) bool { return core.Str(rec["id"]) != "t1" }
 
 	job := &fakeScrapeJob{}
-	tagged, covers, saveFailed, cancelled := ScrapeAudioTagsRange(job, Obj{}, source, inScope, nil, true, 80, 100)
+	tagged, covers, saveFailed, cancelled := ScrapeAudioTagsRange(job, testRuntime(nil), model.LyricConfig{}, source, inScope, nil, true, 80, 100)
 	if tagged != 0 || covers != 0 || saveFailed != 0 || cancelled {
 		t.Fatalf("都该跳过：%d/%d/%d/%v", tagged, covers, saveFailed, cancelled)
 	}
@@ -344,7 +344,7 @@ func TestScrapeAudioTagsRangeSkips(t *testing.T) {
 
 	// 取消后立刻返回，并把 cancelled 置真
 	cancelJob := &fakeScrapeJob{cancelled: true}
-	if _, _, _, c := ScrapeAudioTagsRange(cancelJob, Obj{}, source, func(Obj) bool { return true }, nil, true, 0, 100); !c {
+	if _, _, _, c := ScrapeAudioTagsRange(cancelJob, testRuntime(nil), model.LyricConfig{}, source, func(Obj) bool { return true }, nil, true, 0, 100); !c {
 		t.Fatal("任务取消应返回 cancelled")
 	}
 	if len(cancelJob.ticks) != 0 {
@@ -376,7 +376,7 @@ func TestQQArtistAlbums(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	first := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "某人", 0)
+	first := artistAlbumsCached(testRuntime(nil), provider.SourceByLabel(provider.LabelQQ), "某人", 0)
 	if len(first) != 2 {
 		t.Fatalf("应返回两张专辑：%v", first)
 	}
@@ -389,17 +389,17 @@ func TestQQArtistAlbums(t *testing.T) {
 	}
 
 	// 第二次走缓存，limit 直接截断
-	second := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "某人", 1)
+	second := artistAlbumsCached(testRuntime(nil), provider.SourceByLabel(provider.LabelQQ), "某人", 1)
 	if len(second) != 1 || second[0].ID != "al1" {
 		t.Fatalf("缓存 + limit 截断失败：%v", second)
 	}
-	if got := artistAlbumsCached(Obj{}, provider.SourceByLabel(provider.LabelQQ), "", 5); got != nil {
+	if got := artistAlbumsCached(testRuntime(nil), provider.SourceByLabel(provider.LabelQQ), "", 5); got != nil {
 		t.Fatalf("空歌手应返回 nil：%v", got)
 	}
 }
 
 func TestAlbumCoverBytes(t *testing.T) {
-	if got := albumCoverBytes(Obj{}, Obj{}, ""); got != nil {
+	if got := albumCoverBytes(testRuntime(nil), Obj{}, ""); got != nil {
 		t.Fatalf("没有任何来源时应返回 nil：%d 字节", len(got))
 	}
 	dir := t.TempDir()
@@ -407,12 +407,12 @@ func TestAlbumCoverBytes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cover.jpg"), cover, 0o600); err != nil {
 		t.Fatalf("写封面失败：%v", err)
 	}
-	got := albumCoverBytes(Obj{}, Obj{}, dir)
+	got := albumCoverBytes(testRuntime(nil), Obj{}, dir)
 	if len(got) != len(cover) {
 		t.Fatalf("应回落到专辑目录封面：%d 字节", len(got))
 	}
 	// 目录里没有封面 → nil
-	if got := albumCoverBytes(Obj{}, Obj{}, t.TempDir()); got != nil {
+	if got := albumCoverBytes(testRuntime(nil), Obj{}, t.TempDir()); got != nil {
 		t.Fatalf("无封面目录应返回 nil：%v", got)
 	}
 }
@@ -450,7 +450,7 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 
 	var progress [][2]int
 	var matched []string
-	items, failed, _ := ResolveAlbumsEx(Obj{}, []string{"6001"}, false,
+	items, failed, _ := ResolveAlbumsEx(testRuntime(nil), []string{"6001"}, false,
 		func(done, total int) { progress = append(progress, [2]int{done, total}) },
 		nil,
 		func(albumID string, meta Obj) { matched = append(matched, albumID) })
@@ -473,20 +473,20 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	}
 
 	// 已解析过的专辑在 force=false 时直接复用，不再请求平台
-	items, failed, _ = ResolveAlbumsEx(Obj{}, []string{"6001"}, false, nil, nil, nil)
+	items, failed, _ = ResolveAlbumsEx(testRuntime(nil), []string{"6001"}, false, nil, nil, nil)
 	if len(failed) != 0 || core.Str(items["6001"]) != "目标专辑" {
 		t.Fatalf("复用已解析结果失败：%v %v", items, failed)
 	}
 
 	// 取消：第一张之前就返回，已成功的部分仍保留
-	items, _, _ = ResolveAlbumsEx(Obj{}, []string{"6001", "6002"}, false, nil,
+	items, _, _ = ResolveAlbumsEx(testRuntime(nil), []string{"6001", "6002"}, false, nil,
 		func() bool { return true }, nil)
 	if len(items) != 0 {
 		t.Fatalf("取消后不应再解析：%v", items)
 	}
 
 	// ResolveAlbums 是同步薄封装，6002 平台没有对应专辑 → failed
-	got, failed := ResolveAlbums(Obj{}, []string{"6002"}, true)
+	got, failed := ResolveAlbums(testRuntime(nil), []string{"6002"}, true)
 	if len(failed) != 1 {
 		t.Fatalf("6002 应失败：%v %v", got, failed)
 	}
@@ -500,7 +500,7 @@ func TestCandidatesPayloadMissingTrack(t *testing.T) {
 	TrackByID = func(id string) Obj { return nil }
 	defer func() { TrackByID = orig }()
 
-	if _, err := CandidatesPayload(map[string]any{}, CandidateQuery{TrackID: "不存在"}); err == nil {
+	if _, err := CandidatesPayload(testRuntime(nil), CandidateQuery{TrackID: "不存在"}); err == nil {
 		t.Fatal("曲目不存在应返回错误")
 	}
 }

@@ -55,7 +55,7 @@ func TestEnsureLyricExCountsSuccessQuiet(t *testing.T) {
 	sources = []*Source{{
 		Name:  "fake",
 		Label: "网易云",
-		Lyric: func(cfg Obj, id string) (string, error) {
+		Lyric: func(cfg *Runtime, id string) (string, error) {
 			switch id {
 			case "ok":
 				return "歌词正文", nil
@@ -68,8 +68,7 @@ func TestEnsureLyricExCountsSuccessQuiet(t *testing.T) {
 	}}
 
 	ctx := WithRunStats(context.Background())
-	cfg, done := WithCtx(Obj{}, ctx)
-	defer done()
+	cfg := runtimeFromObj(Obj{}).WithContext(ctx)
 	for _, id := range []string{"ok", "ok", "empty", "boom"} {
 		c := &Candidate{Source: "网易云", ID: id}
 		EnsureLyricEx(cfg, c)

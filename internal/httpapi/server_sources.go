@@ -38,10 +38,10 @@ type sourcesSnapshotView struct {
 
 // sourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
 func sourcesSnapshot() sourcesSnapshotView {
-	return sourcesSnapshotFor(store.LoadConfigSnapshot().SnapshotObj())
+	return sourcesSnapshotFor(provider.NewRuntime(store.LoadConfigSnapshot()))
 }
 
-func sourcesSnapshotFor(cfg map[string]any) sourcesSnapshotView {
+func sourcesSnapshotFor(cfg *provider.Runtime) sourcesSnapshotView {
 	src := map[string]sourceStateView{}
 	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
 	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
@@ -72,11 +72,11 @@ func (s *Server) sources(r *http.Request) (httpkit.Response, error) {
 
 // sourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
 func (s *Server) sourcesProbe(r *http.Request) (httpkit.Response, error) {
-	cfg := store.LoadConfigSnapshot().SnapshotObj()
-	out := sourcesSnapshotFor(cfg)
+	rt := provider.NewRuntime(store.LoadConfigSnapshot())
+	out := sourcesSnapshotFor(rt)
 	probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
 	defer cancelProbe()
-	sample, timedOut := probeSources(probeCtx, cfg)
+	sample, timedOut := probeSources(probeCtx, rt)
 	if timedOut {
 		sample["timeout"] = true
 		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
@@ -85,12 +85,11 @@ func (s *Server) sourcesProbe(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: out}, nil
 }
 
-func probeSources(ctx context.Context, cfg map[string]any) (probeSample, bool) {
+func probeSources(ctx context.Context, cfg *provider.Runtime) (probeSample, bool) {
 	// 同步接口里串行打多个平台，最坏要几分钟：飞牛网关/反代早超时了，
 	// 用户拿到的是 504 错误页而不是 JSON。调用方给整次探测一个总超时，
-	// 这里用 WithCtx 把 ctx 挂到 provider 层，超时即中断在途请求。
-	pcfg, done := provider.WithCtx(cfg, ctx)
-	defer done()
+	// 这里派生带 ctx 的运行时，超时即中断在途请求。
+	pcfg := cfg.WithContext(ctx)
 	probeTrack := provider.Obj{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
 	// 探测覆盖所有有检索能力的源（含无账号态的 LRCLIB 和无 Cookie 的酷狗/酷我），
 	// 全部并发发起：串行时 QQ 一旦占满总超时，后面的平台连状态都不会出现。
@@ -131,7 +130,7 @@ type sourceProbeResult struct {
 	state      string
 }
 
-func probeOneSource(cfg map[string]any, s *provider.Source, track provider.Obj, ctx context.Context,
+func probeOneSource(cfg *provider.Runtime, s *provider.Source, track provider.Obj, ctx context.Context,
 	results chan<- sourceProbeResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	if ctx.Err() != nil {

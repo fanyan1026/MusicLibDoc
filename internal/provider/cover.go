@@ -16,7 +16,7 @@ import (
 
 const CoverEmbedMax = 12 << 20
 
-func PlatformAlbumCoverURL(cfg Obj, meta Obj) string {
+func PlatformAlbumCoverURL(cfg *Runtime, meta Obj) string {
 	id := core.Str(meta["id"])
 	if id == "" {
 		return ""
@@ -66,7 +66,7 @@ func transportUsesProxy(tr *http.Transport, req *http.Request) bool {
 	return err == nil && u != nil
 }
 
-func FetchCoverImage(cfg Obj, u string) []byte {
+func FetchCoverImage(cfg *Runtime, u string) []byte {
 	if u == "" {
 		return nil
 	}
@@ -76,7 +76,7 @@ func FetchCoverImage(cfg Obj, u string) []byte {
 	// 封面是 1000px 级别的大图（1–3 MB），弱网/跨境代理下用接口的 8s 总超时
 	// （含读 body）必然掐断，以前静默当「没有封面」。图片单独给 60s deadline，
 	// 失败留日志，便于和「平台上确实没有封面」区分。
-	ctx, cancel := context.WithTimeout(ctxOf(cfg), providerCoverTimeout)
+	ctx, cancel := context.WithTimeout(cfg.Context(), providerCoverTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {

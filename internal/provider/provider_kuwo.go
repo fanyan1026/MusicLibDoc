@@ -85,7 +85,7 @@ func kuwoRid(v interface{}) string {
 	return strings.TrimSpace(strings.TrimPrefix(s, "MUSIC_"))
 }
 
-func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
+func searchKuwo(cfg *Runtime, track Obj, limit int) []Candidate {
 	if !ProviderOn(cfg, "kuwo") {
 		return nil
 	}
@@ -181,7 +181,7 @@ func kuwoLRC(list []struct {
 	return lrc
 }
 
-func kuwoLyricEx(cfg Obj, songID string) (string, error) {
+func kuwoLyricEx(cfg *Runtime, songID string) (string, error) {
 	if !ProviderOn(cfg, "kuwo") {
 		return "", nil
 	}
@@ -241,7 +241,7 @@ var kuwoSource = &Source{
 	// 新平台默认不打扰老用户：配置里没有 kuwo 键时视为关闭，在设置页打开即可
 	// 启用；全新配置由注册表生成，kuwo 一开始就是 true。
 	OptIn:  true,
-	On:     func(cfg Obj) bool { return ProviderOn(cfg, "kuwo") },
+	On:     func(cfg *Runtime) bool { return ProviderOn(cfg, "kuwo") },
 	Search: searchKuwo,
 	Lyric:  kuwoLyricEx,
 }

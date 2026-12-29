@@ -84,45 +84,44 @@ func TestLrclibItemAndDuration(t *testing.T) {
 }
 
 // diagErr 只该收「平台故障」：404/204 是「平台没这首歌」，不能报成故障；
-// 没有注入 _diag 时也不能 panic。
+// Runtime 未派生 WithDiag 时也不能 panic。
 func TestDiagErrClassification(t *testing.T) {
 	diagErr(nil, "netease", errors.New("x"))
-	cfg := Obj{}
-	diagErr(cfg, "netease", errors.New("x")) // 没有 _diag：静默丢弃
-	diagErr(cfg, "netease", nil)
-	diagErr(cfg, "netease", errors.New("HTTP 404"))
+	rt := runtimeFromObj(Obj{})
+	diagErr(rt, "netease", errors.New("x")) // 没有诊断收集器：静默丢弃
+	diagErr(rt, "netease", nil)
+	diagErr(rt, "netease", errors.New("HTTP 404"))
 
-	d := &searchDiag{}
-	cfg["_diag"] = d
-	diagErr(cfg, "qq", errors.New("HTTP 204"))
-	if len(DiagList(cfg)) != 0 || len(DiagItems(cfg)) != 0 {
-		t.Fatalf("404/204 不应进诊断：%v %v", DiagList(cfg), DiagItems(cfg))
+	rt = rt.WithDiag()
+	diagErr(rt, "qq", errors.New("HTTP 204"))
+	if len(rt.DiagList()) != 0 || len(rt.DiagItems()) != 0 {
+		t.Fatalf("404/204 不应进诊断：%v %v", rt.DiagList(), rt.DiagItems())
 	}
-	diagErr(cfg, "qq", errors.New("HTTP 502"))
-	errs, items := DiagSnapshotAndClear(cfg)
+	diagErr(rt, "qq", errors.New("HTTP 502"))
+	errs, items := rt.DiagSnapshotAndClear()
 	if len(errs) != 1 || !strings.Contains(core.Str(errs[0]), "qq") {
 		t.Fatalf("诊断文本=%v", errs)
 	}
 	if len(items) != 1 || core.Str(items[0]["error_code"]) != "provider_unavailable" {
 		t.Fatalf("诊断明细=%v", items)
 	}
-	// 清空之后 _diag 已删除，再取必须是空而不是残留。
-	if len(DiagList(cfg)) != 0 {
+	// 清空之后诊断收集器已移除，再取必须是空而不是残留。
+	if len(rt.DiagList()) != 0 {
 		t.Fatal("快照后诊断应为空")
 	}
-	if len(DiagList(nil)) != 0 || len(DiagItems(nil)) != 0 {
-		t.Fatal("nil 配置应返回空诊断")
+	if len(((*Runtime)(nil)).DiagList()) != 0 || len(((*Runtime)(nil)).DiagItems()) != 0 {
+		t.Fatal("nil 运行时应返回空诊断")
 	}
 }
 
-// WithCtx 把任务 ctx 挂到 cfg 浅克隆上，清理函数要能注销注册；
-// 原 cfg 不能被写入请求上下文键。
-func TestWithCtxLifecycle(t *testing.T) {
-	orig := Obj{"a": 1}
+// Runtime.WithContext 返回绑定任务 ctx 的浅拷贝，不污染原运行时；
+// 取消后 ContextErr 反映任务状态，不需要全局注册表清理。
+func TestRuntimeContextLifecycle(t *testing.T) {
+	orig := runtimeFromObj(Obj{"providers": Obj{"netease": true}})
 	ctx, cancel := context.WithCancel(context.Background())
-	cp, done := WithCtx(orig, ctx)
-	if _, ok := orig[requestCtxKey]; ok {
-		t.Fatal("不应污染调用方传入的 cfg")
+	cp := orig.WithContext(ctx)
+	if orig.Context() == ctx {
+		t.Fatal("WithContext 不应污染原运行时")
 	}
 	if Ctx(cp) != ctx {
 		t.Fatal("Ctx 应取回绑定的任务上下文")
@@ -130,17 +129,16 @@ func TestWithCtxLifecycle(t *testing.T) {
 	if err := ContextErr(cp); err != nil {
 		t.Fatalf("未取消时 ContextErr 应为 nil：%v", err)
 	}
+	if !ProviderOn(cp, "netease") || !ProviderOn(orig, "netease") {
+		t.Fatal("派生运行时必须保留配置快照")
+	}
 	cancel()
 	if !errors.Is(ContextErr(cp), context.Canceled) {
 		t.Fatalf("取消后 ContextErr 应返回 Canceled：%v", ContextErr(cp))
 	}
-	done()
-	if Ctx(cp) != context.Background() && ContextErr(cp) != nil {
-		t.Fatal("注销后不应再暴露已取消的上下文")
+	if ContextErr(orig) != nil {
+		t.Fatal("原运行时不受派生上下文取消影响")
 	}
-	// nil 配置也要能绑定，不能 panic。
-	_, doneNil := WithCtx(nil, context.Background())
-	doneNil()
 	if Ctx(nil) == nil {
 		t.Fatal("未绑定任务时应回退到 Background")
 	}
@@ -150,7 +148,7 @@ func TestWithCtxLifecycle(t *testing.T) {
 }
 
 func TestQqBaseQueryFields(t *testing.T) {
-	q := QqBaseQuery(Obj{}, "周杰伦")
+	q := QqBaseQuery(runtimeFromObj(Obj{}), "周杰伦")
 	for k, want := range map[string]string{
 		"key": "周杰伦", "format": "json", "g_tk": "5381", "platform": "yqq",
 		"loginUin": "0", "hostUin": "0", "inCharset": "utf8", "outCharset": "utf-8",
@@ -164,16 +162,16 @@ func TestQqBaseQueryFields(t *testing.T) {
 // Cookie 登录态体检的三个「不发请求」分支：空 Cookie、QQ 缺 uin。
 // 这两种情况以前会照样打平台接口，既慢又必然失败。
 func TestCookieHealthWithoutNetwork(t *testing.T) {
-	if got := NeteaseCookieHealth(Obj{}, "  "); got.State != "unset" || got.Code != "cookie_unset" {
+	if got := NeteaseCookieHealth(runtimeFromObj(Obj{}), "  "); got.State != "unset" || got.Code != "cookie_unset" {
 		t.Fatalf("空 Cookie 应返回 unset：%+v", got)
 	}
-	if got := QqCookieHealth(Obj{}, ""); got.State != "unset" {
+	if got := QqCookieHealth(runtimeFromObj(Obj{}), ""); got.State != "unset" {
 		t.Fatalf("空 QQ Cookie 应返回 unset：%+v", got)
 	}
-	if got := QqCookieHealth(Obj{}, "a=1; b=2"); got.State != "warn" || got.Code != "cookie_missing_uin" {
+	if got := QqCookieHealth(runtimeFromObj(Obj{}), "a=1; b=2"); got.State != "warn" || got.Code != "cookie_missing_uin" {
 		t.Fatalf("缺 uin 应直接返回 warn：%+v", got)
 	}
-	if got := QqLoginUin(Obj{"cookies": Obj{"qq": "uin=o4321"}}); got != "4321" {
+	if got := QqLoginUin(runtimeFromObj(Obj{"cookies": Obj{"qq": "uin=o4321"}})); got != "4321" {
 		t.Fatalf("QqLoginUin=%q", got)
 	}
 }
@@ -184,16 +182,16 @@ func TestProviderClientCache(t *testing.T) {
 	ResetClientCache()
 	t.Cleanup(ResetClientCache)
 
-	direct := ProviderClient(Obj{})
-	if ProviderClient(Obj{}) != direct {
+	direct := ProviderClient(runtimeFromObj(Obj{}))
+	if ProviderClient(runtimeFromObj(Obj{})) != direct {
 		t.Fatal("同样的配置应复用同一个 Client")
 	}
 	if ClientCacheLen() != 1 {
 		t.Fatalf("缓存条目=%d，应为 1", ClientCacheLen())
 	}
 
-	withSlash := ProviderClient(Obj{"net": Obj{"proxy": "http://127.0.0.1:3128/"}})
-	noScheme := ProviderClient(Obj{"net": Obj{"proxy": "127.0.0.1:3128"}})
+	withSlash := ProviderClient(runtimeFromObj(Obj{"net": Obj{"proxy": "http://127.0.0.1:3128/"}}))
+	noScheme := ProviderClient(runtimeFromObj(Obj{"net": Obj{"proxy": "127.0.0.1:3128"}}))
 	if withSlash != noScheme {
 		t.Fatal("末尾斜杠/省略协议的代理写法应命中同一个缓存条目")
 	}
@@ -209,13 +207,13 @@ func TestProviderClientCache(t *testing.T) {
 
 	// 灌满缓存：条目数不得超过上限。
 	for i := 0; i < ClientCacheMax+4; i++ {
-		ProviderClient(Obj{"net": Obj{"proxy": "http://10.0.0." + core.Str(i) + ":8080"}})
+		ProviderClient(runtimeFromObj(Obj{"net": Obj{"proxy": "http://10.0.0." + core.Str(i) + ":8080"}}))
 	}
 	if n := ClientCacheLen(); n > ClientCacheMax {
 		t.Fatalf("缓存条目=%d，超过上限 %d", n, ClientCacheMax)
 	}
 	// 反复命中同一个 key 不应让缓存膨胀，且能命中已有条目。
-	again := ProviderClient(Obj{"net": Obj{"proxy": "http://127.0.0.1:3128/"}})
+	again := ProviderClient(runtimeFromObj(Obj{"net": Obj{"proxy": "http://127.0.0.1:3128/"}}))
 	if ClientCacheGet("true|http://127.0.0.1:3128|12s") != again {
 		t.Fatal("缓存 key 应包含规范化后的代理与超时")
 	}
@@ -316,7 +314,7 @@ func TestHttpGetCtxStatusClassification(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	body, err := HttpGetCtx(context.Background(), Obj{}, srv.URL+"/ok", map[string]string{"X-Test": "1"}, "a=1")
+	body, err := HttpGetCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/ok", map[string]string{"X-Test": "1"}, "a=1")
 	if err != nil || string(body) != `{"ok":true}` {
 		t.Fatalf("2xx 应返回正文：%q %v", body, err)
 	}
@@ -327,15 +325,15 @@ func TestHttpGetCtxStatusClassification(t *testing.T) {
 		t.Fatalf("UA 未设置：%q", gotUA)
 	}
 
-	if _, err := HttpGetCtx(context.Background(), Obj{}, srv.URL+"/missing", nil, ""); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := HttpGetCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/missing", nil, ""); err == nil || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("404 应直接失败，实际 %v", err)
 	}
-	if _, err := HttpGetCtx(context.Background(), Obj{}, "http://[::1", nil, ""); err == nil {
+	if _, err := HttpGetCtx(context.Background(), runtimeFromObj(Obj{}), "http://[::1", nil, ""); err == nil {
 		t.Fatal("非法 URL 应报错")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := HttpGetCtx(ctx, Obj{}, srv.URL+"/ok", nil, ""); !errors.Is(err, context.Canceled) {
+	if _, err := HttpGetCtx(ctx, runtimeFromObj(Obj{}), srv.URL+"/ok", nil, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("取消后不应发请求：%v", err)
 	}
 }
@@ -347,16 +345,16 @@ func TestGetFirstOKTriesNextHost(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	body, err := GetFirstOK(Obj{}, []string{"http://[::1", srv.URL + "/a"}, nil, "")
+	body, err := GetFirstOK(runtimeFromObj(Obj{}), []string{"http://[::1", srv.URL + "/a"}, nil, "")
 	if err != nil || string(body) != "ok" {
 		t.Fatalf("第一个地址失败后应换下一个：%q %v", body, err)
 	}
-	if _, err := GetFirstOK(Obj{}, nil, nil, ""); err == nil || err.Error() != "no host" {
+	if _, err := GetFirstOK(runtimeFromObj(Obj{}), nil, nil, ""); err == nil || err.Error() != "no host" {
 		t.Fatalf("空地址列表应报 no host，实际 %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := getFirstOKCtx(ctx, Obj{}, []string{srv.URL}, nil, ""); !errors.Is(err, context.Canceled) {
+	if _, err := getFirstOKCtx(ctx, runtimeFromObj(Obj{}), []string{srv.URL}, nil, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("取消后不应尝试下一个地址：%v", err)
 	}
 }
@@ -377,19 +375,19 @@ func TestPostJSONCtxRequestShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	body, err := PostJSONCtx(context.Background(), Obj{}, srv.URL+"/q", []byte(`{"a":1}`), map[string]string{"Referer": "r"}, "")
+	body, err := PostJSONCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/q", []byte(`{"a":1}`), map[string]string{"Referer": "r"}, "")
 	if err != nil || !strings.Contains(string(body), "req_0") {
 		t.Fatalf("200 应返回正文：%q %v", body, err)
 	}
 	if gotMethod != http.MethodPost || gotCT != "application/json" || gotBody != `{"a":1}` {
 		t.Fatalf("请求形态不符：%s %s %q", gotMethod, gotCT, gotBody)
 	}
-	if _, err := PostJSONCtx(context.Background(), Obj{}, srv.URL+"/bad", []byte("{}"), nil, ""); err == nil || !strings.Contains(err.Error(), "400") {
+	if _, err := PostJSONCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/bad", []byte("{}"), nil, ""); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("400 应直接失败，实际 %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := PostJSONCtx(ctx, Obj{}, srv.URL+"/q", nil, nil, ""); !errors.Is(err, context.Canceled) {
+	if _, err := PostJSONCtx(ctx, runtimeFromObj(Obj{}), srv.URL+"/q", nil, nil, ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("取消后不应发请求：%v", err)
 	}
 }
@@ -398,62 +396,62 @@ func TestPostJSONCtxRequestShape(t *testing.T) {
 func TestNetworkHelpersHonorCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := MusicBrainzArtistCtx(ctx, Obj{}, "周杰伦"); !errors.Is(err, context.Canceled) {
+	if _, _, err := MusicBrainzArtistCtx(ctx, runtimeFromObj(Obj{}), "周杰伦"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("MusicBrainz 应继承取消：%v", err)
 	}
-	if _, err := NeteaseArtistLookupCtx(ctx, Obj{}, "周杰伦"); !errors.Is(err, context.Canceled) {
+	if _, err := NeteaseArtistLookupCtx(ctx, runtimeFromObj(Obj{}), "周杰伦"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("歌手搜索应继承取消：%v", err)
 	}
-	if _, err := MusicBrainzArtistInfoCtx(ctx, Obj{}, "  "); err == nil || err.Error() != "艺人名为空" {
+	if _, err := MusicBrainzArtistInfoCtx(ctx, runtimeFromObj(Obj{}), "  "); err == nil || err.Error() != "艺人名为空" {
 		t.Fatalf("空艺人名应在发请求前被拒：%v", err)
 	}
 }
 
 // 歌词源入口在不该联网时的分支：已有关闭开关、未知来源、空 id。
 func TestLyricEntryPointsWithoutNetwork(t *testing.T) {
-	if got := SearchNetease(Obj{"providers": Obj{"netease": false}}, Obj{"title": "x"}, 5); got != nil {
+	if got := SearchNetease(runtimeFromObj(Obj{"providers": Obj{"netease": false}}), Obj{"title": "x"}, 5); got != nil {
 		t.Fatalf("关闭网易云后不应检索：%v", got)
 	}
-	if got := SearchQQ(Obj{"providers": Obj{"qq": false}}, Obj{"title": "x"}, 5); got != nil {
+	if got := SearchQQ(runtimeFromObj(Obj{"providers": Obj{"qq": false}}), Obj{"title": "x"}, 5); got != nil {
 		t.Fatalf("关闭 QQ 后不应检索：%v", got)
 	}
-	cfg := Obj{"providers": Obj{"netease": false, "qq": false, "kuwo": false}, "lrclib": Obj{"enabled": false}}
+	cfg := runtimeFromObj(Obj{"providers": Obj{"netease": false, "qq": false, "kuwo": false}, "lrclib": Obj{"enabled": false}})
 	if got := SearchAll(Obj{"title": "x"}, cfg, 0); len(got) != 0 {
 		t.Fatalf("所有源关闭时不应有候选：%v", got)
 	}
-	if got, err := QqLyricEx(Obj{}, ""); got != "" || err != nil {
+	if got, err := QqLyricEx(runtimeFromObj(Obj{}), ""); got != "" || err != nil {
 		t.Fatalf("空 songmid 应返回空串且无错误：%q %v", got, err)
 	}
-	if got := QqLyric(Obj{}, ""); got != "" {
+	if got := QqLyric(runtimeFromObj(Obj{}), ""); got != "" {
 		t.Fatalf("QqLyric 空 id=%q", got)
 	}
 	c := &Candidate{Source: "未知源", Text: "已有正文"}
-	if text, err := EnsureLyricEx(Obj{}, c); text != "已有正文" || err != nil {
+	if text, err := EnsureLyricEx(runtimeFromObj(Obj{}), c); text != "已有正文" || err != nil {
 		t.Fatalf("已有正文不应再请求：%q %v", text, err)
 	}
 	c = &Candidate{Source: "未知源"}
-	if text, err := EnsureLyricEx(Obj{}, c); text != "" || err != nil {
+	if text, err := EnsureLyricEx(runtimeFromObj(Obj{}), c); text != "" || err != nil {
 		t.Fatalf("未知来源应返回空正文且无错误：%q %v", text, err)
 	}
-	if text := EnsureLyric(Obj{}, c); text != "" {
+	if text := EnsureLyric(runtimeFromObj(Obj{}), c); text != "" {
 		t.Fatalf("EnsureLyric 未知来源=%q", text)
 	}
 }
 
 // 封面入口的安全门：空地址、内网地址直接拒绝，不发请求。
 func TestFetchCoverImageRejectsUnsafeTargets(t *testing.T) {
-	if got := FetchCoverImage(Obj{}, ""); got != nil {
+	if got := FetchCoverImage(runtimeFromObj(Obj{}), ""); got != nil {
 		t.Fatalf("空地址应返回 nil：%v", got)
 	}
 	for _, u := range []string{"http://127.0.0.1/c.jpg", "file:///c.jpg", "http://user:pass@example.com/c.jpg"} {
-		if got := FetchCoverImage(Obj{}, u); got != nil {
+		if got := FetchCoverImage(runtimeFromObj(Obj{}), u); got != nil {
 			t.Fatalf("%s 应被拒绝，实际拿到 %d 字节", u, len(got))
 		}
 	}
-	if got := PlatformAlbumCoverURL(Obj{}, Obj{"source": "网易云"}); got != "" {
+	if got := PlatformAlbumCoverURL(runtimeFromObj(Obj{}), Obj{"source": "网易云"}); got != "" {
 		t.Fatalf("缺专辑 id 应返回空：%q", got)
 	}
-	if got := PlatformAlbumCoverURL(Obj{}, Obj{"source": "lrclib", "id": "1"}); got != "" {
+	if got := PlatformAlbumCoverURL(runtimeFromObj(Obj{}), Obj{"source": "lrclib", "id": "1"}); got != "" {
 		t.Fatalf("不认识的平台不应拼地址：%q", got)
 	}
 }
@@ -486,11 +484,11 @@ func TestDialCheckedRejectsBeforeDial(t *testing.T) {
 
 // 源开关的细节分支：lrclib 显式 enabled=true 时要真的打开。
 func TestProviderOnLrclibExplicitEnable(t *testing.T) {
-	cfg := Obj{"providers": Obj{"lrclib": false}, "lrclib": Obj{"enabled": true}}
+	cfg := runtimeFromObj(Obj{"providers": Obj{"lrclib": false}, "lrclib": Obj{"enabled": true}})
 	if !ProviderOn(cfg, "lrclib") {
 		t.Fatal("lrclib.enabled=true 应优先生效")
 	}
-	if !ProviderOn(Obj{"lrclib": Obj{"enabled": true}}, "netease") {
+	if !ProviderOn(runtimeFromObj(Obj{"lrclib": Obj{"enabled": true}}), "netease") {
 		t.Fatal("未配置 providers 时默认开启")
 	}
 }

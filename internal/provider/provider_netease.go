@@ -34,7 +34,7 @@ func NeteaseURLs(path string) []string {
 
 // 匿名访问 /api/nuser/account/get 也返回 code=200，但 account/profile 为 null；
 // 只有带上有效 MUSIC_U 才会返回账号资料，因此用它区分「有效」和「失效」。
-func NeteaseCookieHealth(cfg Obj, cookie string) CookieHealth {
+func NeteaseCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
 		return CookieHealth{State: "unset", Code: "cookie_unset", Message: "尚未填写，填写后可检测登录态"}
@@ -86,7 +86,7 @@ var neteaseSource = &Source{
 	CookieHint:   "MUSIC_U=...; __csrf=...; os=pc",
 	Priority:     2,    // 歌词候选权重：LRCLIB 6 > 网易云 2 > QQ 1（与老版打分表一致）
 	PrimaryAlbum: true, // 曲库专辑元数据以网易云为主源
-	On:           func(cfg Obj) bool { return ProviderOn(cfg, "netease") },
+	On:           func(cfg *Runtime) bool { return ProviderOn(cfg, "netease") },
 	Search:       SearchNetease,
 	Lyric:        neteaseLyricEx,
 	LyricTrans:   neteaseLyricTransEx,
@@ -99,7 +99,7 @@ var neteaseSource = &Source{
 	// 歌手专辑靠 AlbumSearch 的通用检索（albumSearchArtist）。
 }
 
-func neteaseCoverURL(cfg Obj, albumID string) string {
+func neteaseCoverURL(cfg *Runtime, albumID string) string {
 	for _, u := range NeteaseURLs("/api/v1/album/" + albumID) {
 		body, err := NewClient(cfg).Get(u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
 		if err != nil {
@@ -134,17 +134,14 @@ type neteaseArtistSearch struct {
 
 // neteaseArtistLookup 必须由调用方透传 ctx（任务取消/请求超时），
 // 这样「取消任务」能立刻中断在途的网易云请求。
-func NeteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
+func NeteaseArtistLookupCtx(ctx context.Context, cfg *Runtime, name string) (*neteaseArtist, error) {
 	return neteaseArtistLookupCtx(ctx, cfg, name)
 }
 
-func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*neteaseArtist, error) {
+func neteaseArtistLookupCtx(ctx context.Context, cfg *Runtime, name string) (*neteaseArtist, error) {
 	q := url.QueryEscape(name)
 	href := NeteaseWebBase + "/api/search/get/web?csrf_token=&s=" + q + "&type=100&offset=0&total=true&limit=5"
-	cookie := ""
-	if c, ok := cfg["cookies"].(Obj); ok {
-		cookie = core.Str(c["netease"])
-	}
+	cookie := ProviderCookie(cfg, "netease")
 	body, err := NewClient(cfg).GetCtx(ctx, href, map[string]string{
 		"Referer": NeteaseWebBase + "/",
 		"Origin":  NeteaseWebBase,
@@ -187,7 +184,7 @@ func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*netease
 // 命中即停（老版 album_search 的口径）——专辑名剥年份/码率噪音后再拼歌手，
 // 其次只用语料名、数字转阿拉伯形式、最后只用歌手名。缓存不在这里，由 albummeta
 // 统一按「平台 + 歌手 + 线索 + limit」缓存 10 分钟。
-func NeteaseAlbumSearch(cfg Obj, artist, albumHint string, limit int) []core.AlbumItem {
+func NeteaseAlbumSearch(cfg *Runtime, artist, albumHint string, limit int) []core.AlbumItem {
 	if limit <= 0 {
 		limit = 8
 	}
@@ -224,7 +221,7 @@ func NeteaseAlbumSearch(cfg Obj, artist, albumHint string, limit int) []core.Alb
 
 // NeteaseAlbumQuery 按关键词搜专辑（type=10），两档接口依次试。调用方负责查询词
 // 归一与结果缓存（albummeta 的 AlbumSearch 做这两件事），这里只发请求、解析。
-func NeteaseAlbumQuery(cfg Obj, q string, limit int) []core.AlbumItem {
+func NeteaseAlbumQuery(cfg *Runtime, q string, limit int) []core.AlbumItem {
 	for _, path := range []string{"/api/search/get/web", "/api/cloudsearch/pc"} {
 		v := url.Values{}
 		v.Set("s", q)
@@ -274,7 +271,7 @@ func NeteaseAlbumQuery(cfg Obj, q string, limit int) []core.AlbumItem {
 // NeteaseAlbumDetail 按专辑 id 取详情，不带缓存（同一张专辑的 12 小时成功缓存 /
 // 10 分钟失败缓存由 albummeta 统管，跨平台共用一套策略）。
 // 只做两件事：拿到一份「至少有一首曲目」的响应体，然后解析。
-func NeteaseAlbumDetail(cfg Obj, albumID string) *core.AlbumDetail {
+func NeteaseAlbumDetail(cfg *Runtime, albumID string) *core.AlbumDetail {
 	if strings.TrimSpace(albumID) == "" {
 		return nil
 	}
@@ -287,7 +284,7 @@ func NeteaseAlbumDetail(cfg Obj, albumID string) *core.AlbumDetail {
 
 // neteaseAlbumDetailBody 依次试 9 个入口（三档路径 × 三个 CDN），返回第一个
 // 「有曲目」的响应体；任务取消或全部失败返回 ok=false。
-func neteaseAlbumDetailBody(cfg Obj, albumID string) ([]byte, bool) {
+func neteaseAlbumDetailBody(cfg *Runtime, albumID string) ([]byte, bool) {
 	// 平台现在对 /api/album/{id} 做风控（返回 code=-462「请绑定手机」），
 	// /api/v1/album/{id} 仍是同一份数据且匿名可用，所以按「三档路径 × 三个 CDN」依次试。
 	urls := append(NeteaseURLs("/api/album/"+albumID), NeteaseURLs("/api/v1/album/"+albumID)...)

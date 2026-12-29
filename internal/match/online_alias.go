@@ -95,7 +95,7 @@ func collectLocalArtists() []localArtistName {
 // SuggestOnlineArtistAliasesWithCfg 是核心实现。cfg 与 parent ctx 由调用方注入：
 // 后台任务传入的 cfg 带任务取消 ctx，点「取消任务」能立刻中断在途的网易云请求；
 // 总预算仍为 120 秒，parent 取消时立即结束。
-func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
+func SuggestOnlineArtistAliasesWithCfg(cfg *provider.Runtime, parent context.Context) Obj {
 	r := newAliasSuggest(cfg, parent)
 	r.lookup()
 	return r.output()
@@ -103,7 +103,7 @@ func SuggestOnlineArtistAliasesWithCfg(cfg Obj, parent context.Context) Obj {
 
 // aliasSuggest 是一次联网别名建议的执行状态：待查歌手、并发预算与结果。
 type aliasSuggest struct {
-	cfg    Obj
+	cfg    *provider.Runtime
 	ctx    context.Context
 	cancel context.CancelFunc
 	locals []localArtistName
@@ -119,7 +119,7 @@ type aliasSuggest struct {
 }
 
 // newAliasSuggest 取本地歌手并按上限截断，再给整批查询一个总预算。
-func newAliasSuggest(cfg Obj, parent context.Context) *aliasSuggest {
+func newAliasSuggest(cfg *provider.Runtime, parent context.Context) *aliasSuggest {
 	const maxLookup = 300
 	r := &aliasSuggest{cfg: cfg, max: maxLookup}
 	r.locals = collectLocalArtists()

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -21,7 +22,7 @@ type versionCand struct {
 
 // albumVersionsPy 汇总各平台的同名专辑版本，按名称/歌手/曲目覆盖度打分排序，
 // 再拉详情算标题命中率，最后按曲目数区间过滤同名版本。
-func albumVersionsPy(cfg Obj, artist, albumHint string, localTitles []string, trackCount, limit, detailTop int, platforms []string) []Obj {
+func albumVersionsPy(cfg *provider.Runtime, artist, albumHint string, localTitles []string, trackCount, limit, detailTop int, platforms []string) []Obj {
 	hint := scan.CleanAlbumName(albumHint)
 	if trackCount == 0 {
 		trackCount = len(localTitles)
@@ -47,7 +48,7 @@ func albumVersionsPy(cfg Obj, artist, albumHint string, localTitles []string, tr
 }
 
 // gatherVersionCands 只查允许的平台；网易云查不到时用 QQ 的歌手专辑与搜索兜底。
-func gatherVersionCands(cfg Obj, artist, hint string, limit int, platforms []string) []AlbumItem {
+func gatherVersionCands(cfg *provider.Runtime, artist, hint string, limit int, platforms []string) []AlbumItem {
 	allow := func(src string) bool { return AlbumPlatformAllowed(platforms, src) }
 	var cands []AlbumItem
 	// 检索与「歌手专辑」都按注册表能力抓：网易云走归一化检索，QQ 两者都有，
@@ -132,7 +133,7 @@ func topVersionCands(list []versionCand, n int) []versionCand {
 }
 
 // fetchVersionDetails 并发取详情，最多 3 个并发，避免平台侧限流。
-func fetchVersionDetails(cfg Obj, top []versionCand) map[string]*AlbumDetail {
+func fetchVersionDetails(cfg *provider.Runtime, top []versionCand) map[string]*AlbumDetail {
 	details := map[string]*AlbumDetail{}
 	if len(top) == 0 {
 		return details
@@ -272,7 +273,7 @@ func sortVersionsByScore(out []Obj) []Obj {
 // appendFallbackVersions 在没有命中或命中率过低时，追加「按曲目相似」的候选。
 // 版本列表按专辑名检索，遇到平台把专辑名写成与本地标签完全不同（如只有
 // 副标题）时会全军覆没，此时靠曲目匹配还能救回来。
-func appendFallbackVersions(out []Obj, cfg Obj, artist, hint string, localTitles []string, trackCount int, platforms []string) []Obj {
+func appendFallbackVersions(out []Obj, cfg *provider.Runtime, artist, hint string, localTitles []string, trackCount int, platforms []string) []Obj {
 	bestRate := 0.0
 	for _, v := range out {
 		if r := core.NumOr(v["title_rate"], 0); r > bestRate {

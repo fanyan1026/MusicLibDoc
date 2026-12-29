@@ -17,18 +17,18 @@ func resetPreviewCache(t *testing.T) {
 func TestPreviewCacheKeyAndHit(t *testing.T) {
 	resetPreviewCache(t)
 	cfg := map[string]any{"providers": map[string]any{"lrclib": true, "netease": true}}
-	k := previewCacheKey("al1", false, cfg)
-	if k != previewCacheKey("al1", false, map[string]any{"providers": map[string]any{"lrclib": true, "netease": true}}) {
+	k := previewCacheKey("al1", false, testRuntime(cfg))
+	if k != previewCacheKey("al1", false, testRuntime(map[string]any{"providers": map[string]any{"lrclib": true, "netease": true}})) {
 		t.Fatal("同样的键参数应生成相同键")
 	}
-	if k == previewCacheKey("al1", true, cfg) {
+	if k == previewCacheKey("al1", true, testRuntime(cfg)) {
 		t.Fatal("forceAll 不同应换键")
 	}
-	if k == previewCacheKey("al2", false, cfg) {
+	if k == previewCacheKey("al2", false, testRuntime(cfg)) {
 		t.Fatal("专辑不同应换键")
 	}
 	off := map[string]any{"providers": map[string]any{"lrclib": true, "netease": false}}
-	if k == previewCacheKey("al1", false, off) {
+	if k == previewCacheKey("al1", false, testRuntime(off)) {
 		t.Fatal("平台开关变化应换键")
 	}
 

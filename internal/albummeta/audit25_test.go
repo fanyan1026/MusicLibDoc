@@ -13,8 +13,7 @@ import (
 func TestAlbumDetailStopsOnCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cfg, cleanup := provider.WithCtx(Obj{}, ctx)
-	defer cleanup()
+	cfg := testRuntime(nil).WithContext(ctx)
 
 	start := time.Now()
 	if d := provider.NeteaseAlbumDetail(cfg, "audit25"); d != nil {

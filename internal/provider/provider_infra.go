@@ -4,18 +4,14 @@ package provider
 // 各平台文件只描述自己的接口，不要在这里以外的地方另起一套限流或客户端池。
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // providerDialer 使用的超时与请求总超时：普通接口 8 秒，走代理时放宽到 12 秒；
@@ -203,174 +199,4 @@ func evictClientsLocked() {
 	}
 }
 
-func ProviderClient(cfg Obj) *http.Client {
-	preferIPv4 := true
-	proxy := ""
-	if n, ok := cfg["net"].(Obj); ok {
-		if b, ok := n["prefer_ipv4"].(bool); ok {
-			preferIPv4 = b
-		}
-		proxy = strings.TrimSpace(core.Str(n["proxy"]))
-	}
-	var proxyURL *url.URL
-	if proxy != "" {
-		if !strings.Contains(proxy, "://") {
-			proxy = "http://" + proxy
-		}
-		if u, err := url.Parse(proxy); err == nil {
-			proxyURL = u
-		}
-	}
-	proxyKey := ""
-	if proxyURL != nil {
-		pu := *proxyURL
-		pu.Scheme = strings.ToLower(pu.Scheme)
-		pu.Host = strings.ToLower(pu.Host)
-		if pu.Path == "/" {
-			pu.Path = ""
-		}
-		proxyKey = pu.String()
-	}
-	timeout := providerRequestTimeout
-	if proxyURL != nil {
-		timeout = providerRequestTimeoutProxy
-	}
-	// 用解析后的代理 URL 做 key：非法代理、省略 http://、末尾斜杠等写法
-	// 不再各自占一个缓存槽，避免无意义的重复 Client。
-	key := fmt.Sprintf("%t|%s|%s", preferIPv4, proxyKey, timeout)
-	clientMu.Lock()
-	defer clientMu.Unlock()
-	if c := clientCache[key]; c != nil {
-		touchClient(key)
-		return c
-	}
-	evictClientsLocked()
-	c := &http.Client{Timeout: timeout, Transport: ProviderTransport(preferIPv4, proxyURL)}
-	clientCache[key] = c
-	clientOrder = append(clientOrder, key)
-	return c
-}
-
-// ---------------- 任务取消上下文 ----------------
-// provider 层不依赖 main 的 Job。装配层在每个任务开始时用 WithCtx 把该任务的
-// context 挂到「任务内专用」的 cfg 浅克隆上；这里所有 HTTP 入口用 ctxOf(cfg)
-// 取回它，取消任务即可中断在途请求与重试等待。键值是普通字符串，且这份克隆
-// 只用于任务内部，不会写回 config.json。
-const requestCtxKey = "__mld_request_ctx"
-
-var (
-	requestCtxs   sync.Map // key(string) -> context.Context
-	requestCtxSeq uint64
-)
-
-// WithCtx 返回带取消上下文的 cfg 浅克隆，以及任务结束时必须调用的清理函数
-// （注销注册表，避免长跑服务里无限累积）。
-func WithCtx(cfg Obj, ctx context.Context) (Obj, func()) {
-	if cfg == nil {
-		cfg = Obj{}
-	}
-	cp := make(Obj, len(cfg)+1)
-	for k, v := range cfg {
-		cp[k] = v
-	}
-	key := fmt.Sprintf("ctx-%d-%d", atomic.AddUint64(&requestCtxSeq, 1), time.Now().UnixNano())
-	requestCtxs.Store(key, ctx)
-	cp[requestCtxKey] = key
-	return cp, func() { requestCtxs.Delete(key) }
-}
-
-// ctxOf 从 cfg 取回任务上下文；未绑定任务时等价于 context.Background()。
-func ctxOf(cfg Obj) context.Context {
-	if cfg != nil {
-		if key, ok := cfg[requestCtxKey].(string); ok {
-			if v, ok := requestCtxs.Load(key); ok {
-				if ctx, ok := v.(context.Context); ok {
-					return ctx
-				}
-			}
-		}
-	}
-	return context.Background()
-}
-
-// SearchBudget 是单次曲目检索的总预算。网易这类源一次检索会叠「两档接口 ×
-// 三个 CDN × 两轮标题变体」，每层各自重试 2 次、每次 8 秒，风控/网络抖动时
-// 单曲能把任务槽占住几分钟。这里在任务上下文上再叠一层总时限：超时后同一源
-// 剩下的请求全部立刻返回（任务取消仍然可以更早打断）。
-const SearchBudget = 20 * time.Second
-
-// WithSearchBudget 返回带「任务 ctx + 检索预算」的 cfg 浅克隆以及清理函数。
-// 用法：scfg, done := WithSearchBudget(cfg); defer done()。
-func WithSearchBudget(cfg Obj) (Obj, func()) {
-	ctx, cancel := context.WithTimeout(ctxOf(cfg), SearchBudget)
-	key := fmt.Sprintf("ctx-%d-%d", atomic.AddUint64(&requestCtxSeq, 1), time.Now().UnixNano())
-	requestCtxs.Store(key, ctx)
-	cp := make(Obj, len(cfg)+1)
-	for k, v := range cfg {
-		cp[k] = v
-	}
-	cp[requestCtxKey] = key
-	return cp, func() {
-		requestCtxs.Delete(key)
-		cancel()
-	}
-}
-
-func ContextErr(cfg Obj) error {
-	return ctxOf(cfg).Err()
-}
-
-// Ctx 返回 cfg 绑定的任务上下文；没有绑定任务时等价于 context.Background()。
-// 需要在已有 ctx 上再叠总预算的调用方（如专辑详情多入口抓取）用它派生，
-// 这样取消任务能直接打断剩余入口，而不是把 20 秒预算走完。
-func Ctx(cfg Obj) context.Context { return ctxOf(cfg) }
-
-var providerOptInNames = map[string]bool{}
-
-func init() {
-	// 注册表在包初始化时构建；这里用 init 汇总 OptIn 标记，避免 ProviderOn
-	// 的初始化依赖反向引用 sources 形成初始化环。
-	for _, s := range sources {
-		if s.OptIn {
-			providerOptInNames[s.Name] = true
-		}
-	}
-}
-
-func sourceOptIn(name string) bool {
-	return providerOptInNames[name]
-}
-
-// ProviderOn 决定平台是否启用。新平台（OptIn）缺键即关，其它平台缺键即开；
-// 显式 false 一律关闭，lrclib.enabled 的旧开关仍覆盖 providers.lrclib。
-func ProviderOn(cfg Obj, name string) bool {
-	optIn := sourceOptIn(name)
-	p, ok := cfg["providers"].(Obj)
-	if !ok {
-		// 没有 providers 配置对象时按空对象处理：新平台缺键即关，老平台留 true。
-		if !optIn {
-			return true
-		}
-		return false
-	}
-	if name == "lrclib" {
-		if lr, ok := cfg["lrclib"].(Obj); ok {
-			if b, ok := lr["enabled"].(bool); ok {
-				return b
-			}
-		}
-	}
-	v, ok := p[name].(bool)
-	if !ok {
-		return !optIn
-	}
-	return v
-}
-
-func ProviderCookie(cfg Obj, name string) string {
-	c, ok := cfg["cookies"].(Obj)
-	if !ok {
-		return ""
-	}
-	return core.Str(c[name])
-}
+// 任务上下文与配置读取见 provider_runtime.go。

@@ -24,6 +24,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -275,10 +276,10 @@ func TestApplyResetAuthClearsOrReplacesCredentials(t *testing.T) {
 
 func TestAlbumSongsMetaReturnsNilWithoutAlbumID(t *testing.T) {
 	withDataDir(t)
-	if got := albumSongsMeta(store.LoadConfig(), "netease", ""); got != nil {
+	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(store.LoadConfig())), "netease", ""); got != nil {
 		t.Fatalf("没有专辑 ID 时不应发请求，实际 %v", got)
 	}
-	if got := albumSongsMeta(store.LoadConfig(), "qq", "   "); got != nil {
+	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(store.LoadConfig())), "qq", "   "); got != nil {
 		t.Fatalf("空白专辑 ID 应视为缺失，实际 %v", got)
 	}
 }

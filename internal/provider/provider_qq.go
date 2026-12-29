@@ -33,7 +33,7 @@ func QqLoginUinFromCookie(ck string) string {
 	}
 	return "0"
 }
-func QqLoginUin(cfg Obj) string {
+func QqLoginUin(cfg *Runtime) string {
 	return QqLoginUinFromCookie(ProviderCookie(cfg, "qq"))
 }
 
@@ -43,7 +43,7 @@ func QqLoginUin(cfg Obj) string {
 // GetUserInfo 对部分有效 Web Cookie 会返回 500003。
 // 网页 VIP 查询接口 SRFVipQuery_V2 只在带有效登录 Cookie 时返回 code=0，
 // 匿名请求返回 code=1000，因此用它判断登录态。
-func QqCookieHealth(cfg Obj, cookie string) CookieHealth {
+func QqCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 	ck := strings.TrimSpace(cookie)
 	if ck == "" {
 		return CookieHealth{State: "unset", Code: "cookie_unset", Message: "尚未填写，填写后可检测登录态"}
@@ -92,7 +92,7 @@ func QqCookieHealth(cfg Obj, cookie string) CookieHealth {
 	}
 	return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 }
-func QqBaseQuery(cfg Obj, key string) url.Values {
+func QqBaseQuery(cfg *Runtime, key string) url.Values {
 	q := url.Values{}
 	q.Set("key", key)
 	q.Set("format", "json")
@@ -126,20 +126,20 @@ var qqSource = &Source{
 	CookieKey:  "qq",
 	CookieHint: "uin=...; qm_keyst=...; qqmusic_key=...",
 	Priority:   1,
-	On:         func(cfg Obj) bool { return ProviderOn(cfg, "qq") },
+	On:         func(cfg *Runtime) bool { return ProviderOn(cfg, "qq") },
 	Search:     SearchQQ,
-	Lyric: func(cfg Obj, id string) (string, error) {
+	Lyric: func(cfg *Runtime, id string) (string, error) {
 		text, err := QqLyricEx(cfg, id)
 		return htmlTagRe.ReplaceAllString(text, ""), err
 	},
-	LyricTrans: func(cfg Obj, id string) (string, bool, error) {
+	LyricTrans: func(cfg *Runtime, id string) (string, bool, error) {
 		text, trans, err := QqLyricTransEx(cfg, id)
 		return htmlTagRe.ReplaceAllString(text, ""), trans, err
 	},
 	Cover:  qqCoverURL,
 	Health: QqCookieHealth,
 
-	AlbumSearch: func(cfg Obj, artist, hint string, limit int) []core.AlbumItem {
+	AlbumSearch: func(cfg *Runtime, artist, hint string, limit int) []core.AlbumItem {
 		// QQ 的 smartbox 只接受一个查询串：有专辑线索就「线索 歌手」，否则只用歌手。
 		return QqAlbumSearch(cfg, strings.TrimSpace(hint+" "+artist), limit)
 	},
@@ -147,7 +147,7 @@ var qqSource = &Source{
 	ArtistAlbums: QqArtistAlbums,
 }
 
-func qqCoverURL(cfg Obj, albumMid string) string {
+func qqCoverURL(cfg *Runtime, albumMid string) string {
 	q := url.Values{}
 	q.Set("albummid", albumMid)
 	q.Set("format", "json")
