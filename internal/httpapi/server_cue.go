@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -394,17 +395,17 @@ func oneLine(s string) string {
 	return s
 }
 
-// handleCueSplit 起一个分割任务。
-func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// cueSplit 起一个分割任务。
+func (s *Server) cueSplit(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "resume") {
-		return
+	if err := boolFieldsError(body, "resume"); err != nil {
+		return httpkit.Response{}, err
 	}
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
 	audio := strings.TrimSpace(core.Str(body["audio"]))
@@ -414,63 +415,67 @@ func (s *Server) handleCueSplit(w http.ResponseWriter, r *http.Request) {
 		resume = b
 	}
 	if cuePath == "" || audio == "" {
-		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
 	}
 	cfg := store.LoadConfig()
 	policy := store.NewRootPolicy(cueAllowedDirs(cfg))
-	for _, p := range []string{cuePath, audio} {
-		if !policy.CheckLoose(p).Allow {
-			WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
-			return
-		}
-		if st, err := os.Stat(p); err != nil || st.IsDir() {
-			WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+p, model.NoteParams{"path": p})
-			return
-		}
+	if err := checkCueSourcePaths(policy, cuePath, audio); err != nil {
+		return httpkit.Response{}, err
 	}
 	// 只解析一次 cue：多 FILE 判断和默认专辑名都用这一份结果。
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
 	}
 	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
 	// 正确的处理是补标签 + 改名。
 	if sh.OneTrackPerFile() {
-		WriteErrC(w, 400, "cue_multi_file_no_split", "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_multi_file_no_split", "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」", nil)
 	}
 	if out == "" {
-		// 默认落到「待整理目录/专辑名」，专辑名取 cue 解析结果。
-		inbox := organize.ConfigFrom(cfg).Inbox
-		if inbox == "" {
-			inbox = filepath.Dir(cuePath)
-		}
-		name := organize.SafeName(sh.Album)
-		if name == "" {
-			name = organize.SafeName(strings.TrimSuffix(filepath.Base(cuePath), ".cue"))
-		}
-		out = filepath.Join(inbox, name)
+		out = defaultCueOutDir(cfg, cuePath, sh.Album)
 	}
 	// 输出路径必须是绝对路径：相对路径可能以 "-" 开头，传给 ffmpeg 时会被
 	// 当成选项而不是输出文件名。正常配置本就要求绝对路径，这里兜底拒绝。
 	if !filepath.IsAbs(out) {
-		WriteErrC(w, 400, "cue_output_not_absolute", "输出目录必须是绝对路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_output_not_absolute", "输出目录必须是绝对路径", nil)
 	}
 	if !policy.CheckLoose(out).Allow {
-		WriteErrC(w, 403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "cue_output_outside_library", "输出目录不在音乐目录或待整理目录内", nil)
 	}
 	// 先抢任务槽位再建目录：抢不到返回 409 时不能在待整理目录里留下空壳。
 	// 目录本身由 cue.Split 在真正开切时创建。
 	job := s.manager().StartCueSplit(cuePath, audio, out, resume)
 	if job == nil {
-		WriteErrC(w, 409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "cue_busy", "已有分割任务、扫描或整理任务在进行，请等它结束", nil)
 	}
-	WriteJSON(w, 200, cueSplitResponse{OK: true, Job: job.Snapshot(), OutDir: out})
+	return httpkit.Response{Body: cueSplitResponse{OK: true, Job: job.Snapshot(), OutDir: out}}, nil
+}
+
+// checkCueSourcePaths 校验 cue 与整轨音频都在允许目录内且确实存在。
+func checkCueSourcePaths(policy *store.RootPolicy, cuePath, audio string) error {
+	for _, p := range []string{cuePath, audio} {
+		if !policy.CheckLoose(p).Allow {
+			return httpkit.NewHandlerError(403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
+		}
+		if st, err := os.Stat(p); err != nil || st.IsDir() {
+			return httpkit.NewHandlerError(400, "cue_file_not_found", "文件不存在："+p, model.NoteParams{"path": p})
+		}
+	}
+	return nil
+}
+
+// defaultCueOutDir 未显式给输出目录时，默认落到「待整理目录/专辑名」。
+func defaultCueOutDir(cfg map[string]any, cuePath, album string) string {
+	inbox := organize.ConfigFrom(cfg).Inbox
+	if inbox == "" {
+		inbox = filepath.Dir(cuePath)
+	}
+	name := organize.SafeName(album)
+	if name == "" {
+		name = organize.SafeName(strings.TrimSuffix(filepath.Base(cuePath), ".cue"))
+	}
+	return filepath.Join(inbox, name)
 }
 
 type cueSplitResponse struct {
@@ -485,50 +490,44 @@ type cueTagResponse struct {
 	Tracks int               `json:"tracks"`
 }
 
-// handleCueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
-func (s *Server) handleCueTag(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// cueTag 给「一轨一个文件」的 cue 补标签 + 改名，不分割。
+func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
 	if cuePath == "" {
-		WriteErrC(w, 400, "cue_path_missing", "缺少 cue 路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 路径", nil)
 	}
 	cfg := store.LoadConfig()
 	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(cuePath).Allow {
-		WriteErrC(w, 403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
-		WriteErrC(w, 400, "cue_file_not_found", "文件不存在："+cuePath, model.NoteParams{"path": cuePath})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_file_not_found", "文件不存在："+cuePath, model.NoteParams{"path": cuePath})
 	}
 	sh, err := cue.ParseFile(cuePath)
 	if err != nil {
-		WriteErrC(w, 400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_parse_failed", "解析 cue 失败："+err.Error(), cueParseDetail(err))
 	}
 	if !sh.OneTrackPerFile() {
-		WriteErrC(w, 400, "cue_not_multi_file", "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_not_multi_file", "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签", nil)
 	}
 	job := s.manager().StartCueTag(cuePath)
 	if job == nil {
-		WriteErrC(w, 409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "cue_busy", "已有 CUE 任务、扫描或整理任务在进行，请等它结束", nil)
 	}
-	WriteJSON(w, 200, cueTagResponse{OK: true, Job: job.Snapshot(), Tracks: len(sh.Tracks)})
+	return httpkit.Response{Body: cueTagResponse{OK: true, Job: job.Snapshot(), Tracks: len(sh.Tracks)}}, nil
 }
 
 // registerCueRoutes routes: CUE 整轨预览、分割与写标签。
 func (s *Server) registerCueRoutes(mux *http.ServeMux) {
 	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
 	mux.HandleFunc("/api/cue/list", RequireAuth(s.handleCueList))
-	mux.HandleFunc("/api/cue/split", RequireAuth(s.handleCueSplit))
-	mux.HandleFunc("/api/cue/tag", RequireAuth(s.handleCueTag))
+	mux.HandleFunc("/api/cue/split", RequireAuth(httpkit.Handle(s.cueSplit)))
+	mux.HandleFunc("/api/cue/tag", RequireAuth(httpkit.Handle(s.cueTag)))
 }
