@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -261,20 +262,27 @@ func gatewayIdentity(r *http.Request) (GatewayIdentity, bool) {
 // 两张表都不靠人眼守：routes_authz_test.go 会解析路由表，要求每条 /api/ 路由
 // 都被显式归类，双方法接口的处理器必须自己查 r.Method。
 func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
-		return false
-	}
-	if GatewayTrusted(r) && !GatewayAdmin(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
-		return false
-	}
-	if !IsAuthed(r) {
-		WriteErrC(w, http.StatusUnauthorized, "auth_required", "请先登录", nil)
+	if err := requireWriteError(r); err != nil {
+		httpkit.WriteHandlerError(w, err)
 		return false
 	}
 	return true
+}
+
+// requireWriteError 把「POST + 非只读访客 + 已登录」的判定返回为结构化错误，
+// 供返回值式 handler 与 RequireWrite 共用同一套状态码、文案和 Allow 头。
+func requireWriteError(r *http.Request) *httpkit.HandlerError {
+	if r.Method != http.MethodPost {
+		return httpkit.NewHandlerError(http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil).
+			WithHeader("Allow", "POST")
+	}
+	if GatewayTrusted(r) && !GatewayAdmin(r) {
+		return httpkit.NewHandlerError(http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
+	}
+	if !IsAuthed(r) {
+		return httpkit.NewHandlerError(http.StatusUnauthorized, "auth_required", "请先登录", nil)
+	}
+	return nil
 }
 
 func IsAuthed(r *http.Request) bool {

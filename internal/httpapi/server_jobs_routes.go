@@ -289,28 +289,26 @@ func bodyBoolPtr(v interface{}) *bool {
 	return nil
 }
 
-func (s *Server) handleAuto(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) auto(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "full", "dry_run", "download", "local_fix", "tag_fix", "album_match", "instrumental", "zh_convert", "fill_meta") {
-		return
+	if err := boolFieldsError(body, "full", "dry_run", "download", "local_fix", "tag_fix", "album_match", "instrumental", "zh_convert", "fill_meta"); err != nil {
+		return httpkit.Response{}, err
 	}
 	title := core.Str(body["title"])
 	if title == "" {
 		title = "全自动整理"
 	}
 	if jobs.AutoScrapeBusy.Load() {
-		WriteErrC(w, 409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "auto_scrape_busy", "自动刮削正在运行，请稍后再试", nil)
 	}
 	j := s.manager().StartAuto(autoRequestFromBody(body), title)
 	if j == nil {
-		WriteErrC(w, 409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "auto_job_busy", "已有扫描或全自动任务在运行", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
@@ -408,11 +406,11 @@ func auditLimitParam(raw string) int {
 	return n
 }
 
-func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
+func (s *Server) notifyTest(r *http.Request) (httpkit.Response, error) {
 	cfg := store.LoadConfig()
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
 	// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
@@ -421,7 +419,7 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 		cfg = store.MergeObj(cfg, patch)
 	}
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-	WriteJSON(w, 200, notify.SendNotifyTest(notify.ConfigFrom(cfg), core.Str(body["channel"])))
+	return httpkit.Response{Body: notify.SendNotifyTest(notify.ConfigFrom(cfg), core.Str(body["channel"]))}, nil
 }
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
@@ -446,7 +444,7 @@ func (s *Server) registerFixRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/download", RequireAuth(httpkit.Handle(s.download)))
 	mux.HandleFunc("/api/verify", RequireAuth(httpkit.Handle(s.verify)))
 	mux.HandleFunc("/api/fix/quick", RequireAuth(httpkit.Handle(s.fixQuick)))
-	mux.HandleFunc("/api/auto", RequireAuth(s.handleAuto))
+	mux.HandleFunc("/api/auto", RequireAuth(httpkit.Handle(s.auto)))
 	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
 }
 

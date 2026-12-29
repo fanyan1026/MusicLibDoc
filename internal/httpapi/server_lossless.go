@@ -18,29 +18,28 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
+func (s *Server) losslessStart(r *http.Request) (httpkit.Response, error) {
 	if r.Method != http.MethodPost {
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil)
 	}
-	if !RequireWrite(w, r) {
-		return
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "force") {
-		return
+	if err := boolFieldsError(body, "force"); err != nil {
+		return httpkit.Response{}, err
 	}
 	if jobs.LosslessJobBusy() {
-		WriteErrC(w, 409, "lossless_busy", "已有无损检测在运行，等它结束再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "lossless_busy", "已有无损检测在运行，等它结束再试", nil)
 	}
 	force, _ := body["force"].(bool)
 	limit := 0
@@ -50,13 +49,12 @@ func (s *Server) handleLosslessStart(w http.ResponseWriter, r *http.Request) {
 	albumIDs := core.ParseStringList(body["album_ids"])
 	j := s.manager().StartLosslessAlbums(force, limit, albumIDs)
 	if j == nil {
-		WriteErrC(w, 409, "lossless_busy", "已有无损检测、扫描或写入任务在运行，等它结束再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "lossless_busy", "已有无损检测、扫描或写入任务在运行，等它结束再试", nil)
 	}
 	// 动作码与统一审计登记表共用同一项，避免同一次操作出现两个码。
 	a := auditmeta.ForPath("/api/lossless")
 	auditDetail(r, a.Label, a.Code, j.ID, j.Title)
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 // spectrumCache 是按「曲目 id + 文件签名 + 段号」缓存的谱面，只服务 /api/track/spectrum。
@@ -210,7 +208,7 @@ func trackAudioSig(rec model.Track) string {
 }
 
 func (s *Server) registerLosslessRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/lossless", RequireAuth(s.handleLosslessStart))
+	mux.HandleFunc("/api/lossless", RequireAuth(httpkit.Handle(s.losslessStart)))
 	mux.HandleFunc("/api/track/spectrum", RequireAuth(s.handleTrackSpectrum))
 	mux.HandleFunc("/api/track/fullspectrum", RequireAuth(s.handleTrackFullSpectrum))
 }

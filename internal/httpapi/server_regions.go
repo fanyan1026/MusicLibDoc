@@ -35,26 +35,25 @@ type libraryTopDirsResponse struct {
 	Roots []string `json:"roots"`
 }
 
-// handleRegionCheck 启动歌手地区识别任务。请求体 {"force":true} 时强制联网
+// regionCheck 启动歌手地区识别任务。请求体 {"force":true} 时强制联网
 // 重查内置清单和此前没查到的艺人。
-func (s *Server) handleRegionCheck(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func (s *Server) regionCheck(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "force") {
-		return
+	if err := boolFieldsError(body, "force"); err != nil {
+		return httpkit.Response{}, err
 	}
 	force, _ := body["force"].(bool)
 	job := s.manager().StartRegionCheckWithOptions(jobs.RegionOptions{Force: force})
 	if job == nil {
-		WriteErrC(w, 409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "region_check_busy", "识别任务已在运行，等它跑完再点", nil)
 	}
-	WriteJSON(w, 200, regionCheckResponse{OK: true, Job: job.Snapshot()})
+	return httpkit.Response{Body: regionCheckResponse{OK: true, Job: job.Snapshot()}}, nil
 }
 
 type regionCatView struct {
@@ -291,13 +290,13 @@ func parseRegionManual(body RequestBody) (artist, cat, key, code, msg string) {
 //
 // 识别结果只写缓存，这里写的是配置里的 regions.manual：用户在「地区分配表」
 // 里对某一行改了归类，就固定按他写的来，不再被下次识别覆盖。
-func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func (s *Server) regionManual(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	artist, cat, key, code, msg := parseRegionManual(body)
 	if code != "" {
@@ -305,10 +304,9 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		if code == "region_category_invalid" {
 			params = model.NoteParams{"max": 40}
 		}
-		WriteErrC(w, 400, code, msg, params)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, code, msg, params)
 	}
-	err := store.UpdateConfig(func(cfg map[string]any) error {
+	err = store.UpdateConfig(func(cfg map[string]any) error {
 		org, _ := cfg["organize"].(map[string]any)
 		if org == nil {
 			org = map[string]any{}
@@ -336,77 +334,78 @@ func (s *Server) handleRegionManual(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "regions_save_failed", "保存失败："+err.Error(),
+			model.NoteParams{"detail": err.Error()})
 	}
-	WriteJSON(w, 200, okResponse{OK: true})
+	return httpkit.Response{Body: okResponse{OK: true}}, nil
 }
 
-// handleRegionForget 删掉缓存里的一条，下次识别会重新查。
-func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// regionForget 删掉缓存里的一条，下次识别会重新查。
+func (s *Server) regionForget(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	key := organize.NormArtistKey(core.Str(body["artist"]))
 	if key == "" {
-		WriteErrC(w, 400, "region_artist_missing", "缺少艺人名", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "region_artist_missing", "缺少艺人名", nil)
 	}
 	cache := organize.LoadRegionCache()
 	if _, ok := cache[key]; !ok {
-		WriteErrC(w, 404, "region_artist_not_cached", "缓存里没有这位艺人："+strings.TrimSpace(core.Str(body["artist"])), model.NoteParams{"artist": strings.TrimSpace(core.Str(body["artist"]))})
-		return
+		artist := strings.TrimSpace(core.Str(body["artist"]))
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "region_artist_not_cached",
+			"缓存里没有这位艺人："+artist, model.NoteParams{"artist": artist})
 	}
 	// 在锁内删，避免识别任务结束时用旧快照把刚删掉的条目写回来。
 	left, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
 		delete(cur, key)
 	})
 	if err != nil {
-		WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "regions_save_failed", "保存失败："+err.Error(),
+			model.NoteParams{"detail": err.Error()})
 	}
 	// 本地清单里的艺人不在磁盘缓存里，删缓存不会让它消失：记进 regions.skip，
 	// 下次读缓存就不再回补这一条。联网重查未命中后保留内置的条目同样源自
 	// 本地清单，忘记它也必须写入 skip，否则内置兜底会重新冒出来。
 	if entry, ok := cache[key]; ok && (entry.Source == "local" || entry.Source == organize.RegionSourceOnlineMiss) {
-		if err := store.UpdateConfig(func(cfg map[string]any) error {
-			org, _ := cfg["organize"].(map[string]any)
-			if org == nil {
-				org = map[string]any{}
-			}
-			reg, _ := org["regions"].(map[string]any)
-			if reg == nil {
-				reg = map[string]any{}
-			}
-			list := core.ParseStringList(reg["skip"])
-			has := false
-			for _, s := range list {
-				if organize.NormArtistKey(s) == key {
-					has = true
-					break
-				}
-			}
-			if !has {
-				out := make([]interface{}, 0, len(list)+1)
-				for _, s := range list {
-					out = append(out, s)
-				}
-				out = append(out, key)
-				reg["skip"] = out
-			}
-			org["regions"] = reg
-			cfg["organize"] = org
-			return nil
-		}); err != nil {
-			WriteErrC(w, 500, "regions_save_failed", "保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-			return
+		if err := recordRegionSkip(key); err != nil {
+			return httpkit.Response{}, httpkit.NewHandlerError(500, "regions_save_failed", "保存失败："+err.Error(),
+				model.NoteParams{"detail": err.Error()})
 		}
 	}
-	WriteJSON(w, 200, regionForgetResponse{OK: true, Left: left})
+	return httpkit.Response{Body: regionForgetResponse{OK: true, Left: left}}, nil
+}
+
+// recordRegionSkip 把「忘记」的本地/联网未命中条目记进 regions.skip，
+// 防止下次读缓存时由内置清单重新回补。
+func recordRegionSkip(key string) error {
+	return store.UpdateConfig(func(cfg map[string]any) error {
+		org, _ := cfg["organize"].(map[string]any)
+		if org == nil {
+			org = map[string]any{}
+		}
+		reg, _ := org["regions"].(map[string]any)
+		if reg == nil {
+			reg = map[string]any{}
+		}
+		list := core.ParseStringList(reg["skip"])
+		for _, s := range list {
+			if organize.NormArtistKey(s) == key {
+				return nil
+			}
+		}
+		out := make([]interface{}, 0, len(list)+1)
+		for _, s := range list {
+			out = append(out, s)
+		}
+		reg["skip"] = append(out, key)
+		org["regions"] = reg
+		cfg["organize"] = org
+		return nil
+	})
 }
 
 // libraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
@@ -424,9 +423,9 @@ func (s *Server) libraryTopDirs(r *http.Request) (httpkit.Response, error) {
 func (s *Server) registerRegionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(s.handleArtistAliasSuggest))
 	mux.HandleFunc("/api/artist-regions", RequireAuth(s.handleRegions))
-	mux.HandleFunc("/api/artist-regions/check", RequireAuth(s.handleRegionCheck))
-	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(s.handleRegionForget))
-	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(s.handleRegionManual))
+	mux.HandleFunc("/api/artist-regions/check", RequireAuth(httpkit.Handle(s.regionCheck)))
+	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(httpkit.Handle(s.regionForget)))
+	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(httpkit.Handle(s.regionManual)))
 }
 
 // 歌手别名建议：联网查询慢，走后台任务，接口只回 job 快照。

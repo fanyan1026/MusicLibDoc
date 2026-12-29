@@ -548,7 +548,7 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/update", RequireAuth(s.handleUpdate))
 	mux.HandleFunc("/api/config", RequireAuth(s.handleConfig))
 	mux.HandleFunc("/api/status", RequireAuth(s.handleStatus))
-	mux.HandleFunc("/api/notify/test", RequireAuth(s.handleNotifyTest))
+	mux.HandleFunc("/api/notify/test", RequireAuth(httpkit.Handle(s.notifyTest)))
 	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))
 	mux.HandleFunc("/api/logs", RequireAuth(s.handleLogs))
 	mux.HandleFunc("/api/sources", RequireAuth(httpkit.Handle(s.sources)))

@@ -32,7 +32,7 @@
 2. 遍历与文件事务：`fswalk`、`filetx` 已落地并迁入主要调用点。
 3. 任务运行时：槽位、租约、状态迁移表、TTL/排队租约与心跳集合已迁入 `jobruntime`；队列、`Job` 状态载体、`watchdog` 与任务 `Task` 接口仍在后续阶段。
 4. 媒体与 Provider：`audioCodecs` 注册表与 HTTP 重试/降级已统一；完整 `Codec` 管线与平台端点拆分按需继续。
-5. HTTP 与标准化：`httpkit` 已承接响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（LRU + 条件 304）以及返回值式 handler 适配（`Handle`/`HandlerError`，平台状态、曲库/专辑/曲目、曲目分页、曲库统计、目录列表及任务查询等只读接口已迁移，可缓存响应通过 `Response.CacheKey` 接入统一 ETag/304 流程；曲目标记、任务重试/继续/取消、扫描、修复、下载与核对入口也已迁移，请求体解码与布尔字段校验返回结构化 `HandlerError`，旧的 `ReadBodyOrReject` / `requireBoolFields` 写回入口暂保留给剩余 handler 渐进迁移）；`withTrack` 与路由元数据表待迁移。
+5. HTTP 与标准化：`httpkit` 已承接响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（LRU + 条件 304）以及返回值式 handler 适配（`Handle`/`HandlerError`，平台状态、曲库/专辑/曲目、曲目分页、曲库统计、目录列表及任务查询等只读接口已迁移，可缓存响应通过 `Response.CacheKey` 接入统一 ETag/304 流程；曲目标记、任务重试/继续/取消、扫描、修复、下载、核对、全自动、通知测试、歌手地区与无损检测入口也已迁移，请求体解码、布尔字段校验和写权限判定返回结构化 `HandlerError`，旧的 `ReadBodyOrReject` / `requireBoolFields` 写回入口暂保留给剩余 handler 渐进迁移）；`withTrack` 与路由元数据表待迁移。
 
 ## 后果
 
