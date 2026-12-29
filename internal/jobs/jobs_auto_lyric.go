@@ -170,7 +170,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	name := track.Name
 	base := track.Clone()
 	j.Tick(30+i*30/core.MaxInt(1, total), name)
-	pr := match.ChooseForTrack(track.Obj(), a.rt, j.Logf)
+	pr := match.ChooseForTrack(track, a.rt, j.Logf)
 	if pr != nil && pr.Err != nil {
 		j.LogP("warn", name+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error(),
 			"auto_lyrics_platform_failed", model.NoteParams{"name": name, "detail": pr.Err.Error()})

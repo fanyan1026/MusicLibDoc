@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
+	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -120,13 +121,13 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 	dir := libraryWithMusicDir(t)
 
 	// 纯音乐：直接跳过
-	item := previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "instrumental": true}), testRuntime(nil), map[string]any{}, map[string]any{}, false, library.Tracks)
+	item := previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "instrumental": true}), testRuntime(nil), map[string]model.Album{}, match.AlbumMeta{}, false, library.Tracks)
 	if item.Status != "instrumental" || item.ReasonCode != "instrumental_skip" {
 		t.Fatalf("纯音乐分支错误：%v", item)
 	}
 
 	// 没有平台曲目表 → no_slot，不按歌名换源
-	item = previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t2", "title": "晴天"}), testRuntime(nil), map[string]any{}, map[string]any{}, false, library.Tracks)
+	item = previewOneTrackWithRepo(model.TrackFromObj(map[string]any{"id": "t2", "title": "晴天"}), testRuntime(nil), map[string]model.Album{}, match.AlbumMeta{}, false, library.Tracks)
 	if item.Action != "no_slot" || item.ReasonCode != "album_slot_missing" {
 		t.Fatalf("无槽位分支错误：%v", item)
 	}
@@ -144,7 +145,7 @@ func TestPreviewOneTrackEarlyBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	locked := model.TrackFromObj(map[string]any{"id": "t3", "name": "b.flac", "path": audio, "lrc_path": lrc, "perfect": true})
-	item = previewOneTrackWithRepo(locked, testRuntime(nil), map[string]any{}, map[string]any{}, false, library.Tracks)
+	item = previewOneTrackWithRepo(locked, testRuntime(nil), map[string]model.Album{}, match.AlbumMeta{}, false, library.Tracks)
 	if item.Status != "locked" || item.Action != "locked" {
 		t.Fatalf("锁定分支错误：%v", item)
 	}

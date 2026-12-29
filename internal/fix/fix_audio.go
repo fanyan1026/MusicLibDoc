@@ -58,7 +58,7 @@ func ActReplaceLyric(track *model.Track, issue model.Issue, dryRun bool, opt cor
 		return "", errors.New("缺少曲目记录，无法替换歌词")
 	}
 	cfg := store.LoadConfigSnapshot()
-	pr := match.ChooseForTrack(track.Obj(), provider.NewRuntime(cfg), nil)
+	pr := match.ChooseForTrack(*track, provider.NewRuntime(cfg), nil)
 	if pr == nil || pr.Text == "" {
 		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", cfg.MinMatchScore)
 	}
@@ -208,12 +208,12 @@ func ActFixTags(track *model.Track, issue model.Issue, dryRun bool) (string, err
 	if albumID == "" {
 		albumID = track.AlbumID
 	}
-	meta := match.AlbumMetaFor(albummeta.LoadAlbumMeta(), albumID)
+	meta := match.AlbumMetaFor(albummeta.LoadAlbumMetaTyped(), albumID)
 	expected := ""
 	if field == "artist" {
-		expected = strings.TrimSpace(core.Str(meta["artist"]))
+		expected = strings.TrimSpace(meta.Artist)
 	} else {
-		expected = strings.TrimSpace(core.Str(meta["name"]))
+		expected = strings.TrimSpace(meta.Name)
 	}
 	if expected == "" {
 		return "", errors.New("这张专辑还没有平台刮削的真实标签，请先点「刮削标签与封面」或手动选择专辑版本")

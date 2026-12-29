@@ -222,7 +222,7 @@ func (d *downloadRun) keepExistingLyric(track model.Track, id string) bool {
 // fetchAndWrite 取候选歌词并写入，正式模式回填曲目并进待落盘批次。
 func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Track) {
 	name := track.Name
-	pr := match.ChooseForTrack(track.Obj(), d.rt, d.j.Logf)
+	pr := match.ChooseForTrack(track, d.rt, d.j.Logf)
 	if pr != nil && pr.Err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
 			ReasonCode: "platform_lyrics_failed", ReasonParams: core.DetailParams(pr.Err)})

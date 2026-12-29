@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -83,7 +82,7 @@ type tagScrape struct {
 	from     int
 	to       int
 
-	metas     map[string]any
+	metas     map[string]model.Album
 	coverMemo map[string][]byte
 	coverDone map[string]bool
 	pending   []tagPending
@@ -100,7 +99,7 @@ func ScrapeAudioTagsRange(j ScrapeJob, cfg *provider.Runtime, lyricCfg model.Lyr
 	s := &tagScrape{
 		j: j, cfg: cfg, lyricCfg: lyricCfg, source: source, inScope: inScope, getRec: getRec,
 		dryRun: dryRun, from: from, to: to,
-		metas:     LoadAlbumMeta(),
+		metas:     LoadAlbumMetaTyped(),
 		coverMemo: map[string][]byte{},
 		coverDone: map[string]bool{},
 	}
@@ -132,9 +131,9 @@ func (s *tagScrape) loop() {
 		if b, _ := rec["tag_writable"].(bool); !b {
 			continue
 		}
-		meta := match.AlbumMetaFor(s.metas, core.Str(rec["album_id"]))
+		meta := s.metas[core.Str(rec["album_id"])]
 		// 人工编辑并锁定的专辑，自动刮削不再覆盖标签/封面。
-		if b, _ := meta["tag_locked"].(bool); b {
+		if meta.TagLocked {
 			continue
 		}
 		updates, cover, ok := s.plan(rec, meta)
@@ -175,9 +174,9 @@ func (s *tagScrape) latest(t map[string]any) map[string]any {
 }
 
 // plan 决定要写哪些字段与封面。返回 false 表示这首无需改动。
-func (s *tagScrape) plan(rec, meta map[string]any) (map[string]string, []byte, bool) {
-	albumName := strings.TrimSpace(core.Str(meta["name"]))
-	artist := strings.TrimSpace(core.Str(meta["artist"]))
+func (s *tagScrape) plan(rec map[string]any, meta model.Album) (map[string]string, []byte, bool) {
+	albumName := strings.TrimSpace(meta.Name)
+	artist := strings.TrimSpace(meta.Artist)
 	if albumName == "" && artist == "" {
 		return nil, nil, false
 	}
@@ -220,12 +219,12 @@ func (s *tagScrape) plan(rec, meta map[string]any) (map[string]string, []byte, b
 }
 
 // coverFor 按专辑缓存封面字节：同一张专辑只取一次网络/目录封面。
-func (s *tagScrape) coverFor(rec, meta map[string]any) []byte {
+func (s *tagScrape) coverFor(rec map[string]any, meta model.Album) []byte {
 	aid := core.Str(rec["album_id"])
 	if s.coverDone[aid] {
 		return s.coverMemo[aid]
 	}
-	cover := albumCoverBytes(s.cfg, meta, core.Str(rec["album_dir"]))
+	cover := albumCoverBytes(s.cfg, meta.Obj(), core.Str(rec["album_dir"]))
 	s.coverMemo[aid] = cover
 	s.coverDone[aid] = true
 	return cover

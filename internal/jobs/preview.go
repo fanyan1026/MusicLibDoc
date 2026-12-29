@@ -207,11 +207,11 @@ func previewAlbumDownloadWithRepo(cfg *provider.Runtime, albumID string, forceAl
 	if strings.TrimSpace(albumID) == "" {
 		return albumPreview{}, errors.New("缺少 album_id")
 	}
-	tracks := model.TracksFromObj(match.AlbumTracks(albumID))
+	tracks := match.AlbumTracks(albumID)
 	if len(tracks) == 0 {
 		return albumPreview{}, errors.New("专辑里没有曲目")
 	}
-	allMeta := albummeta.LoadAlbumMeta()
+	allMeta := albummeta.LoadAlbumMetaTyped()
 	meta := match.AlbumMetaFor(allMeta, albumID)
 	cacheKey := previewCacheKey(albumID, forceAll, cfg)
 	if v, ok := previewCacheGet(cacheKey); ok {
@@ -232,12 +232,12 @@ func previewAlbumDownloadWithRepo(cfg *provider.Runtime, albumID string, forceAl
 }
 
 // previewBase 组装专辑级展示字段；matched=false 时调用方只返回提示。
-func previewBase(albumID string, tracks []model.Track, meta map[string]any) (albumPreview, bool) {
-	songs := core.AsList(meta["songs"])
-	state := core.Str(meta["state"])
+func previewBase(albumID string, tracks []model.Track, meta match.AlbumMeta) (albumPreview, bool) {
+	songs := meta.Songs
+	state := meta.State
 	matched := len(songs) > 0 && state != "none" && state != "review"
 	first := tracks[0]
-	albumName := core.Str(meta["name"])
+	albumName := meta.Name
 	if albumName == "" {
 		albumName = core.Str(first.Obj()["album_name"])
 	}
@@ -254,15 +254,15 @@ func previewBase(albumID string, tracks []model.Track, meta map[string]any) (alb
 	}
 	if matched {
 		base.Platform = &previewPlatform{
-			Source: core.Str(meta["source"]), ID: core.Str(meta["id"]),
-			Name: core.Str(meta["name"]), SongsTotal: len(songs), Manual: meta["manual"] == true,
+			Source: meta.Source, ID: meta.ID,
+			Name: meta.Name, SongsTotal: len(songs), Manual: meta.Manual,
 		}
 	}
 	return base, matched
 }
 
 // previewItems 并发生成逐曲预览；每首独立 recover，单首失败不影响整张专辑。
-func previewItems(tracks []model.Track, cfg *provider.Runtime, allMeta, meta map[string]any, forceAll bool, repo library.TrackRepository) []trackPreviewItem {
+func previewItems(tracks []model.Track, cfg *provider.Runtime, allMeta map[string]model.Album, meta match.AlbumMeta, forceAll bool, repo library.TrackRepository) []trackPreviewItem {
 	items := make([]trackPreviewItem, len(tracks))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -332,7 +332,7 @@ type trackPreview struct {
 	lines    int
 }
 
-func previewOneTrackWithRepo(track model.Track, cfg *provider.Runtime, allMeta, albumMeta map[string]any, forceAll bool, repo library.TrackRepository) trackPreviewItem {
+func previewOneTrackWithRepo(track model.Track, cfg *provider.Runtime, allMeta map[string]model.Album, albumMeta match.AlbumMeta, forceAll bool, repo library.TrackRepository) trackPreviewItem {
 	pv := newTrackPreview(track, forceAll, repo)
 	if track.Instrumental {
 		pv.mark("instrumental", "instrumental", "纯音乐，跳过", "instrumental_skip")
@@ -342,8 +342,7 @@ func previewOneTrackWithRepo(track model.Track, cfg *provider.Runtime, allMeta, 
 	if pv.locked {
 		pv.markLocked()
 	}
-	trackObj := track.Obj()
-	slot := match.SlotForTrack(trackObj, allMeta)
+	slot := match.SlotForTrack(track, allMeta)
 	if slot == nil {
 		if pv.locked {
 			return pv.item
@@ -351,7 +350,7 @@ func previewOneTrackWithRepo(track model.Track, cfg *provider.Runtime, allMeta, 
 		pv.mark("missing", "no_slot", "平台曲目表没有对应槽位，不按歌名换源", "")
 		return pv.item
 	}
-	pr := match.PickLyric(trackObj, cfg, slot, allMeta, nil, 3, 4, match.AlbumPerfect(trackObj, allMeta))
+	pr := match.PickLyric(track, cfg, slot, allMeta, nil, 3, 4, match.AlbumPerfect(track, allMeta))
 	if pr == nil || strings.TrimSpace(pr.Text) == "" {
 		if pv.locked {
 			return pv.item

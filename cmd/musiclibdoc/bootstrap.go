@@ -46,9 +46,9 @@ func init() {
 	scan.TrackListReadOnly = trackListReadOnlyObjList
 	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
-	match.TrackList = trackList
-	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
-	match.TrackSlotMap = albummeta.TrackSlotMap
+	match.TrackList = trackListTyped
+	match.LoadAlbumMeta = albummeta.LoadAlbumMetaTyped
+	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
 	albummeta.TrackList = trackList
@@ -162,17 +162,47 @@ func scanApplyCompare(rec map[string]any, rules string) bool {
 	return changed
 }
 
-// albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。
-func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []interface{} {
+// albumSongsMeta 返回平台专辑详情里的类型化曲目表；无详情返回 nil。
+func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []core.SongMeta {
 	det := albummeta.AlbumDetailFor(cfg, source, albumID)
 	if det == nil || len(det.SongsMeta) == 0 {
 		return nil
 	}
-	out := make([]interface{}, 0, len(det.SongsMeta))
-	for _, s := range det.SongsMeta {
-		out = append(out, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
+	return det.SongsMeta
+}
+
+// matchTrackSlotMap 暂作 match 类型化槽位与 albummeta 旧 raw 槽位对齐实现之间的
+// 适配器；albummeta.TrackSlotMap 迁移为类型化签名后删除本函数。
+func matchTrackSlotMap(tracks []model.Track, meta match.AlbumMeta) (map[string]*match.Slot, string) {
+	rawTracks := make([]map[string]any, len(tracks))
+	for i, t := range tracks {
+		rawTracks[i] = t.Obj()
 	}
-	return out
+	songs := make([]interface{}, len(meta.Songs))
+	for i, s := range meta.Songs {
+		songs[i] = s
+	}
+	songsMeta := make([]interface{}, 0, len(meta.SongsMeta))
+	for _, s := range meta.SongsMeta {
+		songsMeta = append(songsMeta, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
+	}
+	rawMeta := map[string]any{
+		"id": meta.ID, "source": meta.Source, "name": meta.Name, "artist": meta.Artist,
+		"manual": meta.Manual, "state": meta.State,
+		"songs": songs, "songs_meta": songsMeta,
+	}
+	rawSlots, kind := albummeta.TrackSlotMap(rawTracks, rawMeta)
+	out := make(map[string]*match.Slot, len(rawSlots))
+	for id, s := range rawSlots {
+		out[id] = &match.Slot{
+			No:       int(core.NumOr(s["no"], 0)),
+			Title:    core.Str(s["title"]),
+			SongID:   core.Str(s["song_id"]),
+			Duration: core.NumOr(s["duration"], 0),
+			How:      core.Str(s["how"]),
+		}
+	}
+	return out, kind
 }
 
 // applyCLIActions 顺序执行所有管理动作，最后再决定要不要继续起服务。
@@ -323,6 +353,15 @@ func trackListObjList() []map[string]any {
 	var out []map[string]any
 	library.Tracks.Each(func(t model.Track) {
 		out = append(out, t.Obj())
+	})
+	return out
+}
+
+// trackListTyped 直接返回类型化曲目切片，供 match 等已类型化的内部接口使用。
+func trackListTyped() []model.Track {
+	var out []model.Track
+	library.Tracks.Each(func(t model.Track) {
+		out = append(out, t)
 	})
 	return out
 }

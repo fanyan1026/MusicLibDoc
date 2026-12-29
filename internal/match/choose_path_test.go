@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -38,10 +39,10 @@ func captureLog() (func(string, string), *[]string) {
 // 直取路径：槽位指向的单曲拿不到正文（源不在歌词源列表里）时，必须返回 nil。
 // 之前这条分支会退回搜索，导致「平台曲目表已对齐」的语义被破坏。
 func TestPickLyricDirectWithoutTextReturnsNil(t *testing.T) {
-	track := map[string]any{"id": "t1", "album_id": "a1", "name": "歌", "duration": 200}
+	track := model.Track{ID: "t1", AlbumID: "a1", Name: "歌", Duration: 200}
 	// source 用一个不认识平台名：EnsureLyricEx 对未知源返回空正文 + 无错误。
-	albumMeta := map[string]any{"a1": map[string]any{"source": "未知平台"}}
-	slot := map[string]any{"song_id": "123", "title": "歌", "no": "1", "duration": 200}
+	albumMeta := map[string]model.Album{"a1": {Source: "未知平台"}}
+	slot := &Slot{SongID: "123", Title: "歌", No: 1, Duration: 200}
 	logf, lines := captureLog()
 
 	if got := PickLyric(track, testRuntime(nil), slot, albumMeta, logf, 0, 0, false); got != nil {
@@ -57,9 +58,9 @@ func TestPickLyricDirectWithoutTextReturnsNil(t *testing.T) {
 
 // trusted=true 时不再要求最低匹配分；直接给槽位也必须走同一条「无正文」判断。
 func TestPickLyricDirectTrustedSkipsMinScore(t *testing.T) {
-	track := map[string]any{"id": "t1", "album_id": "a1", "name": "歌"}
-	albumMeta := map[string]any{"a1": map[string]any{"source": "未知平台"}}
-	slot := map[string]any{"song_id": "9", "title": "歌", "no": "2"}
+	track := model.Track{ID: "t1", AlbumID: "a1", Name: "歌"}
+	albumMeta := map[string]model.Album{"a1": {Source: "未知平台"}}
+	slot := &Slot{SongID: "9", Title: "歌", No: 2}
 	if got := PickLyric(track, testRuntime(map[string]any{"min_match_score": 90}), slot, albumMeta, nil, 3, 4, true); got != nil {
 		t.Fatalf("trusted 直取无正文也应返回 nil：%#v", got)
 	}
@@ -67,10 +68,10 @@ func TestPickLyricDirectTrustedSkipsMinScore(t *testing.T) {
 
 // trusted 只影响直取，不影响按歌名检索（槽位缺 song_id）时的最低匹配分门槛。
 func TestTrustedPickerStillEnforcesMinScoreOnSearch(t *testing.T) {
-	if p := newPicker(map[string]any{}, testRuntime(map[string]any{"min_match_score": 80}), nil, nil, 3, 4, true); p.minScore != 80 {
+	if p := newPicker(model.Track{}, testRuntime(map[string]any{"min_match_score": 80}), nil, nil, 3, 4, true); p.minScore != 80 {
 		t.Fatalf("trusted=true 时 search 的 minScore 应为 80，实际 %d", p.minScore)
 	}
-	if p := newPicker(map[string]any{}, testRuntime(nil), nil, nil, 3, 4, true); p.minScore != 65 {
+	if p := newPicker(model.Track{}, testRuntime(nil), nil, nil, 3, 4, true); p.minScore != 65 {
 		t.Fatalf("未配置 min_match_score 时默认应为 65，实际 %d", p.minScore)
 	}
 }
@@ -78,7 +79,7 @@ func TestTrustedPickerStillEnforcesMinScoreOnSearch(t *testing.T) {
 // 没有槽位且所有歌词源都被关掉时不应发起任何请求，只返回 nil + 解释日志。
 func TestPickLyricNoCandidatesWithoutProviders(t *testing.T) {
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}
-	track := map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦", "duration": 269}
+	track := model.Track{ID: "t1", Title: "晴天", Artist: "周杰伦", Duration: 269}
 	logf, lines := captureLog()
 
 	if got := PickLyric(track, testRuntime(cfg), nil, nil, logf, 3, 4, false); got != nil {
@@ -93,7 +94,7 @@ func TestPickLyricNoCandidatesWithoutProviders(t *testing.T) {
 // 覆盖率算高，从而把不合格歌词误判为 TimelineOK。
 func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
 	text := "[00:01.00]a\n[00:30.00]b\n[00:59.00]c"
-	track := map[string]any{"duration": 60}
+	track := model.Track{Duration: 60}
 	q := AnalyzeDirectLyric(text, track, 600)
 	if !q.Sync {
 		t.Fatalf("有时间轴应判定 Sync：%#v", q)
@@ -106,7 +107,7 @@ func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
 	}
 
 	// 本地时长为 0（老数据没记时长）时才退回平台时长。
-	q = AnalyzeDirectLyric(text, map[string]any{}, 600)
+	q = AnalyzeDirectLyric(text, model.Track{}, 600)
 	if q.Duration != 600 {
 		t.Fatalf("本地无时长应退回平台时长，实际 %.0f", q.Duration)
 	}
@@ -125,31 +126,33 @@ func TestSlotCacheReusesAndResets(t *testing.T) {
 	AlbumCalcCacheReset()
 
 	calls := 0
-	meta := map[string]any{"a1": map[string]any{
-		"id": "100", "source": "网易云", "manual": true,
-		"songs":      []interface{}{map[string]any{"no": "1"}},
-		"songs_meta": []interface{}{map[string]any{"no": "1", "title": "歌", "duration": 200}},
+	meta := map[string]model.Album{"a1": {
+		PlatformID: "100", Source: "网易云", Manual: true,
+		Extra: map[string]any{
+			"songs":      []interface{}{"歌"},
+			"songs_meta": []interface{}{map[string]any{"id": "123", "name": "歌", "duration": 200}},
+		},
 	}}
-	TrackList = func() []map[string]any {
-		return []map[string]any{{"id": "t1", "album_id": "a1", "duration": 200}}
+	TrackList = func() []model.Track {
+		return []model.Track{{ID: "t1", AlbumID: "a1", Duration: 200}}
 	}
-	LoadAlbumMeta = func() map[string]any { return meta }
-	TrackSlotMap = func(tracks []map[string]any, m map[string]any) (map[string]map[string]any, string) {
+	LoadAlbumMeta = func() map[string]model.Album { return meta }
+	TrackSlotMap = func(tracks []model.Track, m AlbumMeta) (map[string]*Slot, string) {
 		calls++
-		return map[string]map[string]any{"t1": {"no": "1", "title": "歌", "song_id": "123", "duration": 200}}, ""
+		return map[string]*Slot{"t1": {No: 1, Title: "歌", SongID: "123", Duration: 200}}, ""
 	}
 
-	slot := SlotForTrack(map[string]any{"id": "t1", "album_id": "a1"}, meta)
-	if core.Str(slot["song_id"]) != "123" {
+	slot := SlotForTrack(model.Track{ID: "t1", AlbumID: "a1"}, meta)
+	if slot == nil || slot.SongID != "123" {
 		t.Fatalf("应按曲目取到平台槽位：%#v", slot)
 	}
-	if !AlbumPerfect(map[string]any{"id": "t1", "album_id": "a1"}, meta) {
+	if !AlbumPerfect(model.Track{ID: "t1", AlbumID: "a1"}, meta) {
 		t.Fatal("曲目数与槽位数一致时应判为完美专辑")
 	}
 	if calls != 1 {
 		t.Fatalf("同一专辑只应计算一次槽位表，实际 %d 次", calls)
 	}
-	if got := SlotForTrack(map[string]any{"id": "t2", "album_id": "a1"}, meta); got != nil {
+	if got := SlotForTrack(model.Track{ID: "t2", AlbumID: "a1"}, meta); got != nil {
 		t.Fatalf("没有槽位的曲目应返回 nil：%#v", got)
 	}
 	if calls != 1 {
@@ -157,7 +160,7 @@ func TestSlotCacheReusesAndResets(t *testing.T) {
 	}
 
 	AlbumCalcCacheReset()
-	if SlotForTrack(map[string]any{"id": "t1", "album_id": "a1"}, meta) == nil {
+	if SlotForTrack(model.Track{ID: "t1", AlbumID: "a1"}, meta) == nil {
 		t.Fatal("Reset 后应重算出槽位")
 	}
 	if calls != 2 {
@@ -172,19 +175,19 @@ func TestSlotForTrackUntrustedAlbumReturnsNil(t *testing.T) {
 		AlbumCalcCacheReset()
 	})
 	AlbumCalcCacheReset()
-	TrackList = func() []map[string]any { return []map[string]any{{"id": "t1", "album_id": "a2"}} }
-	TrackSlotMap = func(tracks []map[string]any, m map[string]any) (map[string]map[string]any, string) {
-		return map[string]map[string]any{"t1": {"song_id": "123"}}, ""
+	TrackList = func() []model.Track { return []model.Track{{ID: "t1", AlbumID: "a2"}} }
+	TrackSlotMap = func(tracks []model.Track, m AlbumMeta) (map[string]*Slot, string) {
+		return map[string]*Slot{"t1": {SongID: "123"}}, ""
 	}
-	meta := map[string]any{"a2": map[string]any{
+	meta := map[string]model.Album{"a2": {Extra: map[string]any{
 		"state":      "review",
-		"songs":      []interface{}{map[string]any{"no": "1"}},
-		"songs_meta": []interface{}{map[string]any{"no": "1"}},
-	}}
-	if got := SlotForTrack(map[string]any{"id": "t1", "album_id": "a2"}, meta); got != nil {
+		"songs":      []interface{}{"歌"},
+		"songs_meta": []interface{}{map[string]any{"id": "123"}},
+	}}}
+	if got := SlotForTrack(model.Track{ID: "t1", AlbumID: "a2"}, meta); got != nil {
 		t.Fatalf("未确认的专辑版本不应给槽位：%#v", got)
 	}
-	if AlbumPerfect(map[string]any{"id": "t1", "album_id": "a2"}, meta) {
+	if AlbumPerfect(model.Track{ID: "t1", AlbumID: "a2"}, meta) {
 		t.Fatal("未确认的专辑版本不应判为完美")
 	}
 }
@@ -197,22 +200,24 @@ func TestChooseForTrackWithoutLyricText(t *testing.T) {
 		AlbumCalcCacheReset()
 	})
 	AlbumCalcCacheReset()
-	TrackList = func() []map[string]any {
-		return []map[string]any{{"id": "t1", "album_id": "a3", "name": "歌", "duration": 200}}
+	TrackList = func() []model.Track {
+		return []model.Track{{ID: "t1", AlbumID: "a3", Name: "歌", Duration: 200}}
 	}
-	LoadAlbumMeta = func() map[string]any {
-		return map[string]any{"a3": map[string]any{
-			"id": "1", "source": "未知平台", "manual": true,
-			"songs":      []interface{}{map[string]any{"no": "1"}},
-			"songs_meta": []interface{}{map[string]any{"no": "1", "title": "歌", "duration": 200}},
+	LoadAlbumMeta = func() map[string]model.Album {
+		return map[string]model.Album{"a3": {
+			PlatformID: "1", Source: "未知平台", Manual: true,
+			Extra: map[string]any{
+				"songs":      []interface{}{"歌"},
+				"songs_meta": []interface{}{map[string]any{"id": "55", "name": "歌", "duration": 200}},
+			},
 		}}
 	}
-	TrackSlotMap = func(tracks []map[string]any, m map[string]any) (map[string]map[string]any, string) {
-		return map[string]map[string]any{"t1": {"no": "1", "title": "歌", "song_id": "55", "duration": 200}}, ""
+	TrackSlotMap = func(tracks []model.Track, m AlbumMeta) (map[string]*Slot, string) {
+		return map[string]*Slot{"t1": {No: 1, Title: "歌", SongID: "55", Duration: 200}}, ""
 	}
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}}
 
-	if got := ChooseForTrack(map[string]any{"id": "t1", "album_id": "a3"}, testRuntime(cfg), nil); got != nil {
+	if got := ChooseForTrack(model.Track{ID: "t1", AlbumID: "a3"}, testRuntime(cfg), nil); got != nil {
 		t.Fatalf("平台直取不到正文时应返回 nil：%#v", got)
 	}
 }
