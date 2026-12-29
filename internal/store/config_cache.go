@@ -140,6 +140,73 @@ func ConfigIntOr(path []string, def int) int {
 	return cfgIntOr(LoadConfig(), path, def)
 }
 
+// ConfigStringAt 按路径读取嵌套字符串字段，不克隆整份配置。
+func ConfigStringAt(path ...string) string {
+	v, ok := configPathAny(path...)
+	if !ok {
+		return ""
+	}
+	return core.Str(v)
+}
+
+// ConfigBoolAt 按路径读取嵌套布尔语义字段（与 core.Truthy 口径一致）。
+func ConfigBoolAt(path ...string) bool {
+	v, ok := configPathAny(path...)
+	if !ok {
+		return false
+	}
+	return core.Truthy(v)
+}
+
+// ConfigBoolOr 按路径读取布尔值；路径缺失或不是 bool 时返回 def，保留
+// 调用方“只有显式写 bool 才覆盖默认值”的语义。
+func ConfigBoolOr(path []string, def bool) bool {
+	v, ok := configPathAny(path...)
+	if !ok {
+		return def
+	}
+	b, ok := v.(bool)
+	if !ok {
+		return def
+	}
+	return b
+}
+
+// ConfigStringListAt 按路径读取嵌套字符串列表并返回独立副本。
+func ConfigStringListAt(path ...string) []string {
+	v, ok := configPathAny(path...)
+	if !ok {
+		return nil
+	}
+	return copyStringList(core.ParseStringList(v))
+}
+
+// ConfigListClonedAt 按路径读取嵌套列表并返回深拷贝；缓存中的容器共享给
+// 多个读方，调用方需要可变结果或跨 goroutine 序列化时必须走这个入口。
+func ConfigListClonedAt(path ...string) []interface{} {
+	v, ok := configPathAny(path...)
+	if !ok {
+		return nil
+	}
+	list := core.AsList(v)
+	if len(list) == 0 {
+		return nil
+	}
+	cp := core.CloneObj(Obj{"items": list})
+	if cp == nil {
+		return nil
+	}
+	out, _ := cp["items"].([]interface{})
+	return out
+}
+
+func configPathAny(path ...string) (any, bool) {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return cfgPathValue(cfg, path)
+	}
+	return cfgPathValue(LoadConfig(), path)
+}
+
 func cfgIntAt(cfg Obj, path []string) int {
 	cur, ok := cfgPathValue(cfg, path)
 	if !ok {

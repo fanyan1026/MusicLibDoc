@@ -28,3 +28,10 @@
 正面：鉴权白名单、保存前目录校验等高频只读路径不再每请求深拷贝整份配置；缓存快照的不可变约束清晰，可用 `ConfigSnapshotVersion` 做派生缓存失效。
 
 代价：只读访问器需要逐个补充并保持与 `LoadConfig` 相同的回退语义（读失败时仍走 `lastGoodOrFallback`）；完整类型化配置与 Patch 迁移仍按调用点渐进推进，不一次性替换 `Obj`。
+
+
+## 窄访问器扩展（嵌套与列表）
+
+- 新增 `ConfigStringAt`、`ConfigBoolAt`、`ConfigBoolOr`、`ConfigStringListAt`、`ConfigListClonedAt`：按路径读取嵌套标量、列表或列表深拷贝，未命中缓存时才回退 `LoadConfig()`。
+- `AutoScrapeSnapshot` 每秒轮询所需的字段改为逐项读取，只克隆 `last_summary_parts` 列表，不再深拷贝整份配置；`scan` 的歌手别名/种子开关与 `rename_audio_with_lrc` 读取也改为窄访问器。
+- 约定：需要返回可变容器或跨 goroutine 序列化的列表必须走 `ConfigListClonedAt`，不能把缓存内部容器直接交给调用方。

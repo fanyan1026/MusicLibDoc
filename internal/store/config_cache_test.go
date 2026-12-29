@@ -315,3 +315,32 @@ func TestConfigFileChangedDetectsExternalEdit(t *testing.T) {
 		t.Fatal("外部改写 config.json 后应报告签名变化")
 	}
 }
+
+func TestNestedNarrowAccessors(t *testing.T) {
+	dir := setupConfigDir(t)
+	raw := `{"nested":{"text":"value","on":"true","flag":false,"items":["a",{"k":"v"}]}}`
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = LoadConfig()
+	if !ConfigBoolAt("nested", "on") || ConfigStringAt("nested", "text") != "value" {
+		t.Fatal("nested scalar accessors mismatch")
+	}
+	if ConfigBoolOr([]string{"nested", "flag"}, true) {
+		t.Fatal("explicit false should override default true")
+	}
+	if !ConfigBoolOr([]string{"nested", "missing"}, true) || !ConfigBoolOr([]string{"nested", "text"}, true) {
+		t.Fatal("missing/non-bool should use default")
+	}
+	got := ConfigListClonedAt("nested", "items")
+	if len(got) != 2 {
+		t.Fatalf("cloned list len = %d, want 2", len(got))
+	}
+	got[1].(map[string]any)["k"] = "changed"
+	if again := ConfigListClonedAt("nested", "items"); again[1].(map[string]any)["k"] != "v" {
+		t.Fatal("cloned list must not share nested maps with cache")
+	}
+	if got := ConfigListClonedAt("nested", "missing"); got != nil {
+		t.Fatal("missing list should be nil")
+	}
+}

@@ -380,8 +380,7 @@ func renameAudioOn() bool {
 	if time.Since(renameAudioCache.at) < renameAudioCacheTTL {
 		return renameAudioCache.val
 	}
-	cfg := store.LoadConfig()
-	v, _ := cfg["rename_audio_with_lrc"].(bool)
+	v := store.ConfigBool("rename_audio_with_lrc")
 	renameAudioCache.at = time.Now()
 	renameAudioCache.val = v
 	return v

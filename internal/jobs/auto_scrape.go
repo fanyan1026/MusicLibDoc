@@ -535,26 +535,16 @@ type AutoScrapeSnapshot struct {
 }
 
 func (m *Manager) AutoScrapeSnapshot() AutoScrapeSnapshot {
-	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(map[string]any)
-	if a == nil {
-		a = model.NoteParams{}
-	}
 	out := AutoScrapeSnapshot{
-		Enabled:     core.Truthy(a["enabled"]),
-		MaxBatch:    int(core.NumOr(a["max_batch"], 200)),
-		LastRun:     int64(core.NumOr(a["last_run"], 0)),
-		LastStatus:  core.Str(a["last_status"]),
-		LastSummary: core.Str(a["last_summary"]),
+		Enabled:     store.ConfigBoolAt("auto_scrape", "enabled"),
+		MaxBatch:    store.ConfigIntOr([]string{"auto_scrape", "max_batch"}, 200),
+		LastRun:     int64(store.ConfigIntAt("auto_scrape", "last_run")),
+		LastStatus:  store.ConfigStringAt("auto_scrape", "last_status"),
+		LastSummary: store.ConfigStringAt("auto_scrape", "last_summary"),
 		Busy:        AutoScrapeBusy.Load(),
 	}
 	// 逐段摘要：前端优先按 code 本地化，旧配置没有这个字段时回退 last_summary。
-	// 走一次 CloneObj 深拷贝：config 缓存里的切片被多个读方共享，快照会每秒
-	// 被序列化，不能把可变容器直接交出去。
-	if list := core.AsList(a["last_summary_parts"]); len(list) > 0 {
-		if cp := core.CloneObj(model.NoteParams{"parts": list}); cp != nil {
-			out.LastSummaryParts, _ = cp["parts"].([]interface{})
-		}
-	}
+	// 只克隆这一段列表，不深拷贝整份配置；快照会每秒被序列化，不能共享容器。
+	out.LastSummaryParts = store.ConfigListClonedAt("auto_scrape", "last_summary_parts")
 	return out
 }
