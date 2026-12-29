@@ -1,0 +1,84 @@
+package httpkit
+
+import (
+	"errors"
+	"net/http"
+)
+
+// Response 是返回值式 JSON handler 的待写响应。Status 为 0 按 200；Body
+// 由 WriteJSON 统一编码，Header 在写出前应用到 ResponseWriter。
+type Response struct {
+	Status int
+	Header http.Header
+	Body   any
+}
+
+// HandlerError 是返回值式 handler 的结构化错误；Header 用于需要在错误响应
+// 上附加的协议头（例如 405 的 Allow）。Status 为 0 按 500。
+type HandlerError struct {
+	Status  int
+	Code    string
+	Message string
+	Params  any
+	Header  http.Header
+}
+
+func (e *HandlerError) Error() string { return e.Message }
+
+// NewHandlerError 构造结构化 handler 错误。
+func NewHandlerError(status int, code, message string, params any) *HandlerError {
+	return &HandlerError{Status: status, Code: code, Message: message, Params: params}
+}
+
+// WithHeader 在错误响应上附加一个响应头，返回自身便于链式调用。
+func (e *HandlerError) WithHeader(key, value string) *HandlerError {
+	if e.Header == nil {
+		e.Header = make(http.Header)
+	}
+	e.Header.Set(key, value)
+	return e
+}
+
+// HandlerFunc 返回待写出的 JSON 响应或错误，不直接操作 ResponseWriter。
+// 复杂流式响应（音频、静态文件）仍可使用标准 http.HandlerFunc。
+type HandlerFunc func(r *http.Request) (Response, error)
+
+// Handle 把返回值式 handler 包成标准 http.HandlerFunc：成功统一写 JSON，
+// *HandlerError 写统一错误响应并附带其响应头，其余错误按 internal_error 兜底。
+func Handle(h HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := h(r)
+		if err != nil {
+			var he *HandlerError
+			if errors.As(err, &he) {
+				status := he.Status
+				if status <= 0 {
+					status = http.StatusInternalServerError
+				}
+				code := he.Code
+				if code == "" {
+					code = "internal_error"
+				}
+				applyHeader(w, he.Header)
+				WriteErrC(w, status, code, he.Message, he.Params)
+				return
+			}
+			WriteErrE(w, http.StatusInternalServerError, err, "internal_error")
+			return
+		}
+		status := res.Status
+		if status <= 0 {
+			status = http.StatusOK
+		}
+		applyHeader(w, res.Header)
+		WriteJSON(w, status, res.Body)
+	}
+}
+
+func applyHeader(w http.ResponseWriter, h http.Header) {
+	for key, values := range h {
+		for _, value := range values {
+			w.Header().Add(key, value)
+		}
+	}
+}

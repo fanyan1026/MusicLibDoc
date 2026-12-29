@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -550,7 +551,7 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/notify/test", RequireAuth(s.handleNotifyTest))
 	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))
 	mux.HandleFunc("/api/logs", RequireAuth(s.handleLogs))
-	mux.HandleFunc("/api/sources", RequireAuth(s.handleSources))
+	mux.HandleFunc("/api/sources", RequireAuth(httpkit.Handle(s.sources)))
 	// 探测会并发出网，必须 POST（顶层 postOnlyAPIs 兜底拦非 POST）。
-	mux.HandleFunc("/api/sources/probe", RequireAuth(s.handleSourcesProbe))
+	mux.HandleFunc("/api/sources/probe", RequireAuth(httpkit.Handle(s.sourcesProbe)))
 }

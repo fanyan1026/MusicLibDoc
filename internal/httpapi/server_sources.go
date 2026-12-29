@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -55,20 +56,19 @@ func sourcesSnapshot() sourcesSnapshotView {
 	return sourcesSnapshotView{Sources: src, List: provider.ListSources(cfg)}
 }
 
-func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
+func (s *Server) sources(r *http.Request) (httpkit.Response, error) {
 	// 探测可能耗时数十秒并对外请求，只允许 POST /api/sources/probe；
 	// 这里显式拒绝 GET probe，避免静默降级成「只有列表、没有探测结果」。
 	if strings.TrimSpace(r.URL.Query().Get("probe")) != "" {
-		w.Header().Set("Allow", http.MethodPost)
-		WriteErrC(w, http.StatusMethodNotAllowed, "probe_requires_post",
-			"平台探测已改为 POST /api/sources/probe", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusMethodNotAllowed,
+			"probe_requires_post", "平台探测已改为 POST /api/sources/probe", nil).
+			WithHeader("Allow", http.MethodPost)
 	}
-	WriteJSON(w, 200, sourcesSnapshot())
+	return httpkit.Response{Body: sourcesSnapshot()}, nil
 }
 
-// handleSourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
-func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
+// sourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
+func (s *Server) sourcesProbe(r *http.Request) (httpkit.Response, error) {
 	out := sourcesSnapshot()
 	probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
 	defer cancelProbe()
@@ -78,7 +78,7 @@ func (s *Server) handleSourcesProbe(w http.ResponseWriter, r *http.Request) {
 		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
 	}
 	out.Sample = sample
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 func probeSources(ctx context.Context, cfg map[string]any) (probeSample, bool) {
