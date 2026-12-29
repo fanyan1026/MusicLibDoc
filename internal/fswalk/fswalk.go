@@ -38,16 +38,11 @@ func (e Entry) IsDir() bool { return e.Kind.isDir() }
 type Options struct {
 	// FollowDirLinks 为 true 时才跟进目录软链/junction。
 	FollowDirLinks bool
-	// LinkAllowed 对每个非根目录软链调用；返回 false 时静默跳过（若提供
-	// OnLinkDenied 则交给调用方记录）。FollowDirLinks 为 true 且未提供时按拒绝处理。
+	// LinkAllowed 对每个非根目录软链调用；返回 false 时静默跳过。
+	// FollowDirLinks 为 true 且未提供时按拒绝处理。
 	LinkAllowed func(path string) bool
-	// OnLinkDenied 在 LinkAllowed 拒绝一个目录软链时调用。
-	OnLinkDenied func(Entry) error
 	// SkipName 在判断条目类型前调用；isDir 来自 DirEntry 类型位。
 	SkipName func(name string, isDir bool) bool
-	// SkipEntry 在解析条目类型后、去重/授权/读取前调用，适合需要判断解析后
-	// 是否为目录的跳过规则（如隐藏目录软链）。返回 true 时静默跳过。
-	SkipEntry func(Entry) bool
 	// Stop 在每个条目处理前检查，返回 true 时提前结束且不报错。
 	Stop func() bool
 	// OnDir 在目录被接受后、尝试读取前调用（根目录也调用）。
@@ -192,9 +187,6 @@ func (w *walker) walkChildren(parent Entry, entries []os.DirEntry) error {
 			}
 			continue
 		}
-		if w.opts.SkipEntry != nil && w.opts.SkipEntry(child) {
-			continue
-		}
 		if child.Kind.isDir() {
 			if err := w.visitChildDir(child, childPath); err != nil {
 				return err
@@ -239,9 +231,6 @@ func (w *walker) visitChildDir(child Entry, childPath string) error {
 			return nil
 		}
 		if w.opts.LinkAllowed == nil || !w.opts.LinkAllowed(childPath) {
-			if w.opts.OnLinkDenied != nil {
-				return w.opts.OnLinkDenied(child)
-			}
 			return nil
 		}
 	}

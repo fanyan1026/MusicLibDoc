@@ -59,7 +59,7 @@ func TestJSONBodyLRUEvictsOldest(t *testing.T) {
 
 func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 	var calls int32
-	raw := WeakETag("httpkit-cache-test", "1", "u")
+	raw := NewCacheKey("httpkit-cache-test", "1", "u")
 	first := httptest.NewRecorder()
 	WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/test", nil), 200, cacheCountingJSON{calls: &calls}, raw)
 	tag := first.Result().Header.Get("ETag")
@@ -81,17 +81,31 @@ func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 	}
 	// 空标签退化：不设置 ETag，Cache-Control 为 no-store。
 	empty := httptest.NewRecorder()
-	WriteJSONCacheable(empty, httptest.NewRequest("GET", "/x", nil), 200, map[string]any{}, "")
+	WriteJSONCacheable(empty, httptest.NewRequest("GET", "/x", nil), 200, map[string]any{}, CacheKey{})
 	if empty.Result().Header.Get("ETag") != "" || empty.Result().Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("空标签应退回普通 no-store 响应：ETag=%q Cache-Control=%q",
 			empty.Result().Header.Get("ETag"), empty.Result().Header.Get("Cache-Control"))
 	}
 }
 
+func TestCacheKeyRequiresNamespaceAndIsolatesViews(t *testing.T) {
+	if NewCacheKey("", "1").Valid() || NewCacheKey("   ", "1").Valid() {
+		t.Fatal("空命名空间不应产生有效缓存键")
+	}
+	a := NewCacheKey("library", "rev1", "viewer")
+	b := NewCacheKey("tracks", "rev1", "viewer")
+	if !a.Valid() || !b.Valid() || a == b || a.bodyKey() == b.bodyKey() {
+		t.Fatalf("不同命名空间不应共用缓存键：%+v %+v", a, b)
+	}
+	if c := NewCacheKey("library", "rev2", "viewer"); a == c {
+		t.Fatal("维度变化后缓存键应变化")
+	}
+}
+
 func TestCacheStatsCount304(t *testing.T) {
 	before := CacheStatsSnapshot()
 	var calls int32
-	raw := WeakETag("httpkit-cache-stats", "1", "u")
+	raw := NewCacheKey("httpkit-cache-stats", "1", "u")
 	first := httptest.NewRecorder()
 	WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/stats", nil), 200, cacheCountingJSON{calls: &calls}, raw)
 	tag := first.Result().Header.Get("ETag")

@@ -405,10 +405,21 @@ func (j *Job) transitionLocked(to JobState, reason string) bool {
 	return true
 }
 
-// Task / TaskFunc 是 jobruntime 泛型任务接口在 jobs 包的类型别名，
-// 供任务族与测试直接构造 Job.Run，不改变现有提交入口。
-type Task = jobruntime.Task[*Job]
-type TaskFunc = jobruntime.TaskFunc[*Job]
+// Task 是调度器执行的最小单元：任务族实现 Run，调度、槽位、心跳、取消与
+// 收尾仍由 Manager 统一负责。接口按消费方定义在 jobs 包，jobruntime 不反向
+// 依赖 Job 类型。
+type Task interface {
+	Run(*Job)
+}
+
+// TaskFunc 把普通闭包适配成 Task，供旧调用点在迁移期继续使用。
+type TaskFunc func(*Job)
+
+func (f TaskFunc) Run(j *Job) {
+	if f != nil {
+		f(j)
+	}
+}
 
 type Job struct {
 	ID    string
@@ -476,7 +487,7 @@ type Job struct {
 	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
 	ctx  context.Context
 	stop context.CancelFunc
-	Run  jobruntime.Task[*Job]
+	Run  Task
 }
 
 // Context 返回该任务的取消上下文；任务内发起的网络请求据此及时退出。
@@ -491,20 +502,20 @@ func (j *Job) Context() context.Context {
 // 上下文（扫描任务里是启动快照 + 新曲库的整份深拷贝），结束后必须由
 // Manager.finish 调 clearRun 摘掉，否则历史任务表会一直钉住这些大对象。
 func (j *Job) setRun(fn func(j *Job)) {
-	var task jobruntime.Task[*Job]
+	var task Task
 	if fn != nil {
-		task = jobruntime.TaskFunc[*Job](fn)
+		task = TaskFunc(fn)
 	}
 	j.setTask(task)
 }
 
-func (j *Job) setTask(task jobruntime.Task[*Job]) {
+func (j *Job) setTask(task Task) {
 	j.mu.Lock()
 	j.Run = task
 	j.mu.Unlock()
 }
 
-func (j *Job) getRun() jobruntime.Task[*Job] {
+func (j *Job) getRun() Task {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.Run

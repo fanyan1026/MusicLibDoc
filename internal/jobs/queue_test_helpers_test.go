@@ -1,9 +1,7 @@
 package jobs
 
-import "github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
-
 func resetQueue(m *Manager, items ...*Job) {
-	m.Queue = jobruntime.NewQueue[*Job]()
+	m.Queue = newJobQueue()
 	m.Queue.Replace(items)
 }
 

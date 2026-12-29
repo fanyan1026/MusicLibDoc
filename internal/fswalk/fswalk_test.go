@@ -181,27 +181,24 @@ func TestWalkBrokenLinkReportsError(t *testing.T) {
 	}
 }
 
-func TestWalkFilesAndResolvedSkipEntry(t *testing.T) {
+func TestWalkFilesAndDirectoryLinks(t *testing.T) {
 	root := t.TempDir()
 	file := filepath.Join(root, "song.flac")
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	link := filepath.Join(root, ".hidden-link")
+	link := filepath.Join(root, "linked")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	allowed := 0
 	var files []string
-	var err error = Walk(root, Options{
+	err := Walk(root, Options{
 		FollowDirLinks: true,
 		LinkAllowed: func(string) bool {
 			allowed++
 			return true
-		},
-		SkipEntry: func(e Entry) bool {
-			return e.IsDir() && filepath.Base(e.Path) == ".hidden-link"
 		},
 		OnFile: func(e Entry) error {
 			if e.Info == nil || e.Kind != KindFile {
@@ -217,32 +214,31 @@ func TestWalkFilesAndResolvedSkipEntry(t *testing.T) {
 	if len(files) != 1 || files[0] != filepath.Clean(file) {
 		t.Fatalf("普通文件应回调一次：%v", files)
 	}
-	if allowed != 0 {
-		t.Fatalf("SkipEntry 跳过的隐藏目录软链不应再走 LinkAllowed：%d", allowed)
+	if allowed != 1 {
+		t.Fatalf("允许的目录软链应走一次 LinkAllowed：%d", allowed)
 	}
 }
 
-func TestWalkOnLinkDeniedCallback(t *testing.T) {
+func TestWalkLinkDeniedSkipsSilently(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	link := filepath.Join(root, "linked")
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	var denied []string
+	calls := 0
 	err := Walk(root, Options{
 		FollowDirLinks: true,
-		LinkAllowed:    func(string) bool { return false },
-		OnLinkDenied: func(e Entry) error {
-			denied = append(denied, filepath.Clean(e.Path))
-			return nil
+		LinkAllowed: func(string) bool {
+			calls++
+			return false
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(denied) != 1 || denied[0] != filepath.Clean(link) {
-		t.Fatalf("被拒绝的目录软链应回调 OnLinkDenied：%v", denied)
+	if calls != 1 {
+		t.Fatalf("被拒绝的目录软链应调用一次 LinkAllowed，实际 %d", calls)
 	}
 }
 

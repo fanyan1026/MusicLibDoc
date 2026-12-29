@@ -100,7 +100,7 @@ func TestHandleErrAbortedWritesNoResponse(t *testing.T) {
 
 func TestHandleWritesCacheableJSONResponse(t *testing.T) {
 	h := Handle(func(r *http.Request) (Response, error) {
-		return Response{Body: map[string]bool{"ok": true}, CacheKey: WeakETag("handler-cache-test", "1")}, nil
+		return Response{Body: map[string]bool{"ok": true}, CacheKey: NewCacheKey("handler-cache-test", "1")}, nil
 	})
 	first := httptest.NewRecorder()
 	h(first, httptest.NewRequest(http.MethodGet, "/api/test", nil))

@@ -10,13 +10,14 @@ import (
 
 // Response 是返回值式 JSON handler 的待写响应。Status 为 0 按 200；Body
 // 由 WriteJSON 统一编码，Header 在写出前应用到 ResponseWriter。
-// CacheKey 非空时改用 WriteJSONCacheable：按调用方内容维度生成 ETag 并支持
-// 条件 304；只用于可重复读取的派生视图（曲库、曲目列表等），写接口不要设置。
+// CacheKey 有效（由 NewCacheKey 构造）时改用 WriteJSONCacheable：按命名空间
+// 与调用方内容维度生成 ETag 并支持条件 304；只用于可重复读取的派生视图
+// （曲库、曲目列表等），写接口不要设置。
 type Response struct {
 	Status   int
 	Header   http.Header
 	Body     any
-	CacheKey string
+	CacheKey CacheKey
 }
 
 // HandlerError 是返回值式 handler 的结构化错误；Header 用于需要在错误响应
@@ -70,7 +71,7 @@ func Handle(h HandlerFunc) http.HandlerFunc {
 			status = http.StatusOK
 		}
 		applyHeader(w, res.Header)
-		if res.CacheKey != "" {
+		if res.CacheKey.Valid() {
 			WriteJSONCacheable(w, r, status, res.Body, res.CacheKey)
 			return
 		}

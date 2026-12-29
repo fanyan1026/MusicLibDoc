@@ -22,7 +22,7 @@ type Manager struct {
 	Jobs     map[string]*Job
 	Order    []string
 	Running  map[string]*Job
-	Queue    *jobruntime.Queue[*Job]
+	Queue    *jobQueue
 	MaxPar   int
 	Tracks   library.TrackRepository
 	lastDone *Job
@@ -36,13 +36,13 @@ type Manager struct {
 // NewManager 返回一个独立的 Manager，生产装配和测试隔离都走这里，不共享 Default。
 func NewManager() *Manager {
 	return &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{},
-		Queue: jobruntime.NewQueue[*Job](), MaxPar: 3}
+		Queue: newJobQueue(), MaxPar: 3}
 }
 
 // queueLocked 返回待执行队列；兼容测试里直接构造的空 Manager。调用方必须持有 m.mu。
-func (m *Manager) queueLocked() *jobruntime.Queue[*Job] {
+func (m *Manager) queueLocked() *jobQueue {
 	if m.Queue == nil {
-		m.Queue = jobruntime.NewQueue[*Job]()
+		m.Queue = newJobQueue()
 	}
 	return m.Queue
 }
@@ -176,8 +176,8 @@ func (m *Manager) pruneOrderLocked() {
 }
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job { return m.submit(j, 0, fn) }
 
-// SubmitTask 接受实现 jobruntime.Task 的任务对象；新任务族不再依赖闭包适配器。
-func (m *Manager) SubmitTask(j *Job, task jobruntime.Task[*Job]) *Job {
+// SubmitTask 接受实现 Task 的任务对象；新任务族不再依赖闭包适配器。
+func (m *Manager) SubmitTask(j *Job, task Task) *Job {
 	return m.submitTask(j, 0, task)
 }
 
@@ -185,10 +185,10 @@ func (m *Manager) SubmitTask(j *Job, task jobruntime.Task[*Job]) *Job {
 // 数量，到上限直接返回 nil、不入队：入队闸门必须与入队同锁，否则并发点击都能
 // 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满。
 func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
-	return m.submitTask(j, cap, jobruntime.TaskFunc[*Job](fn))
+	return m.submitTask(j, cap, TaskFunc(fn))
 }
 
-func (m *Manager) submitTask(j *Job, cap int, task jobruntime.Task[*Job]) *Job {
+func (m *Manager) submitTask(j *Job, cap int, task Task) *Job {
 	j.setTask(task)
 	m.mu.Lock()
 	m.MaxPar = jobMaxParallel()

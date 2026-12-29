@@ -59,6 +59,32 @@ func ContentTag(b []byte) string {
 	return fmt.Sprintf("%x", h)
 }
 
+// CacheKey 是派生视图响应缓存的命名空间键。构造时强制带非空 namespace，
+// 避免不同接口共用同一个裸 ETag；调用方仍须把响应的全部隔离维度（库版本、
+// 投影、访客身份、用户身份、查询参数等）作为 parts 传入。
+type CacheKey struct {
+	namespace string
+	etag      string
+}
+
+// NewCacheKey 构造带 v1 命名空间的缓存键；namespace 为空时返回零值，
+// WriteJSONCacheable 会退化为普通 JSON 响应而不是启用共享缓存。
+func NewCacheKey(namespace string, parts ...string) CacheKey {
+	ns := strings.TrimSpace(namespace)
+	if ns == "" {
+		return CacheKey{}
+	}
+	all := make([]string, 0, len(parts)+2)
+	all = append(all, "httpkit-cache-v1", ns)
+	all = append(all, parts...)
+	return CacheKey{namespace: ns, etag: WeakETag(all...)}
+}
+
+// Valid 报告缓存键是否可参与正文缓存与 ETag/304 流程。
+func (k CacheKey) Valid() bool { return k.namespace != "" && k.etag != "" }
+
+func (k CacheKey) bodyKey() string { return k.namespace + "\x00" + k.etag }
+
 // CacheStats 是 JSON 条件请求缓存的累计计数：Checks 为带 ETag 的响应次数，
 // NotModified 为其中直接返回 304 的次数，用于 /debug/metrics 观察缓存命中率。
 type CacheStats struct {
@@ -142,8 +168,9 @@ func (c *jsonBodyLRU) len() int {
 	return len(c.items)
 }
 
-func cachedJSONBody(v any, etag string) (body []byte, tag string, err error) {
-	if body, tag, ok := jsonBodyCache.get(etag); ok {
+func cachedJSONBody(v any, key CacheKey) (body []byte, tag string, err error) {
+	cacheKey := key.bodyKey()
+	if body, tag, ok := jsonBodyCache.get(cacheKey); ok {
 		return body, tag, nil
 	}
 	body, err = EncodeJSONBody(v)
@@ -154,8 +181,8 @@ func cachedJSONBody(v any, etag string) (body []byte, tag string, err error) {
 	// 重启后归零；只凭计数器，扫描前「空曲库」和扫描后「有专辑」可能拿到同一个
 	// 标签，浏览器 304 之后继续沿用旧正文（列表刷不出来）。带上正文摘要后，
 	// 内容一变标签必变，缓存只在真正相同时命中。
-	tag = WeakETag(etag, ContentTag(body))
-	jsonBodyCache.put(etag, body, tag)
+	tag = WeakETag(key.etag, ContentTag(body))
+	jsonBodyCache.put(cacheKey, body, tag)
 	return body, tag, nil
 }
 
@@ -167,12 +194,12 @@ const cachePrivateNoCache = "private, no-cache"
 // 整包序列化与传输。no-cache 表示「可以存，但每次使用前必须回来验证」，
 // 与 no-store 不同；private 表示「只准存进单用户缓存（浏览器）」，共享缓存
 // 根本不落盘。
-func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v any, etag string) {
-	if etag == "" {
+func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v any, key CacheKey) {
+	if !key.Valid() {
 		WriteJSON(w, code, v)
 		return
 	}
-	body, tag, err := cachedJSONBody(v, etag)
+	body, tag, err := cachedJSONBody(v, key)
 	if err != nil {
 		WriteJSONWithCacheControl(w, code, v, "no-store")
 		return

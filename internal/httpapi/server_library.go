@@ -62,10 +62,16 @@ func (s *Server) libraryView(r *http.Request) (httpkit.Response, error) {
 	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
 	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。
 	return httpkit.Response{
-		Body: lib,
-		CacheKey: weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10),
-			boolMark(viewer), boolMark(skel), boolMark(compact), etagUser(r)),
+		Body:     lib,
+		CacheKey: libraryViewCacheKey(s.App.LibraryRevision(), viewer, skel, compact, r),
 	}, nil
+}
+
+// libraryViewCacheKey 汇总曲库视图缓存的全部隔离维度。新增影响响应的参数时
+// 必须同步加进这里，并由 TestLibraryCacheKeyDimensions 锁住。
+func libraryViewCacheKey(revision string, viewer, skel, compact bool, r *http.Request) httpkit.CacheKey {
+	return httpkit.NewCacheKey("library", revision, strconv.FormatUint(store.DataVersion(), 10),
+		boolMark(viewer), boolMark(skel), boolMark(compact), etagUser(r))
 }
 
 func (s *Server) libraryAlbumDetail(r *http.Request) (httpkit.Response, error) {
@@ -85,8 +91,14 @@ func (s *Server) tracksList(r *http.Request) (httpkit.Response, error) {
 	out := s.App.Tracks(viewer)
 	return httpkit.Response{
 		Body:     tracksResponse{Tracks: out},
-		CacheKey: weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)),
+		CacheKey: tracksViewCacheKey(viewer, r),
 	}, nil
+}
+
+// tracksViewCacheKey 汇总曲目列表缓存的全部隔离维度，由
+// TestTracksCacheKeyDimensions 锁住。
+func tracksViewCacheKey(viewer bool, r *http.Request) httpkit.CacheKey {
+	return httpkit.NewCacheKey("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r))
 }
 
 func (s *Server) trackDetail(r *http.Request) (httpkit.Response, error) {
