@@ -361,6 +361,85 @@ func TestWatchSessionConfigTick(t *testing.T) {
 	}
 }
 
+// 配置兜底 tick：新增音乐根应在当前会话增量订阅并补扫，删除根只摘掉自己的
+// 订阅，不再整会话重建；嵌套根的重叠变化仍回退重建。
+func TestWatchSessionIncrementalMusicDirs(t *testing.T) {
+	r1 := watchRealRoot(t.TempDir())
+	r2 := watchRealRoot(t.TempDir())
+	runBodyEnv(t, r1)
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{r1}
+	cfg["watch"] = map[string]any{"enabled": true, "debounce_seconds": 1}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg = store.LoadConfig()
+	w, _ := cfg["watch"].(map[string]any)
+	s := newWatchSessionForTest(t, r1)
+	if !s.subscribe() {
+		t.Fatal("初始订阅失败")
+	}
+	sig := watchSig{
+		dirs:     strings.Join(store.MusicDirs(cfg), "\x00"),
+		debounce: watchDebounceOf(w),
+		excludes: excludeSig(cfg),
+		symlinks: allowedSymlinkSig(cfg),
+	}
+	r1Real := s.roots.add(r1)
+	if !s.watched[r1Real] {
+		t.Fatalf("初始根未订阅：%v", s.watched)
+	}
+	// 新增第二个根：会话继续，新根被订阅并安排一次防抖扫描。
+	cfg["music_dirs"] = []interface{}{r1, r2}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.onConfigTick(&sig) {
+		t.Fatal("仅新增音乐根不应重建会话")
+	}
+	r2Real := s.roots.add(r2)
+	if !s.watched[r2Real] || len(s.dirs) != 2 {
+		t.Fatalf("新增根未增量订阅：watched=%v dirs=%v", s.watched, s.dirs)
+	}
+	if !s.pending[filepath.Clean(r2)] {
+		t.Fatalf("新增根应安排一次扫描：%v", s.pending)
+	}
+	// 删除第一个根：只摘掉 r1 的订阅，r2 保持订阅且会话继续。
+	cfg["music_dirs"] = []interface{}{r2}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.onConfigTick(&sig) {
+		t.Fatal("仅删除音乐根不应重建会话")
+	}
+	if s.watched[r1Real] {
+		t.Fatalf("删除的根仍被订阅：%v", s.watched)
+	}
+	if !s.watched[r2Real] || len(s.dirs) != 1 {
+		t.Fatalf("保留根丢失订阅：watched=%v dirs=%v", s.watched, s.dirs)
+	}
+	// 删除父根但保留子根：涉及子树重叠，明确返回重建会话。
+	parent := watchRealRoot(t.TempDir())
+	child := filepath.Join(parent, "child")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg["music_dirs"] = []interface{}{parent, child}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s.onConfigTick(&sig) {
+		t.Fatal("增加父根+子根不应重建会话")
+	}
+	cfg["music_dirs"] = []interface{}{child}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !s.onConfigTick(&sig) {
+		t.Fatal("删除包含保留子根的父根时应回退重建会话")
+	}
+}
+
 // step 的三条退出/触发路径：watcher 关闭、配置 tick 要求退出、防抖到点 flush。
 func TestWatchSessionStepBranches(t *testing.T) {
 	root := t.TempDir()

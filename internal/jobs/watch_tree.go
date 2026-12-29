@@ -321,3 +321,90 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 	}
 	return out
 }
+
+// updateMusicDirs 在当前会话内应用音乐根集合的增删。返回 false 表示变化涉及
+// 嵌套根/目录路径重叠，无法安全增量摘除，交给调用方重建会话兜底。
+func (s *watchSession) updateMusicDirs(cfg map[string]any, newDirs []string) bool {
+	removed, added := watchDirsDiff(s.dirs, newDirs)
+	if watchRemovedContainsKept(removed, newDirs) {
+		return false
+	}
+	for _, r := range removed {
+		s.removeMusicRoot(r, newDirs)
+	}
+	s.dirs = newDirs
+	s.cfg = cfg
+	s.policy = store.RootPolicyForRoots(cfg, newDirs)
+	for _, d := range added {
+		s.addMusicRoot(d)
+	}
+	return true
+}
+
+func watchDirsDiff(oldDirs, newDirs []string) (removed, added []string) {
+	for _, d := range oldDirs {
+		if !watchDirsContain(newDirs, d) {
+			removed = append(removed, d)
+		}
+	}
+	for _, d := range newDirs {
+		if !watchDirsContain(oldDirs, d) {
+			added = append(added, d)
+		}
+	}
+	return removed, added
+}
+
+// watchRemovedContainsKept 判断被删除的根是否包含仍然保留的根：摘订阅会连带
+// 拆掉保留根的子树，宁可重建会话也不在这里做前缀差量重订阅。
+func watchRemovedContainsKept(removed, kept []string) bool {
+	for _, r := range removed {
+		for _, keep := range kept {
+			if !watchPathEqual(keep, r) && watchPathHasPrefix(keep, r) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *watchSession) removeMusicRoot(r string, kept []string) {
+	// 删除的根位于保留根之下：事件仍由保留根的树订阅覆盖，只需清理映射。
+	for _, keep := range kept {
+		if !watchPathEqual(r, keep) && watchPathHasPrefix(r, keep) {
+			s.roots.removeLogicalTree(r)
+			return
+		}
+	}
+	pairs := s.roots.removeLogicalTree(r)
+	if len(pairs) == 0 {
+		removeWatchTree(s.watcher, watchRealRoot(r), s.watched)
+		return
+	}
+	for _, pair := range pairs {
+		if !s.roots.hasReal(pair.real) {
+			removeWatchTree(s.watcher, pair.real, s.watched)
+		}
+	}
+}
+
+func (s *watchSession) addMusicRoot(d string) {
+	if !store.ValidMusicDir(d) {
+		return
+	}
+	real := s.roots.add(d)
+	if !s.watched[real] {
+		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
+	}
+	// 新根里可能已经有文件；先进防抖队列补一次扫描，避免订阅前的内容变化漏掉。
+	s.schedule(filepath.Clean(d))
+}
+
+func watchDirsContain(dirs []string, dir string) bool {
+	for _, d := range dirs {
+		if watchPathEqual(d, dir) {
+			return true
+		}
+	}
+	return false
+}

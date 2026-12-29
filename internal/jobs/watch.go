@@ -366,12 +366,30 @@ func (s *watchSession) step(sig *watchSig) bool {
 // onConfigTick 每 30 秒兜底：补订阅失败的目录、兜底订阅「启动时不存在或
 // 运行中被删除」的音乐根，并判断配置是否变化到需要重建会话。
 func (s *watchSession) onConfigTick(sig *watchSig) bool {
-	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
 	cur := store.LoadConfig()
+	w, _ := cur["watch"].(map[string]any)
+	if w == nil || !core.Truthy(w["enabled"]) ||
+		watchDebounceOf(w) != sig.debounce || excludeSig(cur) != sig.excludes ||
+		allowedSymlinkSig(cur) != sig.symlinks {
+		return true
+	}
+	nowDirs := store.MusicDirs(cur)
+	nowDirsKey := strings.Join(nowDirs, "\x00")
+	if nowDirsKey != sig.dirs {
+		// 只增删音乐根时在当前 watcher 上增量更新订阅，不关闭会话重扫整棵树：
+		// 避免其它根的订阅被整体拆掉再重建，产生事件空窗与启动延迟。
+		if !s.updateMusicDirs(cur, nowDirs) {
+			return true
+		}
+		sig.dirs = nowDirsKey
+	} else {
+		s.cfg = cur
+	}
+	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
 	// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
 	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
 	// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
-	for _, d := range store.MusicDirs(cur) {
+	for _, d := range nowDirs {
 		if !store.ValidMusicDir(d) {
 			continue
 		}
@@ -386,16 +404,6 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 			Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
 			s.schedule(dc)
 		}
-	}
-	w, _ := cur["watch"].(map[string]any)
-	nowDirs := strings.Join(store.MusicDirs(cur), "\x00")
-	nowDebounce := watchDebounceOf(w)
-	// exclude_dirs 变化也要重建会话：已经订阅的目录不会因为被排除
-	// 而自动取消订阅，会持续上报事件、触发防抖扫描和日志噪音。
-	if w == nil || !core.Truthy(w["enabled"]) || nowDirs != sig.dirs ||
-		nowDebounce != sig.debounce || excludeSig(cur) != sig.excludes ||
-		allowedSymlinkSig(cur) != sig.symlinks {
-		return true
 	}
 	return false
 }
