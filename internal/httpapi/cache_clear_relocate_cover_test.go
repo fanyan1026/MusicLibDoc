@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -125,7 +126,7 @@ func TestCacheClearRejectsNonPost(t *testing.T) {
 	}
 
 	hr := httptest.NewRecorder()
-	NewServer().handleCacheClear(hr, httptest.NewRequest(http.MethodGet, "/api/cache/clear", nil))
+	httpkit.Handle(NewServer().cacheClear)(hr, httptest.NewRequest(http.MethodGet, "/api/cache/clear", nil))
 	if hr.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("处理器自身也必须拒绝非 POST，实际 %d：%s", hr.Code, hr.Body.String())
 	}

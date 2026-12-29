@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -242,19 +243,16 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
+func (s *Server) coverGC(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "cover_gc_viewer_denied", "只读访客不能清理封面缓存", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "cover_gc_viewer_denied", "只读访客不能清理封面缓存", nil)
 	}
 	if r.Method != http.MethodPost {
-		WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "请用 POST", nil).WithHeader("Allow", "POST")
 	}
 	token, ok := jobs.ClaimScanSlot("cover-gc")
 	if !ok {
-		WriteErrC(w, http.StatusConflict, "cover_gc_busy", "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusConflict, "cover_gc_busy", "扫描、修复或整理任务进行中，请等任务结束后再清理封面缓存", nil)
 	}
 	// 走与扫描/整理统一的带 TTL lease：迟到释放不会清掉新持有者，卡死时由租约
 	// 清理回收槽位，避免封面 GC 永久卡住扫描入口。
@@ -262,18 +260,16 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	// 曲库损坏时底层 GC 会直接返回 0（宁可不清也不能删空缓存）。必须在接口层
 	// 说清楚是「跳过」而不是「没有可清理的文件」，否则用户只会看到清 0 个。
 	if store.DBCorrupt() {
-		WriteErrC(w, http.StatusConflict, "cover_gc_db_corrupt", "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusConflict, "cover_gc_db_corrupt", "曲库文件损坏，已跳过清理：请先修复曲库或恢复备份，否则无法判断哪些封面仍被引用", nil)
 	}
 	// 手动清理可能在大库/慢存储上跑很久：删除前通过 abort 回调续租，既避免正常
 	// 长任务被 TTL 误回收，也在租约被回收或客户端断开时立即停止继续删文件。
 	freed, removed, failed, statFailed, aborted := runCoverStoreGCWithLease(token, r.Context(), coverStoreGC)
 	if aborted {
 		if r.Context().Err() != nil {
-			return
+			return httpkit.Response{}, httpkit.ErrAborted
 		}
-		WriteErrC(w, http.StatusConflict, "cover_gc_lease_expired", "清理过程中扫描槽位租约已失效，已提前停止删除，请重新执行清理", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusConflict, "cover_gc_lease_expired", "清理过程中扫描槽位租约已失效，已提前停止删除，请重新执行清理", nil)
 	}
 	msg := fmt.Sprintf("已清理 %d 个未引用的封面缓存，释放 %s", removed, playback.HumanBytes(freed))
 	if failed > 0 {
@@ -286,11 +282,11 @@ func (s *Server) handleCoverGC(w http.ResponseWriter, r *http.Request) {
 	if failed > 0 || statFailed > 0 {
 		code = "cover_gc_done_warn"
 	}
-	WriteJSON(w, 200, coverGCResponse{OK: true, Removed: removed, Failed: failed,
+	return httpkit.Response{Body: coverGCResponse{OK: true, Removed: removed, Failed: failed,
 		StatFailed: statFailed, Bytes: freed, Message: msg,
 		MessageCode: code,
 		MessageParams: model.NoteParams{"removed": removed, "size": playback.HumanBytes(freed),
-			"failed": failed, "stat_failed": statFailed}})
+			"failed": failed, "stat_failed": statFailed}}}, nil
 }
 
 // coverStoreGCRunner 是手动封面 GC 的签名，测试可替换验证租约中止路径。
@@ -315,14 +311,12 @@ func runCoverStoreGCWithLease(token uint64, ctx context.Context, gc coverStoreGC
 	return freed, removed, failed, statFailed, !jobs.ScanSlotLeaseValid("cover-gc", token)
 }
 
-func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
+func (s *Server) coverGCStatus(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_cover_status_denied", "只读访客不能查看缓存维护状态", nil)
 	}
 	if r.Method != http.MethodGet {
-		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_get_only", "请用 GET", nil)
 	}
 	// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
 	// 旧设置页与外部脚本不用按固定间隔反复询问。
@@ -333,16 +327,15 @@ func (s *Server) handleCoverGCStatus(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				// 请求被取消也返回完整 JSON，不能写 200 空正文让客户端 JSON 解析失败；
 				// 连接已断时写入失败也无副作用。
-				WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()})
-				return
+				return httpkit.Response{Body: coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()}}, nil
 			case <-time.After(coverGCStatusPoll):
 			}
 		}
 	}
-	WriteJSON(w, 200, coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()})
+	return httpkit.Response{Body: coverGCStatusResponse{JobBusy: jobs.ScanSlotHeld()}}, nil
 }
 
-func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cache(r *http.Request) (httpkit.Response, error) {
 	files, size := playCache.Stats()
 	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
 	coverErrText := ""
@@ -354,7 +347,7 @@ func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 		// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
 		coverErrText = "部分缓存文件读取失败，详见服务端日志"
 	}
-	WriteJSON(w, 200, mediaCacheResponse{
+	return httpkit.Response{Body: mediaCacheResponse{
 		Files: files, Bytes: size, Dir: "playcache",
 		CoverFiles: nf, CoverBytes: nb,
 		// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
@@ -368,13 +361,12 @@ func (s *Server) handleCache(w http.ResponseWriter, r *http.Request) {
 		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
 		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
 		JobBusy: jobs.ScanSlotHeld(),
-	})
+	}}, nil
 }
 
-func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cacheClear(r *http.Request) (httpkit.Response, error) {
 	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "只支持 POST", nil).WithHeader("Allow", "POST")
 	}
 	files, size, skipped, failed := playCache.Clear()
 	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, playback.HumanBytes(size))
@@ -388,9 +380,9 @@ func (s *Server) handleCacheClear(w http.ResponseWriter, r *http.Request) {
 	if len(failed) > 0 {
 		code = "play_cache_clear_done_warn"
 	}
-	WriteJSON(w, 200, cacheClearResponse{OK: true, Files: files, Bytes: size, Skipped: skipped, Failed: failed, Message: msg,
+	return httpkit.Response{Body: cacheClearResponse{OK: true, Files: files, Bytes: size, Skipped: skipped, Failed: failed, Message: msg,
 		MessageCode:   code,
-		MessageParams: model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}})
+		MessageParams: model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}}}, nil
 }
 
 type coverGCStatusResponse struct {
@@ -440,14 +432,14 @@ func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/audio", RequireAuth(s.handleAudio))
 	mux.HandleFunc("/api/track/cover", RequireAuth(s.handleTrackCover))
 	mux.HandleFunc("/api/cover", RequireAuth(s.handleCover))
-	mux.HandleFunc("/api/cache", RequireAuth(s.handleCache))
+	mux.HandleFunc("/api/cache", RequireAuth(httpkit.Handle(s.cache)))
 	// 手动清理封面缓存：删曲库无引用的缓存。专辑目录里的 cover.jpg 原图不碰；
 	// 根目录 64 位 hex 是专辑封面的派生缩略图，属于可重建缓存，会被清掉。
 	// force 也只保留 2 分钟「刚写入」保护，因此必须持有扫描槽位：否则扫描已落盘、
 	// 尚未 replace 的新封面会被当成无引用文件删掉，曲库提交后便指向 404。
-	mux.HandleFunc("/api/cover/gc", RequireAuth(s.handleCoverGC))
+	mux.HandleFunc("/api/cover/gc", RequireAuth(httpkit.Handle(s.coverGC)))
 	// 【兼容 / 排查接口】轻量互斥状态：旧版设置页与外部脚本轮询它何时恢复按钮；
 	// 新版界面改读 /api/cache 的 job_busy 字段。单独路径避免落到只允许 POST 的 /api/cover/gc。
-	mux.HandleFunc("/api/cover/gc/status", RequireAuth(s.handleCoverGCStatus))
-	mux.HandleFunc("/api/cache/clear", RequireAuth(s.handleCacheClear))
+	mux.HandleFunc("/api/cover/gc/status", RequireAuth(httpkit.Handle(s.coverGCStatus)))
+	mux.HandleFunc("/api/cache/clear", RequireAuth(httpkit.Handle(s.cacheClear)))
 }

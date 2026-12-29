@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -232,7 +233,7 @@ func TestCoverGCGuardBranches(t *testing.T) {
 	s := NewServer()
 
 	hr := httptest.NewRecorder()
-	s.handleCoverGC(hr, newAdminRequest(http.MethodGet, "/api/cover/gc", ""))
+	httpkit.Handle(s.coverGC)(hr, newAdminRequest(http.MethodGet, "/api/cover/gc", ""))
 	if hr.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("非 POST 应 405，实际 %d：%s", hr.Code, hr.Body.String())
 	}
@@ -241,7 +242,7 @@ func TestCoverGCGuardBranches(t *testing.T) {
 	}
 
 	hr2 := httptest.NewRecorder()
-	s.handleCoverGC(hr2, newViewerRequest(http.MethodPost, "/api/cover/gc", ""))
+	httpkit.Handle(s.coverGC)(hr2, newViewerRequest(http.MethodPost, "/api/cover/gc", ""))
 	if hr2.Code != http.StatusForbidden {
 		t.Fatalf("只读访客应 403，实际 %d：%s", hr2.Code, hr2.Body.String())
 	}
