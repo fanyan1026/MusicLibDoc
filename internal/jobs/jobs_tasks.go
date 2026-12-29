@@ -61,3 +61,12 @@ func (a *autoRun) runPipeline() bool {
 	return a.albumStage() && a.instrumentalStage() && a.downloadStage() &&
 		a.fixStage() && a.tagStage()
 }
+
+// losslessTask 是真假无损检测任务对 jobruntime.Task 的实现。
+type losslessTask struct {
+	force bool
+	limit int
+	scope map[string]bool
+}
+
+func (t losslessTask) Run(j *Job) { runLosslessScoped(j, t.force, t.limit, t.scope) }

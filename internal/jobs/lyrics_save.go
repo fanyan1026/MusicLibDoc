@@ -23,9 +23,23 @@ func (m *Manager) StartLyricSave(id string, rec, base model.Track, hit *core.Can
 	j := m.NewJob("写入歌词", "save")
 	// 单曲写入只有一步：显式给 total，避免前端进度条长期为 0%。
 	j.SetTotal(1)
-	return m.submit(j, lyricSaveQueueCap, func(j *Job) {
-		ApplyLyricSave(j, id, rec, base, hit, dryRun, cfg, lyricOpt)
+	return m.submitTask(j, lyricSaveQueueCap, lyricSaveTask{
+		id: id, rec: rec, base: base, hit: hit, dryRun: dryRun, cfg: cfg, lyricOpt: lyricOpt,
 	})
+}
+
+// lyricSaveTask 是单曲歌词写入任务对 jobruntime.Task 的实现。
+type lyricSaveTask struct {
+	id        string
+	rec, base model.Track
+	hit       *core.Candidate
+	dryRun    bool
+	cfg       LyricConfig
+	lyricOpt  core.LyricWriteOptions
+}
+
+func (t lyricSaveTask) Run(j *Job) {
+	ApplyLyricSave(j, t.id, t.rec, t.base, t.hit, t.dryRun, t.cfg, t.lyricOpt)
 }
 
 // ApplyLyricSave 是一次「写入歌词」任务的完整步骤体。

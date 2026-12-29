@@ -113,9 +113,7 @@ func (m *Manager) StartLosslessAlbums(force bool, limit int, albumIDs []string) 
 		j.addSlotLease(lease)
 		attachScanLease(j, scanLease, scanMeta)
 	})
-	out := m.Submit(j, func(j *Job) {
-		runLosslessScoped(j, force, limit, scope)
-	})
+	out := m.SubmitTask(j, losslessTask{force: force, limit: limit, scope: scope})
 	if out == nil {
 		// Submit 已通过 ReleaseQueuedSlots 按 lease token 释放；这里只做本次 token 的
 		// 幂等兜底，绝不会清掉后来任务刚获得的槽位。

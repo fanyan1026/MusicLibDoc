@@ -55,35 +55,7 @@ func (m *Manager) StartResolve(req ResolveRequest, title string) *Job {
 	})
 	ids := req.AlbumIDs
 	force := req.Force
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
-		// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
-		j.SetTotal(len(ids))
-		j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
-		matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
-			func(done, total int) {
-				j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
-					"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
-			},
-			func() bool { return j.stopRequested() },
-			func(albumID string, meta map[string]any) {
-				j.AddLiveItem(resolveLiveItem(albumID, meta))
-			})
-		j.Tick(len(ids), "")
-		if j.stopRequested() {
-			j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
-			j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
-			j.SetStatus("cancelled")
-			return
-		}
-		j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
-			"resolve_result", model.NoteParams{"ok": len(matched), "bad": len(failed)})
-		j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed),
-			"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
-		j.SetStatus("done")
-	})
+	return m.submitTask(j, metaJobQueueCap, resolveTask{ids: ids, force: force})
 }
 
 // metaJobQueueCap 是匹配/检索/核对类元数据任务的入队上限（运行 + 排队）：
@@ -98,29 +70,7 @@ const metaJobQueueCap = 8
 // 任务 ctx，可取消、不占网关连接。
 func (m *Manager) StartCandidates(req CandidatesRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "检索歌词候选"), "candidates")
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		res, err := albummeta.CandidatesPayload(cfg, albummeta.CandidateQuery{
-			TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
-		})
-		if err != nil {
-			params := core.DetailParams(err)
-			j.SetStageC("失败", err.Error(), "candidates_error", params)
-			j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
-			j.LogP("error", err.Error(), "candidates_error", params)
-			j.SetStatus("error")
-			return
-		}
-		n := 0
-		if arr, ok := res["candidates"].([]interface{}); ok {
-			n = len(arr)
-		}
-		j.SetTotal(n)
-		j.Tick(n, "")
-		j.SetSummary(res)
-		j.SetStatus("done")
-	})
+	return m.submitTask(j, metaJobQueueCap, candidatesTask{req: req})
 }
 
 // StartArtistAliases 把「联网查询歌手别名」任务化：该查询对最多 300 位歌手
@@ -128,34 +78,14 @@ func (m *Manager) StartCandidates(req CandidatesRequest, title string) *Job {
 // 判 504。改为后台任务后接口秒回，结果放 summary，取消可中断在途请求。
 func (m *Manager) StartArtistAliases() *Job {
 	j := m.NewJob("联网查询歌手别名", "artist_aliases")
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		j.SetStage("查询", "正在逐个查询网易云歌手别名…")
-		res := match.SuggestOnlineArtistAliasesWithCfg(cfg, j.Context())
-		if j.stopRequested() {
-			j.SetStatus("cancelled")
-			return
-		}
-		j.SetTotal(int(core.NumOr(res["requested"], 0)))
-		j.Tick(int(core.NumOr(res["checked"], 0)), "")
-		j.SetSummary(res)
-		j.SetStatus("done")
-	})
+	return m.submitTask(j, metaJobQueueCap, artistAliasesTask{})
 }
 
 // StartAlbumVersions 把「专辑版本查询」任务化：albumVersionsPy 串行搜索多个
 // 平台并拉专辑详情，平台慢时同样会触发网关 504。
 func (m *Manager) StartAlbumVersions(req AlbumVersionsRequest, title string) *Job {
 	j := m.NewJob(core.OrDefault(title, "查询专辑版本"), "album_versions")
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		res := albummeta.AlbumVersionsForAPI(cfg, req.AlbumID, req.AlbumName,
-			req.Artist, req.Platforms)
-		j.SetSummary(res)
-		j.SetStatus("done")
-	})
+	return m.submitTask(j, metaJobQueueCap, albumVersionsTask{req: req})
 }
 
 // StartAlbumPreview 把「整张专辑下载预览」任务化：逐首检索平台歌词并生成
@@ -164,23 +94,7 @@ func (m *Manager) StartAlbumPreview(req AlbumPreviewRequest, title string) *Job 
 	j := m.NewJob(core.OrDefault(title, "生成整张专辑预览"), "album_preview")
 	albumID := req.AlbumID
 	forceAll := req.ForceAll
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		res, err := previewAlbumDownloadWithRepo(cfg, albumID, forceAll, m.repo())
-		if err != nil {
-			params := core.DetailParams(err)
-			j.SetStageC("失败", err.Error(), "album_preview_error", params)
-			j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
-			j.LogP("error", err.Error(), "album_preview_error", params)
-			j.SetStatus("error")
-			return
-		}
-		j.SetTotal(res.Tracks)
-		j.Tick(res.Tracks, "")
-		j.SetSummary(previewSummary(res))
-		j.SetStatus("done")
-	})
+	return m.submitTask(j, metaJobQueueCap, albumPreviewTask{m: m, albumID: albumID, forceAll: forceAll})
 }
 
 // verifyRun 是一次歌词核对的执行状态：目标列表、计数与待保存批次。
@@ -426,4 +340,125 @@ func (m *Manager) TrackIDsInAlbum(albumID string) []string {
 		}
 	})
 	return ids
+}
+
+type resolveTask struct {
+	ids   []string
+	force bool
+}
+
+func (t resolveTask) Run(j *Job) {
+	ids, force := t.ids, t.force
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
+	// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
+	j.SetTotal(len(ids))
+	j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
+	matched, failed, failedItems := albummeta.ResolveAlbumsEx(cfg, ids, force,
+		func(done, total int) {
+			j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
+				"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
+		},
+		func() bool { return j.stopRequested() },
+		func(albumID string, meta map[string]any) {
+			j.AddLiveItem(resolveLiveItem(albumID, meta))
+		})
+	j.Tick(len(ids), "")
+	if j.stopRequested() {
+		j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
+		j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
+		j.SetStatus("cancelled")
+		return
+	}
+	j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
+		"resolve_result", model.NoteParams{"ok": len(matched), "bad": len(failed)})
+	j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed),
+		"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
+	j.SetStatus("done")
+}
+
+type candidatesTask struct {
+	req CandidatesRequest
+}
+
+func (t candidatesTask) Run(j *Job) {
+	req := t.req
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	res, err := albummeta.CandidatesPayload(cfg, albummeta.CandidateQuery{
+		TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
+	})
+	if err != nil {
+		params := core.DetailParams(err)
+		j.SetStageC("失败", err.Error(), "candidates_error", params)
+		j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+		j.LogP("error", err.Error(), "candidates_error", params)
+		j.SetStatus("error")
+		return
+	}
+	n := 0
+	if arr, ok := res["candidates"].([]interface{}); ok {
+		n = len(arr)
+	}
+	j.SetTotal(n)
+	j.Tick(n, "")
+	j.SetSummary(res)
+	j.SetStatus("done")
+}
+
+type artistAliasesTask struct{}
+
+func (t artistAliasesTask) Run(j *Job) {
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	j.SetStage("查询", "正在逐个查询网易云歌手别名…")
+	res := match.SuggestOnlineArtistAliasesWithCfg(cfg, j.Context())
+	if j.stopRequested() {
+		j.SetStatus("cancelled")
+		return
+	}
+	j.SetTotal(int(core.NumOr(res["requested"], 0)))
+	j.Tick(int(core.NumOr(res["checked"], 0)), "")
+	j.SetSummary(res)
+	j.SetStatus("done")
+}
+
+type albumVersionsTask struct {
+	req AlbumVersionsRequest
+}
+
+func (t albumVersionsTask) Run(j *Job) {
+	req := t.req
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	res := albummeta.AlbumVersionsForAPI(cfg, req.AlbumID, req.AlbumName,
+		req.Artist, req.Platforms)
+	j.SetSummary(res)
+	j.SetStatus("done")
+}
+
+type albumPreviewTask struct {
+	m        *Manager
+	albumID  string
+	forceAll bool
+}
+
+func (t albumPreviewTask) Run(j *Job) {
+	m, albumID, forceAll := t.m, t.albumID, t.forceAll
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	res, err := previewAlbumDownloadWithRepo(cfg, albumID, forceAll, m.repo())
+	if err != nil {
+		params := core.DetailParams(err)
+		j.SetStageC("失败", err.Error(), "album_preview_error", params)
+		j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "album_preview_error", "error_params": params})
+		j.LogP("error", err.Error(), "album_preview_error", params)
+		j.SetStatus("error")
+		return
+	}
+	j.SetTotal(res.Tracks)
+	j.Tick(res.Tracks, "")
+	j.SetSummary(previewSummary(res))
+	j.SetStatus("done")
 }
