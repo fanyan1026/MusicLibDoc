@@ -5,13 +5,11 @@ package httpapi
 
 import (
 	"bytes"
-	"container/list"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -29,47 +27,13 @@ func encodeJSONBody(v interface{}) ([]byte, error) {
 	return httpkit.EncodeJSONBody(v)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v interface{}, cacheControl string) {
-	httpkit.WriteJSONWithCacheControl(w, code, v, cacheControl)
-}
+// weakETag / ifNoneMatch / contentTag 与可缓存 JSON 响应统一由 httpkit 实现，
+// 这里保留包内别名，避免各 handler 和测试直接依赖协议细节所在包。
+func weakETag(parts ...string) string { return httpkit.WeakETag(parts...) }
 
-// weakETag 生成弱 ETag：只声明语义等价，不追求逐字节一致。
-// 用 FNV-1a 而不是 crypto/sha256，是因为标签只在进程内比较，不需要抗碰撞强度。
-func weakETag(parts ...string) string {
-	const offset64 = 14695981039346656037
-	const prime64 = 1099511628211
-	h := uint64(offset64)
-	for _, p := range parts {
-		for i := 0; i < len(p); i++ {
-			h ^= uint64(p[i])
-			h *= prime64
-		}
-		h ^= uint64('|')
-		h *= prime64
-	}
-	return "W/\"" + fmt.Sprintf("%x", h) + "\""
-}
+func ifNoneMatch(header, etag string) bool { return httpkit.IfNoneMatch(header, etag) }
 
-// ifNoneMatch 判断 If-None-Match 是否命中。按 RFC 9110 处理逗号列表与 W/ 前缀。
-// 特别注意 "*" 不当作命中：GET 上的 "*" 语义是「资源存在就 304」，一旦网关或
-// 中间层把条件头改写成 "*"（飞牛网关实测会这样），照字面返回 304 会让浏览器
-// 在数据已更新后继续使用旧缓存。宁可多发一次完整响应，也不返回错误的 304。
-func ifNoneMatch(header, etag string) bool {
-	if header == "" {
-		return false
-	}
-	bare := strings.TrimPrefix(etag, "W/")
-	for _, raw := range strings.Split(header, ",") {
-		t := strings.TrimSpace(raw)
-		if t == "" || t == "*" {
-			continue
-		}
-		if strings.TrimPrefix(t, "W/") == bare {
-			return true
-		}
-	}
-	return false
-}
+func contentTag(b []byte) string { return httpkit.ContentTag(b) }
 
 // boolMark 把布尔维度（只读访客与否）编进 ETag，避免两种身份的响应共用标签。
 func boolMark(v bool) string {
@@ -79,135 +43,9 @@ func boolMark(v bool) string {
 	return "u"
 }
 
-// contentTag 对正文做 FNV-1a 摘要，作为 ETag 的内容维度。
-func contentTag(b []byte) string {
-	const offset64 = 14695981039346656037
-	const prime64 = 1099511628211
-	h := uint64(offset64)
-	for _, c := range b {
-		h ^= uint64(c)
-		h *= prime64
-	}
-	return fmt.Sprintf("%x", h)
-}
-
-// jsonBodyCache 缓存最近成功编码的响应正文与 ETag（小容量 LRU），避免条件请求 304
-// 仍然全量序列化并哈希整个曲库 JSON。key 是调用方传入的内容维度标签：
-// 曲库修订号、数据版本、viewer/skeleton 和用户身份都已编进标签，标签变化
-// 即缓存失效。保留少量条目，让 /api/library 与 /api/tracks 交替请求时不会
-// 互相把对方踢掉，同时把常驻内存限制固定条数。
-const jsonBodyCacheMax = 4
-
-var jsonBodyCache = newJSONBodyLRU(jsonBodyCacheMax)
-
-type jsonBodyLRU struct {
-	mu    sync.Mutex
-	max   int
-	items map[string]*list.Element
-	order *list.List
-}
-
-type jsonBodyEntry struct {
-	key  string
-	body []byte
-	tag  string
-}
-
-func newJSONBodyLRU(max int) *jsonBodyLRU {
-	return &jsonBodyLRU{max: max, items: make(map[string]*list.Element, max), order: list.New()}
-}
-
-func (c *jsonBodyLRU) get(key string) ([]byte, string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[key]; ok {
-		c.order.MoveToFront(el)
-		e := el.Value.(jsonBodyEntry)
-		return e.body, e.tag, true
-	}
-	return nil, "", false
-}
-
-func (c *jsonBodyLRU) put(key string, body []byte, tag string) {
-	if c.max <= 0 {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if el, ok := c.items[key]; ok {
-		el.Value = jsonBodyEntry{key: key, body: body, tag: tag}
-		c.order.MoveToFront(el)
-		return
-	}
-	el := c.order.PushFront(jsonBodyEntry{key: key, body: body, tag: tag})
-	c.items[key] = el
-	for c.order.Len() > c.max {
-		oldest := c.order.Back()
-		if oldest == nil {
-			break
-		}
-		c.order.Remove(oldest)
-		delete(c.items, oldest.Value.(jsonBodyEntry).key)
-	}
-}
-
-func (c *jsonBodyLRU) len() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.items)
-}
-
-func cachedJSONBody(v interface{}, etag string) (body []byte, tag string, err error) {
-	if body, tag, ok := jsonBodyCache.get(etag); ok {
-		return body, tag, nil
-	}
-
-	body, err = encodeJSONBody(v)
-	if err != nil {
-		return nil, "", err
-	}
-	// 正文摘要参与 ETag：调用方给的 revision / dataVersion 都是进程内计数器，
-	// 重启后归零；只凭计数器，扫描前「空曲库」和扫描后「有专辑」可能拿到同一个
-	// 标签，浏览器 304 之后继续沿用旧正文（列表刷不出来）。带上正文摘要后，
-	// 内容一变标签必变，缓存只在真正相同时命中。
-	tag = weakETag(etag, contentTag(body))
-	jsonBodyCache.put(etag, body, tag)
-	return body, tag, nil
-}
-
 func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v interface{}, etag string) {
-	if etag == "" {
-		WriteJSON(w, code, v)
-		return
-	}
-	body, tag, err := cachedJSONBody(v, etag)
-	if err != nil {
-		writeJSON(w, code, v, "no-store")
-		return
-	}
-	w.Header().Set("ETag", tag)
-	// 同一 ETag 对匿名、登录用户、普通访客可能不同（viewer 过滤会剥掉部署
-	// 路径）。飞牛网关模式下身份来自 X-Trim-Userid / X-Trim-Isadmin 请求头，
-	// 没有会话 Cookie：只声明 Vary: Cookie 对中间/共享缓存是无效的，viewer
-	// 可能直接命中管理员的缓存条目并拿到未裁剪的 album_dir。这里三个维度都
-	// 声明，同时把 Cache-Control 收到 private，双层保证共享缓存不会串号。
-	w.Header().Add("Vary", "Cookie")
-	w.Header().Add("Vary", "X-Trim-Userid")
-	w.Header().Add("Vary", "X-Trim-Isadmin")
-	w.Header().Add("Vary", "X-Trim-Username")
-	if r != nil && ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
-		w.Header().Set("Cache-Control", cachePrivateNoCache)
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", cachePrivateNoCache)
-	w.WriteHeader(code)
-	_, _ = w.Write(body) // #nosec G705 -- 响应已被 JSON 编码，Content-Type 为 application/json
+	httpkit.WriteJSONCacheable(w, r, code, v, etag)
 }
-
-// cachePrivateNoCache 只允许浏览器（单用户）缓存，且每次使用前必须回源验证。
-const cachePrivateNoCache = "private, no-cache"
 
 // errorResponse 是统一错误响应体；类型与编码规则由 httpkit 统一维护，
 // httpapi 保留别名供本包测试与旧引用使用。

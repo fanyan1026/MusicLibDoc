@@ -76,7 +76,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 5 业务编排 | `internal/organize` | 待整理曲目规划、校验与落位执行 | 低层 |
 | 6 任务/应用 | `internal/jobs` | 任务状态机、扫描槽位 lease/fencing、任务队列、监听、自动刮削 | 低层 + `library` |
 | 6 任务/应用 | `internal/app` | 曲库读模型缓存、单曲/批量标记写入、视图投影 | 低层 + `library` |
-| 7 传输 | `internal/httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、返回值式 handler 适配 | 低层 |
+| 7 传输 | `internal/httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | 低层 |
 | 7 传输 | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听响应；依赖从 `Server` 字段注入 | 低层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |
 

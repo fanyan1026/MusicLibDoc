@@ -32,7 +32,7 @@
 2. 遍历与文件事务：`fswalk`、`filetx` 已落地并迁入主要调用点。
 3. 任务运行时：槽位、租约、状态迁移表、TTL/排队租约与心跳集合已迁入 `jobruntime`；队列、`Job` 状态载体、`watchdog` 与任务 `Task` 接口仍在后续阶段。
 4. 媒体与 Provider：`audioCodecs` 注册表与 HTTP 重试/降级已统一；完整 `Codec` 管线与平台端点拆分按需继续。
-5. HTTP 与标准化：`httpkit` 已承接响应编码、错误响应体与返回值式 handler 适配（`Handle`/`HandlerError`，平台状态接口已作为首批迁移点）；`withTrack` 与路由元数据表待迁移。
+5. HTTP 与标准化：`httpkit` 已承接响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（LRU + 条件 304）以及返回值式 handler 适配（`Handle`/`HandlerError`，平台状态接口已作为首批迁移点）；`withTrack` 与路由元数据表待迁移。
 
 ## 后果
 

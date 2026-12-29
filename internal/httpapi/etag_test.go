@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+const cachePrivateNoCache = "private, no-cache"
+
 func TestWeakETagStableAndDistinct(t *testing.T) {
 	a1 := weakETag("library", "7", "u")
 	a2 := weakETag("library", "7", "u")
