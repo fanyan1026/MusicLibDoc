@@ -34,17 +34,25 @@ func init() {
 	jobs.JobLogf = store.LogfJob
 	scan.Logf = store.Logf
 	fix.Logf = store.Logf
-	scan.CloneObj = core.CloneObj
-	scan.ManualOf = scanManualOf
-	scan.ApplyManual = scanApplyManual
-	scan.ApplyVerdict = scanApplyVerdict
-	scan.ApplyCompare = scanApplyCompare
-	// trackList 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝后再
-	// TracksToObj 二次复制；scan 另有只读浅层版本供 /api/library 视图构建。
-	trackList := trackListObjList
-	scan.TrackList = trackList
-	scan.TrackListReadOnly = trackListReadOnlyObjList
-	scan.LoadAlbumMeta = albumMetaRawMap
+	scan.ManualOf = func(rec model.Track) *model.Manual {
+		return fix.ManualOf(&rec)
+	}
+	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track {
+		if out := fix.ApplyManual(&rec, manual, recManual); out != nil {
+			return *out
+		}
+		return rec
+	}
+	scan.ApplyVerdict = func(rec model.Track, rules string) bool {
+		return fix.ApplyVerdict(&rec, rules)
+	}
+	scan.ApplyCompare = func(rec model.Track, rules string) bool {
+		return fix.ApplyCompare(&rec, rules)
+	}
+	// 带类型化的曲目列表与专辑规范名表供 scan / match / albummeta 共用。
+	scan.TrackList = trackListTyped
+	scan.TrackListReadOnly = trackListTyped
+	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
 	match.TrackList = trackListTyped
 	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
@@ -55,117 +63,16 @@ func init() {
 	albummeta.TrackByID = library.Tracks.GetTrack
 	albummeta.SaveTrackBatch = library.Tracks.SaveTracks
 	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = func(rec *model.Track, manual, recManual map[string]any) {
-		fix.ApplyManual(rec, manualFromRaw(manual), manualFromRaw(recManual))
+	albummeta.ApplyManual = func(rec *model.Track, manual, recManual *model.Manual) {
+		fix.ApplyManual(rec, manual, recManual)
 	}
-	albummeta.ManualOf = func(rec model.Track) map[string]any {
-		return manualToRaw(fix.ManualOf(&rec))
+	albummeta.ManualOf = func(rec model.Track) *model.Manual {
+		return fix.ManualOf(&rec)
 	}
 	albummeta.Logf = store.Logf
 
 	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
 	provider.ArtistNormKey = scan.ArtistNormKey
-}
-
-// albumMetaRawMap 是 scan 尚未类型化的包级钩子所需的 raw map 视图。
-func albumMetaRawMap() map[string]any {
-	tbl := albummeta.LoadAlbumMeta()
-	out := make(map[string]any, len(tbl))
-	for id, a := range tbl {
-		out[id] = a.Obj()
-	}
-	return out
-}
-
-// scanManualOf / scanApplyManual 等是 scan、albummeta 尚未类型化前的装配层适配：
-// 两侧仍以 raw map 交接，fix 已改用 model.Track 与 fix.Manual。adapter 就地
-// 覆盖 raw map，保持 scan 调用方忽略返回值的原地修改语义；scan 迁移后删除。
-func scanManualOf(rec map[string]any) map[string]any {
-	if rec == nil {
-		return nil
-	}
-	parsed := model.TrackFromObj(rec)
-	return manualToRaw(fix.ManualOf(&parsed))
-}
-
-func manualFromRaw(src map[string]any) *fix.Manual {
-	if src == nil {
-		return nil
-	}
-	parsed := model.TrackFromObj(map[string]any{"manual": src})
-	return fix.ManualOf(&parsed)
-}
-
-func manualToRaw(m *fix.Manual) map[string]any {
-	if m == nil {
-		return nil
-	}
-	out := map[string]any{}
-	if m.Instrumental {
-		out["instrumental"] = true
-		if m.InstrumentalAt != 0 {
-			out["instrumental_at"] = m.InstrumentalAt
-		}
-	}
-	if m.NotBilingual {
-		out["notbilingual"] = true
-		if m.NotBilingualSig != "" {
-			out["notbilingual_sig"] = m.NotBilingualSig
-		}
-		if m.NotBilingualAt != 0 {
-			out["notbilingual_at"] = m.NotBilingualAt
-		}
-	}
-	if m.Perfect {
-		out["perfect"] = true
-		if m.PerfectSig != "" {
-			out["perfect_sig"] = m.PerfectSig
-		}
-		if m.PerfectAt != 0 {
-			out["perfect_at"] = m.PerfectAt
-		}
-	}
-	return out
-}
-
-// overwriteRaw 把 typed 结果写回调用方持有的 raw map，兼容原地修改约定。
-func overwriteRaw(dst, src map[string]any) {
-	for k := range dst {
-		delete(dst, k)
-	}
-	for k, v := range src {
-		dst[k] = v
-	}
-}
-
-func scanApplyManual(rec map[string]any, manual, recManual map[string]any) map[string]any {
-	if rec == nil {
-		return nil
-	}
-	track := model.TrackFromObj(rec)
-	fix.ApplyManual(&track, manualFromRaw(manual), manualFromRaw(recManual))
-	overwriteRaw(rec, track.Obj())
-	return rec
-}
-
-func scanApplyVerdict(rec map[string]any, rules string) bool {
-	if rec == nil {
-		return false
-	}
-	track := model.TrackFromObj(rec)
-	changed := fix.ApplyVerdict(&track, rules)
-	overwriteRaw(rec, track.Obj())
-	return changed
-}
-
-func scanApplyCompare(rec map[string]any, rules string) bool {
-	if rec == nil {
-		return false
-	}
-	track := model.TrackFromObj(rec)
-	changed := fix.ApplyCompare(&track, rules)
-	overwriteRaw(rec, track.Obj())
-	return changed
 }
 
 // albumSongsMeta 返回平台专辑详情里的类型化曲目表；无详情返回 nil。
@@ -342,32 +249,11 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 	return serve
 }
 
-// trackListObjList 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝
-// 后再 TracksToObj 二次复制：十万首库每次视图构建能省掉一整份全库克隆。
-func trackListObjList() []map[string]any {
-	var out []map[string]any
-	library.Tracks.Each(func(t model.Track) {
-		out = append(out, t.Obj())
-	})
-	return out
-}
-
-// trackListTyped 直接返回类型化曲目切片，供 match 等已类型化的内部接口使用。
+// trackListTyped 直接返回类型化曲目切片，供 scan / match / albummeta 等已类型化的内部接口共用。
 func trackListTyped() []model.Track {
 	var out []model.Track
 	library.Tracks.Each(func(t model.Track) {
 		out = append(out, t)
-	})
-	return out
-}
-
-// trackListReadOnlyObjList 供 /api/library 视图构建：字段形态与 trackListObjList
-// 一致，但只浅层复制 raw，嵌套 issues/verify/extra 只读共享。builder 不回写
-// 这些对象，十万首首屏构建/刷新能少做一轮逐曲深拷贝。
-func trackListReadOnlyObjList() []map[string]any {
-	out := make([]map[string]any, 0)
-	library.Tracks.Each(func(t model.Track) {
-		out = append(out, t.Obj(true))
 	})
 	return out
 }

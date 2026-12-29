@@ -23,21 +23,20 @@ import (
 // nil，一进到 buildTrack 就会空指针（被任务兜成 job_aborted）。
 func wireScanHooks(t *testing.T) {
 	t.Helper()
-	oldClone, oldManualOf, oldManual := scan.CloneObj, scan.ManualOf, scan.ApplyManual
+	oldManualOf, oldManual := scan.ManualOf, scan.ApplyManual
 	oldVerdict, oldCompare := scan.ApplyVerdict, scan.ApplyCompare
 	oldTracks, oldMeta := scan.TrackList, scan.LoadAlbumMeta
 	t.Cleanup(func() {
-		scan.CloneObj, scan.ManualOf, scan.ApplyManual = oldClone, oldManualOf, oldManual
+		scan.ManualOf, scan.ApplyManual = oldManualOf, oldManual
 		scan.ApplyVerdict, scan.ApplyCompare = oldVerdict, oldCompare
 		scan.TrackList, scan.LoadAlbumMeta = oldTracks, oldMeta
 	})
-	scan.CloneObj = core.CloneObj
-	scan.ManualOf = func(rec map[string]any) map[string]any { return nil }
-	scan.ApplyManual = func(rec, manual, recManual map[string]any) map[string]any { return rec }
-	scan.ApplyVerdict = func(rec map[string]any, rules string) bool { return false }
-	scan.ApplyCompare = func(rec map[string]any, rules string) bool { return false }
-	scan.TrackList = func() []map[string]any { return nil }
-	scan.LoadAlbumMeta = func() map[string]any { return map[string]any{} }
+	scan.ManualOf = func(rec model.Track) *model.Manual { return nil }
+	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
+	scan.ApplyVerdict = func(rec model.Track, rules string) bool { return false }
+	scan.ApplyCompare = func(rec model.Track, rules string) bool { return false }
+	scan.TrackList = func() []model.Track { return nil }
+	scan.LoadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
 
 // runBodyEnv 准备干净的曲库 + 指定音乐根，供扫描/修复/下载执行体用例共用。

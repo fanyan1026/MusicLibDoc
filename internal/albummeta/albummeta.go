@@ -31,8 +31,8 @@ var (
 	TrackByID      func(id string) (model.Track, bool)
 	SaveTrackBatch func(recs []model.Track, bases []model.Track) error
 	RecheckTrack   func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
-	ApplyManual    func(rec *model.Track, manual, recManual map[string]any)
-	ManualOf       func(rec model.Track) map[string]any
+	ApplyManual    func(rec *model.Track, manual, recManual *model.Manual)
+	ManualOf       func(rec model.Track) *model.Manual
 	// Logf 写运行日志，由 main 在 bootstrap.go 装配。
 	Logf func(level, msg string)
 )

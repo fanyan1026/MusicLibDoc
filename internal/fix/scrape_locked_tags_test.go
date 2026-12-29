@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -17,12 +18,11 @@ import (
 // 这些回调在 cmd 装配层注入；测试迁到包内后需要自己接上同一套实现。
 func init() {
 	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = func(rec *model.Track, manual, recManual map[string]any) {
-		out := testApplyManual(rec.Obj(), manual, recManual)
-		*rec = model.TrackFromObj(out)
+	albummeta.ApplyManual = func(rec *model.Track, manual, recManual *model.Manual) {
+		fix.ApplyManual(rec, manual, recManual)
 	}
-	albummeta.ManualOf = func(rec model.Track) map[string]any {
-		return testManualOf(rec.Obj())
+	albummeta.ManualOf = func(rec model.Track) *model.Manual {
+		return fix.ManualOf(&rec)
 	}
 	albummeta.SaveTrackBatch = library.Tracks.SaveTracks
 }

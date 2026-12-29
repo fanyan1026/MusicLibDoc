@@ -113,22 +113,22 @@ func (a *trackAnalyzer) fastReuse(j scanJob) (rec model.Track, aliasFrom string,
 }
 
 // buildTrack 解析并合并旧记录状态，产出本次扫描的曲目记录。
-func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, aliasFrom string) (map[string]any, string) {
+func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, aliasFrom string) (model.Track, string, bool) {
 	lp, lrcSig, sig := a.trackSigOf(j, old)
 	if rec := a.reuseOldTrack(j, old, sig); rec != nil {
-		return rec, aliasFrom
+		return model.TrackFromObj(rec), aliasFrom, true
 	}
 	// 按文件大小申请全局内存预算：M4A / WAV / APE 仍可能整文件读入，
 	// 仅靠 4 个 worker 挡不住大文件并发峰值。
 	weight := a.budget.acquire(estimatedReadBytes(j.path, a.statMemo))
 	if weight == 0 {
 		// 预算已关闭：扫描被取消了，排在后面的曲目不再读盘。
-		return nil, ""
+		return model.Track{}, "", false
 	}
 	defer a.budget.release(weight)
 	rec := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, lrcSig), a.statMemo)
 	if rec == nil {
-		return nil, ""
+		return model.Track{}, "", false
 	}
 	if audioReadFailedRaw(rec) && old != nil {
 		// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
@@ -161,15 +161,14 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, ali
 	if old != nil {
 		inheritOldTrackState(rec, old)
 	}
-	ApplyManual(rec, ManualOf(old), ManualOf(rec))
 	if aliasFrom != "" {
 		// 记录必须改用主路径的 ID，否则写库时仍落在旧别名 ID 上，下次扫描
 		// 找不到对应记录，人工字段还是会丢。上面按旧记录合并只覆盖了
-		// 核对结论和 manual，其余随曲目保存的状态在这里补齐。
+		// 核对结论等状态，其余随曲目保存的状态在这里补齐。
 		rec["id"] = id
 		inheritAliasState(rec, old)
 	}
-	return rec, aliasFrom
+	return applyManualTrack(model.TrackFromObj(rec), old), aliasFrom, true
 }
 
 // readFailureIssues 提取本次读取失败产生的问题，供沿用旧记录时补回。
@@ -188,11 +187,11 @@ func readFailureIssues(rec map[string]any) []map[string]any {
 func inheritOldTrackState(rec, old map[string]any) {
 	if ov, ok := old["verify"]; ok {
 		rec["verify"] = ov
-		ApplyVerdict(rec, RulesVer)
+		applyVerdictRaw(rec, RulesVer)
 	}
 	if oc, ok := old["compare"]; ok {
 		rec["compare"] = oc
-		ApplyCompare(rec, RulesVer)
+		applyCompareRaw(rec, RulesVer)
 	}
 	if _, ok := old["edited_at"]; ok {
 		rec["edited_at"] = old["edited_at"]
@@ -225,11 +224,11 @@ func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 			rec = model.Track{}
 		}
 	}()
-	built, aliasFrom := a.buildTrack(j, id, old, aliasFrom)
-	if built == nil {
+	built, aliasFrom, ok := a.buildTrack(j, id, old, aliasFrom)
+	if !ok {
 		return model.Track{}, aliasFrom
 	}
-	return model.TrackFromObj(built), aliasFrom
+	return built, aliasFrom
 }
 
 // lookupOld 找这首歌的旧记录。旧库可能把同一个文件记在软链别名路径下，

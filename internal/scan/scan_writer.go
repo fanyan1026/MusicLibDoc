@@ -78,7 +78,7 @@ func finalizeScanTracks(tracks []map[string]any, dirtyIn map[string]bool) map[st
 	for _, t := range tracks {
 		id := core.Str(t["id"])
 		before := finalizeState(t)
-		ApplyManual(t, ManualOf(t), nil)
+		applyManualSelfRaw(t)
 		recomputeStatusRaw(t)
 		if !dirty[id] && !reflect.DeepEqual(before, finalizeState(t)) {
 			dirty[id] = true

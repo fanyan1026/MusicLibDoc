@@ -14,22 +14,21 @@ import (
 // fix/match/store，但测试直接调用 ScanLibraryIn 必须自己补最小实现。
 func wireScanHooks(t *testing.T) {
 	t.Helper()
-	oldLog, oldClone, oldManual := Logf, CloneObj, ApplyManual
+	oldLog, oldManual := Logf, ApplyManual
 	oldManualOf := ManualOf
 	oldVerdict, oldCompare, oldTracks, oldMeta := ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta
 	t.Cleanup(func() {
-		Logf, CloneObj, ApplyManual = oldLog, oldClone, oldManual
+		Logf, ApplyManual = oldLog, oldManual
 		ManualOf = oldManualOf
 		ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
 	})
 	Logf = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
-	CloneObj = func(src map[string]any) map[string]any { return core.CloneObj(src) }
-	ManualOf = func(rec map[string]any) map[string]any { return nil }
-	ApplyManual = func(rec map[string]any, manual, recManual map[string]any) map[string]any { return rec }
-	ApplyVerdict = func(rec map[string]any, rules string) bool { return false }
-	ApplyCompare = func(rec map[string]any, rules string) bool { return false }
-	TrackList = func() []map[string]any { return nil }
-	LoadAlbumMeta = func() map[string]any { return map[string]any{} }
+	ManualOf = func(rec model.Track) *model.Manual { return nil }
+	ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
+	ApplyVerdict = func(rec model.Track, rules string) bool { return false }
+	ApplyCompare = func(rec model.Track, rules string) bool { return false }
+	TrackList = func() []model.Track { return nil }
+	LoadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -181,7 +180,7 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 // 并清掉已经不存在的旧封面引用，不能把整条记录当成删除。
 func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	wireScanHooks(t)
-	ApplyVerdict = func(rec map[string]any, rules string) bool {
+	ApplyVerdict = func(rec model.Track, rules string) bool {
 		panic("test inspect panic")
 	}
 	dir := t.TempDir()

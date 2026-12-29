@@ -22,11 +22,7 @@ func ManualOf(rec *model.Track) *Manual {
 	if rec == nil {
 		return nil
 	}
-	m, ok := rec.Extra["manual"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	return manualFromMap(m)
+	return rec.LoadManual()
 }
 
 // LyricLocked 表示歌词已人工确认/手动标记，默认不允许下载任务覆盖。
@@ -306,7 +302,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 		stampFlagsAt(rec)
 		manual.Instrumental = true
 		manual.InstrumentalAt = time.Now().Unix()
-		manual.writeTo(rec)
+		manual.WriteTo(rec)
 		rec.Instrumental = true
 		rec.SetExtra("instrumental_by", "手动标记")
 		if !dryRun {
@@ -329,8 +325,8 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 		return true, "flag_instrumental_set", "已标记纯音乐，并已确保有占位歌词", FlagParams{}
 	}
 	stampFlagsAt(rec)
-	manual.clearInstrumental()
-	manual.writeTo(rec)
+	manual.ClearInstrumental()
+	manual.WriteTo(rec)
 	rec.Instrumental = false
 	rec.SetExtra("instrumental", false)
 	rec.SetExtra("instrumental_by", "")
@@ -353,7 +349,7 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 		manual.NotBilingual = true
 		manual.NotBilingualSig = sig
 		manual.NotBilingualAt = time.Now().Unix()
-		manual.writeTo(rec)
+		manual.WriteTo(rec)
 		rec.SetExtra("notbilingual", true)
 		rec.DeleteExtra("notbilingual_note")
 		dropIssue(rec, "bilingual_unmerged")
@@ -361,8 +357,8 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 		return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理", FlagParams{}
 	}
 	stampFlagsAt(rec)
-	manual.clearNotBilingual()
-	manual.writeTo(rec)
+	manual.ClearNotBilingual()
+	manual.WriteTo(rec)
 	rec.SetExtra("notbilingual", false)
 	rec.DeleteExtra("notbilingual_note")
 	return true, "flag_notbilingual_cleared", "已取消「非双语」标记，下次扫描会重新判定", FlagParams{}
@@ -384,15 +380,15 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 		manual.Perfect = true
 		manual.PerfectSig = sig
 		manual.PerfectAt = time.Now().Unix()
-		manual.writeTo(rec)
+		manual.WriteTo(rec)
 		rec.Perfect = true
 		rec.DeleteExtra("perfect_note")
 		setIssuesEmpty(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
 	}
 	stampFlagsAt(rec)
-	manual.clearPerfect()
-	manual.writeTo(rec)
+	manual.ClearPerfect()
+	manual.WriteTo(rec)
 	rec.Perfect = false
 	rec.SetExtra("perfect", false)
 	rec.DeleteExtra("perfect_note")
@@ -406,7 +402,7 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 	if manual == nil {
 		manual = recManual
 	}
-	if manual == nil || manual.empty() {
+	if manual == nil || manual.Empty() {
 		return rec
 	}
 	m := *manual
@@ -431,7 +427,7 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 		} else {
 			rec.SetExtra("notbilingual", false)
 			rec.SetExtra("notbilingual_note", "歌词文件已变更，「非双语」标记自动失效")
-			m.clearNotBilingual()
+			m.ClearNotBilingual()
 		}
 	}
 	if m.Perfect {
@@ -444,10 +440,10 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 			rec.Perfect = false
 			rec.SetExtra("perfect", false)
 			rec.SetExtra("perfect_note", "歌词文件已变更，已处理标记自动失效")
-			m.clearPerfect()
+			m.ClearPerfect()
 		}
 	}
-	m.writeTo(rec)
+	m.WriteTo(rec)
 	return rec
 }
 

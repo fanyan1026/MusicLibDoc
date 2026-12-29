@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type Entry = core.Entry
@@ -21,23 +22,21 @@ var (
 	// Logf 写入运行日志。默认空实现：单测直接调用扫描逻辑时不会因为没注入
 	// 回调而空指针 panic；main 启动时再替换成真实日志。
 	Logf = func(level, msg string) {}
-	// CloneObj 深拷贝曲目记录。
-	CloneObj func(src map[string]any) map[string]any
 	// ManualOf 读取曲目上的人工标记。
-	ManualOf func(rec map[string]any) map[string]any
+	ManualOf func(rec model.Track) *model.Manual
 	// ApplyManual 把人工标记重新挂回扫描结果。
-	ApplyManual func(rec map[string]any, manual, recManual map[string]any) map[string]any
+	ApplyManual func(rec model.Track, manual, recManual *model.Manual) model.Track
 	// ApplyVerdict 把联网核对结论重新挂回 issues。
-	ApplyVerdict func(rec map[string]any, rules string) bool
+	ApplyVerdict func(rec model.Track, rules string) bool
 	// ApplyCompare 把歌词比对结论重新挂回 issues。
-	ApplyCompare func(rec map[string]any, rules string) bool
+	ApplyCompare func(rec model.Track, rules string) bool
 	// TrackList 读取完整曲目列表（曲库存取仍在 main）。
-	TrackList func() []map[string]any
-	// TrackListReadOnly 与 TrackList 字段一致，但返回的嵌套容器共享曲库只读数据。
+	TrackList func() []model.Track
+	// TrackListReadOnly 与 TrackList 字段一致，但返回的切片刻意共享只读存储。
 	// 只给曲库视图构建使用；未注入时回退 TrackList。
-	TrackListReadOnly func() []map[string]any
+	TrackListReadOnly func() []model.Track
 	// LoadAlbumMeta 读取专辑规范名表。
-	LoadAlbumMeta func() map[string]any
+	LoadAlbumMeta func() map[string]model.Album
 )
 
 // scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 Logf。

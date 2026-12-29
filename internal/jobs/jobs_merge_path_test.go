@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -413,10 +414,13 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 		"status": "warn", "issues": issues,
 	}
 	// 模拟扫描：旧 manual.perfect/notbilingual 的歌词指纹已经对不上，ApplyManual 会删掉标记。
-	nextRec = jobsTestScanApplyManual(nextRec, map[string]any{
+	nextTrack := model.TrackFromObj(nextRec)
+	stale := model.TrackFromObj(map[string]any{"manual": map[string]any{
 		"perfect": true, "perfect_sig": "stale-sig",
 		"notbilingual": true, "notbilingual_sig": "stale-sig",
-	}, nil)
+	}})
+	nextTrack = jobsTestScanApplyManual(nextTrack, fix.ManualOf(&stale), nil)
+	nextRec = nextTrack.Obj()
 	if nextRec["perfect"] == true || nextRec["notbilingual"] == true {
 		t.Fatalf("前置条件失败：ApplyManual 应已使标记失效：%#v", nextRec)
 	}
