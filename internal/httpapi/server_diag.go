@@ -85,15 +85,9 @@ type netprobeResponse struct {
 	VerdictParams netprobeVerdictParams `json:"verdict_params"`
 }
 
-func (s *Server) handleDirProbe(w http.ResponseWriter, r *http.Request) {
+func (s *Server) dirProbe(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
-		return
-	}
-	// 查询接口只接受 GET/HEAD；POST/PUT/DELETE 不能借道触发体检读取或消费提示。
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
 	// 一次拿到 results + at + running：三者分开读时，体检完成或清理的瞬间
 	// 会出现「未体检 + 已有结果」或「空结果 + 有时间」，前端会停止轮询或显示旧结果。
@@ -107,11 +101,11 @@ func (s *Server) handleDirProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	// 每个根只回传前 200 条失败目录，避免整库只读时 JSON 体积失控；
 	// 真实总数和截断标记一起返回，完整清单走 /api/dirprobe/failed。
-	WriteJSON(w, 200, dirProbeResponse{
+	return httpkit.Response{Body: dirProbeResponse{
 		Results: results, At: at.Format("2006-01-02 15:04:05"),
 		Probed: !at.IsZero() || len(results) > 0, Running: running,
 		Checked: store.DirProbeChecked(), Warnings: warns,
-	})
+	}}, nil
 }
 
 func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
@@ -149,30 +143,20 @@ func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(b.String()))
 }
 
-func (s *Server) handleDirProbeRefresh(w http.ResponseWriter, r *http.Request) {
+func (s *Server) dirProbeRefresh(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
-		return
-	}
-	if r.Method != http.MethodPost {
-		WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
 	started := store.StartDirProbe()
-	WriteJSON(w, 200, dirProbeRefreshResponse{OK: true, AlreadyRunning: !started})
+	return httpkit.Response{Body: dirProbeRefreshResponse{OK: true, AlreadyRunning: !started}}, nil
 }
 
-func (s *Server) handleDirProbeCancel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) dirProbeCancel(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
-		return
-	}
-	if r.Method != http.MethodPost {
-		WriteErrC(w, 405, "method_post_only", "请用 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
 	store.CancelDirProbe()
-	WriteJSON(w, 200, okResponse{OK: true})
+	return httpkit.Response{Body: okResponse{OK: true}}, nil
 }
 
 func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
@@ -208,7 +192,7 @@ func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: out}, nil
 }
 
-func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
+func (s *Server) netprobe(r *http.Request) (httpkit.Response, error) {
 	hosts := netProbeHosts
 	var rows []netprobeRow
 	okCount := 0
@@ -235,55 +219,49 @@ func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
 		verdict = fmt.Sprintf("%d/%d 个源可连通，失败的源会在检索时被跳过", okCount, len(hosts))
 		verdictCode = "netprobe_partial"
 	}
-	WriteJSON(w, 200, netprobeResponse{Rows: rows, Verdict: verdict, VerdictCode: verdictCode,
-		VerdictParams: netprobeVerdictParams{OK: okCount, Total: len(hosts)}})
+	return httpkit.Response{Body: netprobeResponse{Rows: rows, Verdict: verdict, VerdictCode: verdictCode,
+		VerdictParams: netprobeVerdictParams{OK: okCount, Total: len(hosts)}}}, nil
 }
 
-// handleDiagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。响应字段随 step
+// diagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。响应字段随 step
 // 动态变化（track_missing/open_failed/...），刻意保留 map[string]any 兼容 DTO，
 // 不参与导出 API 的 typed map 收口；新接口不要再照此扩展动态 map。
-func (s *Server) handleDiagAudio(w http.ResponseWriter, r *http.Request) {
+func (s *Server) diagAudio(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
 	}
 	id := r.URL.Query().Get("track")
 	out := diagAudioBasics(r, id, s.repo())
 	if out["step"] == "track_missing" {
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	// 库记录被历史脏数据指到音乐目录外时只说明越界，不再 stat/open/ffprobe 该文件；
 	// acl_allows 仍只作展示，权限失败要靠后续 open 结果定位。
 	if inside, _ := out["safe_inside"].(bool); !inside {
 		out["step"] = "outside_music_dirs"
 		out["diagnosis"] = "曲目路径不在已配置的音乐目录内，已跳过文件探测"
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	path := core.Str(out["path"])
 	if !diagAudioStat(out, path) {
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	diagAudioProbe(out, path)
 	playPath, ok := diagAudioPlayPath(out, path)
 	if !ok {
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	f, err := os.Open(playPath) // #nosec G304 G703 -- 诊断只读，路径来自库记录
 	if err != nil {
 		out["step"] = "open_failed"
 		out["open_path"] = playPath
 		out["open_error"] = err.Error()
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	_ = f.Close()
 	out["step"] = "ok"
 	out["open_path"] = playPath
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 // diagAudioBasics 汇总曲目路径、目录配置与权限判定；曲目不存在时 step=track_missing。
@@ -478,21 +456,21 @@ func (s *Server) registerDiagRoutes(mux *http.ServeMux) {
 	// 目录访问体检：只返回用户手动触发过的全库体检结果，绝不自动探测。
 	// 没体检过时 probed=false，前端显示「未体检」，不默认给全库打绿勾。
 	// 只读访客不能看：结果含音乐目录的绝对路径，且排错是管理员职责。
-	mux.HandleFunc("/api/dirprobe", RequireAuth(s.handleDirProbe))
+	mux.HandleFunc("/api/dirprobe", RequireAuth(httpkit.Handle(s.dirProbe)))
 	// 完整失败目录清单（纯文本下载）。体检结果里被截断的部分只能从这里拿到；
 	// 内容包含完整文件系统路径，和 /api/dirprobe 一样拒绝只读访客。
 	mux.HandleFunc("/api/dirprobe/failed", RequireAuth(s.handleDirProbeFailed))
 	// 手动全库体检：后台遍历所有音乐目录（会唤醒磁盘），不设目录上限。
 	// 已有一轮在跑时 TryLock 会被拒绝，返回 already_running，不让用户误以为已触发。
-	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(s.handleDirProbeRefresh))
+	mux.HandleFunc("/api/dirprobe/refresh", RequireAuth(httpkit.Handle(s.dirProbeRefresh)))
 	// 取消正在进行的全库体检：保留上一次的完整结果，不写入半份结论。
-	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(s.handleDirProbeCancel))
+	mux.HandleFunc("/api/dirprobe/cancel", RequireAuth(httpkit.Handle(s.dirProbeCancel)))
 	// 【兼容 / 排查接口】Diagnostics: 打开 http://NAS:8899/api/diag/audio?track=<id> 看试听管线断在哪一步。
 	// 逐段返回：曲目是否存在、库里的 path、stat 结果、是否在音乐目录、ACL、
 	// 封面/转码判定与缓存路径、最终能否 os.Open。定位「试听 404」用。
-	mux.HandleFunc("/api/diag/audio", RequireAuth(s.handleDiagAudio))
+	mux.HandleFunc("/api/diag/audio", RequireAuth(httpkit.Handle(s.diagAudio)))
 	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
 	mux.HandleFunc("/api/diag/cover", RequireAuth(s.handleDiagCover))
 	mux.HandleFunc("/api/cookie/check", RequireAuth(httpkit.Handle(s.cookieCheck)))
-	mux.HandleFunc("/api/netprobe", RequireAuth(s.handleNetprobe))
+	mux.HandleFunc("/api/netprobe", RequireAuth(httpkit.Handle(s.netprobe)))
 }
