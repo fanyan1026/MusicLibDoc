@@ -24,7 +24,7 @@ python tools/check_coverage.py coverage.out --targets
 python tools/check_docs.py
 python tools/check_hardcode.py
 python tools/check_i18n.py            # 阻塞：AST 检查词典一致性、t() 静态 key、兼容边界兜底、审计动作码/错误码双向对齐
-python tools/check_structure.py       # 工程预算提示：单文件 600 / 单函数 60 / 单包 40 / 前端 800（本地默认提示，CI 用 --strict 阻塞）
+python tools/check_structure.py       # 工程预算提示：单文件 1200 / 单函数 200 / 单包 200 / 前端 1000（本地默认提示，CI 用 --strict 阻塞）
 python tools/test_fpk_permissions.py  # FPK 打包权限位与校验和回归测试（CI 也跑）
 python tools/check_dead_exports.py    # 仅前端 TS/TSX：导出了却没有其它模块引用；不检查 Go 导出
 python tools/check_module_deps.py     # LAYERS 分层：只允许依赖同层或更低层
@@ -87,7 +87,7 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 版本号固定为 `2.3.21`，后续改动不自增；更新内容补在 `CHANGELOG.md` 的 `## 2.3.21` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
 
-模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**项目自定预算**，不是语言规范：Go 单文件 600 行、单函数 60 行、单包 40 个非测试文件、前端 `webapp/src` 单文件 800 行（`i18n/messages` 下的 `zh-CN/ui.ts`、`en/ui.ts`、`en/legacyText.ts` 是词典数据表，单独登记；`legacyText.ts` 为冻结兼容边界）。本地默认只提示，CI 用 `--strict` 阻塞，发版前也用 `--strict` 复核。预算上限固定在脚本常量，不读取白名单里的 `limits` 覆盖。超限先判断职责是否混杂；职责单一但确实需要更长时，带理由拆分或走白名单，不要用 `part1/part2`、空包或纯转发层硬拆。超限项进 `tools/structure_whitelist.json`，**白名单只减不增**：严格模式下新增超限失败，已登记条目实际行数/文件数超过登记值 10% 也失败（文件、函数、包三类同一口径）；确实要长，用 `--freeze` 显式重新登记已登记条目（会打印每条 旧→新），避免「进了白名单就永久豁免」。
+模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**防碎片化的粗粒度护栏**，不是需要靠硬拆去满足的规范：Go 单文件 1200 行、单函数 200 行、单包 200 个非测试文件、前端 `webapp/src` 单文件 1000 行（`legacyText.ts` 为冻结兼容边界，单独登记）。重构和类型化迁移优先按职责/不变量拆分，不要为了行数预算写出 `part1/part2`、空包或纯转发层；预算放宽正是为了给配置/路径/运行时等唯一实现点留空间。本地默认只提示，CI 用 `--strict` 阻塞极端超限；白名单只登记仍超出现行预算的冻结条目，已不超限的旧条目应删除。
 
 `python tools/check_version.py` 校验 `fpk/manifest` 与 `internal/core/helpers.go` 的 `const Version` 一致（tag 触发时还会校验 tag）；`python tools/release_notes.py --check` 校验 `CHANGELOG.md` 当前版本段落存在；`python tools/check_docs.py` 还会校验每个 `internal` 包都有标准 `// Package` 注释并登记在 `docs/ARCHITECTURE.md` 分层表。CI 的 `test` 任务里实际跑的 Python 检查是：`check_version`、`check_docs`、`check_hardcode`、`check_structure --strict`（阻塞）、`test_fpk_permissions`、`check_dead_exports`（仅前端）、`release_notes --check`、`check_coverage --strict`、`check_module_deps`、`check_primitive_calls`、`check_typed_boundaries --strict`；`check_i18n`（调用 `webapp/scripts/check-i18n.mjs` 做 TypeScript AST 检查：词典 key/占位符一致、英文值残留中文阻塞、`t()` 必须静态语义 key、兼容边界中文有旧词典兜底、审计动作码与错误码双向对齐）在已安装 webapp 依赖的 `frontend` 任务里运行（见 `.github/workflows/ci.yml`）。前端 CI 构建后用 `git status --porcelain --untracked-files=all -- cmd/musiclibdoc/web/dist` 校验产物（`release.yml` 同样校验），既看已跟踪差异也看未跟踪新资产；根 `package.json` 的 `Root lint` 步骤已改名 `ESLint config self-check`，只校验根 ESLint 配置本身，`webapp` 未接 ESLint。Linux 还会跑 `staticcheck` 和 `go test -race -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi`；普通测试也带 `-shuffle=on`，`gosec` 作为本地发版前复核项。
 

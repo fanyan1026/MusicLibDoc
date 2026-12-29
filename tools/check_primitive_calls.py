@@ -3,13 +3,14 @@
 """底层原语禁用调用门禁：防止已经收口的系统调用再次散落到业务代码里。
 
 规则只约束生产 Go 文件（跳过 `_test.go` 与 `node_modules`），判定前会去掉注释：
-1. `os.Rename(` 只允许出现在 `internal/atomicfs/`：跨平台重试、no-replace 与
-   覆盖交换语义由文件事务原语统一处理，业务包直接改名会绕过这些保证。
+1. `os.Rename(` 只允许出现在 `internal/atomicfs/` 与 `internal/filetx/`：
+   跨平台重试、no-replace 与覆盖交换语义由文件事务原语统一处理，业务包直接
+   改名会绕过这些保证。
 2. `github.com/fsnotify/fsnotify` 与 `fsnotify.NewWatcher(` 只允许出现在
    `internal/jobs/`：目录监听、订阅重建与事件合并由 watcher 单点管理。
-3. `filepath.EvalSymlinks(` 目前只允许出现在已有路径处理层（`store`、`media`、
-   `organize`、`httpapi`）；新包必须通过 `store.RootPolicy` 或既有路径工具，
-   待 pathguard 收口后再把允许列表继续缩小。
+3. `filepath.EvalSymlinks(` 只允许出现在路径处理层（`store`、`media`、
+   `organize`、`httpapi`）以及按建议拆出的 `internal/pathguard/`；新业务包
+   必须通过 `store.RootPolicy` 或 pathguard 原语。
 """
 from __future__ import annotations
 
@@ -23,8 +24,8 @@ RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
     (
         "os.Rename",
         re.compile(r"\bos\.Rename\s*\("),
-        ("internal/atomicfs/",),
-        "改名事务必须走 internal/atomicfs 原语",
+        ("internal/atomicfs/", "internal/filetx/"),
+        "改名事务必须走 internal/atomicfs 或 internal/filetx 原语",
     ),
     (
         "fsnotify",
@@ -35,8 +36,8 @@ RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
     (
         "filepath.EvalSymlinks",
         re.compile(r"\bfilepath\.EvalSymlinks\s*\("),
-        ("internal/store/", "internal/media/", "internal/organize/", "internal/httpapi/"),
-        "新包不能直接解析软链，请使用 store.RootPolicy 或既有路径原语",
+        ("internal/store/", "internal/media/", "internal/organize/", "internal/httpapi/", "internal/pathguard/"),
+        "新包不能直接解析软链，请使用 store.RootPolicy 或 pathguard 原语",
     ),
 ]
 

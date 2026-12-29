@@ -7,7 +7,7 @@
 
 仓库里的数字约束都是**项目自定预算**，不是 Go 语言、fnOS 或 CI 平台的要求：
 
-- 单文件 600 行、单函数 60 行、单包 40 个非测试文件；
+- 结构护栏：单文件 1200 行、单函数 200 行、单包 200 个非测试文件（只需防碎片化，不要求为预算硬拆职责单一的代码）；
 - 新包覆盖率下限 40%，已有包按基线 ratchet（默认容差 0.5 个百分点）；
 - 前端单文件 800 行。
 
@@ -98,7 +98,7 @@ internal/<module>/
 类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
-`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；新增导出面必须用 struct/DTO，确属配置、迁移或序列化边界时先评审并说明理由再登记。
+`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；重构把既有符号搬到同包其它文件按「包 + 符号」自动认可，不要求改基线。新增导出面优先用 struct/DTO；确属配置、迁移或序列化边界时，在声明前写 `// typed-boundary: <理由>` 显式标注即可，不必为了过门禁绕开配置/兼容边界。
 
 ## 5. 三条全局不变量
 

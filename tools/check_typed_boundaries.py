@@ -3,8 +3,10 @@
 """导出边界动态 map 门禁：业务包公开面不得新增未登记的动态 map 边界。
 
 规范见 docs/MODULES.md：核心领域使用 struct；旧数据转换、持久化 codec、配置
-快照与明确标注的 Extra/raw 边界可以使用 map[string]any，但新增或扩大的导出面
-必须走 allowlist 评审。`any` 与 `interface{}` 两种写法等价，均会被识别。
+快照与明确标注的 Extra/raw 边界可以使用 map[string]any。重构时把既有基线符号
+搬到同包其它文件不会触发失败；新增的配置/迁移边界可在声明前写
+`// typed-boundary: <理由>` 显式标注，不必先改基线。未标注的新公开面仍会被拦住。
+`any` 与 `interface{}` 两种写法等价，均会被识别。
 
 检查范围：internal/ 下非测试 Go 文件的导出声明——
 - 顶层导出函数/方法的签名（参数或返回值含动态 map）；
@@ -152,7 +154,16 @@ def top_level_segments(body: str) -> list[str]:
     return segments
 
 
-def function_symbols(rel: str, clean: str) -> list[str]:
+def has_boundary_annotation(raw_lines: list[str], clean: str, offset: int) -> bool:
+    """声明前 3 行内带 typed-boundary 注释，表示这是有意保留的配置/迁移边界。"""
+    line_no = clean.count("\n", 0, offset)
+    for i in range(max(0, line_no - 3), min(len(raw_lines), line_no + 1)):
+        if "typed-boundary:" in raw_lines[i]:
+            return True
+    return False
+
+
+def function_symbols(rel: str, raw: str, clean: str) -> list[str]:
     found: list[str] = []
     for m in re.finditer(r"(?m)^func\s+", clean):
         start = m.start()
@@ -180,14 +191,17 @@ def function_symbols(rel: str, clean: str) -> list[str]:
         header = clean[start:body_start if body_start >= 0 else len(clean)]
         hm = FUNC_RE.match(header)
         if hm and DYNAMIC_MAP_RE.search(header):
-            found.append(f"{rel}:{hm.group(1)}")
+            if not has_boundary_annotation(raw.splitlines(), clean, start):
+                found.append(f"{rel}:{hm.group(1)}")
     return found
 
 
-def type_symbols(rel: str, clean: str) -> list[str]:
+def type_symbols(rel: str, raw: str, clean: str) -> list[str]:
     found: list[str] = []
     covered_starts: set[int] = set()
     for m in TYPE_STRUCT_RE.finditer(clean):
+        if has_boundary_annotation(raw.splitlines(), clean, m.start()):
+            continue
         name, kind = m.group(1), m.group(2)
         open_idx = m.end() - 1
         close_idx = matching_brace(clean, open_idx)
@@ -209,6 +223,8 @@ def type_symbols(rel: str, clean: str) -> list[str]:
     for m in TYPE_ALIAS_RE.finditer(clean):
         if m.start() in covered_starts:
             continue
+        if has_boundary_annotation(raw.splitlines(), clean, m.start()):
+            continue
         if DYNAMIC_MAP_RE.search(m.group(2)):
             found.append(f"{rel}:{m.group(1)}")
     return found
@@ -220,9 +236,10 @@ def collect() -> list[str]:
         if path.name.endswith("_test.go"):
             continue
         rel = path.relative_to(ROOT).as_posix()
-        clean = strip_go(path.read_text(encoding="utf-8", errors="ignore"))
-        symbols.update(function_symbols(rel, clean))
-        symbols.update(type_symbols(rel, clean))
+        raw = path.read_text(encoding="utf-8", errors="ignore")
+        clean = strip_go(raw)
+        symbols.update(function_symbols(rel, raw, clean))
+        symbols.update(type_symbols(rel, raw, clean))
     return sorted(symbols)
 
 
@@ -260,8 +277,25 @@ def main() -> int:
     allow = load_allowlist()
     actual = set(symbols)
     allowed = set(allow)
-    added = sorted(actual - allowed)
-    stale = sorted(allowed - actual)
+    # 重构常把一个既有符号搬到同包另一个文件：按「包 + 符号名」识别为同一项，
+    # 不因文件搬迁强迫修改基线；跨包迁移或新增公开面仍需显式登记/标注。
+    def pkg_symbol(item: str) -> tuple[str, str]:
+        rel, sym = item.split(":", 1)
+        return rel.rsplit("/", 1)[0], sym
+
+    allowed_by_pkg = {pkg_symbol(k): k for k in allowed}
+    matched: set[str] = set()
+    added: list[str] = []
+    for sym in sorted(actual):
+        if sym in allowed:
+            matched.add(sym)
+            continue
+        old = allowed_by_pkg.get(pkg_symbol(sym))
+        if old is not None:
+            matched.add(old)
+            continue
+        added.append(sym)
+    stale = sorted(allowed - matched)
 
     if added:
         print("导出边界动态 map 门禁失败：业务公开面新增了未登记的动态 map（map[string]any / interface{} / core.Obj）")

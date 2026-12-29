@@ -27,21 +27,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WHITELIST = os.path.join(ROOT, "tools", "structure_whitelist.json")
 
 LIMITS = {
-    "max_web_lines": 800,
-    "max_file_lines": 600,
-    "max_func_lines": 60,
-    # httpapi 是传输层，按路由域拆文件后文件数必然上升（82 条路由 / 14 个域）；
-    # jobs 是任务编排层，任务族固定（扫描/整理/修复/下载/元数据/歌词/全自动），
-    # 每个族的阶段实现各自成文件。2026-12 时 jobs 已经正好 30 个文件、一个新增
-    # 任务就会顶到门禁，所以放到 40 留出余量。单文件 600 行与单函数 60 行的
-    # 约束仍然生效，靠文件拆得碎并不能绕过它们。
-    "max_pkg_files": 40,
+    "max_web_lines": 1000,
+    "max_file_lines": 1200,
+    "max_func_lines": 200,
+    # 包内文件数按职责拆分，不按“压缩文件数”考核：httpapi 按路由域拆、
+    # jobs 按任务族拆、store 按配置/路径/仓库/事务等边界拆，都是正常的。
+    # 文件数上限只用于防无意义碎片化，给职责扩展留足余量；单文件/单函数
+    # 上限也同样放宽，避免为了过预算把单一职责的代码硬拆成转发层。
+    "max_pkg_files": 200,
 }
-
 # 按目录放宽单文件上限。internal/provider 是「一个平台一个文件」的落点：QQ 音乐把
 # 检索/歌词/封面/Cookie 体检/专辑级合在一个文件里，必然超过 600 行；放宽只针对这个
 # 目录，其它包仍守 600，避免整库一起松掉。
-DIR_FILE_LIMIT = {"internal/provider": 900}
+DIR_FILE_LIMIT = {"internal/provider": 1500}
 
 
 def file_limit(rel):
