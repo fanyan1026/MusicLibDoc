@@ -11,7 +11,6 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -76,11 +75,16 @@ func failedWatchDirs() []string {
 
 // isWatchablePath 判断一个事件路径是否值得触发增量扫描。
 // 返回 (dir, ok)：ok 时 dir 是需要重新扫描的目录。
+// isWatchablePath 保留 map 入口给单测按原始配置构造策略；生产事件循环走
+// isWatchablePathWithPolicy 复用会话已编译的策略。
 func isWatchablePath(path string, cfg map[string]any) (string, bool) {
-	return isWatchablePathWithPolicy(path, cfg, nil)
+	return isWatchablePathWithPolicy(path, store.RootPolicyForRoots(cfg, store.MusicDirs(cfg)))
 }
 
-func isWatchablePathWithPolicy(path string, cfg map[string]any, policy *store.RootPolicy) (string, bool) {
+func isWatchablePathWithPolicy(path string, policy *store.RootPolicy) (string, bool) {
+	if policy == nil {
+		policy = store.LoadRootPolicy()
+	}
 	if path == "" {
 		return "", false
 	}
@@ -98,9 +102,6 @@ func isWatchablePathWithPolicy(path string, cfg map[string]any, policy *store.Ro
 	// 只监听音乐目录内的路径。这里既接受真实路径在库内，也接受字面路径在
 	// 配置的音乐根内：扫描会跟进库内指向其它卷的软链专辑目录，监听既然
 	// 也要跟进这些软链，事件路径就可能是「逻辑库内、真实目标在库外」。
-	if policy == nil {
-		policy = store.RootPolicyForRoots(cfg, store.MusicDirs(cfg))
-	}
 	if !policy.CheckLoose(path).Allow {
 		return "", false
 	}
@@ -171,29 +172,30 @@ func watchSessionOnce(m *Manager, carry []string) []string {
 		time.Sleep(watchLoopIdle)
 		return nil
 	}
-	// 只有确实要进入 watcher 会话时才复制完整配置给兼容的会话边界。
-	cfg := snap.SnapshotObj()
-	w, _ := cfg["watch"].(map[string]any)
-	debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
-	if debounce < watchDebounceMin {
-		debounce = watchDebounceMin
-	}
-	if debounce > watchDebounceMax {
-		debounce = watchDebounceMax
-	}
-	// 一次 watcher 会话：订阅当前全部目录，直到配置变化时退出重建。
-	return runWatchSessionWithManager(cfg, store.MusicDirs(cfg), debounce, m, carry)
+	// 会话直接消费同一份类型化快照：不再为配置边界克隆整份 map。
+	dirs := snap.MusicRoots()
+	return runWatchSessionWithManager(snap, dirs, watchDebounceFromSnapshot(snap), m, carry)
 }
 
 // excludeSig 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
-// 用于会话重建判断。
+// 用于会话重建判断。保留给旧单测与 map 配置对照入口。
 func excludeSig(cfg map[string]any) string {
-	m := store.ExcludeDirs(cfg)
-	if len(m) == 0 {
+	if cfg == nil || cfg["exclude_dirs"] == nil {
 		return ""
 	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
+	return excludeSigSnapshot(store.ConfigFromObj(cfg))
+}
+
+func excludeSigSnapshot(cfg *store.Config) string {
+	if cfg == nil || len(cfg.ExcludeDirs) == 0 {
+		return ""
+	}
+	set := map[string]bool{}
+	for _, d := range cfg.ExcludeDirs {
+		set[d] = true
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
@@ -229,7 +231,6 @@ func watchRealRoot(dir string) string {
 // 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
 type watchSession struct {
 	m        *Manager
-	cfg      map[string]any
 	dirs     []string
 	policy   *store.RootPolicy
 	debounce time.Duration
@@ -267,16 +268,16 @@ type watchSig struct {
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
 // startWatchScan。会话在 configs 的目录集合变化时返回，让上层重建。
-func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) []string {
+func runWatchSession(cfg *store.Config, dirs []string, debounce time.Duration) []string {
 	return runWatchSessionWithManager(cfg, dirs, debounce, Default, nil)
 }
 
-func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
+func runWatchSessionWithManager(cfg *store.Config, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
 	watchRuntime.sessionStarts.Add(1)
 	s := &watchSession{
-		m: m, cfg: cfg, dirs: dirs, policy: store.RootPolicyForRoots(cfg, dirs), debounce: debounce,
+		m: m, dirs: dirs, policy: cfg.RootPolicyForRoots(dirs), debounce: debounce,
 		watched:  map[string]bool{},
-		excludes: store.ExcludeDirs(cfg),
+		excludes: excludeMapSnapshot(cfg),
 		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
 		roots:   &watchRootMap{},
 		pending: map[string]bool{},
@@ -297,10 +298,9 @@ func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time
 	if len(s.pending) > 0 {
 		s.arm()
 	}
-	w, _ := cfg["watch"].(map[string]any)
-	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg),
-		symlinks: allowedSymlinkSig(cfg), version: store.ConfigSnapshotVersion(),
-		enabled: w != nil && core.Truthy(w["enabled"])}
+	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSigSnapshot(cfg),
+		symlinks: allowedSymlinkSigSnapshot(cfg), version: store.ConfigSnapshotVersion(),
+		enabled: cfg != nil && cfg.Watch.Enabled}
 	s.tick = time.NewTicker(watchConfigTick)
 	defer s.tick.Stop()
 	defer s.stopTimer()
@@ -409,7 +409,7 @@ func (s *watchSession) onEvent(ev fsnotify.Event) {
 		}
 	}
 	for _, eventPath := range s.roots.toLogicalAll(ev.Name) {
-		if dir, ok := isWatchablePathWithPolicy(eventPath, s.cfg, s.policy); ok {
+		if dir, ok := isWatchablePathWithPolicy(eventPath, s.policy); ok {
 			s.schedule(dir)
 		}
 	}

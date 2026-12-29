@@ -106,7 +106,7 @@ func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
 	albumCalcMu.Unlock()
 
 	if len(core.AsList(m["songs_meta"])) == 0 && core.Str(m["id"]) != "" && core.Str(m["source"]) != "" && AlbumSongsMeta != nil {
-		if songs := AlbumSongsMeta(store.LoadConfig(), core.Str(m["source"]), core.Str(m["id"])); len(songs) > 0 {
+		if songs := AlbumSongsMeta(store.LoadConfigSnapshot().SnapshotObj(), core.Str(m["source"]), core.Str(m["id"])); len(songs) > 0 {
 			m["songs_meta"] = songs
 		}
 	}

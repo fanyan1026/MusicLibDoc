@@ -65,7 +65,7 @@ internal/<module>/
 | `atomicfs` | 文件系统原子原语与目录去重 | `RenameNoReplace`、`DirVisitSet` | 仅标准库/平台包 |
 | `fswalk` | 音乐库目录遍历原语（目录软链、去重、跳过回调） | `Walk`、`Options`、`Entry` | 依赖 `atomicfs`；不读业务规则与文件内容 |
 | `filetx` | 同目录文件事务原语：staged 写入、流式写入、接管已有 staging、留底还原、非覆盖/覆盖/交换发布策略 | `WriteFile`、`WriteStream`、`Staged`、`Adopt`、`Backup`、`PublishNoReplace`、`PublishOverwrite` | 依赖 `atomicfs`/`core`；不做跨目录事务与长期备份 |
-| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease、TTL/排队租约、心跳集合与状态迁移表 | `Slot`、`Lease`、`NewSlot`、`NewTimedSlot`、`HeartbeatSet`、`State`、`CanTransition` | 仅标准库；暂不含队列/状态载体/看门狗 |
+| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease、TTL/排队租约、心跳集合、状态迁移表与持久化 `JobState` 状态载体 | `Slot`、`Lease`、`NewSlot`、`NewTimedSlot`、`HeartbeatSet`、`State`、`CanTransition`、`JobState` | 标准库、`model`；不含队列/锁/任务闭包 |
 | `auditmeta` | 操作审计动作码与中文展示文案 | 动作码表、`ActionLabel` | 仅标准库 |
 | `envkeys` | 运行环境变量名常量 | `TRIM_PKGVAR` 等常量 | 仅常量，无业务逻辑 |
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |

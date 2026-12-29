@@ -98,6 +98,9 @@ func (r *regionRun) execute() {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
 	r.cfg = cfg
+	org := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
+	r.regions = org.Regions
+	r.root = org.Root
 	r.prepare()
 	if !r.selectKeys() {
 		return
@@ -118,11 +121,9 @@ func (r *regionRun) execute() {
 
 // prepare 读已有分类、地区缓存与细分配置，并从曲目里收集艺人名。
 func (r *regionRun) prepare() {
-	r.regions = organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)).Regions
 	// 细分层（华语/女歌手/…）要用到 MusicBrainz 的 gender/type；
 	// 老缓存里只有国家码，这类记录在开启细分时重查一遍。
 	r.sp, r.mode = r.regions.Split, r.regions.SplitMode
-	r.root = organizeRootFromConfig(r.cfg)
 	// 细分是否真的用于某个分类，取决于库里已有结构（auto 模式）。
 	r.shape = organize.DetectSplitShape(r.root, r.regions.Categories,
 		organize.LibraryAlbumDirs())
@@ -407,8 +408,5 @@ func (r *regionRun) summarize() {
 }
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
-func organizeRootFromConfig(cfg map[string]any) string {
-	return organize.ConfigFromSnapshot(store.ConfigFromObj(cfg)).Root
-}
 
 func itoa(n int) string { return core.Str(n) }

@@ -96,8 +96,9 @@ func (a AutoScrapeConfig) ClonedLastSummaryParts() []interface{} {
 
 // WatchConfig 是目录监听配置。
 type WatchConfig struct {
-	Enabled         bool
-	DebounceSeconds int
+	Enabled            bool
+	DebounceSeconds    int
+	DebounceSecondsSet bool
 }
 
 // OrganizeConfig 是自动整理配置。
@@ -269,8 +270,9 @@ func parseAutoScrapeConfig(v interface{}) AutoScrapeConfig {
 func parseWatchConfig(v interface{}) WatchConfig {
 	m, _ := v.(map[string]any)
 	return WatchConfig{
-		Enabled:         core.Truthy(m["enabled"]),
-		DebounceSeconds: int(core.NumOr(m["debounce_seconds"], 0)),
+		Enabled:            core.Truthy(m["enabled"]),
+		DebounceSeconds:    int(core.NumOr(m["debounce_seconds"], 0)),
+		DebounceSecondsSet: configNumSet(m["debounce_seconds"]),
 	}
 }
 

@@ -11,13 +11,13 @@ import (
 
 func TestMarkZombieKeepsSlotsUntilGoroutineExits(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
-	j := &Job{Status: "running", ctx: ctx, stop: stop}
+	j := &Job{JobState: jobState{Status: "running"}, ctx: ctx, stop: stop}
 	m := &Manager{}
 	m.markZombie(j, "超时")
 	if j.Status != "cancelling" {
 		t.Fatalf("僵尸任务状态=%q，应为 cancelling", j.Status)
 	}
-	if !j.cancel || j.abortMsg == "" {
+	if !j.Cancel || j.AbortMsg == "" {
 		t.Fatalf("僵尸任务未标记取消/原因：%+v", j)
 	}
 	if j.finished.Load() {

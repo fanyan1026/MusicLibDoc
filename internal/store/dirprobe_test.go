@@ -100,7 +100,7 @@ func TestCancelKeepsPreviousResult(t *testing.T) {
 	})
 
 	dirProbeCancel.Store(true)
-	runFullDirProbe(Obj{"music_dirs": []interface{}{t.TempDir()}})
+	runFullDirProbe(ConfigFromObj(Obj{"music_dirs": []interface{}{t.TempDir()}}))
 	dirProbeCancel.Store(false)
 
 	if !testDirProbeAt().Equal(oldAt) {
@@ -362,7 +362,7 @@ func TestMarkDirProbeStaleDiscardsRunningResult(t *testing.T) {
 		t.Fatal("配置变更应取消正在运行的旧体检")
 	}
 	// 模拟旧 goroutine 在取消后走到提交点：旧结果不得复活。
-	runFullDirProbe(Obj{"music_dirs": []interface{}{t.TempDir()}})
+	runFullDirProbe(ConfigFromObj(Obj{"music_dirs": []interface{}{t.TempDir()}}))
 	if !testDirProbeAt().IsZero() || len(DirProbeResults()) != 0 {
 		t.Fatal("已作废的旧体检不得回写结果")
 	}

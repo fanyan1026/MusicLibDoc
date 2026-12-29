@@ -51,9 +51,10 @@ type organizeRun struct {
 	deleteSource bool
 	override     map[string]any
 
-	cfg   map[string]any
-	root  string
-	inbox string
+	org    organize.Config
+	policy *store.RootPolicy
+	root   string
+	inbox  string
 
 	items     []organize.Item
 	sum       organize.Summary
@@ -75,18 +76,6 @@ func (r *organizeRun) ledgerBatchSize() int {
 		return r.ledgerBatch
 	}
 	return organizeLedgerBatchDefault
-}
-
-func organizeLedgerBatchFromConfig(cfg map[string]any) int {
-	org, _ := cfg["organize"].(map[string]any)
-	n := int(core.NumOr(org["ledger_batch"], organizeLedgerBatchDefault))
-	if n < 1 {
-		n = 1
-	}
-	if n > organizeLedgerBatchMax {
-		n = organizeLedgerBatchMax
-	}
-	return n
 }
 
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
@@ -119,8 +108,14 @@ func (r *organizeRun) Run(j *Job) {
 func (r *organizeRun) execute() {
 	cfg, doneCfg := jobConfig(r.j)
 	defer doneCfg()
-	r.cfg = r.applyOverride(cfg)
-	r.ledgerBatch = organizeLedgerBatchFromConfig(r.cfg)
+	snap := store.ConfigFromObj(r.applyOverride(cfg))
+	r.org = organize.ConfigFromSnapshot(snap)
+	r.root = r.org.Root
+	r.inbox = r.org.Inbox
+	r.ledgerBatch = r.org.LedgerBatch
+	if r.root != "" {
+		r.policy = snap.RootPolicyForRoots([]string{r.root})
+	}
 	if !r.precheck() {
 		return
 	}
@@ -161,9 +156,6 @@ func (r *organizeRun) abort(msg, code string, params model.NoteParams) {
 // precheck 搬动任何文件之前只检查「待整理目录可读 + 目标根可写」这一次，
 // 失败直接中止并给可执行的授权提示；子目录的写入错误在落位时逐项捕获。
 func (r *organizeRun) precheck() bool {
-	org := organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg))
-	r.root = org.Root
-	r.inbox = org.Inbox
 	if r.inbox != "" {
 		// deleteSource 时要逐项删源文件，源目录必须可写；否则会跑到落位
 		// 阶段才逐项失败，用户看到的是一堆「无法删除源文件」而不是一条预检提示。
@@ -194,7 +186,7 @@ func (r *organizeRun) precheck() bool {
 
 // collect 规划出本次要落位的项；空目录直接完成。
 func (r *organizeRun) collect() bool {
-	res, err := organize.Collect(organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)), organizeExecuteLimit)
+	res, err := organize.Collect(r.org, organizeExecuteLimit)
 	if err != nil {
 		// 与上面的目录预检一致：把待整理目录结构化带出去，英文界面
 		// 不会只剩「读取失败」而不知道是哪个目录。
@@ -399,7 +391,7 @@ var organizeExecuteItem = organize.ExecuteItem
 
 func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journaled bool) string {
 	out := organizeExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.root, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid,
+		DeleteSource: r.deleteSource, Root: r.root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid,
 	})
 	if out.Status == organize.ExecPlaced {
 		// 随行文件列表在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），

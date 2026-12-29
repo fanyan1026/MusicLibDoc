@@ -132,7 +132,7 @@ func TestFixRunWritesConvertedLyric(t *testing.T) {
 func TestFixRunPrepareRejectsBadSelections(t *testing.T) {
 	runBodyEnv(t)
 	mk := func() *fixRun {
-		j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+		j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix"}
 		return &fixRun{j: j}
 	}
 
@@ -181,7 +181,7 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	oldB := filepath.Join(root, "旧B.flac")
 	goneNew := filepath.Join(root, "已不存在.flac")
 
-	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix"}
 	r := &fixRun{j: j}
 	r.pendingBase = []model.Track{{ID: "a", Path: oldA}, {ID: "b", Path: oldB}}
 	r.pendingFresh = []model.Track{{ID: "a", Path: newA}, {ID: "b", Path: goneNew}}
@@ -219,7 +219,7 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 	oldC := filepath.Join(root, "旧C.flac")
 	newC := filepath.Join(root, "新C.flac")
 	writeTestFile(t, newC, "audio")
-	r2 := &fixRun{j: &Job{ID: "fix2", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}}
+	r2 := &fixRun{j: &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix2"}}
 	r2.pendingBase = []model.Track{{ID: "c", Path: oldC}}
 	r2.pendingFresh = []model.Track{{ID: "c", Path: newC}}
 	r2.pendingApplied = []jobDoneItem{{ID: "c", Action: "rename_audio"}}
@@ -237,7 +237,7 @@ func TestFixRunReportSaveFailureRollsBackRenames(t *testing.T) {
 func TestFixRunCancelFlushesBeforeExit(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
-	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix"}
 	r := &fixRun{
 		j:              j,
 		pendingFresh:   []model.Track{{ID: "c1", Name: "a.flac"}},
@@ -304,7 +304,7 @@ func TestFixRunAutoActionsAndNoChange(t *testing.T) {
 // 进循环前就已被取消：逐首处理必须立刻刹车，并走 cancel 收尾。
 func TestFixRunCancelledBeforeLoop(t *testing.T) {
 	runBodyEnv(t)
-	j := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix"}
 	if !j.RequestCancel() {
 		t.Fatal("运行中的任务应可取消")
 	}
@@ -319,7 +319,7 @@ func TestFixRunCancelledBeforeLoop(t *testing.T) {
 // 不能把任务永远留在 running，也不能覆盖成 done。
 func TestFinishAfterLateCancelMarksCancelled(t *testing.T) {
 	runBodyEnv(t)
-	fixJob := &Job{ID: "fix", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	fixJob := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix"}
 	fixJob.RequestCancel()
 	(&fixRun{j: fixJob}).finish()
 	if fixJob.GetStatus() != "cancelled" {
@@ -329,7 +329,7 @@ func TestFinishAfterLateCancelMarksCancelled(t *testing.T) {
 		t.Fatalf("修复任务迟到取消后 summary 应标 cancelled：%v", fixJob.Summary)
 	}
 
-	dlJob := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	dlJob := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "dl"}
 	dlJob.RequestCancel()
 	(&downloadRun{j: dlJob}).finish()
 	if dlJob.GetStatus() != "cancelled" {
@@ -405,7 +405,7 @@ func TestDownloadRunSkipsLocally(t *testing.T) {
 func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 	runBodyEnv(t)
 	mk := func() *downloadRun {
-		j := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+		j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "dl"}
 		return &downloadRun{j: j}
 	}
 
@@ -445,7 +445,7 @@ func TestDownloadRunPrepareRejectsBadSelections(t *testing.T) {
 // 取消时先落盘再退出：已经写入的歌词必须在曲库里登记。
 func TestDownloadRunCancelFlushesPending(t *testing.T) {
 	runBodyEnv(t)
-	j := &Job{ID: "dl", Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}
+	j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "dl"}
 	r := &downloadRun{
 		j:                 j,
 		mode:              "missing",

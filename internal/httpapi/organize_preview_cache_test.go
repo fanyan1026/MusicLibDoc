@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestOrganizePreviewCacheHitExpireAndInvalidate(t *testing.T) {
@@ -61,21 +63,32 @@ func TestOrganizePreviewCacheHitExpireAndInvalidate(t *testing.T) {
 }
 
 func TestOrganizePreviewCacheKeyIsolatesIdentityAndConfig(t *testing.T) {
+	httpapiEnv(t)
 	invalidateOrganizePreview()
 	t.Cleanup(invalidateOrganizePreview)
-	cfg := map[string]any{"organize": map[string]any{"inbox": "/inbox", "root": "/lib"}}
 
 	local := httptest.NewRequest(http.MethodGet, "/api/organize/preview", nil)
 	viewer := viewerReq("1001", false)
 	otherAdmin := viewerReq("1002", true)
-	localKey := organizePreviewCacheKey(cfg, local)
-	viewerKey := organizePreviewCacheKey(cfg, viewer)
-	otherKey := organizePreviewCacheKey(cfg, otherAdmin)
+	localKey := organizePreviewCacheKey(local)
+	viewerKey := organizePreviewCacheKey(viewer)
+	otherKey := organizePreviewCacheKey(otherAdmin)
 	if localKey == viewerKey || localKey == otherKey || viewerKey == otherKey {
 		t.Fatalf("不同身份缓存 key 不应相同：local=%q viewer=%q other=%q", localKey, viewerKey, otherKey)
 	}
-	cfg["organize"] = map[string]any{"inbox": "/inbox2", "root": "/lib"}
-	if changed := organizePreviewCacheKey(cfg, local); changed == localKey {
+	if err := store.UpdateConfig(func(cfg map[string]any) error {
+		org, _ := cfg["organize"].(map[string]any)
+		if org == nil {
+			org = map[string]any{}
+		}
+		org["inbox"] = "/inbox2"
+		org["root"] = "/lib"
+		cfg["organize"] = org
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if changed := organizePreviewCacheKey(local); changed == localKey {
 		t.Fatalf("整理配置变化后缓存 key 应变化：%q", changed)
 	}
 }

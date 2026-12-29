@@ -265,36 +265,30 @@ func TestOrganizeCfgMergeAndSanitize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 空 body：原样返回磁盘配置。
-	base, _ := store.LoadConfig()["organize"].(map[string]any)
-	got := organizeCfg(map[string]any{})
-	org, _ := got["organize"].(map[string]any)
-	if core.Str(org["template"]) != core.Str(base["template"]) {
-		t.Fatalf("空 body 应原样返回：%#v", org)
+	// 空 body：直接返回快照派生的整理域配置。
+	snap := store.LoadConfigSnapshot()
+	base := organizeConfigFromBody(snap, nil)
+	if base.Template != "{专辑}/{曲号} - {歌名}" || base.DeleteSource {
+		t.Fatalf("空 body 应原样返回：%+v", base)
 	}
 
 	// 带 organize 补丁：合法开关合并进来。
-	got2 := organizeCfg(map[string]any{"organize": map[string]any{"delete_source": true}})
-	org2, _ := got2["organize"].(map[string]any)
-	if org2["delete_source"] != true {
-		t.Fatalf("合法字段应合并：%#v", org2)
+	got2 := organizeConfigFromBody(snap, map[string]any{"organize": map[string]any{"delete_source": true}})
+	if !got2.DeleteSource || got2.Template != base.Template {
+		t.Fatalf("合法字段应合并：%+v", got2)
 	}
 	// 非法模板（含 ..）不生效——否则规划层会把文件写出库根。
-	got3 := organizeCfg(map[string]any{"organize": map[string]any{"template": "../逃出去/{歌名}"}})
-	org3, _ := got3["organize"].(map[string]any)
-	if core.Str(org3["template"]) == "../逃出去/{歌名}" {
-		t.Fatalf("含 .. 的模板必须被丢弃：%#v", org3["template"])
-	}
-	if org3 == nil {
-		t.Fatal("非法补丁后仍要返回可用的 organize 配置")
+	got3 := organizeConfigFromBody(snap, map[string]any{"organize": map[string]any{"template": "../逃出去/{歌名}"}})
+	if got3.Template == "../逃出去/{歌名}" {
+		t.Fatalf("含 .. 的模板必须被丢弃：%q", got3.Template)
 	}
 
 	// organize 不是对象 / 是空对象：都不改动。
-	if got := organizeCfg(map[string]any{"organize": "字符串"}); got == nil {
-		t.Fatal("非对象 organize 应原样返回配置")
+	if got := organizeConfigFromBody(snap, map[string]any{"organize": "字符串"}); got.Template != base.Template || got.DeleteSource {
+		t.Fatalf("非对象 organize 应原样返回配置：%+v", got)
 	}
-	if got := organizeCfg(map[string]any{"organize": map[string]any{}}); got == nil {
-		t.Fatal("空 organize 应原样返回配置")
+	if got := organizeConfigFromBody(snap, map[string]any{"organize": map[string]any{}}); got.Template != base.Template || got.DeleteSource {
+		t.Fatalf("空 organize 应原样返回配置：%+v", got)
 	}
 }
 

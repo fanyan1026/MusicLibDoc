@@ -162,10 +162,8 @@ func TestWatchRunGuardResult(t *testing.T) {
 // Add/Remove 可用；事件用 fsnotify.Event 直接喂给 onEvent）。
 func newWatchSessionForTest(t *testing.T, root string) *watchSession {
 	t.Helper()
-	cfg := store.LoadConfig()
-	cfg["music_dirs"] = []interface{}{root}
 	s := &watchSession{
-		cfg: cfg, dirs: []string{root}, debounce: 5 * time.Millisecond,
+		dirs: []string{root}, policy: store.LoadConfigSnapshot().RootPolicyForRoots([]string{root}), debounce: 5 * time.Millisecond,
 		watched: map[string]bool{}, excludes: map[string]bool{},
 		roots: &watchRootMap{}, pending: map[string]bool{},
 	}
@@ -334,7 +332,6 @@ func TestWatchSessionConfigTick(t *testing.T) {
 	w, _ := cfg["watch"].(map[string]any)
 
 	s := newWatchSessionForTest(t, root)
-	s.cfg = cfg
 	sig := watchSig{
 		dirs:     strings.Join(store.MusicDirs(cfg), "\x00"),
 		debounce: watchDebounceOf(w),
@@ -466,7 +463,7 @@ func TestWatchSessionStepBranches(t *testing.T) {
 
 	// watcher 事件通道关闭：先让上层处理已聚合的变化，再结束会话。
 	events := make(chan fsnotify.Event)
-	closed := &watchSession{cfg: cfg, watched: map[string]bool{}, pending: map[string]bool{},
+	closed := &watchSession{watched: map[string]bool{}, pending: map[string]bool{},
 		roots: &watchRootMap{}, watcher: &fsnotify.Watcher{Events: events},
 		tick: time.NewTicker(time.Hour)}
 	defer closed.tick.Stop()
@@ -478,7 +475,6 @@ func TestWatchSessionStepBranches(t *testing.T) {
 	// 配置 tick：实时监控已关闭 → 结束。watched 先标记已订阅，避免真的去
 	// 重建订阅（这一步在 TestWatchSessionConfigTick 里单独验证）。
 	ticked := newWatchSessionForTest(t, root)
-	ticked.cfg = cfg
 	ticked.watched[ticked.roots.add(root)] = true
 	ticked.tick = time.NewTicker(time.Millisecond)
 	defer ticked.tick.Stop()
@@ -491,7 +487,6 @@ func TestWatchSessionStepBranches(t *testing.T) {
 
 	// 防抖到点：flush 后会话继续（不返回 true）。
 	timed := newWatchSessionForTest(t, root)
-	timed.cfg = cfg
 	timed.tick = time.NewTicker(time.Hour)
 	defer timed.tick.Stop()
 	timed.timer = time.NewTimer(time.Millisecond)
@@ -527,7 +522,7 @@ func TestWatchSessionOpenAndSubscribe(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
 
-	empty := &watchSession{cfg: map[string]any{}, watched: map[string]bool{},
+	empty := &watchSession{watched: map[string]bool{},
 		excludes: map[string]bool{}, roots: &watchRootMap{}, pending: map[string]bool{}}
 	if !empty.open() {
 		t.Fatal("watcher 创建失败时不应返回可用会话")

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
@@ -63,7 +64,7 @@ func TestQueuedScanCancelReleasesSlot(t *testing.T) {
 	jobs.Default = m
 	t.Cleanup(func() { jobs.Default = oldDefault })
 	for _, id := range []string{"b1", "b2", "b3"} {
-		m.Running[id] = &jobs.Job{ID: id, Status: "running"}
+		m.Running[id] = &jobs.Job{ID: id, JobState: jobruntime.JobState{Status: "running"}}
 	}
 
 	j := jobs.Default.StartScan(false, "排队扫描", "std")
@@ -82,7 +83,7 @@ func TestQueuedScanCancelReleasesSlot(t *testing.T) {
 }
 
 func TestSubmitDoesNotReviveCancelledScan(t *testing.T) {
-	j := &jobs.Job{ID: "cancelled-submit", Kind: "scan", Status: "queued"}
+	j := &jobs.Job{ID: "cancelled-submit", Kind: "scan", JobState: jobruntime.JobState{Status: "queued"}}
 	if !j.RequestCancel() {
 		t.Fatal("queued scan should accept cancel")
 	}
@@ -112,7 +113,7 @@ func TestExecKeepsCompletedStatusAfterCancel(t *testing.T) {
 	jobs.Default = m
 	t.Cleanup(func() { jobs.Default = oldJM })
 
-	j := &jobs.Job{ID: "cancelled-exec", Kind: "fix", Status: "running"}
+	j := &jobs.Job{ID: "cancelled-exec", Kind: "fix", JobState: jobruntime.JobState{Status: "running"}}
 	if !j.RequestCancel() {
 		t.Fatal("running job should accept cancel")
 	}

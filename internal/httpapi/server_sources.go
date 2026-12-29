@@ -38,7 +38,10 @@ type sourcesSnapshotView struct {
 
 // sourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
 func sourcesSnapshot() sourcesSnapshotView {
-	cfg := store.LoadConfig()
+	return sourcesSnapshotFor(store.LoadConfigSnapshot().SnapshotObj())
+}
+
+func sourcesSnapshotFor(cfg map[string]any) sourcesSnapshotView {
 	src := map[string]sourceStateView{}
 	// 平台清单、展示名、配置建议全部来自注册表，这里不再逐个平台写分支：
 	// 新增平台时状态页会自动多一行，「需填联系邮箱」这类提醒由平台自己声明。
@@ -69,10 +72,11 @@ func (s *Server) sources(r *http.Request) (httpkit.Response, error) {
 
 // sourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
 func (s *Server) sourcesProbe(r *http.Request) (httpkit.Response, error) {
-	out := sourcesSnapshot()
+	cfg := store.LoadConfigSnapshot().SnapshotObj()
+	out := sourcesSnapshotFor(cfg)
 	probeCtx, cancelProbe := context.WithTimeout(r.Context(), providerProbeTimeout)
 	defer cancelProbe()
-	sample, timedOut := probeSources(probeCtx, store.LoadConfig())
+	sample, timedOut := probeSources(probeCtx, cfg)
 	if timedOut {
 		sample["timeout"] = true
 		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))

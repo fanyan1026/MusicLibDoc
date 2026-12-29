@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -43,8 +42,7 @@ const (
 // 统一复用 store.LockPath：它会解析软链并归一 Windows 大小写，
 // 与标签写入/歌词修复使用同一套锁键，避免经软链的两个目标路径各拿一把锁。
 
-// errOverwriteExchangeUndoFailed 表示并发目标交换后无法原子换回：此时目标位置
-// 已是新文件、被挤出的文件仍在 r.part，必须保留两处路径交人工确认，不能删 part。
+// ErrOverwriteExchangeUndoFailed 别名保留给包内测试与调用方判定。
 var errOverwriteExchangeUndoFailed = filetx.ErrExchangeUndoFailed
 
 // ErrLeaseExpired 表示手动写入槽位的租约已失效：长文件复制必须停止并丢弃
@@ -70,6 +68,9 @@ type ExecOptions struct {
 	// Root 非空时，落位前再确认目标解析后仍在音乐库根内。规划层只做字符串拼接，
 	// 库内若有「艺人 -> 库外目录」的软链，目标会被解析到库外；这里做最后一道防线。
 	Root string
+	// Policy 是调用方按同一配置快照预编译的根/软链策略；批量执行时复用，
+	// 避免逐项在热路径重建策略。为空时按 Root 兼容编译一次。
+	Policy *store.RootPolicy
 	// Overwrite 允许替换目标位置已有的同名文件，只给按覆盖策略明确放行的入口用：
 	// 人工确认过的单条入库，或规划阶段判定 Conflict=exists + Verdict=replace 的
 	// 整理/自动入库；skip/dup/unknown 冲突不会被放行。
@@ -123,7 +124,7 @@ type execRun struct {
 	targetBefore os.FileInfo
 	// lyricBefore 是开始落位前源歌词的快照，删源前复核歌词未被外部修改。
 	lyricBefore os.FileInfo
-	backup      string
+	overwriteTx *filetx.OverwriteTx
 	// lyricSettled 表示歌词随行文件确实落位，删源歌词只在它为真时执行。
 	lyricSettled bool
 }
@@ -301,7 +302,14 @@ func PathBlockedByFile(path string) bool {
 // 规划层的字符串拼接看不出来，越界一律不落位。库内软链专辑目录指向另一卷
 // 属于受支持布局，按逻辑路径仍在库根内放行；库外逻辑路径仍拒绝。
 func (r *execRun) checkRoot() bool {
-	if r.opt.Root == "" || store.NewRootPolicy([]string{r.opt.Root}).CheckLoose(r.it.Dst).Allow {
+	if r.opt.Root == "" {
+		return true
+	}
+	policy := r.opt.Policy
+	if policy == nil {
+		policy = store.NewRootPolicy([]string{r.opt.Root})
+	}
+	if policy.CheckLoose(r.it.Dst).Allow {
 		return true
 	}
 	return r.fail("organize_target_outside_root", "目标解析后不在音乐库根目录内（疑似软链指向库外），未落位", nil)
@@ -385,12 +393,28 @@ func (r *execRun) commit() bool {
 			return r.skip("organize_target_changed", "覆盖目标在提交前已被替换或移除，未覆盖", nil)
 		}
 	}
-	if r.targetExists && !r.backupOld() {
-		return false
-	}
 	if r.targetExists {
-		if err := overwritePublish(r.part, r.it.Dst, r.backup); err != nil {
-			return r.failOverwritePublish(err)
+		tx, err := filetx.PrepareOverwrite(r.it.Dst)
+		if err != nil {
+			_ = os.Remove(r.part)
+			code := "organize_backup_failed"
+			msgPrefix := "备份旧文件失败："
+			var pe *filetx.OverwritePrepareError
+			if errors.As(err, &pe) && pe.Stage == "name" {
+				code = "organize_backup_name_failed"
+				msgPrefix = "创建旧文件备份名失败："
+			}
+			detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
+			return r.fail(code, msgPrefix+detail, model.NoteParams{"detail": detail})
+		}
+		r.overwriteTx = tx
+		out := tx.Publish(r.part, &filetx.OverwriteOps{Publish: overwritePublish, Restore: overwriteRestore})
+		if !out.Published {
+			return r.failOverwritePublish(out)
+		}
+		if err := tx.DiscardBackup(); err != nil {
+			// 备份没删掉：留在隐藏 .mldbak 名下，记一条备注，不判落位失败。
+			r.out.AddNote("organize_backup_left", "旧文件备份未清理："+tx.Backup(), model.NoteParams{"backup": tx.Backup()})
 		}
 	} else {
 		// 原子不覆盖发布：发布瞬间目标才出现则跳过，不顶替它。
@@ -404,112 +428,53 @@ func (r *execRun) commit() bool {
 			return r.fail("organize_commit_failed", "提交失败："+detail, model.NoteParams{"detail": detail})
 		}
 	}
-	if r.backup != "" {
-		if err := os.Remove(r.backup); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			// 备份没删掉：留在隐藏 .mldbak 名下，记一条备注，不判落位失败。
-			r.out.AddNote("organize_backup_left", "旧文件备份未清理："+r.backup, model.NoteParams{"backup": r.backup})
-		}
-	}
 	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
 	store.PreserveOwner(r.it.Dst, r.it.Src)
 	r.out.Status = ExecPlaced
 	return true
 }
 
-// failOverwritePublish 处理覆盖发布失败后的回滚与结果判定：回滚成功是明确 failed，
+// failOverwritePublish 把 filetx 事务结果翻译为任务结果：回滚成功是明确 failed，
 // 只有回滚失败/目标状态无法判断才 unknown，并把备份路径交给用户。
-func (r *execRun) failOverwritePublish(err error) bool {
-	if errors.Is(err, errOverwriteExchangeUndoFailed) {
+func (r *execRun) failOverwritePublish(out filetx.OverwriteOutcome) bool {
+	backup := ""
+	if r.overwriteTx != nil {
+		backup = r.overwriteTx.Backup()
+	}
+	if errors.Is(out.Err, filetx.ErrExchangeUndoFailed) {
 		// 交换没能换回：目标位置是我们的新文件，被挤出的并发文件还在 r.part；
 		// 删 part 或覆盖回去都会丢现场，只能报 unknown 并保留备份/挤出文件路径。
-		params := model.NoteParams{"detail": err.Error()}
-		if r.backup != "" {
-			params["backup"] = r.backup
+		params := model.NoteParams{"detail": out.Err.Error()}
+		if backup != "" {
+			params["backup"] = backup
 		}
 		if r.part != "" {
 			params["displaced"] = r.part
 		}
 		r.out.TargetMayBeNew = true
-		return r.unknown("organize_commit_exists_unknown", "提交时目标被并发替换且交换未能回退，结果不明："+err.Error(), params)
+		return r.unknown("organize_commit_exists_unknown", "提交时目标被并发替换且交换未能回退，结果不明："+out.Err.Error(), params)
 	}
-	_ = os.Remove(r.part)
-	rolledBack := false
-	if r.backup != "" {
-		if sameExistingFile(r.backup, r.it.Dst) {
-			// 硬链接备份与目标仍是同一旧文件（例如 Linux 交换发布在系统调用前失败）：
-			// 目标本来就没被换过，删掉多余备份即视为回滚完成。
-			_ = os.Remove(r.backup)
-			rolledBack = true
-		} else if rbErr := overwriteRestore(r.backup, r.it.Dst); rbErr == nil {
-			// 新文件没就位，把旧文件放回去，目标位置不能空着。
-			// 回滚也可能失败（跨设备、权限、目标被新建），下面要把备份路径告诉用户。
-			rolledBack = true
-		}
-	}
-	detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-	if rolledBack {
+	detail := storage.WrapDirWriteErrorDir(out.Err, r.it.DstDir).Error()
+	if out.RolledBack {
 		// 旧文件已回到原位：结果明确是提交失败，可安全重试；不能因为目标存在误报 unknown。
 		return r.fail("organize_commit_failed", "提交失败（已恢复原文件）："+detail, model.NoteParams{"detail": detail})
 	}
-	if _, statErr := os.Stat(r.it.Dst); statErr == nil {
+	if out.TargetMayBeNew {
 		// 发布失败后目标位置仍有文件（并发写入或回滚失败）：无法判断是哪一份，交人工确认。
-		params := model.NoteParams{"detail": err.Error()}
-		if r.backup != "" {
-			params["backup"] = r.backup
+		params := model.NoteParams{"detail": out.Err.Error()}
+		if backup != "" {
+			params["backup"] = backup
 		}
 		r.out.TargetMayBeNew = true
-		return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+err.Error(), params)
+		return r.unknown("organize_commit_exists_unknown", "提交时目标已存在，结果不明："+out.Err.Error(), params)
 	}
-	if r.backup != "" {
+	if backup != "" {
 		// 回滚失败且目标位置为空：原文件只剩隐藏备份，必须明确告知人工移回。
-		msg := "提交失败且原文件未能自动恢复；原文件已备份到 " + r.backup + "，请手动移回"
+		msg := "提交失败且原文件未能自动恢复；原文件已备份到 " + backup + "，请手动移回"
 		return r.unknown("organize_commit_rollback_failed", msg,
-			model.NoteParams{"backup": r.backup, "detail": detail})
+			model.NoteParams{"backup": backup, "detail": detail})
 	}
 	return r.fail("organize_commit_failed", "提交失败："+detail, model.NoteParams{"detail": detail})
-}
-
-// sameExistingFile 判断两个路径当前是否指向同一个文件（硬链接/同一 inode）。
-func sameExistingFile(a, b string) bool {
-	ai, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	bi, err := os.Stat(b)
-	if err != nil {
-		return false
-	}
-	return os.SameFile(ai, bi)
-}
-
-// backupOld 生成备份名并把旧目标挪过去；失败时中间文件一并删除。
-//
-// 非 Windows 上优先用硬链接建备份：旧文件仍留在原位，后面的 os.Rename 是原子
-// 顶替，进程在「挪走旧文件」和「改名新文件」之间被杀也不会出现目标为空、只剩
-// 隐藏备份的状态。Windows 的改名不能顶替已存在目标，只能
-// 先挪走，维持原路径。
-func (r *execRun) backupOld() bool {
-	backup, berr := backupPath(r.it.Dst)
-	if berr != nil {
-		_ = os.Remove(r.part)
-		detail := storage.WrapDirWriteErrorDir(berr, r.it.DstDir).Error()
-		return r.fail("organize_backup_name_failed", "创建旧文件备份名失败："+detail, model.NoteParams{"detail": detail})
-	}
-	if linked, lerr := linkBackup(r.it.Dst, backup); lerr != nil {
-		_ = os.Remove(r.part)
-		detail := storage.WrapDirWriteErrorDir(lerr, r.it.DstDir).Error()
-		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, model.NoteParams{"detail": detail})
-	} else if linked {
-		r.backup = backup
-		return true
-	}
-	if err := atomicfs.RenameRetry(r.it.Dst, backup); err != nil {
-		_ = os.Remove(r.part)
-		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
-		return r.fail("organize_backup_failed", "备份旧文件失败："+detail, model.NoteParams{"detail": detail})
-	}
-	r.backup = backup
-	return true
 }
 
 // deleteSource 落在 DeleteSource 模式的收尾：删音频源与它的歌词源。

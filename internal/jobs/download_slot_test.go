@@ -26,7 +26,7 @@ func TestQueuedDownloadCancelReleasesSlot(t *testing.T) {
 	if !ok {
 		t.Fatal("测试准备：download 槽位应空闲")
 	}
-	j := &Job{ID: "queued-download", Kind: "download", Status: "queued"}
+	j := &Job{JobState: jobState{Status: "queued"}, ID: "queued-download", Kind: "download"}
 	j.addSlotLease(lease)
 	if !j.RequestCancel() {
 		t.Fatal("排队的下载任务应接受取消")

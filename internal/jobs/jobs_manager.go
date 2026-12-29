@@ -99,8 +99,7 @@ func (m *Manager) newJobEx(title, kind string, holdsSlots bool, init func(*Job))
 	// 都从 cfg 取这条 ctx，收尾时一次性汇总成一行日志与 Summary 字段。
 	ctx = provider.WithRunStats(ctx)
 	id := newJobID()
-	j := &Job{ID: id, Title: title, Kind: kind, Status: "queued", Started: time.Now(),
-		Logs: []model.JobLog{}, Summary: model.NoteParams{}, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
+	j := &Job{JobState: jobState{Status: "queued", Started: time.Now(), Logs: []model.JobLog{}, Summary: model.NoteParams{}}, ID: id, Title: title, Kind: kind, ctx: ctx, stop: stop, finishCh: make(chan struct{})}
 	j.owner = m
 	// 任务一进入任务表就可能被列表接口看到并立即取消；槽位归属必须在
 	// 暴露指针之前写好，否则排队扫描/全自动在极短窗口内被取消时，
@@ -254,7 +253,7 @@ func (m *Manager) Exec(j *Job) {
 		m.watchdog(j)
 	}()
 	j.mu.Lock()
-	j.lastBeat = time.Now()
+	j.LastBeat = time.Now()
 	j.mu.Unlock()
 	if task := j.getRun(); task != nil {
 		task.Run(j)
@@ -275,8 +274,8 @@ func (m *Manager) markZombie(j *Job, msg string) {
 	// 它会一直停在 cancelling 并占着扫描/自动槽位，之后同类功能一律 409。
 	// 这里按「取消排队任务」语义处理：出队 + 终止 + 释放槽位。
 	if j.Status == string(JobQueued) {
-		j.cancel = true
-		j.abortMsg = msg
+		j.Cancel = true
+		j.AbortMsg = msg
 		j.transitionLocked(JobCancelled, "watchdog_queued")
 		j.Run = nil // 排队任务不会走 finish，这里同步摘掉闭包与任务快照
 		stop := j.stop
@@ -289,8 +288,8 @@ func (m *Manager) markZombie(j *Job, msg string) {
 		j.ReleaseQueuedSlots()
 		return
 	}
-	j.cancel = true
-	j.abortMsg = msg
+	j.Cancel = true
+	j.AbortMsg = msg
 	j.transitionLocked(JobCancelling, "watchdog_running")
 	stop := j.stop
 	token := j.scanLease

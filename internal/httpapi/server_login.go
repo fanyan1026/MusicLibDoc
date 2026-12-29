@@ -80,8 +80,8 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 	if err := loginRateLimitError(ip, key); err != nil {
 		return httpkit.Response{}, err
 	}
-	cfg := store.LoadConfig()
-	curUser, has := store.AuthOf(cfg)
+	snap := store.LoadConfigSnapshot()
+	curUser, has := snap.AuthCredentials()
 	var setupPortWarn, setupPortWarnCode string
 	var setupWarnings []string
 	if !has {
@@ -90,15 +90,15 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 		if authErr != nil {
 			return httpkit.Response{}, authErr
 		}
-	} else if err := loginVerifyCredentials(cfg, curUser, user, pass, ip, key); err != nil {
+	} else if err := loginVerifyCredentials(snap, curUser, user, pass, ip, key); err != nil {
 		return httpkit.Response{}, err
 	}
 	loginOK(key)
 	loginPeerOK(ip)
 	// 老配置是明文，或仍用早期 iter-sha256：登录成功后顺手升级成标准
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
-	loginUpgradePasswordHash(cfg, curUser, pass)
-	resp := httpkit.Response{Body: loginOKBody(cfg, user, setupPortWarn, setupPortWarnCode, setupWarnings)}
+	loginUpgradePasswordHash(snap, curUser, pass)
+	resp := httpkit.Response{Body: loginOKBody(snap, user, setupPortWarn, setupPortWarnCode, setupWarnings)}
 	if c := newLoginSessionCookie(r, user); c != nil {
 		resp.Header = http.Header{"Set-Cookie": []string{c.String()}}
 	}
@@ -107,7 +107,7 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 
 // loginOKBody 构造登录成功响应；warning 是给人看的兜底文案，前端优先用
 // warning_code 本地化，避免英文界面直接渲染中文告警。
-func loginOKBody(cfg store.Obj, user, setupPortWarn, warningCode string, warnings []string) loginResponse {
+func loginOKBody(cfg *store.Config, user, setupPortWarn, warningCode string, warnings []string) loginResponse {
 	if setupPortWarn != "" && warningCode == "" {
 		warningCode = "setup_port_write_failed"
 	}
@@ -115,7 +115,7 @@ func loginOKBody(cfg store.Obj, user, setupPortWarn, warningCode string, warning
 		OK:                 true,
 		Message:            "已登录",
 		MessageCode:        "logged_in",
-		MustChangePassword: store.MustChangePassword(cfg),
+		MustChangePassword: cfg != nil && cfg.MustChangePassword,
 		Warning:            setupPortWarn,
 		WarningCode:        warningCode,
 		Warnings:           warnings,
@@ -284,10 +284,10 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 }
 
 // loginVerifyCredentials 校验既有管理员凭据；返回非 nil 表示账号或密码错误。
-func loginVerifyCredentials(cfg map[string]any, curUser, user, pass, ip, key string) error {
+func loginVerifyCredentials(cfg *store.Config, curUser, user, pass, ip, key string) error {
 	// 无论用户名是否正确都先跑完整的 KDF，避免「用户名错时短路、
 	// 不计算哈希」产生的响应耗时差被用来枚举管理员账号。
-	passOK := store.PasswordOK(cfg, pass)
+	passOK := cfg.PasswordOK(pass)
 	if user == curUser && passOK {
 		return nil
 	}
@@ -301,8 +301,8 @@ func loginVerifyCredentials(cfg map[string]any, curUser, user, pass, ip, key str
 var errPasswordChangedConcurrently = errors.New("password changed concurrently")
 
 // loginUpgradePasswordHash 把老编码（明文 / 早期 iter-sha256）升级成标准 PBKDF2。
-func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
-	if !store.PasswordHashNeedsUpgrade(cfg) {
+func loginUpgradePasswordHash(cfg *store.Config, curUser, pass string) {
+	if !cfg.PasswordHashNeedsUpgrade() {
 		return
 	}
 	// 写盘失败只影响「下次登录再试一次升级」，不影响本次登录；
@@ -378,15 +378,15 @@ func (s *Server) password(r *http.Request) (httpkit.Response, error) {
 	}
 	user := strings.TrimSpace(core.Str(body["username"]))
 	pass := core.Str(body["password"])
-	cfg := store.LoadConfig()
-	curUser, hasAuth := store.AuthOf(cfg)
-	mustChange := store.MustChangePassword(cfg)
+	snap := store.LoadConfigSnapshot()
+	curUser, hasAuth := snap.AuthCredentials()
+	mustChange := snap != nil && snap.MustChangePassword
 	// 已设置管理员凭据时，改账号或改密码必须额外提供当前密码（AUTH-02）：
 	// 仅凭一个有效会话不应直接升级为账号接管。当前密码校验与登录共用
 	// IP/账号失败限流，拿到会话也不能无限次爆破当前密码。
 	ip := LoginPeerKey(r)
 	loginKey := ip + "|" + strings.ToLower(curUser)
-	curPass, err := verifyPasswordChangeAuth(cfg, body, ip, loginKey, curUser, hasAuth)
+	curPass, err := verifyPasswordChangeAuth(snap, body, ip, loginKey, curUser, hasAuth)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -417,7 +417,7 @@ func (s *Server) password(r *http.Request) (httpkit.Response, error) {
 }
 
 // verifyPasswordChangeAuth 校验已认证改密所需的当前密码与限流，返回当前密码。
-func verifyPasswordChangeAuth(cfg map[string]any, body RequestBody, ip, loginKey, curUser string, hasAuth bool) (string, error) {
+func verifyPasswordChangeAuth(cfg *store.Config, body RequestBody, ip, loginKey, curUser string, hasAuth bool) (string, error) {
 	if !hasAuth {
 		return "", nil
 	}
@@ -428,7 +428,7 @@ func verifyPasswordChangeAuth(cfg map[string]any, body RequestBody, ip, loginKey
 	if curPass == "" {
 		return "", httpkit.NewHandlerError(http.StatusForbidden, "password_current_required", "请输入当前密码", nil)
 	}
-	if !store.PasswordOK(cfg, curPass) {
+	if !cfg.PasswordOK(curPass) {
 		LoginFail(loginKey)
 		LoginPeerFail(ip)
 		return "", httpkit.NewHandlerError(http.StatusForbidden, "password_current_wrong", "当前密码不正确", nil)

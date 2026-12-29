@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
@@ -241,45 +240,6 @@ func conflictNote(conflict string) string {
 	default:
 		return "冲突，跳过"
 	}
-}
-
-// backupPath 生成覆盖前的旧文件暂存名：隐藏、带 .mldbak 标记、随机后缀。
-// 不再使用固定名字，也不删除同名文件：用户自己恰好有 .歌名.mldbak.ext 时，
-// 旧实现会把它当成本次备份删掉，崩溃后连唯一副本都没有了。
-func backupPath(dst string) (string, error) {
-	stem, ext := tempNameParts(dst)
-	f, err := os.CreateTemp(filepath.Dir(dst), "."+stem+".mldbak-*"+ext)
-	if err != nil {
-		return "", err
-	}
-	name := f.Name()
-	if cerr := f.Close(); cerr != nil {
-		_ = os.Remove(name)
-		return "", cerr
-	}
-	// 只借 CreateTemp 占一个唯一名字；rename 前必须移走占位文件，
-	// 否则 Windows 上 rename 不能覆盖已存在目标。
-	if err := os.Remove(name); err != nil {
-		return "", err
-	}
-	return name, nil
-}
-
-// linkBackup 用硬链接给 src 建一个备份名，src 原样保留。
-// 返回 linked=false 表示该平台/文件系统不支持“旧文件不动建备份”，调用方退回
-// 「改名」。Windows 上即使链接成功，后续 rename 也顶替不了已存在目标，因此直接
-// 按不支持处理。
-func linkBackup(src, dst string) (bool, error) {
-	if runtime.GOOS == "windows" {
-		return false, nil
-	}
-	if err := os.Link(src, dst); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return false, err
-		}
-		return false, nil
-	}
-	return true, nil
 }
 
 // srcReadError 标记「源文件读不了」：调用方要按源目录给授权提示，

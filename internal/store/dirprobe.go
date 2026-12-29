@@ -211,9 +211,15 @@ func probeOneRootFull(root string, dirs []string, excludes map[string]bool) DirP
 }
 
 // runFullDirProbe 同步体检所有音乐根。调用方负责放到 goroutine 里。
-func runFullDirProbe(cfg Obj) {
-	dirs := MusicDirs(cfg)
-	excludes := ExcludeDirs(cfg)
+func runFullDirProbe(cfg *Config) {
+	dirs := cfg.MusicDirs
+	excludes := make(map[string]bool, len(cfg.ExcludeDirs))
+	for _, d := range cfg.ExcludeDirs {
+		excludes[d] = true
+	}
+	if dirs == nil {
+		dirs = []string{}
+	}
 	out := make([]DirProbe, 0, len(dirs))
 	for _, d := range dirs {
 		if dirProbeCancel.Load() {
@@ -258,7 +264,7 @@ func StartDirProbe() bool {
 			dirProbeRunning.Store(false)
 			dirProbeBusy.Unlock()
 		}()
-		runFullDirProbe(LoadConfig())
+		runFullDirProbe(LoadConfigSnapshot())
 	}()
 	return true
 }

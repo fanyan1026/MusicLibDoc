@@ -229,6 +229,9 @@ func UpdateConfigWithResult(mutate func(cfg Obj) error) (Obj, []string, error) {
 	return cfg, waitDirCheck(newDirs), nil
 }
 
+// LoadConfig 返回可修改的配置副本，只用于写配置、补丁合并和兼容旧 map 边界。
+// 只读业务路径必须使用 LoadConfigSnapshot（类型化快照）或派生快照，不要新增
+// LoadConfig 调用；写边界需要与并发保存串行时优先在 UpdateConfig 锁内完成。
 func LoadConfig() Obj {
 	return loadConfig(false)
 }

@@ -29,15 +29,32 @@ func watchPathInsideDirs(path string, dirs []string) bool {
 // allowedSymlinkSig 把 allowed_symlink_dirs 归一成会话重建签名：授权变化后
 // 监听树要重新遍历，否则新授权的软链专辑不会补订阅、撤销的仍会被监听。
 func allowedSymlinkSig(cfg map[string]any) string {
-	dirs := core.ParseStringList(cfg["allowed_symlink_dirs"])
-	cleaned := make([]string, 0, len(dirs))
-	for _, d := range dirs {
+	return allowedSymlinkSigSnapshot(store.ConfigFromObj(cfg))
+}
+
+func allowedSymlinkSigSnapshot(cfg *store.Config) string {
+	if cfg == nil || len(cfg.AllowedSymlinkDirs) == 0 {
+		return ""
+	}
+	cleaned := make([]string, 0, len(cfg.AllowedSymlinkDirs))
+	for _, d := range cfg.AllowedSymlinkDirs {
 		if d = strings.TrimSpace(d); d != "" {
 			cleaned = append(cleaned, filepath.Clean(d))
 		}
 	}
 	sort.Strings(cleaned)
 	return strings.Join(cleaned, "\x00")
+}
+
+func excludeMapSnapshot(cfg *store.Config) map[string]bool {
+	out := map[string]bool{}
+	if cfg == nil {
+		return out
+	}
+	for _, d := range cfg.ExcludeDirs {
+		out[d] = true
+	}
+	return out
 }
 
 // appendUniqueRoot 清理并去重一个允许根路径，供监听遍历与失败重试共用
@@ -389,7 +406,7 @@ func (m *watchRootMap) toLogicalAll(p string) []string {
 
 // updateMusicDirs 在当前会话内应用音乐根集合的增删。返回 false 表示变化涉及
 // 嵌套根/目录路径重叠，无法安全增量摘除，交给调用方重建会话兜底。
-func (s *watchSession) updateMusicDirs(cfg map[string]any, newDirs []string) bool {
+func (s *watchSession) updateMusicDirs(cfg *store.Config, newDirs []string) bool {
 	removed, added := watchDirsDiff(s.dirs, newDirs)
 	if watchRemovedContainsKept(removed, newDirs) {
 		return false
@@ -398,8 +415,7 @@ func (s *watchSession) updateMusicDirs(cfg map[string]any, newDirs []string) boo
 		s.removeMusicRoot(r, newDirs)
 	}
 	s.dirs = newDirs
-	s.cfg = cfg
-	s.policy = store.RootPolicyForRoots(cfg, newDirs)
+	s.policy = cfg.RootPolicyForRoots(newDirs)
 	for _, d := range added {
 		s.addMusicRoot(d)
 	}
@@ -491,15 +507,16 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 		s.retryFailedAndSubscribeRoots()
 		return false
 	}
-	cur := store.LoadConfig()
+	cur := store.LoadConfigSnapshot()
 	sig.version = store.ConfigSnapshotVersion()
-	w, _ := cur["watch"].(map[string]any)
-	if w == nil || !core.Truthy(w["enabled"]) ||
-		watchDebounceOf(w) != sig.debounce || excludeSig(cur) != sig.excludes ||
-		allowedSymlinkSig(cur) != sig.symlinks {
+	if cur == nil || !cur.Watch.Enabled {
 		return true
 	}
-	nowDirs := store.MusicDirs(cur)
+	if watchDebounceFromSnapshot(cur) != sig.debounce || excludeSigSnapshot(cur) != sig.excludes ||
+		allowedSymlinkSigSnapshot(cur) != sig.symlinks {
+		return true
+	}
+	nowDirs := cur.MusicRoots()
 	nowDirsKey := strings.Join(nowDirs, "\x00")
 	if nowDirsKey != sig.dirs {
 		// 只增删音乐根时在当前 watcher 上增量更新订阅，不关闭会话重扫整棵树：
@@ -508,8 +525,6 @@ func (s *watchSession) onConfigTick(sig *watchSig) bool {
 			return true
 		}
 		sig.dirs = nowDirsKey
-	} else {
-		s.cfg = cur
 	}
 	s.retryFailedAndSubscribeRoots()
 	return false

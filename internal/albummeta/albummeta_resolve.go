@@ -370,7 +370,7 @@ func BuildAlbumNameMeta(in AlbumNameInput) model.AlbumMetaFields {
 	songsMeta := in.SongsMeta
 	tracksTotal := in.TracksTotal
 	if pid != "" && len(songs) == 0 {
-		if det := AlbumDetailFor(store.LoadConfig(), source, pid); det != nil {
+		if det := AlbumDetailFor(store.LoadConfigSnapshot().SnapshotObj(), source, pid); det != nil {
 			songs = core.ToAnySlice(det.Songs)
 			songsMeta = SongsMetaAny(det.SongsMeta)
 			if tracksTotal == 0 {

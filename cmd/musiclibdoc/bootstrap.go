@@ -224,7 +224,7 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 		store.RemoveInitialPasswordFile()
 		fmt.Println("已重置登录密码（config.json 中保存的是哈希，不是明文）")
 	}
-	fmt.Println("账号：", core.CfgStr(store.LoadConfig(), "username"))
+	fmt.Println("账号：", store.LoadConfigSnapshot().Username)
 	return serve
 }
 

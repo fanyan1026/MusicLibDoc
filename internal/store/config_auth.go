@@ -24,6 +24,40 @@ func AuthOf(cfg Obj) (string, bool) {
 	return user, has
 }
 
+// AuthCredentials 是 AuthOf 的快照版本：登录鉴权不深拷贝整份配置。
+func (c *Config) AuthCredentials() (string, bool) {
+	if c == nil {
+		return AuthOf(nil)
+	}
+	user := c.Username
+	if user == "" {
+		user = "admin"
+	}
+	return user, c.AccessTokenHash != "" || c.AccessToken != ""
+}
+
+// PasswordOK 是 PasswordOK 的类型化快照入口。
+func (c *Config) PasswordOK(pw string) bool {
+	if c == nil {
+		return false
+	}
+	if c.AccessTokenHash != "" {
+		return verifyPassword(c.AccessTokenHash, pw)
+	}
+	return verifyPassword(c.AccessToken, pw)
+}
+
+// PasswordHashNeedsUpgrade 是 PasswordHashNeedsUpgrade 的快照入口。
+func (c *Config) PasswordHashNeedsUpgrade() bool {
+	if c == nil {
+		return false
+	}
+	if c.AccessTokenHash == "" {
+		return c.AccessToken != ""
+	}
+	return !strings.HasPrefix(c.AccessTokenHash, "pbkdf2-hmac-sha256$")
+}
+
 // AuthEnabled 只读判断是否已配置管理员访问令牌，不克隆整份配置；
 // 供每个请求都会调用的鉴权入口使用。
 func AuthEnabled() bool {
@@ -193,9 +227,10 @@ func MustChangePassword(cfg Obj) bool {
 	return false
 }
 
-// ensureInitialAuth 在没有任何管理员凭据时创建内置 admin 账号和一次性随机
+// EnsureInitialAuth 在没有任何管理员凭据时创建内置 admin 账号和一次性随机
 // 初始密码，并把密码写入 0600 文件。已有凭据时只清理过期的初始密码文件。
 // 返回当前可用初始密码和本次是否新建了凭据。
+// 这是启动写边界：需要保留原始 map 以补写旧配置/调用 SaveConfig，不并入只读快照。
 func EnsureInitialAuth() (string, bool) {
 	// config.json 已损坏时绝不能凭空重建管理员：readConfigFromDisk 刚把坏文件
 	// 备份并置了 config_corrupt，这里再 SetPassword+SaveConfig 等于把“损坏保护”
@@ -305,11 +340,11 @@ func EnsureSetupCode() {
 	if ConfigCorrupt() || ConfigReadFailed() {
 		return
 	}
-	cfg := LoadConfig()
+	snap := LoadConfigSnapshot()
 	if ConfigCorrupt() || ConfigReadFailed() {
 		return
 	}
-	if _, has := AuthOf(cfg); has {
+	if _, has := snap.AuthCredentials(); has {
 		RemoveSetupCodeFile()
 		return
 	}

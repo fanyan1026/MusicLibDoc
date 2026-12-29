@@ -42,6 +42,7 @@ type Config struct {
 	VerifyIntegrity *bool
 	FFmpegPath      string
 	FFprobePath     string
+	LedgerBatch     int
 	Regions         RegionConfig
 	// Allowed 可选：只收集通过过滤的待整理文件（如网关逐用户 ACL）。
 	// 过滤发生在 CUE 整轨剔除与 limit 截断之前，保证 Total/Truncated/
@@ -62,6 +63,7 @@ func configFromMap(cfg map[string]any) Config {
 		AutoIngest:    core.Truthy(org["auto_ingest"]),
 		FFmpegPath:    strings.TrimSpace(core.Str(org["ffmpeg_path"])),
 		FFprobePath:   strings.TrimSpace(core.Str(org["ffprobe_path"])),
+		LedgerBatch:   int(core.NumOr(org["ledger_batch"], 0)),
 		Regions:       regionsFromConfig(cfg),
 	}
 	delaySec := int(core.NumOr(org["auto_ingest_delay"], 120))
@@ -104,6 +106,7 @@ func ConfigFromSnapshot(cfg *store.Config) Config {
 		AutoIngest:    org.AutoIngest,
 		FFmpegPath:    strings.TrimSpace(org.FFmpegPath),
 		FFprobePath:   strings.TrimSpace(org.FFprobePath),
+		LedgerBatch:   org.LedgerBatch,
 	}
 	delaySec := 120
 	if org.AutoIngestDelaySet {

@@ -132,17 +132,17 @@ func TestWatchAutoBatchSuppressesPerJobNotify(t *testing.T) {
 func TestWaitJobOutcomeDistinguishesFailureAndTimeout(t *testing.T) {
 	m := &Manager{}
 	for _, st := range []string{"error", "cancelled"} {
-		j := &Job{ID: st, Status: st, Logs: []model.JobLog{}}
+		j := &Job{JobState: jobState{Status: st, Logs: []model.JobLog{}}, ID: st}
 		done, timedOut := waitJobOutcome(m, j, time.Hour)
 		if done || timedOut || j.GetStatus() != st {
 			t.Fatalf("%s 任务应判为失败终态而非超时：done=%v timedOut=%v status=%q", st, done, timedOut, j.GetStatus())
 		}
 	}
-	doneJob := &Job{ID: "done", Status: "done", Logs: []model.JobLog{}}
+	doneJob := &Job{JobState: jobState{Status: "done", Logs: []model.JobLog{}}, ID: "done"}
 	if done, timedOut := waitJobOutcome(m, doneJob, time.Hour); !done || timedOut {
 		t.Fatalf("done 任务应正常返回：%v/%v", done, timedOut)
 	}
-	stuck := &Job{ID: "stuck", Status: "running", Logs: []model.JobLog{}}
+	stuck := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}}, ID: "stuck"}
 	done, timedOut := waitJobOutcome(m, stuck, time.Millisecond)
 	if done || !timedOut || stuck.GetStatus() != "cancelling" {
 		t.Fatalf("超时任务应区分并标记 cancelling：done=%v timedOut=%v status=%q", done, timedOut, stuck.GetStatus())
@@ -183,7 +183,7 @@ func TestSettleWatchAutoScrapeCancelledHasSummaryPart(t *testing.T) {
 	useTempStore(t)
 	resetAutoStateThrottle()
 	t.Cleanup(resetAutoStateThrottle)
-	j := &Job{ID: "watch-cancel", Status: "cancelled"}
+	j := &Job{JobState: jobState{Status: "cancelled"}, ID: "watch-cancel"}
 	ok, reason := settleWatchAutoScrape(j, []string{"t1"})
 	if ok || reason != "实时监控自动刮削已取消" {
 		t.Fatalf("取消应返回失败及原因：ok=%v reason=%q", ok, reason)

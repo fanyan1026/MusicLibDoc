@@ -153,7 +153,7 @@ func configReadFailedError(r *http.Request) *httpkit.HandlerError {
 }
 
 func configCurrentResponse(r *http.Request) httpkit.Response {
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot().SnapshotObj()
 	if GatewayViewer(r) {
 		return httpkit.Response{Body: configForViewerInPlace(configForClientInPlace(cfg))}
 	}
@@ -180,15 +180,15 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	if err := configValidateMusicDirs(body); err != nil {
-		return httpkit.Response{}, err
+	patch := store.NewConfigPatch(body)
+	if verr := patch.Validate(store.LoadConfigSnapshot()); verr != nil {
+		return httpkit.Response{}, httpkit.NewHandlerError(400, verr.Code, verr.Message, verr.Params)
 	}
-	patch := store.SanitizeConfigPatch(body)
-	portChanged, portVal, err := configParsePort(body)
-	if err != nil {
-		return httpkit.Response{}, err
+	portChanged, portVal := patch.ListenPort != nil, 0
+	if portChanged {
+		portVal = *patch.ListenPort
 	}
-	if len(patch) == 0 && !portChanged {
+	if patch.Empty() {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "config_nothing_to_save", "没有可保存的设置", nil)
 	}
 	// 保存前只需记下旧根集合用于「新增宽根」告警，窄读快照即可，
@@ -201,7 +201,7 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	savedCfg, portCommitted, warns, err := saveConfigPatch(patch, portChanged, portVal)
+	savedCfg, portCommitted, warns, err := saveConfigPatch(patch.Values(), portChanged, portVal)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -391,19 +391,6 @@ func saveConfigPatch(patch map[string]any, portChanged bool, portVal int) (saved
 	return saved, true, warns, nil
 }
 
-// configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值返回结构化错误。
-func configParsePort(body RequestBody) (changed bool, port int, err error) {
-	v, ok := body["listen_port"]
-	if !ok {
-		return false, 0, nil
-	}
-	port = int(core.NumOr(v, 0))
-	if !core.ValidPort(port) {
-		return false, 0, httpkit.NewHandlerError(400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": core.MinPort, "max": core.MaxPort})
-	}
-	return true, port, nil
-}
-
 // configStagePort 在 DataDir() 下用 CreateTemp 生成唯一临时文件写入端口值，预检
 // 目录可写/有权限。临时文件名带随机后缀，并发保存不会互相覆盖；写失败清理临时文件
 // 并返回 error，配置此时尚未落盘，不会留下半截状态。
@@ -454,21 +441,6 @@ func configCommitPort(tmp string) error {
 		return err
 	}
 	syncDataDirQuiet()
-	return nil
-}
-
-// configValidateMusicDirs 把提交的音乐目录翻译为配置层的统一校验结果；
-// 「只校验新增目录、已有目录时拒绝空列表」的规则本身在 store.ValidateMusicDirsUpdate，
-// CLI/脚本改配置复用同一入口。离线目录会在扫描阶段由 BadRoots 拦截，
-// 不会导致半份扫描覆盖整库。
-func configValidateMusicDirs(body RequestBody) error {
-	v, ok := body["music_dirs"]
-	if !ok {
-		return nil
-	}
-	if verr := store.ValidateMusicDirsUpdate(store.LoadConfigSnapshot().MusicDirs, core.ParseStringList(v)); verr != nil {
-		return httpkit.NewHandlerError(400, verr.Code, verr.Message, verr.Params)
-	}
 	return nil
 }
 

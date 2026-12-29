@@ -15,19 +15,19 @@
   - `ConfigSnapshotVersion()` / `ConfigFileChanged()`：前者在配置保存、恢复、外部改文件或白名单变更时递增；后者只做一次 stat 签名比较。目录监听每 30 秒巡检通过二者在配置未变时跳过 `LoadConfig()` 整份深拷贝，仍能发现内存保存与外部手改配置。
 - 类型化快照（`config_types.go`）：`type Config struct` 按 schema 建模顶层与 `net`/`jobs`/`auto_scrape`/`watch`/`organize`（含分类与地区）/`notify` 等只读字段；`LoadConfigSnapshot()` 随 `configCacheEntry` 一起构建并复用同一版本，配置保存/外部修改后整体替换。`ConfigFromObj` 与 `SnapshotObj` 是显式标注的配置 map 边界，未知键仍由原始快照保留；鉴权、`/health`、诊断、通知、扫描与任务只读路径已迁到类型化快照，不再为只读请求深拷贝整份配置。`Config` 只读，修改配置仍走 `LoadConfig` 副本与现有补丁/保存流程。
 - `Config` 是类型化读取视图而非领域生效配置的唯一实现：store 只对自身直接消费的字段补齐默认值（`artist_alias_seed`、`jobs.max_parallel`、`auto_scrape.max_batch`）；`notify`/`organize` 的默认值与范围钳制仍由对应领域配置构建器处理。`NotifyConfig` 保留 `EmailTLSSet` / `NotifySet`、`NetConfig` 保留 `PreferIPv4Set` 表达“显式设置/未设置”，`notify.ConfigFromSnapshot` 与仅测试保留的 `configFromMap` 参照实现保持同一口径并有对比测试；生产代码不再暴露原始 map 的 `notify.ConfigFrom`。`OrganizeConfig` 同样保留 `OrganizeSet` / `AutoIngestDelaySet` / `ReuseAlbumDirSet`、`RegionsSet` / `EnabledSet` / `ModeSet` / `MaleSet` 等显式设置标记，`organize.ConfigFromSnapshot` 统一完成整理域的模板默认值、延迟钳制、地区规则清洗与分类补全，并以与仅测试保留的 `configFromMap` 的逐字段对比测试锁定旧口径；生产代码不再暴露原始 map 的 `organize.ConfigFrom`。
-- 配置补丁继续经 `SanitizeConfigPatch` → `MergeObj` 合并，未知字段保留；校验入口逐步收口到配置保存/恢复流程，不在各 handler 重复实现同一规则。
+- 配置补丁经 `SanitizeConfigPatch` → `MergeObj` 合并，并由 `ConfigPatch`（`config_patch_types.go`）提供指针字段语义：区分“本次未提交”与“显式提交空值/零值”，统一 `Validate(current *Config)` 校验音乐目录更新、监听端口范围、整理根目录与软链白名单；根目录合法性复用 `validateConfigRootPath`，配置恢复与设置页补丁共用同一套“绝对路径/禁卷根/可解析目录”规则，恢复错误码由调用方翻译。未知字段仍由清洗白名单控制，不进入可落盘补丁。
 
 ## 约束
 
 - 禁止向缓存外返回内部 `map`、`[]any` 或 `[]string` 引用；需要可变或跨 goroutine 序列化的容器必须由调用方复制（如 `AutoScrapeConfig.ClonedLastSummaryParts`），类型化快照字段只读。
 - 新增只读字段优先加入类型化 `Config` / 领域配置构建器，不再新增按字符串路径取值的通用 `Config*` 访问器。
-- 类型化 `Config` 已作为只读快照接入，保留 `LoadConfig`/`UpdateConfig` 门面；下一步补 `Patch` 指针字段表达“未提交/显式清空”与统一 `Validate`，并继续把最高频只读调用点迁到 `LoadConfigSnapshot()`，迁移以现有测试和配置恢复兼容为边界。
+- 类型化 `Config` 已作为只读快照接入，保留 `LoadConfig`/`UpdateConfig` 门面；`ConfigPatch` 指针字段与统一 `Validate` 已落地，继续把剩余只读调用点迁到 `LoadConfigSnapshot()`，迁移以现有测试和配置恢复兼容为边界。
 
 ## 后果
 
 正面：鉴权白名单、保存前目录校验等高频只读路径不再每请求深拷贝整份配置；缓存快照的不可变约束清晰，可用 `ConfigSnapshotVersion` 做派生缓存失效。
 
-代价：完整类型化配置与 Patch 迁移仍按调用点渐进推进，不一次性替换 `Obj`；领域默认值由 `organize.ConfigFromSnapshot` / `notify.ConfigFromSnapshot` 唯一实现，`store.Config` 字段仍只代表原始配置值，调用方必须经领域构建器取得生效配置；`httpapi`/`jobs` 中少量仍以 `map` 传递运行时配置的内部入口暂经 `store.ConfigFromObj` 转快照衔接，后续随任务请求参数类型化继续收敛。
+代价：完整类型化配置与 Patch 迁移仍按调用点渐进推进，不一次性替换 `Obj`；领域默认值由 `organize.ConfigFromSnapshot` / `notify.ConfigFromSnapshot` 唯一实现，`store.Config` 字段仍只代表原始配置值，调用方必须经领域构建器取得生效配置；`httpapi`/`jobs` 中少量仍以 `map` 传递运行时配置的内部入口暂经 `store.ConfigFromObj` 转快照衔接，后续随任务请求参数类型化继续收敛。剩余生产 `LoadConfig()` 仅限写配置/启动鉴权/恢复边界与 `LoadRootPolicy`/快照构建的缓存回退，不再作为只读业务入口。
 
 
 ## 从窄访问器收敛到类型化快照
@@ -46,3 +46,5 @@
 - `store.UpdateConfigWithResult` 在保存成功后把本次已持有的一次性配置副本返回给调用方；`/api/config` POST 响应用它直接做脱敏投影，不再在保存后重新 `LoadConfig()` 读盘并深拷贝。
 - `Config.MusicRoots()` 统一空白过滤口径，`OrganizeConfig.VerifyIntegritySet` 保留「未显式设置」语义；单曲手动入库从类型化快照直接构造命令配置与完整性设置，不再回退整份 map。
 - 整理域新增 `organize.ConfigFromSnapshot`：地区页视图、入库统计分类器与缓存键（改用 `ConfigSnapshotVersion` 不再每请求 JSON 序列化配置）、预览、整理/自动入库/地区识别任务及手动入库兼容入口全部改走类型化快照；`organize.ConfigFrom` 降为仅测试使用的 `configFromMap`，类型边界基线再减少一项。
+- 只读业务层迁移收尾：登录/改密校验改读类型化快照（`Config.AuthCredentials` / `PasswordOK` / `PasswordHashNeedsUpgrade`），配置响应、平台状态/探测、诊断、歌词候选保存、专辑元数据、匹配缓存、歌词替换、任务配置边界与目录体检全部改用 `LoadConfigSnapshot()` 或其显式 `SnapshotObj()` 边界；生产 `LoadConfig()` 只剩写配置/启动鉴权/恢复与 `LoadRootPolicy`/快照缓存的内部回退。
+- `ConfigPatch` 落地：设置页 POST `/api/config` 统一先 `NewConfigPatch(body)` 再 `Validate(LoadConfigSnapshot())`，handler 不再自行解析 `music_dirs` 与 `listen_port`；恢复校验与补丁校验共用 `validateConfigRootPath`，保留恢复流程既有错误码与离线目录兼容语义。

@@ -87,7 +87,7 @@ func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	base := core.CopyObj(rec)
 	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot().SnapshotObj()
 	lyricOpt := core.LyricOptionsFromReq(body)
 	cfg["bi"] = lyricOpt.Bi
 	hit, ok := pickLyricCandidate(rec, cfg, choice)

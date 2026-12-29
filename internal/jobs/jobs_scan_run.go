@@ -21,7 +21,7 @@ import (
 // jobConfig 把该任务的取消上下文挂到本次任务专用的 cfg 浅克隆上。
 // 任务内所有歌词源 HTTP 请求会在取消时立刻中断；返回的清理函数注销注册表。
 func jobConfig(j *Job) (map[string]any, func()) {
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot().SnapshotObj()
 	if j == nil {
 		return cfg, func() {}
 	}

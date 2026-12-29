@@ -432,12 +432,24 @@ func watchDebounceOf(w map[string]any) time.Duration {
 	now := watchDebounceDefault
 	if w != nil {
 		now = time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
-		if now < watchDebounceMin {
-			now = watchDebounceMin
-		}
-		if now > watchDebounceMax {
-			now = watchDebounceMax
-		}
+	}
+	return clampWatchDebounce(now)
+}
+
+func watchDebounceFromSnapshot(cfg *store.Config) time.Duration {
+	now := watchDebounceDefault
+	if cfg != nil && cfg.Watch.DebounceSecondsSet {
+		now = time.Duration(cfg.Watch.DebounceSeconds) * time.Second
+	}
+	return clampWatchDebounce(now)
+}
+
+func clampWatchDebounce(now time.Duration) time.Duration {
+	if now < watchDebounceMin {
+		now = watchDebounceMin
+	}
+	if now > watchDebounceMax {
+		now = watchDebounceMax
 	}
 	return now
 }

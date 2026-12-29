@@ -318,7 +318,7 @@ func TestRunWatchSessionWithoutDirs(t *testing.T) {
 	go func() {
 		defer close(done)
 		// 没有音乐目录：只记一条告警、空转一轮就返回，不能起 watcher 空跑。
-		runWatchSession(store.LoadConfig(), nil, watchDebounceMin)
+		runWatchSession(store.LoadConfigSnapshot(), nil, watchDebounceMin)
 	}()
 	select {
 	case <-done:
@@ -347,7 +347,7 @@ func TestRunWatchSessionExitsWhenWatchDisabled(t *testing.T) {
 		defer close(done)
 		// 会话已经订阅了目录，但配置里 watch 在这期间被关掉：configTick 必须
 		// flush 后返回，让上层 StartMusicWatcher 的循环重新评估。
-		runWatchSession(store.LoadConfig(), []string{dir}, watchDebounceMin)
+		runWatchSession(store.LoadConfigSnapshot(), []string{dir}, watchDebounceMin)
 	}()
 	select {
 	case <-done:

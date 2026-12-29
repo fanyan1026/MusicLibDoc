@@ -739,7 +739,7 @@ func TestAutoIngestFiltersHandledSourcesBeforeLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &autoIngestRun{
-		cfg:     map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}},
+		org:     organize.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}})),
 		handled: handled,
 	}
 	if !r.collect() {

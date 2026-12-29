@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -65,25 +64,15 @@ func validateRestoredConfigPaths(parsed Obj) error {
 			continue
 		}
 		for _, p := range core.ParseStringList(v) {
-			trimmed := strings.TrimSpace(p)
-			if trimmed == "" {
+			issue := validateConfigRootPath(field, p)
+			if issue == nil {
 				continue
 			}
-			// 保存/扫描入口都只接受绝对路径；恢复源里的 "."、".."、"../music"
-			// 会被 Relate 按进程 CWD 解析，可能扩大成远超预期的根目录，必须拒绝。
-			if !filepath.IsAbs(trimmed) {
-				return restorePathError("config_restore_unsafe_path",
-					"恢复源包含非法根目录（"+field+"）："+p, field, p)
-			}
-			st := ClassifyRoot(trimmed)
-			if st.Class != RootInvalid {
-				continue
-			}
-			switch st.Reason {
-			case RootReasonNotDir:
+			switch issue.Kind {
+			case rootIssueNotDir:
 				return restorePathError("config_restore_path_not_dir",
 					"恢复源路径不是目录（"+field+"）："+p, field, p)
-			case RootReasonUnresolvable:
+			case rootIssueUnresolvable:
 				return restorePathError("config_restore_path_unresolvable",
 					"恢复源路径无法解析，请检查权限、挂载状态或软链是否成环（"+field+"）："+p, field, p)
 			default:

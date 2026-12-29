@@ -26,6 +26,45 @@ func (e *ConfigValidationError) Error() string {
 	return e.Message
 }
 
+// rootPathIssue 是配置根目录校验的统一结果：恢复、设置页补丁和启动校验都
+// 走同一套「绝对路径 + 非卷根 + 可解析目录」规则，调用方只负责把 Kind
+// 翻译成各自的错误码。
+type rootPathIssue struct {
+	Kind  string // unsafe / not_dir / unresolvable
+	Field string
+	Path  string
+}
+
+const (
+	rootIssueUnsafe       = "unsafe"
+	rootIssueNotDir       = "not_dir"
+	rootIssueUnresolvable = "unresolvable"
+)
+
+// validateConfigRootPath 校验单个根目录值：拒绝非绝对路径、卷根/文件系统根
+// 及无法解析的路径；暂时离线的目录保留字面值，等挂载恢复后再由运行期检查。
+func validateConfigRootPath(field, raw string) *rootPathIssue {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return nil
+	}
+	if !filepath.IsAbs(p) {
+		return &rootPathIssue{Kind: rootIssueUnsafe, Field: field, Path: raw}
+	}
+	st := ClassifyRoot(p)
+	if st.Class != RootInvalid {
+		return nil
+	}
+	switch st.Reason {
+	case RootReasonNotDir:
+		return &rootPathIssue{Kind: rootIssueNotDir, Field: field, Path: raw}
+	case RootReasonUnresolvable:
+		return &rootPathIssue{Kind: rootIssueUnresolvable, Field: field, Path: raw}
+	default:
+		return &rootPathIssue{Kind: rootIssueUnsafe, Field: field, Path: raw}
+	}
+}
+
 // ValidateMusicDirsUpdate 校验设置页提交的 music_dirs 变更。
 // 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
 // 否则用户连 SMTP / 企业微信通知设置都改不了；已有目录时不允许提交空列表，

@@ -8,8 +8,8 @@
 
 - `internal/jobruntime` 提供唯一互斥原语：`Slot` 分配带 fencing token 的 `Lease`，释放时必须同时匹配 owner 与 token；过期回收通过 `Revoke`/`ReclaimDue` 使旧 token 失效，迟到持有者不能再操作共享资源。
 - 需要 TTL/排队的共享槽位使用 `NewTimedSlot`；长任务通过 `HeartbeatSet` 续租并在失联时触发回收。状态取值与合法迁移由 `State/CanTransition` 统一定义。
-- `jobs.Job` 只保存任务展示/进度所需状态与本任务持有的 lease 列表；`ReleaseQueuedSlots` 按 token 幂等释放，不能按 owner 字符串误放新持有者。
-- 待执行队列 `jobQueue` 与 `Task` 接口由唯一消费方 `jobs.Manager` 直接持有：`jobQueue` 只维护 `*Job` 顺序、快照、范围遍历与移除，锁仍由 `Manager.mu` 持有；`Task` 定义 `Run(*Job)`，`TaskFunc` 适配旧闭包，`jobruntime` 不反向依赖 `Job` 类型。`WatchdogPolicy` 留在 `jobruntime`，统一“按 tick 检查活跃任务是否空闲超时”的判定循环，`jobs.Manager` 只提供状态/活跃时间回调与僵尸处理动作；修复、下载、整理、歌区识别、扫描、监听增量扫描、全自动、专辑核对，以及元数据检索/匹配、CUE 分割补标签、无损检测、单曲歌词写入与阻塞占位任务均已由具名任务结构或运行结构体实现 `Run(*Job)` 并通过 `SubmitTask`/`submitTask` 提交；旧的 `Submit(Job, func)` 只保留为兼容入口；持久化 `Job` 状态载体仍在 `jobs` 包按阶段迁移，`jobruntime` 不预建通用调度框架。新增任务族必须复用现有 `Slot/Lease` 与扫描槽位预留流程，不新增独立布尔忙标志。
+- 持久化 `Job` 状态载体由 `jobruntime.JobState` 承载（状态、进度、阶段、日志、摘要、事件、起止时间等对外快照字段），`jobs.Job` 嵌入该类型；锁、任务闭包、取消上下文与本次持有的 lease 列表仍归 `jobs.Job`。`jobruntime` 依赖 `model` 的日志/事件类型，因此依赖层级调整为 1（与 `model` 同层）。`ReleaseQueuedSlots` 按 token 幂等释放，不能按 owner 字符串误放新持有者。
+- 待执行队列 `jobQueue` 与 `Task` 接口由唯一消费方 `jobs.Manager` 直接持有：`jobQueue` 只维护 `*Job` 顺序、快照、范围遍历与移除，锁仍由 `Manager.mu` 持有；`Task` 定义 `Run(*Job)`，`TaskFunc` 适配旧闭包，`jobruntime` 不反向依赖 `Job` 类型。`WatchdogPolicy` 留在 `jobruntime`，统一“按 tick 检查活跃任务是否空闲超时”的判定循环，`jobs.Manager` 只提供状态/活跃时间回调与僵尸处理动作；修复、下载、整理、歌区识别、扫描、监听增量扫描、全自动、专辑核对，以及元数据检索/匹配、CUE 分割补标签、无损检测、单曲歌词写入与阻塞占位任务均已由具名任务结构或运行结构体实现 `Run(*Job)` 并通过 `SubmitTask`/`submitTask` 提交；旧的 `Submit(Job, func)` 只保留为兼容入口；`Task` 接口与任务闭包仍由 `jobs` 包定义，`jobruntime` 不预建通用调度框架。新增任务族必须复用现有 `Slot/Lease` 与扫描槽位预留流程，不新增独立布尔忙标志。
 
 ## 约束
 

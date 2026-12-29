@@ -49,10 +49,10 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 	return target, len(core.ParseText(text).Entries), nil
 }
 func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
-	cfg := store.LoadConfig()
-	pr := match.ChooseForTrack(track, cfg, nil)
+	cfg := store.LoadConfigSnapshot()
+	pr := match.ChooseForTrack(track, cfg.SnapshotObj(), nil)
 	if pr == nil || pr.Text == "" {
-		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", core.CfgInt(cfg, "min_match_score"))
+		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", cfg.MinMatchScore)
 	}
 	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt, logf...)
 	if err != nil {

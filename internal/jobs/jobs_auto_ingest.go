@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -135,9 +134,9 @@ func (m *Manager) StartAutoIngest() {
 
 // autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
 type autoIngestRun struct {
-	cfg map[string]any
-	org map[string]any
-	res *organize.CollectResult
+	org    organize.Config
+	policy *store.RootPolicy
+	res    *organize.CollectResult
 
 	delay           time.Duration
 	deleteSource    bool
@@ -203,12 +202,11 @@ func (r *autoIngestRun) requestRescan() {
 
 // prepare 读配置、确认开关、抢扫描槽位并做完整性工具前置检查。
 func (r *autoIngestRun) prepare() bool {
-	r.cfg = store.LoadConfig()
-	org, ok := r.cfg["organize"].(map[string]any)
-	if !ok || !core.Truthy(org["auto_ingest"]) {
+	snap := store.LoadConfigSnapshot()
+	r.org = organize.ConfigFromSnapshot(snap)
+	if !r.org.AutoIngest {
 		return false
 	}
-	r.org = org
 	// 与扫描/手动整理共用槽位；统一走带 TTL 的 lease，卡死时清理器可以回收，
 	// 本轮 worker 通过 lease 校验发现失效后不再继续搬文件。
 	token, ok := ClaimScanSlot("auto-ingest")
@@ -217,12 +215,12 @@ func (r *autoIngestRun) prepare() bool {
 	}
 	r.leaseToken = token
 	r.leaseEnforced = true
-	r.delay = organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)).AutoIngestDelay
-	r.deleteSource = true
-	if v, ok := org["delete_source"].(bool); ok {
-		r.deleteSource = v
+	r.delay = r.org.AutoIngestDelay
+	r.deleteSource = r.org.DeleteSource
+	if r.org.Root != "" {
+		r.policy = snap.RootPolicyForRoots([]string{r.org.Root})
 	}
-	ic := integrityConfigFromOrg(org)
+	ic := intake.IntegrityConfig{FFmpegPath: r.org.FFmpegPath, Verify: r.org.VerifyIntegrity}
 	r.verifyIntegrity = integrityEnabled(ic)
 	if !r.verifyIntegrity {
 		return true
@@ -288,7 +286,7 @@ func (r *autoIngestRun) openLedger() bool {
 // collect 在规划阶段就按账本抑制表过滤已处理源。过滤发生在 limit 截断前，
 // 否则 delete_source=false 时前 500 个已入库源会把后面的新文件永久饿死。
 func (r *autoIngestRun) collect() bool {
-	cfg := organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg))
+	cfg := r.org
 	reverted, superseded, handled := r.reverted, r.superseded, r.handled
 	cfg.Allowed = func(p string) bool {
 		return !autoIngestWasReverted(p, reverted) &&
@@ -399,7 +397,7 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	}
 	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
 	out := organize.ExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.res.Root, Overwrite: organizeOverwrite(it), Alive: r.leaseValid,
+		DeleteSource: r.deleteSource, Root: r.res.Root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.leaseValid,
 	})
 	r.settlePlacement(it, failSig, st.Size(), st.ModTime().UnixNano(), out)
 }

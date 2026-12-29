@@ -23,30 +23,32 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// organizeCfg 读当前配置并把请求体里的 organize 表单覆盖合并进去。
-// 请求体覆盖只在这里解析，业务层拿到的仍是完整配置快照。
-func organizeCfg(body RequestBody) map[string]any {
-	cfg := store.LoadConfig()
+// organizeConfigFromBody 把类型化配置快照与请求体里的 organize 表单补丁合并成
+// 整理域配置；空 body 直接返回快照派生结果，不克隆整份配置。请求体覆盖只在这里
+// 解析，业务层拿到的是干净的领域配置。
+func organizeConfigFromBody(cfg *store.Config, body RequestBody) organize.Config {
 	if len(body) == 0 {
-		return cfg
+		return organize.ConfigFromSnapshot(cfg)
 	}
 	raw, ok := body["organize"].(map[string]any)
 	if !ok || len(raw) == 0 {
-		return cfg
+		return organize.ConfigFromSnapshot(cfg)
 	}
 	patch := store.SanitizeConfigPatch(map[string]any{"organize": raw})
 	po, ok := patch["organize"].(map[string]any)
 	if !ok || len(po) == 0 {
-		return cfg
+		return organize.ConfigFromSnapshot(cfg)
 	}
 	base := map[string]any{}
-	if cur, ok := cfg["organize"].(map[string]any); ok {
-		for k, v := range cur {
-			base[k] = v
+	if cfg != nil {
+		if cur, ok := cfg.SnapshotObj()["organize"].(map[string]any); ok {
+			for k, v := range cur {
+				base[k] = v
+			}
 		}
 	}
-	cfg["organize"] = store.MergeObj(base, po)
-	return cfg
+	merged := store.MergeObj(base, po)
+	return organize.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"organize": merged}))
 }
 
 type organizePreviewResponse struct {
@@ -100,10 +102,9 @@ var (
 	organizePreviewTTL = 5 * time.Second
 )
 
-func organizePreviewCacheKey(cfg map[string]any, r *http.Request) string {
-	raw, _ := json.Marshal(cfg)
-	return fmt.Sprintf("dv=%d|rc=%d|cfg=%s|user=%s|viewer=%t",
-		store.DataVersion(), organize.RegionCacheVersion(), core.Md5Hex(raw), etagUser(r), GatewayViewer(r))
+func organizePreviewCacheKey(r *http.Request) string {
+	return fmt.Sprintf("dv=%d|rc=%d|cfgv=%d|user=%s|viewer=%t",
+		store.DataVersion(), organize.RegionCacheVersion(), store.ConfigSnapshotVersion(), etagUser(r), GatewayViewer(r))
 }
 
 // invalidateOrganizePreview 清空预览缓存（整理任务启动后调用，避免短时间命中旧规划）。
@@ -115,8 +116,8 @@ func invalidateOrganizePreview() {
 }
 
 // collectOrganizePreviewCached 命中未过期的同 key 缓存就直接返回，否则扫盘并写缓存。
-func collectOrganizePreviewCached(cfg map[string]any, orgCfg organize.Config, r *http.Request) (*organize.CollectResult, error) {
-	cacheKey := organizePreviewCacheKey(cfg, r)
+func collectOrganizePreviewCached(orgCfg organize.Config, r *http.Request) (*organize.CollectResult, error) {
+	cacheKey := organizePreviewCacheKey(r)
 	organizePreviewCache.mu.Lock()
 	cached := organizePreviewCache.res
 	hit := cached != nil && organizePreviewCache.key == cacheKey &&
@@ -139,8 +140,7 @@ func collectOrganizePreviewCached(cfg map[string]any, orgCfg organize.Config, r 
 
 // organizePreview 只算路径，不碰磁盘。
 func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
-	cfg := organizeCfg(nil)
-	orgCfg := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
+	orgCfg := organizeConfigFromBody(store.LoadConfigSnapshot(), nil)
 	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
 	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。
 	inboxPreview := orgCfg.Inbox
@@ -151,7 +151,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
 	orgCfg.Allowed = func(p string) bool { return aclAllows(r, p) }
 
-	res, err := collectOrganizePreviewCached(cfg, orgCfg, r)
+	res, err := collectOrganizePreviewCached(orgCfg, r)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			return httpkit.Response{}, httpkit.NewHandlerError(400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
