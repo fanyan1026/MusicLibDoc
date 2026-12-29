@@ -17,13 +17,7 @@ func TrustedProxy(peer net.IP) bool {
 	if peer.IsLoopback() {
 		return true
 	}
-	cfg := store.LoadConfig()
-	list, _ := cfg["trusted_proxies"].([]interface{})
-	for _, v := range list {
-		s, ok := v.(string)
-		if !ok {
-			continue
-		}
+	for _, s := range store.ConfigStringList("trusted_proxies") {
 		s = strings.TrimSpace(s)
 		if s == "" {
 			continue
