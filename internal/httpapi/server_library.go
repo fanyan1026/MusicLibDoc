@@ -98,13 +98,13 @@ func (s *Server) trackDetail(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: trackOneResponse{OK: true, Track: rec}}, nil
 }
 
-func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) trackFlag(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "value") {
-		return
+	if err := boolFieldsError(body, "dry_run", "value"); err != nil {
+		return httpkit.Response{}, err
 	}
 	dryRun := false
 	if b, ok := body["dry_run"].(bool); ok {
@@ -115,27 +115,27 @@ func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
 	rec, code, msg, params, accepted, err := s.App.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrTrackNotFound):
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "track_not_found", "曲目不存在", nil)
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "mark_save_failed", "标记保存失败："+err.Error(),
+			model.NoteParams{"detail": err.Error()})
 	case !accepted:
 		if params.Empty() {
-			WriteErrC(w, 400, code, msg, nil)
-		} else {
-			WriteErrC(w, 400, code, msg, params)
+			return httpkit.Response{}, httpkit.NewHandlerError(400, code, msg, nil)
 		}
+		return httpkit.Response{}, httpkit.NewHandlerError(400, code, msg, params)
 	default:
-		WriteJSON(w, 200, trackFlagResponse{OK: true, Message: msg, MessageCode: code, Track: rec.Obj()})
+		return httpkit.Response{Body: trackFlagResponse{OK: true, Message: msg, MessageCode: code, Track: rec.Obj()}}, nil
 	}
 }
 
-func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) trackFlagBatch(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "value") {
-		return
+	if err := boolFieldsError(body, "dry_run", "value"); err != nil {
+		return httpkit.Response{}, err
 	}
 	ids := core.ParseStringList(body["ids"])
 	flag := core.Str(body["flag"])
@@ -145,18 +145,19 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 		dryRun = b
 	}
 	if len(ids) == 0 {
-		WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "no_tracks_selected", "未选择曲目", nil)
 	}
 	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrUnsupportedFlag):
-		WriteErrC(w, 400, "unsupported_mark", "不支持的标记："+flag, model.NoteParams{"flag": flag})
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "unsupported_mark", "不支持的标记："+flag,
+			model.NoteParams{"flag": flag})
 	case err != nil:
-		WriteErrC(w, 500, "mark_save_failed", "标记保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "mark_save_failed", "标记保存失败："+err.Error(),
+			model.NoteParams{"detail": err.Error()})
 	default:
-		WriteJSON(w, 200, trackFlagBatchResponse{OK: true, Message: res.Msg, Tracks: res.Tracks, Skipped: res.Skipped,
-			MessageCode: res.Code, MessageParams: res.Params})
+		return httpkit.Response{Body: trackFlagBatchResponse{OK: true, Message: res.Msg, Tracks: res.Tracks,
+			Skipped: res.Skipped, MessageCode: res.Code, MessageParams: res.Params}}, nil
 	}
 }
 
@@ -173,6 +174,6 @@ func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
 	// 【兼容 / 排查接口】单首曲目记录：旧页面、书签与外部脚本仍按 id 精确查询；
 	// 新版页面走 /api/tracks 与专辑详情。只读访客按 TrackForViewer 裁剪字段。
 	mux.HandleFunc("/api/track", RequireAuth(httpkit.Handle(s.trackDetail)))
-	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
-	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
+	mux.HandleFunc("/api/track/flag", RequireAuth(httpkit.Handle(s.trackFlag)))
+	mux.HandleFunc("/api/track/flag-batch", RequireAuth(httpkit.Handle(s.trackFlagBatch)))
 }

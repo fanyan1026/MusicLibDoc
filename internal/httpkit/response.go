@@ -96,10 +96,6 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) 
 // WriteErrE 优先使用领域错误自带的 code/params；没有包装的错误退回
 // fallbackCode，原文仍放在 message 和 params.detail 里供排查。
 func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string) {
-	if ae, ok := core.AppErrorOf(err); ok {
-		WriteErrC(w, status, ae.Code, ae.Error(), ae.Params)
-		return
-	}
-	msg := err.Error()
-	WriteErrC(w, status, fallbackCode, msg, model.NoteParams{"detail": msg})
+	he := HandlerErrorFrom(status, err, fallbackCode)
+	WriteErrC(w, he.Status, he.Code, he.Message, he.Params)
 }

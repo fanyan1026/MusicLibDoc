@@ -107,89 +107,84 @@ func (s *Server) jobsList(r *http.Request) (httpkit.Response, error) {
 		ScanBusy: jobs.ScanSlotHeld()}}, nil
 }
 
-func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) jobRetry(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	j, err := s.manager().RetryFailedJob(core.Str(body["id"]))
 	if err != nil {
-		WriteErrE(w, 400, err, "job_retry_failed")
-		return
+		return httpkit.Response{}, httpkit.HandlerErrorFrom(400, err, "job_retry_failed")
 	}
 	auditDetail(r, "重试失败项", "job_retry", j.ID, j.Title)
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-// handleJobResume 按 id 继续/重跑一个已结束的扫描或全自动任务。
+// jobResume 按 id 继续/重跑一个已结束的扫描或全自动任务。
 // 参数由服务端从任务保存的 Request 里取，前端只传 id：full 与专辑范围都不能靠
 // 前端拼，猜错就会丢断点或把局部任务放大成整库。
-func (s *Server) handleJobResume(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) jobResume(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	j, err := s.manager().ResumeJob(core.Str(body["id"]))
 	if err != nil {
-		WriteErrE(w, 400, err, "job_resume_failed")
-		return
+		return httpkit.Response{}, httpkit.HandlerErrorFrom(400, err, "job_resume_failed")
 	}
 	a := auditmeta.ForPath("/api/job/resume")
 	auditDetail(r, a.Label, a.Code, j.ID, j.Title)
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleJobCancel(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) jobCancel(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	j := s.manager().Get(core.Str(body["id"]))
 	if j == nil {
-		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "job_not_found", "任务不存在", nil)
 	}
 	if j.RequestCancel() {
-		WriteJSON(w, 200, jobMessageResponse{OK: true, Message: "已请求取消，当前这一步做完就停", MessageCode: "job_cancel_requested"})
-	} else {
-		WriteJSON(w, 200, jobMessageResponse{OK: false, Message: "任务已经结束", MessageCode: "job_already_finished"})
+		return httpkit.Response{Body: jobMessageResponse{OK: true, Message: "已请求取消，当前这一步做完就停",
+			MessageCode: "job_cancel_requested"}}, nil
 	}
+	return httpkit.Response{Body: jobMessageResponse{OK: false, Message: "任务已经结束",
+		MessageCode: "job_already_finished"}}, nil
 }
 
-func (s *Server) handleScanStart(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) scanStart(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "full", "force", "force_recovery") {
-		return
+	if err := boolFieldsError(body, "full", "force", "force_recovery"); err != nil {
+		return httpkit.Response{}, err
 	}
 	full, _ := body["full"].(bool)
 	force, _ := body["force"].(bool)
 	forceRecovery, _ := body["force_recovery"].(bool)
 	if forceRecovery && !full {
-		WriteErrC(w, 400, "force_recovery_requires_full", "强制恢复曲库只能用于完整扫描", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "force_recovery_requires_full", "强制恢复曲库只能用于完整扫描", nil)
 	}
 	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil {
-		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 	}
 	j := s.manager().StartScanWithRecovery(full, force, forceRecovery, "扫描曲库", core.Str(body["bi"]))
 	if j == nil {
-		WriteErrC(w, 409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "scan_busy", "已有扫描任务在进行，等它完成后再扫", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) fix(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "overwrite", "force", "zh_convert", "dry_run", "fill_meta") {
-		return
+	if err := boolFieldsError(body, "overwrite", "force", "zh_convert", "dry_run", "fill_meta"); err != nil {
+		return httpkit.Response{}, err
 	}
 	title := core.Str(body["title"])
 	if title == "" {
@@ -197,10 +192,9 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	}
 	j := s.manager().StartFix(fixRequestFromBody(body), title)
 	if j == nil {
-		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 func fixRequestFromBody(body RequestBody) jobs.FixRequest {
@@ -224,21 +218,20 @@ func fixRequestFromBody(body RequestBody) jobs.FixRequest {
 	return req
 }
 
-func (s *Server) handleFixQuick(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) fixQuick(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "zh_convert", "fill_meta") {
-		return
+	if err := boolFieldsError(body, "dry_run", "zh_convert", "fill_meta"); err != nil {
+		return httpkit.Response{}, err
 	}
 	req := quickFixRequestFromBody(body)
 	j := s.manager().StartQuickFix(req)
 	if j == nil {
-		WriteErrC(w, 409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "fix_busy", "已有修复任务在进行，等它完成后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 func quickFixRequestFromBody(body RequestBody) jobs.QuickFixRequest {
@@ -365,21 +358,20 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 		MessageCode: "autoscrape_started"})
 }
 
-func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) verify(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "full") {
-		return
+	if err := boolFieldsError(body, "full"); err != nil {
+		return httpkit.Response{}, err
 	}
 	req := verifyRequestFromBody(body)
 	j := s.manager().StartVerify(req, "核对歌词内容")
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "歌词核对排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "歌词核对排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 func verifyRequestFromBody(body RequestBody) jobs.VerifyRequest {
@@ -436,11 +428,11 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerJobRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/job", RequireAuth(httpkit.Handle(s.jobOne)))
 	mux.HandleFunc("/api/jobs", RequireAuth(httpkit.Handle(s.jobsList)))
-	mux.HandleFunc("/api/job/retry", RequireAuth(s.handleJobRetry))
-	mux.HandleFunc("/api/job/resume", RequireAuth(s.handleJobResume))
+	mux.HandleFunc("/api/job/retry", RequireAuth(httpkit.Handle(s.jobRetry)))
+	mux.HandleFunc("/api/job/resume", RequireAuth(httpkit.Handle(s.jobResume)))
 	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))
-	mux.HandleFunc("/api/job/cancel", RequireAuth(s.handleJobCancel))
-	mux.HandleFunc("/api/scan", RequireAuth(s.handleScanStart))
+	mux.HandleFunc("/api/job/cancel", RequireAuth(httpkit.Handle(s.jobCancel)))
+	mux.HandleFunc("/api/scan", RequireAuth(httpkit.Handle(s.scanStart)))
 	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
 	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
 	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
@@ -450,22 +442,22 @@ func (s *Server) registerJobRoutes(mux *http.ServeMux) {
 
 // registerFixRoutes routes: 修复、下载、校验与自动匹配入口。
 func (s *Server) registerFixRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/fix", RequireAuth(s.handleFix))
-	mux.HandleFunc("/api/download", RequireAuth(s.handleDownload))
-	mux.HandleFunc("/api/verify", RequireAuth(s.handleVerify))
-	mux.HandleFunc("/api/fix/quick", RequireAuth(s.handleFixQuick))
+	mux.HandleFunc("/api/fix", RequireAuth(httpkit.Handle(s.fix)))
+	mux.HandleFunc("/api/download", RequireAuth(httpkit.Handle(s.download)))
+	mux.HandleFunc("/api/verify", RequireAuth(httpkit.Handle(s.verify)))
+	mux.HandleFunc("/api/fix/quick", RequireAuth(httpkit.Handle(s.fixQuick)))
 	mux.HandleFunc("/api/auto", RequireAuth(s.handleAuto))
 	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
 }
 
 // 下载任务入口：把一批匹配结果交给 jobs 跑，接口本身只回快照。
-func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) download(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "overwrite", "force_manual", "zh_convert", "fill_meta") {
-		return
+	if err := boolFieldsError(body, "dry_run", "overwrite", "force_manual", "zh_convert", "fill_meta"); err != nil {
+		return httpkit.Response{}, err
 	}
 	title := core.Str(body["title"])
 	if title == "" {
@@ -473,10 +465,9 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	j := s.manager().StartDownload(downloadRequestFromBody(body), title)
 	if j == nil {
-		WriteErrC(w, 409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "download_busy", "已有下载任务在进行，请等待完成后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 func downloadRequestFromBody(body RequestBody) jobs.DownloadRequest {
@@ -504,19 +495,28 @@ func bodyBool(v interface{}) bool {
 	return b
 }
 
-// requireBoolFields 校验请求体里的可选布尔字段：缺省允许，但一旦出现就必须
+// boolFieldsError 校验请求体里的可选布尔字段：缺省允许，但一旦出现就必须
 // 是 JSON 布尔值。以前 lenient 的 `v.(bool)` 会把 "true"/1 静默当成 false，
 // 可能把 dry_run=true 变成真实写盘，或把覆盖/强制选项悄悄关掉。
-func requireBoolFields(w http.ResponseWriter, body RequestBody, fields ...string) bool {
+func boolFieldsError(body RequestBody, fields ...string) *httpkit.HandlerError {
 	for _, field := range fields {
 		v, ok := body[field]
 		if !ok {
 			continue
 		}
 		if _, isBool := v.(bool); !isBool {
-			WriteErrC(w, 400, "invalid_bool_field", "字段 "+field+" 必须是布尔值", model.NoteParams{"field": field})
-			return false
+			return httpkit.NewHandlerError(400, "invalid_bool_field", "字段 "+field+" 必须是布尔值",
+				model.NoteParams{"field": field})
 		}
+	}
+	return nil
+}
+
+// requireBoolFields 保留旧写回入口，供尚未迁移的 handler 使用。
+func requireBoolFields(w http.ResponseWriter, body RequestBody, fields ...string) bool {
+	if err := boolFieldsError(body, fields...); err != nil {
+		httpkit.WriteHandlerError(w, err)
+		return false
 	}
 	return true
 }

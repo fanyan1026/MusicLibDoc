@@ -3,6 +3,9 @@ package httpkit
 import (
 	"errors"
 	"net/http"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // Response 是返回值式 JSON handler 的待写响应。Status 为 0 按 200；Body
@@ -52,21 +55,7 @@ func Handle(h HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := h(r)
 		if err != nil {
-			var he *HandlerError
-			if errors.As(err, &he) {
-				status := he.Status
-				if status <= 0 {
-					status = http.StatusInternalServerError
-				}
-				code := he.Code
-				if code == "" {
-					code = "internal_error"
-				}
-				applyHeader(w, he.Header)
-				WriteErrC(w, status, code, he.Message, he.Params)
-				return
-			}
-			WriteErrE(w, http.StatusInternalServerError, err, "internal_error")
+			WriteHandlerError(w, err)
 			return
 		}
 		status := res.Status
@@ -80,6 +69,37 @@ func Handle(h HandlerFunc) http.HandlerFunc {
 		}
 		WriteJSON(w, status, res.Body)
 	}
+}
+
+// HandlerErrorFrom 把领域错误转成返回值式 handler 的结构化错误：优先使用
+// AppError 自带的 code/params，其余错误退回 fallbackCode 并把原文放进 detail。
+// 与 WriteErrE 共用同一套分类口径。
+func HandlerErrorFrom(status int, err error, fallbackCode string) *HandlerError {
+	if ae, ok := core.AppErrorOf(err); ok {
+		return &HandlerError{Status: status, Code: ae.Code, Message: ae.Error(), Params: ae.Params}
+	}
+	msg := err.Error()
+	return &HandlerError{Status: status, Code: fallbackCode, Message: msg, Params: model.NoteParams{"detail": msg}}
+}
+
+// WriteHandlerError 把任意错误按统一错误协议写回。*HandlerError 保留状态码、
+// code、params 与 Header；其余错误按 internal_error 兜底。
+func WriteHandlerError(w http.ResponseWriter, err error) {
+	var he *HandlerError
+	if errors.As(err, &he) {
+		status := he.Status
+		if status <= 0 {
+			status = http.StatusInternalServerError
+		}
+		code := he.Code
+		if code == "" {
+			code = "internal_error"
+		}
+		applyHeader(w, he.Header)
+		WriteErrC(w, status, code, he.Message, he.Params)
+		return
+	}
+	WriteErrE(w, http.StatusInternalServerError, err, "internal_error")
 }
 
 func applyHeader(w http.ResponseWriter, h http.Header) {
