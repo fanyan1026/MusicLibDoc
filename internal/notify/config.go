@@ -48,10 +48,9 @@ type Config struct {
 	hasNotify bool
 }
 
-// ConfigFrom 把原始配置里的 notify / net 段解析为类型化快照。
-// 这是通知域唯一读取原始 map 的入口；配置默认值在这里补齐一次，
-// 发送逻辑不再逐处做类型断言。
-func ConfigFrom(cfg map[string]any) Config {
+// configFromMap 是测试用于校验默认值口径的原始 map 解析参照；生产路径统一
+// 先经 store.ConfigFromObj 得到类型化快照，再用 ConfigFromSnapshot 派生。
+func configFromMap(cfg map[string]any) Config {
 	n, _ := cfg["notify"].(map[string]any)
 	c := Config{
 		Notify: NotifySettings{
@@ -91,7 +90,7 @@ func ConfigFrom(cfg map[string]any) Config {
 // 保持同一口径，避免为了发通知再克隆整份配置 map。
 func ConfigFromSnapshot(cfg *store.Config) Config {
 	if cfg == nil {
-		return ConfigFrom(map[string]any{})
+		return configFromMap(map[string]any{})
 	}
 	n := cfg.Notify
 	port := n.EmailPort

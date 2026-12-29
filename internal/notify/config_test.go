@@ -5,7 +5,7 @@ import (
 )
 
 func TestConfigFromDefaultsAndValues(t *testing.T) {
-	defaults := ConfigFrom(map[string]any{})
+	defaults := configFromMap(map[string]any{})
 	if defaults.hasNotify {
 		t.Fatal("缺少 notify 段时不应标记为已配置")
 	}
@@ -16,7 +16,7 @@ func TestConfigFromDefaultsAndValues(t *testing.T) {
 		t.Fatal("网络默认应优先 IPv4")
 	}
 
-	full := ConfigFrom(map[string]any{
+	full := configFromMap(map[string]any{
 		"notify": map[string]any{
 			"email_enabled": true, "wecom_enabled": "1",
 			"on_download": true, "on_auto": true, "on_error": true, "on_ingest": true,

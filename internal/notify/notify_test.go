@@ -10,7 +10,7 @@ import (
 )
 
 func TestSendNotifyTestReturnsCodes(t *testing.T) {
-	out := SendNotifyTest(ConfigFrom(map[string]any{}), "")
+	out := SendNotifyTest(configFromMap(map[string]any{}), "")
 	if out.EmailCode != "notify_disabled" || out.WecomCode != "notify_disabled" {
 		t.Fatalf("未启用时应返回稳定状态码：%#v", out)
 	}

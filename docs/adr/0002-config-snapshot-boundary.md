@@ -14,7 +14,7 @@
   - `AuthEnabled()` / `ConfigMustChangePassword()`：基于同一快照一次性判断鉴权/改密状态，避免每个请求克隆整份配置；
   - `ConfigSnapshotVersion()` / `ConfigFileChanged()`：前者在配置保存、恢复、外部改文件或白名单变更时递增；后者只做一次 stat 签名比较。目录监听每 30 秒巡检通过二者在配置未变时跳过 `LoadConfig()` 整份深拷贝，仍能发现内存保存与外部手改配置。
 - 类型化快照（`config_types.go`）：`type Config struct` 按 schema 建模顶层与 `net`/`jobs`/`auto_scrape`/`watch`/`organize`（含分类与地区）/`notify` 等只读字段；`LoadConfigSnapshot()` 随 `configCacheEntry` 一起构建并复用同一版本，配置保存/外部修改后整体替换。`ConfigFromObj` 与 `SnapshotObj` 是显式标注的配置 map 边界，未知键仍由原始快照保留；鉴权、`/health`、诊断、通知、扫描与任务只读路径已迁到类型化快照，不再为只读请求深拷贝整份配置。`Config` 只读，修改配置仍走 `LoadConfig` 副本与现有补丁/保存流程。
-- `Config` 是类型化读取视图而非领域生效配置的唯一实现：store 只对自身直接消费的字段补齐默认值（`artist_alias_seed`、`jobs.max_parallel`、`auto_scrape.max_batch`）；`notify`/`organize` 的默认值与范围钳制仍由对应领域配置构建器处理。`NotifyConfig` 保留 `EmailTLSSet` / `NotifySet`、`NetConfig` 保留 `PreferIPv4Set` 表达“显式设置/未设置”，`notify.ConfigFromSnapshot` 与 `ConfigFrom` 保持同一口径并有对比测试。
+- `Config` 是类型化读取视图而非领域生效配置的唯一实现：store 只对自身直接消费的字段补齐默认值（`artist_alias_seed`、`jobs.max_parallel`、`auto_scrape.max_batch`）；`notify`/`organize` 的默认值与范围钳制仍由对应领域配置构建器处理。`NotifyConfig` 保留 `EmailTLSSet` / `NotifySet`、`NetConfig` 保留 `PreferIPv4Set` 表达“显式设置/未设置”，`notify.ConfigFromSnapshot` 与仅测试保留的 `configFromMap` 参照实现保持同一口径并有对比测试；生产代码不再暴露原始 map 的 `notify.ConfigFrom`。
 - 配置补丁继续经 `SanitizeConfigPatch` → `MergeObj` 合并，未知字段保留；校验入口逐步收口到配置保存/恢复流程，不在各 handler 重复实现同一规则。
 
 ## 约束
@@ -34,7 +34,7 @@
 
 - 原先并存的 11 个按字符串路径读取的 `ConfigStringList/ConfigString/ConfigBool/ConfigInt/...At/Or/ClonedAt` 访问器已删除，26 处生产调用点改为直接读取 `LoadConfigSnapshot()` 字段或领域配置构建器。
 - `AutoScrapeSnapshot` 从类型化快照取字段，仅通过 `ClonedLastSummaryParts` 克隆 `last_summary_parts` 列表；`scan` 的歌手别名/种子开关、`rename_audio_with_lrc`、封面缓存上限、任务并行度、FFmpeg 路径和通知配置也走类型化快照。
-- `notify.ConfigFromSnapshot` 与 `notify.ConfigFrom` 共用同一套默认值口径，避免为了发送通知深拷贝整份配置 map；`/api/config` 保存前目录校验等只读路径也不再调用已删除的字符串访问器。
+- `notify.ConfigFromSnapshot` 与测试保留的 `configFromMap` 参照实现共用同一套默认值口径，避免为了发送通知深拷贝整份配置 map；通知测试接口的未保存表单先经 `store.ConfigFromObj` 转类型化快照再构造通知配置；`/api/config` 保存前目录校验等只读路径也不再调用已删除的字符串访问器。
 
 ## 校验与路径策略收口
 

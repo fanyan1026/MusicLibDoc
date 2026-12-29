@@ -410,7 +410,7 @@ func (s *Server) notifyTest(r *http.Request) (httpkit.Response, error) {
 		cfg = store.MergeObj(cfg, patch)
 	}
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-	return httpkit.Response{Body: notify.SendNotifyTest(notify.ConfigFrom(cfg), core.Str(body["channel"]))}, nil
+	return httpkit.Response{Body: notify.SendNotifyTest(notify.ConfigFromSnapshot(store.ConfigFromObj(cfg)), core.Str(body["channel"]))}, nil
 }
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。

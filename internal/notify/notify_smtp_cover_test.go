@@ -165,7 +165,7 @@ func TestSendEmailFullSession(t *testing.T) {
 
 	// 明文分支（tls=false，端口不是 465）走 plainAuthInsecure：
 	// 它要求服务器名与配置一致，这里两边都是 127.0.0.1。
-	if err := SendEmail(ConfigFrom(emailCfg(addr, false)), "【乐库医生】通知", "正文内容"); err != nil {
+	if err := SendEmail(configFromMap(emailCfg(addr, false)), "【乐库医生】通知", "正文内容"); err != nil {
 		t.Fatalf("整段 SMTP 会话应当成功：%v", err)
 	}
 
@@ -193,7 +193,7 @@ func TestSendEmailRefusesStartTLSMissing(t *testing.T) {
 	addr, _ := fakeSMTP(t, smtpOpts{auth: true}) // 不宣称 STARTTLS
 
 	// 开了加密但不是 465 端口 → 必须 STARTTLS；服务器不支持就停，不能明文发出去。
-	err := SendEmail(ConfigFrom(emailCfg(addr, true)), "主题", "正文")
+	err := SendEmail(configFromMap(emailCfg(addr, true)), "主题", "正文")
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
 		t.Fatalf("应当因缺少 STARTTLS 报错，实际 %v", err)
 	}
@@ -206,7 +206,7 @@ func TestSendEmailRefusesAuthMissing(t *testing.T) {
 	cfg := emailCfg(addr, false)
 	cfg["notify"].(map[string]any)["email_user"] = "sender@example.com"
 	// 配了用户名却没有 AUTH 能力：直接报错，不能当成匿名发送悄悄丢掉。
-	err := SendEmail(ConfigFrom(cfg), "主题", "正文")
+	err := SendEmail(configFromMap(cfg), "主题", "正文")
 	if err == nil || !strings.Contains(err.Error(), "AUTH") {
 		t.Fatalf("应当因缺少 AUTH 报错，实际 %v", err)
 	}
@@ -217,7 +217,7 @@ func TestSendNotifyTestEmailChannel(t *testing.T) {
 	addr, bodies := fakeSMTP(t, smtpOpts{auth: true})
 
 	// 显式指定 email 通道：即使 email_enabled 没勾也要发（先验证配置再启用）。
-	out := SendNotifyTest(ConfigFrom(emailCfg(addr, false)), "email")
+	out := SendNotifyTest(configFromMap(emailCfg(addr, false)), "email")
 	if code := out.EmailCode; code != "notify_sent" {
 		t.Fatalf("应当记 notify_sent，实际 %q（%v）", code, out.Email)
 	}
@@ -231,7 +231,7 @@ func TestSendNotifyTestEmailChannel(t *testing.T) {
 	bad := emailCfg(addr, false)
 	bad["notify"].(map[string]any)["email_host"] = "127.0.0.1"
 	bad["notify"].(map[string]any)["email_port"] = 1
-	out = SendNotifyTest(ConfigFrom(bad), "email")
+	out = SendNotifyTest(configFromMap(bad), "email")
 	if code := out.EmailCode; code != "notify_failed" {
 		t.Fatalf("连接失败应记 notify_failed，实际 %q", code)
 	}

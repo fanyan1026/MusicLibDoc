@@ -136,32 +136,32 @@ func TestSendIngestNotificationGuards(t *testing.T) {
 func TestSendEmailGuards(t *testing.T) {
 	// 缺 host/to：明确报配置不完整，不能尝试连接
 	cfg := map[string]any{"notify": map[string]any{"email_host": "", "email_from": "a@b.c", "email_to": "x@y.z"}}
-	if err := SendEmail(ConfigFrom(cfg), "s", "b"); err == nil {
+	if err := SendEmail(configFromMap(cfg), "s", "b"); err == nil {
 		t.Fatal("缺 host 应报错")
 	}
 	cfg = map[string]any{"notify": map[string]any{"email_host": "127.0.0.1", "email_port": 1, "email_from": "a@b.c", "email_to": ""}}
-	if err := SendEmail(ConfigFrom(cfg), "s", "b"); err == nil {
+	if err := SendEmail(configFromMap(cfg), "s", "b"); err == nil {
 		t.Fatal("缺收件人应报错")
 	}
 	// 连不上：返回底层错误（端口 1 立刻拒绝）
 	cfg = map[string]any{"notify": map[string]any{"email_host": "127.0.0.1", "email_port": 1, "email_from": "a@b.c", "email_to": "x@y.z", "email_tls": false}}
-	if err := SendEmail(ConfigFrom(cfg), "s", "b"); err == nil {
+	if err := SendEmail(configFromMap(cfg), "s", "b"); err == nil {
 		t.Fatal("连接被拒绝应返回错误")
 	}
 }
 
 func TestSendWecomGuards(t *testing.T) {
-	if err := SendWecom(ConfigFrom(map[string]any{}), "x"); err == nil {
+	if err := SendWecom(configFromMap(map[string]any{}), "x"); err == nil {
 		t.Fatal("未配置 webhook 应报错")
 	}
 	cfg := map[string]any{"notify": map[string]any{"wecom_webhook": "http://127.0.0.1/hook?key=k"}}
-	if err := SendWecom(ConfigFrom(cfg), "x"); err == nil || !containsSub(err.Error(), "官方 HTTPS") {
+	if err := SendWecom(configFromMap(cfg), "x"); err == nil || !containsSub(err.Error(), "官方 HTTPS") {
 		t.Fatalf("非官方地址应拒绝，实际 %v", err)
 	}
 }
 
 func TestWecomHTTPClientConfig(t *testing.T) {
-	c := WecomHTTPClient(ConfigFrom(map[string]any{}).Net)
+	c := WecomHTTPClient(configFromMap(map[string]any{}).Net)
 	if c == nil || c.Transport == nil {
 		t.Fatal("默认应返回带自定义 Transport 的客户端")
 	}
@@ -172,7 +172,7 @@ func TestWecomHTTPClientConfig(t *testing.T) {
 
 	// 配置了代理与 IPv4 偏好也要能建出来
 	cfg := map[string]any{"net": map[string]any{"proxy": "127.0.0.1:8080", "prefer_ipv4": false}}
-	c2 := WecomHTTPClient(ConfigFrom(cfg).Net)
+	c2 := WecomHTTPClient(configFromMap(cfg).Net)
 	if c2 == nil {
 		t.Fatal("带代理配置也应返回客户端")
 	}

@@ -7,7 +7,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func TestConfigFromSnapshotMatchesConfigFrom(t *testing.T) {
+func TestConfigFromSnapshotMatchesconfigFromMap(t *testing.T) {
 	cases := []struct {
 		name string
 		raw  store.Obj
@@ -33,7 +33,7 @@ func TestConfigFromSnapshotMatchesConfigFrom(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fromMap := ConfigFrom(tc.raw)
+			fromMap := configFromMap(tc.raw)
 			fromSnap := ConfigFromSnapshot(store.ConfigFromObj(tc.raw))
 			if !reflect.DeepEqual(fromMap, fromSnap) {
 				t.Fatalf("snapshot mismatch:\nmap:  %+v\nsnap: %+v", fromMap, fromSnap)
