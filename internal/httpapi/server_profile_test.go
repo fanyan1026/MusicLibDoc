@@ -60,7 +60,8 @@ func TestProfileRoutesRequireAdminOrLoopback(t *testing.T) {
 	h.ServeHTTP(rec, loopbackMetrics)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"playback"`) ||
 		!strings.Contains(rec.Body.String(), `"scan"`) || !strings.Contains(rec.Body.String(), `"watch"`) ||
-		!strings.Contains(rec.Body.String(), `"sqlite"`) {
+		!strings.Contains(rec.Body.String(), `"sqlite"`) ||
+		!strings.Contains(rec.Body.String(), `"json_cache"`) || !strings.Contains(rec.Body.String(), `"static_cache"`) {
 		t.Fatalf("指标响应异常：code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

@@ -22,6 +22,22 @@ var staticETagCache = newStaticETagLRU(staticETagCacheMax)
 
 var staticRootSeq atomic.Uint64
 
+// StaticCacheStats 是静态资源条件请求的累计计数，供 /debug/metrics 观察 304 命中率。
+type StaticCacheStats struct {
+	Checks      uint64 `json:"checks"`
+	NotModified uint64 `json:"not_modified"`
+}
+
+var (
+	staticCacheChecks      atomic.Uint64
+	staticCacheNotModified atomic.Uint64
+)
+
+// StaticCacheStatsSnapshot 返回静态资源条件请求计数快照。
+func StaticCacheStatsSnapshot() StaticCacheStats {
+	return StaticCacheStats{Checks: staticCacheChecks.Load(), NotModified: staticCacheNotModified.Load()}
+}
+
 func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 	rootID := fmt.Sprintf("root-%d", staticRootSeq.Add(1))
 	fileServer := http.FileServer(http.FS(sub))
@@ -60,7 +76,9 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 				// 不会产生 Last-Modified/ETag，升级后浏览器只能每次整包重传。
 				if tag, ok := staticETag(distAssets, rootID+"-dist", rel, staticETagCache); ok {
 					w.Header().Set("ETag", tag)
+					staticCacheChecks.Add(1)
 					if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
+						staticCacheNotModified.Add(1)
 						w.WriteHeader(http.StatusNotModified)
 						return
 					}
@@ -135,7 +153,9 @@ func serveStaticIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) bool
 	}
 	tag := weakETag(VERSION, "index.html", string(b))
 	w.Header().Set("ETag", tag)
+	staticCacheChecks.Add(1)
 	if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
+		staticCacheNotModified.Add(1)
 		w.WriteHeader(http.StatusNotModified)
 		return true
 	}
@@ -172,7 +192,9 @@ func serveStaticWithETagRoot(w http.ResponseWriter, r *http.Request, sub fs.FS, 
 		return false
 	}
 	w.Header().Set("ETag", tag)
+	staticCacheChecks.Add(1)
 	if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
+		staticCacheNotModified.Add(1)
 		w.WriteHeader(http.StatusNotModified)
 		return true
 	}

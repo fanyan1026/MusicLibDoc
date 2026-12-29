@@ -173,3 +173,18 @@ func TestIndexPageUsesETag(t *testing.T) {
 		t.Fatalf("带 If-None-Match 应 304 且无正文：%d / %d 字节", second.Code, second.Body.Len())
 	}
 }
+
+func TestStaticCacheStatsCount304(t *testing.T) {
+	h := staticTestHandler(t)
+	before := StaticCacheStatsSnapshot()
+	first := getStatic(t, h, "/assets/index-a1.js", "")
+	tag := first.Header().Get("ETag")
+	second := getStatic(t, h, "/assets/index-a1.js", tag)
+	after := StaticCacheStatsSnapshot()
+	if second.Code != http.StatusNotModified {
+		t.Fatalf("expected 304, got %d", second.Code)
+	}
+	if after.Checks < before.Checks+2 || after.NotModified < before.NotModified+1 {
+		t.Fatalf("static stats delta mismatch: before=%+v after=%+v", before, after)
+	}
+}

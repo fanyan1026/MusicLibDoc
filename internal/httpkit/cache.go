@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // WeakETag 生成弱 ETag：只声明语义等价，不追求逐字节一致。
@@ -56,6 +57,23 @@ func ContentTag(b []byte) string {
 		h *= prime64
 	}
 	return fmt.Sprintf("%x", h)
+}
+
+// CacheStats 是 JSON 条件请求缓存的累计计数：Checks 为带 ETag 的响应次数，
+// NotModified 为其中直接返回 304 的次数，用于 /debug/metrics 观察缓存命中率。
+type CacheStats struct {
+	Checks      uint64 `json:"checks"`
+	NotModified uint64 `json:"not_modified"`
+}
+
+var (
+	jsonCacheChecks      atomic.Uint64
+	jsonCacheNotModified atomic.Uint64
+)
+
+// CacheStatsSnapshot 返回 JSON 条件请求缓存计数快照。
+func CacheStatsSnapshot() CacheStats {
+	return CacheStats{Checks: jsonCacheChecks.Load(), NotModified: jsonCacheNotModified.Load()}
 }
 
 // jsonBodyCache 缓存最近成功编码的响应正文与 ETag（小容量 LRU），避免条件请求 304
@@ -169,7 +187,9 @@ func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v any,
 	w.Header().Add("Vary", "X-Trim-Userid")
 	w.Header().Add("Vary", "X-Trim-Isadmin")
 	w.Header().Add("Vary", "X-Trim-Username")
+	jsonCacheChecks.Add(1)
 	if r != nil && IfNoneMatch(r.Header.Get("If-None-Match"), tag) {
+		jsonCacheNotModified.Add(1)
 		w.Header().Set("Cache-Control", cachePrivateNoCache)
 		w.WriteHeader(http.StatusNotModified)
 		return

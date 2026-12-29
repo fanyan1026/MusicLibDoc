@@ -87,3 +87,20 @@ func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 			empty.Result().Header.Get("ETag"), empty.Result().Header.Get("Cache-Control"))
 	}
 }
+
+func TestCacheStatsCount304(t *testing.T) {
+	before := CacheStatsSnapshot()
+	var calls int32
+	raw := WeakETag("httpkit-cache-stats", "1", "u")
+	first := httptest.NewRecorder()
+	WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/stats", nil), 200, cacheCountingJSON{calls: &calls}, raw)
+	tag := first.Result().Header.Get("ETag")
+	second := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/stats", nil)
+	req.Header.Set("If-None-Match", tag)
+	WriteJSONCacheable(second, req, 200, cacheCountingJSON{calls: &calls}, raw)
+	after := CacheStatsSnapshot()
+	if after.Checks < before.Checks+2 || after.NotModified < before.NotModified+1 {
+		t.Fatalf("stats delta mismatch: before=%+v after=%+v", before, after)
+	}
+}
