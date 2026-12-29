@@ -445,6 +445,37 @@ func TestDiagRoutesViewerIsolation(t *testing.T) {
 	}
 }
 
+// Cookie 检测绑定请求上下文：客户端已断开/取消时，平台探测应立即返回，
+// 不能继续在后台等平台网络超时。
+func TestCookieCheckBindsRequestContext(t *testing.T) {
+	httpapiEnv(t)
+	authConfig(t)
+	cfg := store.LoadConfig()
+	cfg["cookies"] = map[string]interface{}{"netease": "MUSIC_U=test-cookie"}
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存 Cookie 配置失败：%v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := newAdminRequest(http.MethodPost, "/api/cookie/check", "{}")
+	req = req.WithContext(context.WithValue(ctx, gatewayCtxKey{}, true))
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, req)
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("请求上下文已取消，Cookie 检测仍耗时 %v", time.Since(start))
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Cookie 检测应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, rec)
+	item, _ := body["netease"].(map[string]any)
+	if item == nil || !strings.Contains(core.Str(item["message"]), "context canceled") {
+		t.Fatalf("平台探测应被请求上下文取消：%v", body)
+	}
+}
+
 // 库记录被历史脏数据指到音乐目录外时，诊断接口只返回越界说明，不得继续探测文件。
 func TestDiagAudioSkipsOutsideMusicDirs(t *testing.T) {
 	httpapiEnv(t)

@@ -3,6 +3,7 @@ package fix
 
 // 音频类动作：覆盖歌词、改名音频、写标签、内嵌歌词写入与导出。
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -53,12 +54,13 @@ func SaveLyricWithOptions(track *model.Track, text string, dryRun bool, opt core
 	}
 	return target, len(core.ParseText(text).Entries), nil
 }
-func ActReplaceLyric(track *model.Track, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func ActReplaceLyric(ctx context.Context, track *model.Track, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	if track == nil {
 		return "", errors.New("缺少曲目记录，无法替换歌词")
 	}
 	cfg := store.LoadConfigSnapshot()
-	pr := match.ChooseForTrack(*track, provider.NewRuntime(cfg), nil)
+	rt := provider.NewRuntime(cfg).WithContext(ctx)
+	pr := match.ChooseForTrack(*track, rt, nil)
 	if pr == nil || pr.Text == "" {
 		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", cfg.MinMatchScore)
 	}

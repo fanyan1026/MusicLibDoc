@@ -94,8 +94,7 @@
 
 ### 4.5 低风险后续项
 
-- `internal/httpapi/server_diag.go` 的 `cookieCheck` 创建 `provider.Runtime` 时未绑定请求上下文，客户端断开不能立即中断后续平台探测；建议改为 `.WithContext(r.Context())`。
-- `internal/fix/fix_audio.go` 的 `ActReplaceLyric` 使用后台上下文，取消任务最多需等当前检索预算（20 秒）结束；低概率体验问题。
+- 已完成：`internal/httpapi/server_diag.go` 的 `cookieCheck` 创建 `provider.Runtime` 时绑定 `r.Context()`，客户端断开立即中断平台探测；`internal/fix/fix_audio.go` 的 `ActReplaceLyric` 通过 `RunActionWithOptions(ctx, ...)` 接收任务上下文并绑定到平台检索运行时，任务取消不再等待 20 秒检索预算；两项均已补回归测试（`TestCookieCheckBindsRequestContext`、`TestReplaceLyricBoundsSearchByContext`）。
 - 生产文件里仍留有仅测试使用的辅助函数（`jobs_integrity.go` 的 `integrityConfigFromOrg`、`organize/region_config.go` 与 `notify/config.go` 的 `configFromMap`），且 `internal/store/config_patch_types_test.go` 文件名与内容不完全对应；属代码整洁问题。
 
 ## 5. 明确不做
@@ -119,7 +118,7 @@
   - 自动整理预览与执行（含覆盖写入的留底/回滚）
   - 配置保存与重启后生效
   - Cookie 体检与平台检索
-- [ ] 视需要处理第 4.5 节两个上下文绑定项，并补对应回归测试
+- [x] 第 4.5 节两个上下文绑定项已处理（`cookieCheck` 绑定请求上下文、`ActReplaceLyric` 绑定任务上下文），并补对应回归测试
 - [ ] 完成 NAS 验证后，把本文“交付收尾清单”更新为已完成，并在版本说明中标记本轮重构收官
 
 ## 7. 维护规则

@@ -343,7 +343,7 @@ func (r *fixRun) runOneAction(track *model.Track, id string, a string) (string, 
 	}
 	name := track.Name
 	label := fix.ActionLabels[a]
-	msg, err := fix.RunActionWithOptions(track, a, isReq, r.dryRun, r.lyricOpt, r.j.Logf)
+	msg, err := fix.RunActionWithOptions(r.j.Context(), track, a, isReq, r.dryRun, r.lyricOpt, r.j.Logf)
 	if errors.Is(err, fix.ErrNoChange) {
 		// 动作检查后确认本来就是目标状态，没有写入任何东西。
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。

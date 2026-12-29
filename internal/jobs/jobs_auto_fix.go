@@ -178,7 +178,7 @@ func (a *autoRun) runActs(track *model.Track, acts []string) []string {
 				break
 			}
 		}
-		msg, err := fix.RunActionWithOptions(track, act, issue, a.dryRun, a.lyricOpt, a.j.Logf)
+		msg, err := fix.RunActionWithOptions(j.Context(), track, act, issue, a.dryRun, a.lyricOpt, a.j.Logf)
 		if err != nil {
 			// 「本来就是目标状态」不是问题：与全自动路径（ErrNoChange 不计
 			// applied 也不刷 warn）保持一致，避免日志噪音看着像出错。

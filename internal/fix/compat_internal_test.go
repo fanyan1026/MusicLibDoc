@@ -4,6 +4,8 @@ package fix
 // 这里把仍用旧 map 夹具的测试调用转成类型化调用，测试断言可以逐步迁移。
 
 import (
+	"context"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -143,7 +145,7 @@ func testPlanRenameMap(track map[string]any, action string, issue map[string]any
 
 func testRunActionWithOptions(track map[string]any, action string, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	t := testTrackOf(track)
-	msg, err := RunActionWithOptions(&t, action, testIssueOf(issue), dryRun, opt, logf...)
+	msg, err := RunActionWithOptions(context.Background(), &t, action, testIssueOf(issue), dryRun, opt, logf...)
 	if !dryRun {
 		testSync(track, &t)
 	}

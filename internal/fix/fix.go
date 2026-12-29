@@ -6,6 +6,7 @@ package fix
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -184,8 +185,8 @@ var PathMoved func(oldPath, newPath string)
 // Sidecars 路径；与 PathMoved 分开是因为侧车改名可能独立发生或需要回滚。
 var SidecarMoved func(oldPath, newPath string)
 
-func RunActionWithOptions(track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
-	msg, err := runAction(track, action, issue, dryRun, opt, logf...)
+func RunActionWithOptions(ctx context.Context, track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+	msg, err := runAction(ctx, track, action, issue, dryRun, opt, logf...)
 	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
 	// 统一标注未写入；已经自带"预检"字样的动作不重复加。ErrNoChange 原样透传，
 	// 由调用方计入 skipped。
@@ -195,7 +196,7 @@ func RunActionWithOptions(track *model.Track, action string, issue model.Issue, 
 	return msg, err
 }
 
-func runAction(track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func runAction(ctx context.Context, track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	switch action {
 	case "convert_encoding":
 		return ActConvertEncoding(track, issue, dryRun, logf...)
@@ -216,7 +217,7 @@ func runAction(track *model.Track, action string, issue model.Issue, dryRun bool
 	case "fix_lrc_meta":
 		return ActFixLrcMeta(track, issue, dryRun, logf...)
 	case "replace_lyric":
-		return ActReplaceLyric(track, issue, dryRun, opt, logf...)
+		return ActReplaceLyric(ctx, track, issue, dryRun, opt, logf...)
 	case "rename_audio":
 		return ActRenameAudio(track, issue, dryRun)
 	case "fix_tags":
