@@ -130,12 +130,11 @@ func planRenameLrc(out Obj, track Obj) error {
 
 // planRenameAudio 重命名音频；目标已存在时规划阶段就标冲突（执行侧会中止）。
 func planRenameAudio(out Obj, track Obj) error {
-	cfg := store.LoadConfig()
-	if !store.CfgBool(cfg, "rename_audio_with_lrc") {
+	if !store.ConfigBool("rename_audio_with_lrc") {
 		return errors.New("未开启「允许重命名音频文件」")
 	}
 	p := core.Str(track["path"])
-	policy := store.RootPolicyForConfig(cfg)
+	policy := store.LoadRootPolicy()
 	if !policy.CheckLoose(p).Allow {
 		return errors.New("音频路径不在音乐目录内，已拒绝重命名")
 	}

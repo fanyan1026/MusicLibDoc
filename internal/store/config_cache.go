@@ -31,6 +31,7 @@ type configCacheEntry struct {
 	path           string
 	sig            configSig
 	cfg            Obj
+	typed          *Config
 	rootPolicy     *RootPolicy
 	allowedVersion uint64
 }
@@ -259,6 +260,20 @@ func cachedConfigReadOnly() (Obj, bool) {
 	return e.cfg, true
 }
 
+// cachedTypedConfig 返回与当前缓存配置同源的只读类型化快照。
+func cachedTypedConfig() (*Config, bool) {
+	cfgCacheMu.Lock()
+	defer cfgCacheMu.Unlock()
+	e := cfgCache
+	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
+		return nil, false
+	}
+	if e.typed == nil {
+		e.typed = ConfigFromObj(e.cfg)
+	}
+	return e.typed, true
+}
+
 func copyStringList(in []string) []string {
 	if len(in) == 0 {
 		return nil
@@ -298,6 +313,7 @@ func storeConfigCacheAt(cfg Obj, sig configSig) {
 		path:           cfgPath(),
 		sig:            sig,
 		cfg:            cfg,
+		typed:          ConfigFromObj(cfg),
 		rootPolicy:     policy,
 		allowedVersion: allowed.version,
 	}

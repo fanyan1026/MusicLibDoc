@@ -27,20 +27,14 @@ func AuthOf(cfg Obj) (string, bool) {
 // AuthEnabled 只读判断是否已配置管理员访问令牌，不克隆整份配置；
 // 供每个请求都会调用的鉴权入口使用。
 func AuthEnabled() bool {
-	if cfg, ok := cachedConfigReadOnly(); ok {
-		_, has := AuthOf(cfg)
-		return has
-	}
-	_, has := AuthOf(LoadConfig())
-	return has
+	c := LoadConfigSnapshot()
+	return c != nil && (c.AccessTokenHash != "" || c.AccessToken != "")
 }
 
 // ConfigMustChangePassword 只读判断当前是否处于首次改密状态，不克隆整份配置。
 func ConfigMustChangePassword() bool {
-	if cfg, ok := cachedConfigReadOnly(); ok {
-		return MustChangePassword(cfg)
-	}
-	return MustChangePassword(LoadConfig())
+	c := LoadConfigSnapshot()
+	return c != nil && c.MustChangePassword
 }
 
 // ---------------- 口令哈希 -------------

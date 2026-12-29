@@ -15,13 +15,14 @@
   - `AuthEnabled()` / `ConfigMustChangePassword()`：基于同一快照一次性判断鉴权/改密状态，避免每个请求克隆整份配置；
   - `ConfigSnapshotVersion()` / `ConfigFileChanged()`：前者在配置保存、恢复、外部改文件或白名单变更时递增；后者只做一次 stat 签名比较。目录监听每 30 秒巡检通过二者在配置未变时跳过 `LoadConfig()` 整份深拷贝，仍能发现内存保存与外部手改配置。
 - 只有明确的名单/根目录等简单只读字段使用窄访问器；需要多处关联字段或可能修改配置的调用方仍使用 `LoadConfig()` 或 `UpdateConfig`，避免把“只读约定”变成隐式共享 map。
+- 类型化快照（`config_types.go`）：`type Config struct` 按 schema 建模顶层与 `net`/`jobs`/`auto_scrape`/`watch`/`organize`（含分类与地区）/`notify` 等只读字段；`LoadConfigSnapshot()` 随 `configCacheEntry` 一起构建并复用同一版本，配置保存/外部修改后整体替换。`ConfigFromObj` 与 `SnapshotObj` 是显式标注的配置 map 边界，未知键仍由原始快照保留；鉴权、`/health` 与诊断路径已迁到类型化快照，不再为只读请求深拷贝整份配置。`Config` 只读，修改配置仍走 `LoadConfig` 副本与现有补丁/保存流程。
 - 配置补丁继续经 `SanitizeConfigPatch` → `MergeObj` 合并，未知字段保留；校验入口逐步收口到配置保存/恢复流程，不在各 handler 重复实现同一规则。
 
 ## 约束
 
 - 禁止向缓存外返回内部 `map`、`[]any` 或 `[]string` 引用；窄访问器返回的切片必须复制。
 - 新增只读高频字段优先增加对应的窄访问器或类型化视图，不新增“调用 LoadConfig 后只读”的热点路径。
-- 未来引入 `type Config struct` 时保留 `LoadConfig`/`UpdateConfig` 门面，并用指针字段表达 Patch 的“未提交/显式清空”，同时保留未知键的 `Extra` 容器；迁移以现有测试和配置恢复兼容为边界。
+- 类型化 `Config` 已作为只读快照接入，保留 `LoadConfig`/`UpdateConfig` 门面；下一步补 `Patch` 指针字段表达“未提交/显式清空”与统一 `Validate`，并继续把最高频只读调用点迁到 `LoadConfigSnapshot()`，迁移以现有测试和配置恢复兼容为边界。
 
 ## 后果
 

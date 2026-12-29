@@ -67,14 +67,14 @@ type statusResponse struct {
 
 func (s *Server) health(r *http.Request) (httpkit.Response, error) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
-	cfg := store.LoadConfig()
-	_, hasAuth := store.AuthOf(cfg)
+	cfg := store.LoadConfigSnapshot()
+	hasAuth := cfg != nil && (cfg.AccessTokenHash != "" || cfg.AccessToken != "")
 	configCorrupt := store.ConfigCorrupt()
 	configReadFailed := store.ConfigReadFailed()
 	// 配置读失败时内存可能是默认配置或旧缓存，不能向客户端宣布“首次设置”，
 	// 否则页面会引导重建管理员，掩盖真实的权限/磁盘故障。
 	firstSetup := !hasAuth && !configCorrupt && !configReadFailed
-	mustChange := !configReadFailed && !configCorrupt && store.MustChangePassword(cfg)
+	mustChange := !configReadFailed && !configCorrupt && cfg != nil && cfg.MustChangePassword
 	// 只有飞牛网关管理员免设置码；本机回环同样要求，防止同机低权进程或
 	// SSRF 绕过 setup-code.txt 抢注管理员。
 	setupCodeRequired := firstSetup && !GatewayAdmin(r)

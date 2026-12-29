@@ -235,7 +235,7 @@ func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) 
 // storedOrganizeDeleteSource 读取设置里保存的「整理成功后删除源文件」开关。
 // 缺省为 false（与设置文案「默认关闭」一致），缺失时宁可保留源文件。
 func storedOrganizeDeleteSource() bool {
-	return organize.ConfigFrom(store.LoadConfig()).DeleteSource
+	return store.ConfigBoolAt("organize", "delete_source")
 }
 
 // organizeRun 真正执行一次整理（任务化，可看进度）。

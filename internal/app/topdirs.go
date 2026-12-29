@@ -10,27 +10,23 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // TopDirs 列出所有库根下的第一层文件夹名（去重、按名排序、上限 500）。
 // roots 是实际读成功的根目录，方便前端提示「哪个根不可用」。
 func (s *Service) TopDirs() (names, roots []string) {
-	cfg := store.LoadConfig()
 	roots = make([]string, 0, 4)
-	if org, ok := cfg["organize"].(map[string]any); ok {
-		if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
-			roots = append(roots, root)
-		}
+	if root := strings.TrimSpace(store.ConfigStringAt("organize", "root")); root != "" {
+		roots = append(roots, root)
 	}
-	for _, d := range core.ParseStringList(cfg["music_dirs"]) {
+	for _, d := range store.ConfigStringList("music_dirs") {
 		if d = strings.TrimSpace(d); d != "" {
 			roots = append(roots, d)
 		}
 	}
 	excl := map[string]bool{}
-	for _, x := range core.ParseStringList(cfg["exclude_dirs"]) {
+	for _, x := range store.ConfigStringList("exclude_dirs") {
 		excl[strings.TrimSpace(x)] = true
 	}
 

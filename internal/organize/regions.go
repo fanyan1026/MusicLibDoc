@@ -58,8 +58,10 @@ func loadRegionCacheLocked() map[string]seed.RegionEntry {
 	// 先铺内置本地清单：常见歌手不用联网就能定类，识别任务也会跳过他们。
 	out := seed.SeedArtists()
 	// 用户点过「忘记」的清单条目不再回来（配置 regions.skip 里记着归一后的名字）。
-	for _, k := range ConfigFrom(store.LoadConfig()).Regions.Skip {
-		delete(out, normArtistKey(k))
+	for _, k := range store.ConfigStringListAt("organize", "regions", "skip") {
+		if k = strings.TrimSpace(k); k != "" {
+			delete(out, normArtistKey(k))
+		}
 	}
 	// 联网结果覆盖本地清单：查到的更准，用户「忘记」后重查的也以磁盘为准。
 	for k, v := range loadRegionDisk() {
