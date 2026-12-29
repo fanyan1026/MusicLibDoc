@@ -31,36 +31,35 @@ type CandidateQuery struct {
 	Sources string
 }
 
-func probeForCandidates(req CandidateQuery) map[string]any {
-	rec, ok := TrackByID(req.TrackID)
-	probe := map[string]any{}
-	if ok {
-		probe = rec.Obj()
-	} else {
-		rec = model.Track{}
+func probeForCandidates(req CandidateQuery) model.Track {
+	probe, ok := TrackByID(req.TrackID)
+	if !ok {
+		probe = model.Track{}
 	}
 	// path 来自曲库记录（扫描时写入），不是用户输入，天然可信；这里不再用
 	// music_dirs 二次校验——NAS 上若目录来自授权环境变量或软链，SafeInside
 	// 很容易误判，导致真实标签读不到、搜索词退回目录名。读失败则沿用库值。
-	if p := rec.Path; p != "" && filepath.IsAbs(p) {
+	if p := probe.Path; p != "" && filepath.IsAbs(p) {
 		if audio, err := media.ReadAudio(p); err == nil {
 			if v := strings.TrimSpace(audio.Title); v != "" {
-				probe["title"] = v
+				probe.Title = v
 			}
 			if v := strings.TrimSpace(audio.Artist); v != "" {
-				probe["artist"] = v
+				probe.Artist = v
 			}
 			if v := strings.TrimSpace(audio.Album); v != "" {
-				probe["album"] = v
+				probe.Album = v
 			}
 		}
 	}
-	for _, f := range []struct{ key, val string }{
-		{"title", req.Title}, {"artist", req.Artist}, {"album", req.Album},
-	} {
-		if f.val != "" {
-			probe[f.key] = f.val
-		}
+	if v := req.Title; v != "" {
+		probe.Title = v
+	}
+	if v := req.Artist; v != "" {
+		probe.Artist = v
+	}
+	if v := req.Album; v != "" {
+		probe.Album = v
 	}
 	return probe
 }
@@ -109,7 +108,7 @@ func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (map[string]an
 	// 每个来源最多检索 20 条，全部拉正文，过滤掉没有歌词正文的条目。
 	const candidateLimit = 20
 	cands := provider.SearchAllOnly(probe, rt, candidateLimit, candidateSourceFilter(req))
-	enriched := core.EnrichCandidates(probe, cands, len(cands), func(c *core.Candidate) string {
+	enriched := core.EnrichCandidates(probe.Obj(), cands, len(cands), func(c *core.Candidate) string {
 		return provider.EnsureLyric(rt, c)
 	})
 	errors, errorItems := rt.DiagSnapshotAndClear()
@@ -142,9 +141,9 @@ func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (map[string]an
 		"error_items": errorItems,
 		// 实际用于检索的歌名/歌手/专辑，回传给搜索框显示，避免框里仍旧是目录名。
 		"query": map[string]any{
-			"title":  core.Str(probe["title"]),
-			"artist": core.Str(probe["artist"]),
-			"album":  core.Str(probe["album"]),
+			"title":  probe.Title,
+			"artist": probe.Artist,
+			"album":  probe.Album,
 		},
 	}, nil
 }

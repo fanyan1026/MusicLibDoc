@@ -392,7 +392,7 @@ func verifyRemote(rec model.Track, cfg *provider.Runtime, local string, limitPer
 	minScore := cfg.MinMatchScore()
 	sampleLines := len(VerifyLyricLines(local))
 	shortSample := sampleLines > 0 && sampleLines < 3
-	cands := provider.SearchAll(rec.Obj(), cfg, limitPer)
+	cands := provider.SearchAll(rec, cfg, limitPer)
 	type bestT struct {
 		sim    float64
 		source string

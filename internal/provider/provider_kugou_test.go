@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func withKugouEndpoints(t *testing.T, base string) {
@@ -32,7 +34,7 @@ func TestSearchKugouParsesInfo(t *testing.T) {
 	withKugouEndpoints(t, srv.URL)
 
 	on := runtimeFromObj(map[string]any{"providers": map[string]any{"kugou": true}})
-	got := searchKugou(on, map[string]any{"title": "童话", "artist": "光良"}, 3)
+	got := searchKugou(on, model.Track{Title: "童话", Artist: "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 hash 应被跳过：%+v", got)
 	}
@@ -100,7 +102,7 @@ func TestKugouLyricStripsPrivateTags(t *testing.T) {
 	if got, err := kugouLyricEx(cfg, "aa11"); got != "" || err != nil {
 		t.Fatalf("关闭平台后应直接返回空：%q %v", got, err)
 	}
-	if got := searchKugou(cfg, map[string]any{"title": "童话"}, 3); got != nil {
+	if got := searchKugou(cfg, model.Track{Title: "童话"}, 3); got != nil {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
 }

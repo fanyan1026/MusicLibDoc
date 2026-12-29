@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 候选里记录的来源展示名。这是写进元数据与配置的「数据」，不是注释：
@@ -41,18 +42,18 @@ const (
 //     通用 AlbumSearch 检索）。这三项只发请求、返回原始结构，查询词归一与缓存
 //     统一留在 albummeta，避免每个平台各写一套缓存策略。
 type Source struct {
-	Name         string                                                          // 配置键：netease / qq / lrclib
-	Label        string                                                          // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
-	Aliases      []string                                                        // 除 Label 外的其它写法（大小写不敏感反查）
-	CookieKey    string                                                          // 配置 cookies 下的键；空 = 不需要 Cookie
-	CookieHint   string                                                          // 设置页输入框的占位示例（只展示，不当真解析）
-	NeedsContact bool                                                            // 需要用户填联系邮箱（LRCLIB 匿名限流严）
-	Priority     float64                                                         // 歌词候选择优权重（越大越优先），由 provider 注册给 core
-	PrimaryAlbum bool                                                            // 主专辑平台：专辑记录缺 source 时按它回落
-	OptIn        bool                                                            // 缺键即关的新平台：老配置不主动开启，全新默认配置仍为 true
-	On           func(cfg *Runtime) bool                                         // 是否启用（配置里的平台开关）
-	Search       func(cfg *Runtime, track map[string]any, limit int) []Candidate // 检索候选，不带正文
-	Lyric        func(cfg *Runtime, id string) (string, error)                   // 按 id 取正文
+	Name         string                                                       // 配置键：netease / qq / lrclib
+	Label        string                                                       // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
+	Aliases      []string                                                     // 除 Label 外的其它写法（大小写不敏感反查）
+	CookieKey    string                                                       // 配置 cookies 下的键；空 = 不需要 Cookie
+	CookieHint   string                                                       // 设置页输入框的占位示例（只展示，不当真解析）
+	NeedsContact bool                                                         // 需要用户填联系邮箱（LRCLIB 匿名限流严）
+	Priority     float64                                                      // 歌词候选择优权重（越大越优先），由 provider 注册给 core
+	PrimaryAlbum bool                                                         // 主专辑平台：专辑记录缺 source 时按它回落
+	OptIn        bool                                                         // 缺键即关的新平台：老配置不主动开启，全新默认配置仍为 true
+	On           func(cfg *Runtime) bool                                      // 是否启用（配置里的平台开关）
+	Search       func(cfg *Runtime, track model.Track, limit int) []Candidate // 检索候选，不带正文
+	Lyric        func(cfg *Runtime, id string) (string, error)                // 按 id 取正文
 	// LyricTrans 与 Lyric 相同，但额外回传「是否合入了平台官方译文」。
 	// 只有提供双语的平台（网易云 tlyric、QQ trans）实现它，其它平台留空。
 	LyricTrans func(cfg *Runtime, id string) (string, bool, error)

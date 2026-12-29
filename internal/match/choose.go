@@ -309,7 +309,7 @@ func (p *picker) judgeDirect(direct Candidate, dtext string, slot *Slot, q Quali
 // search 多源检索：先按时间轴排序，取第一个「能铺满且够分」的候选。
 func (p *picker) search() *PickResult {
 	trackObj := p.track.Obj()
-	cands := provider.SearchAll(trackObj, p.cfg, p.limitPer)
+	cands := provider.SearchAll(p.track, p.cfg, p.limitPer)
 	syncCands := make([]Candidate, 0, len(cands))
 	for _, c := range cands {
 		if c.HasSync {

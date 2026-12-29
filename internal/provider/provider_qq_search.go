@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func QqSmartboxItems(cfg *Runtime, key string, limit int) []Candidate {
@@ -57,7 +57,7 @@ func QqSmartboxItems(cfg *Runtime, key string, limit int) []Candidate {
 	}
 	return out
 }
-func qqLegacySearchQuery(track map[string]any, limit int) url.Values {
+func qqLegacySearchQuery(track model.Track, limit int) url.Values {
 	q := url.Values{}
 	q.Set("ct", "24")
 	q.Set("qqmusic_ver", "1298")
@@ -71,7 +71,7 @@ func qqLegacySearchQuery(track map[string]any, limit int) url.Values {
 	q.Set("flag_qc", "0")
 	q.Set("p", "1")
 	q.Set("n", strconv.Itoa(limit))
-	q.Set("w", strings.TrimSpace(core.Str(track["title"])+" "+core.Str(track["artist"])))
+	q.Set("w", strings.TrimSpace(track.Title+" "+track.Artist))
 	q.Set("format", "json")
 	q.Set("g_tk", "5381")
 	q.Set("platform", "yqq")
@@ -115,7 +115,7 @@ func qqLegacySearchCandidates(list []qqLegacySong, limit int) []Candidate {
 	return out
 }
 
-func qqLegacySearch(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func qqLegacySearch(cfg *Runtime, track model.Track, limit int) []Candidate {
 	body, err := NewClient(cfg).Get(qqLegacySoso+"?"+qqLegacySearchQuery(track, limit).Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
@@ -136,18 +136,18 @@ func qqLegacySearch(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	return qqLegacySearchCandidates(res.Data.Song.List, limit)
 }
 
-func SearchQQ(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func SearchQQ(cfg *Runtime, track model.Track, limit int) []Candidate {
 	if !ProviderOn(cfg, "qq") {
 		return nil
 	}
 	var queries []string
-	if b := strings.TrimSpace(core.Str(track["title"]) + " " + core.Str(track["artist"])); b != "" {
+	if b := strings.TrimSpace(track.Title + " " + track.Artist); b != "" {
 		queries = append(queries, b)
 	}
-	if t := core.Str(track["title"]); t != "" {
+	if t := track.Title; t != "" {
 		queries = append(queries, t)
 	}
-	if a, ar := core.Str(track["album"]), core.Str(track["artist"]); a != "" && ar != "" {
+	if a, ar := track.Album, track.Artist; a != "" && ar != "" {
 		queries = append(queries, strings.TrimSpace(a+" "+ar))
 	}
 	for _, key := range queries {

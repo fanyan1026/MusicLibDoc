@@ -25,7 +25,7 @@ func pickLyricCandidate(rec map[string]any, cfg *provider.Runtime, choice map[st
 	if text := core.Str(choice["text"]); text != "" {
 		return &core.Candidate{Source: src, ID: cid, Text: text}, true
 	}
-	cands := provider.SearchAll(rec, cfg, 5)
+	cands := provider.SearchAll(model.TrackFromObj(rec), cfg, 5)
 	for i := range cands {
 		if cands[i].Source == src && cands[i].ID == cid {
 			return &cands[i], true

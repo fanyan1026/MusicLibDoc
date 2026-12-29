@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func withKuwoEndpoints(t *testing.T, base string) {
@@ -34,7 +35,7 @@ func TestSearchKuwoParsesAbsList(t *testing.T) {
 	withKuwoEndpoints(t, srv.URL)
 
 	on := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}})
-	got := searchKuwo(on, map[string]any{"title": "童话", "artist": "光良"}, 3)
+	got := searchKuwo(on, model.Track{Title: "童话", Artist: "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 MUSICRID 应被跳过：%+v", got)
 	}
@@ -86,7 +87,7 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	if got, err := kuwoLyricEx(cfg, "126543"); got != "" || err != nil {
 		t.Fatalf("关闭平台后应直接返回空：%q %v", got, err)
 	}
-	if got := searchKuwo(cfg, map[string]any{"title": "童话"}, 3); got != nil {
+	if got := searchKuwo(cfg, model.Track{Title: "童话"}, 3); got != nil {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
 }

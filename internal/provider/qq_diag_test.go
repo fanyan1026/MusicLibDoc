@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func diagTextForTest(cfg *Runtime) string {
@@ -110,7 +112,7 @@ func TestQqProviderDiagFailurePaths(t *testing.T) {
 
 	// 备用搜索：坏 JSON。
 	cfg = newDiagCfg()
-	if got := qqLegacySearch(cfg, map[string]any{"title": "歌"}, 3); got != nil {
+	if got := qqLegacySearch(cfg, model.Track{Title: "歌"}, 3); got != nil {
 		t.Fatalf("备用搜索坏 JSON 应返回 nil：%+v", got)
 	}
 	if txt := diagTextForTest(cfg); !strings.Contains(txt, "JSON") {

@@ -5,22 +5,55 @@ import (
 	"context"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // SearchAll 等价 providers.search_all：返回按得分排序、按 (source,id) 去重的候选（不含正文）。
 // 遍历顺序取自 sources 注册表，与界面上的「国内优先」一致。
-func SearchAll(track map[string]any, cfg *Runtime, limitPer int) []Candidate {
+func SearchAll(track model.Track, cfg *Runtime, limitPer int) []Candidate {
 	return SearchAllOnly(track, cfg, limitPer, nil)
+}
+
+// searchTrackVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
+func searchTrackVariants(track model.Track) []model.Track {
+	simplified := track
+	changed := false
+	for _, conv := range []struct {
+		dst *string
+		src string
+	}{
+		{&simplified.Title, track.Title},
+		{&simplified.Name, track.Name},
+		{&simplified.Artist, track.Artist},
+		{&simplified.Album, track.Album},
+	} {
+		if conv.src == "" {
+			continue
+		}
+		if converted := core.ToSimplified(conv.src); converted != conv.src {
+			*conv.dst = converted
+			changed = true
+		}
+	}
+	if !changed {
+		return []model.Track{track}
+	}
+	return []model.Track{track, simplified}
+}
+
+// titleVariantsFor 把 typed 曲目投影为 scoring 兼容形态后取标题变体。
+func titleVariantsFor(track model.Track) []string {
+	return core.TitleVariants(track.Obj())
 }
 
 // SearchAllOnly 与 SearchAll 相同，但 only 非空时只在指定平台里检索
 // （单曲候选弹窗里勾选平台用）。key 是注册表里的配置代号，如 netease / qq。
-func SearchAllOnly(track map[string]any, cfg *Runtime, limitPer int, only map[string]bool) []Candidate {
+func SearchAllOnly(track model.Track, cfg *Runtime, limitPer int, only map[string]bool) []Candidate {
 	if limitPer <= 0 {
 		limitPer = 5
 	}
 	var all []Candidate
-	queryTracks := core.TrackSearchVariants(track)
+	queryTracks := searchTrackVariants(track)
 	ctx := cfg.Context()
 	// 预算整轮检索共用一个：放在双层循环里每个源×每个变体各建一个，等于把
 	// 20 秒的限额乘成 N 份，勾了三个平台、四个变体就能拖到几分钟。
@@ -44,8 +77,9 @@ func SearchAllOnly(track map[string]any, cfg *Runtime, limitPer int, only map[st
 			}
 		}
 	}
+	trackObj := track.Obj()
 	for i := range all {
-		all[i].Score = core.ScoreCandidatePy(track, &all[i])
+		all[i].Score = core.ScoreCandidatePy(trackObj, &all[i])
 	}
 	SortCandidates(all)
 	seen := map[string]bool{}

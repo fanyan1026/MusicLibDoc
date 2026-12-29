@@ -295,12 +295,6 @@
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/provider/cover.go:PlatformAlbumCoverURL": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：专辑封面 URL 解析直接处理专辑 meta raw map，应迁类型化专辑记录",
-      "review_after": "2027-12-31"
-    },
     "internal/provider/provider_diag.go:DiagItems": {
       "kind": "json",
       "owner": "fanyan1026",
@@ -319,40 +313,10 @@
       "reason": "i18n 状态参数协议边界：供前端按 code+params 本地化，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/provider/provider_netease_search.go:SearchNetease": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/provider/provider_qq_search.go:SearchQQ": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/provider/provider_search.go:SearchAll": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/provider/provider_search.go:SearchAllOnly": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
-      "review_after": "2027-12-31"
-    },
     "internal/provider/source.go:ListSources": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "前端平台列表响应载荷边界：按 /api/sources 协议返回 map，允许长期保留",
-      "review_after": "2027-12-31"
-    },
-    "internal/provider/source.go:Source.Search": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_library.go:Progress.Params": {

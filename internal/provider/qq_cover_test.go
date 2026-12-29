@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // withQQEndpoints 把 QQ 入口临时指到本地测试服务器。
@@ -91,7 +93,7 @@ func TestQqLegacySearchParsesList(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	got := qqLegacySearch(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌一", "artist": "甲"}, 10)
+	got := qqLegacySearch(runtimeFromObj(map[string]any{}), model.Track{Title: "歌一", Artist: "甲"}, 10)
 	if len(got) != 2 {
 		t.Fatalf("应解析两条：%+v", got)
 	}
@@ -114,7 +116,7 @@ func TestQqLegacySearchFailureReturnsNil(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	if got := qqLegacySearch(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌"}, 5); got != nil {
+	if got := qqLegacySearch(runtimeFromObj(map[string]any{}), model.Track{Title: "歌"}, 5); got != nil {
 		t.Fatalf("接口失败应返回 nil：%+v", got)
 	}
 }

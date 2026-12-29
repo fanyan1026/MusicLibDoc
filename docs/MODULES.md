@@ -85,7 +85,7 @@ internal/<module>/
 | `media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面、M4A box | `ReadAudio`、`WriteAudioTagsWithCover`、封面缓存 | 依赖 `core`/`store`/`tagio`；新增格式先登记 `audioCodecs` |
 | `lyrics` | LRC 读取、摘要、保存目标、偏移、双语合并 | `Read`、`Summarize`、`TargetPath`、`CheckOffset` | 依赖 `core`；不写库、不写 HTTP |
 | `playback` | 探测、选源、FLAC 去封面、M4A faststart、试听缓存 | `Prober`、`Prepare`、`Cache` | 不依赖 `store`/`scan`/`jobs`/`httpapi` |
-| `provider` | 各平台检索、歌词、封面、Cookie 能力；`Runtime` 由 `store` 类型化配置快照构造并承载任务上下文、检索预算与每轮诊断 | `Source`、`Registry`、`Runtime`、`CheckExternalURL` | 不依赖 `scan`；不收动态配置 map |
+| `provider` | 各平台检索、歌词、封面、Cookie 能力；`Runtime` 由 `store` 类型化配置快照构造并承载任务上下文、检索预算与每轮诊断 | `Source`、`Registry`、`Runtime`、`SearchAll`、`CheckExternalURL` | 不依赖 `scan`；不收动态配置 map，检索/封面入口使用 `model.Track` / `model.Album` |
 | `match` | 候选打分、槽位、在线别名；对外使用 `model.Track` / `AlbumMeta` / `Slot` 类型化接口 | `ChooseForTrack`、`PickLyric` | 依赖 `core`/`store`/`provider`/`scan` |
 | `scan` | 遍历、配对、并发池、单曲分析、结果收口；`Config` 由 `store` 类型化配置快照投影，不接收原始配置 map；导出接口使用 `model.Track` / `model.Issue` | `Config`、`Walker`、`Pairer`、`scanPool`、`scanWriter` | 不依赖 `organize` |
 | `albummeta` | 平台专辑搜索/详情、匹配结果组装、标签刮削；对外使用 `model.Track` / `model.Album` / `TrackSlot` 类型化接口 | `ResolveAlbums`、`TrackSlotMap`、`ScrapeAudioTagsRange` | 依赖下层，不反向 |
@@ -105,7 +105,7 @@ internal/<module>/
 `tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，按语义分两类：
 - `kind=domain`：领域适配器、别名、`Obj`/`FromObj`/`ToObj` 转换，以及直接收发领域对象 raw map 的函数/字段；是真实类型化债务，只减不增，迁完后同步删除条目。
 - `kind=json|config|error`：JSON/配置/错误协议等明确保留的边界，允许长期存在，但必须有 `owner/reason/review_after`，且理由必须写清具体协议边界，不得用“待类型化/待迁移”等债务措辞登记（`check_typed_boundaries.py` 会拒绝）。
-门禁输出按 domain 与 boundary 分类统计，目标不是把所有边界项归零，而是 `domain` 项只减不增直至归零（当前剩余 6 项，`fix` 23 项、`match` 7 项、`scan` 20 项与 `albummeta` 6 项已完成，分布见 [REFACTORING.md](REFACTORING.md)）、`boundary` 项有名字有理由；具体基线数字以 `python tools/check_typed_boundaries.py --strict` 的输出和 [REFACTORING.md](REFACTORING.md) 为准。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
+门禁输出按 domain 与 boundary 分类统计，目标不是把所有边界项归零，而是 `domain` 项只减不增直至归零（当前剩余 0 项，`fix` 23 项、`match` 7 项、`scan` 20 项、`albummeta` 6 项与 `provider` 6 项已完成，分布见 [REFACTORING.md](REFACTORING.md)）、`boundary` 项有名字有理由；具体基线数字以 `python tools/check_typed_boundaries.py --strict` 的输出和 [REFACTORING.md](REFACTORING.md) 为准。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
 
 `tools/check_primitive_calls.py` 的硬规则（`os.Rename`、`fsnotify`、`EvalSymlinks`）不开放例外；目录遍历只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中逐文件登记的例外（`organize/collect`、`library/relocate` 已迁 `fswalk`；保留 CUE 限深/ACL 遍历与独立 CLI 两处例外）；`atomicfs.RenameRetry` 只允许 `internal/filetx/` 与逐文件例外，缓存、端口文件、恢复协议里的既有改名保留。只有覆盖已有用户文件且需要 staging、备份、回滚时才强制走 `filetx`。例外清单每条必须写 `owner/reason/review_after`，无理由不放行；门禁脚本自身有 fixture 测试。
 

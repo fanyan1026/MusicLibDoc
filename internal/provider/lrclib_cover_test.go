@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func withLRCLIBBase(t *testing.T, base string) {
@@ -31,7 +33,7 @@ func TestSearchLRCLIBPrefersSyncedGet(t *testing.T) {
 	defer srv.Close()
 	withLRCLIBBase(t, srv.URL+"/api/")
 
-	got := searchLRCLIB(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌", "artist": "某人", "album": "专辑", "duration": float64(198)}, 5)
+	got := searchLRCLIB(runtimeFromObj(map[string]any{}), model.Track{Title: "歌", Artist: "某人", Album: "专辑", Duration: 198}, 5)
 	if len(got) != 1 {
 		t.Fatalf("get 命中同步歌词时应直接返回一条：%+v", got)
 	}
@@ -49,13 +51,13 @@ func TestSearchLRCLIBSendsAppID(t *testing.T) {
 	defer srv.Close()
 	withLRCLIBBase(t, srv.URL+"/api/")
 
-	searchLRCLIB(runtimeFromObj(map[string]any{"lrclib": map[string]any{"app_id": "自定义App"}}), map[string]any{"title": "歌", "artist": "某人"}, 5)
+	searchLRCLIB(runtimeFromObj(map[string]any{"lrclib": map[string]any{"app_id": "自定义App"}}), model.Track{Title: "歌", Artist: "某人"}, 5)
 	if gotID != "自定义App" {
 		t.Fatalf("LRCLIB 请求应带配置里的 App-Id，实际 %q", gotID)
 	}
 
 	gotID = ""
-	searchLRCLIB(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌", "artist": "某人"}, 5)
+	searchLRCLIB(runtimeFromObj(map[string]any{}), model.Track{Title: "歌", Artist: "某人"}, 5)
 	if gotID != "MusicLibDoc" {
 		t.Fatalf("LRCLIB App-Id 留空时应回落到内置默认值，实际 %q", gotID)
 	}
@@ -78,7 +80,7 @@ func TestSearchLRCLIBFallsBackToSearch(t *testing.T) {
 	defer srv.Close()
 	withLRCLIBBase(t, srv.URL+"/api/")
 
-	got := searchLRCLIB(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌", "artist": "某人"}, 1)
+	got := searchLRCLIB(runtimeFromObj(map[string]any{}), model.Track{Title: "歌", Artist: "某人"}, 1)
 	if len(got) != 1 {
 		t.Fatalf("search 结果应按 limit 截断：%+v", got)
 	}
@@ -94,7 +96,7 @@ func TestSearchLRCLIBFailures(t *testing.T) {
 	defer srv.Close()
 	withLRCLIBBase(t, srv.URL+"/api/")
 
-	if got := searchLRCLIB(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌"}, 5); got != nil {
+	if got := searchLRCLIB(runtimeFromObj(map[string]any{}), model.Track{Title: "歌"}, 5); got != nil {
 		t.Fatalf("接口失败应返回 nil：%+v", got)
 	}
 }
@@ -110,7 +112,7 @@ func TestSearchLRCLIBSearchReturnsNilOnBadJSON(t *testing.T) {
 	defer srv.Close()
 	withLRCLIBBase(t, srv.URL+"/api/")
 
-	if got := searchLRCLIB(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌"}, 5); got != nil {
+	if got := searchLRCLIB(runtimeFromObj(map[string]any{}), model.Track{Title: "歌"}, 5); got != nil {
 		t.Fatalf("search 非 JSON 应返回 nil：%+v", got)
 	}
 }

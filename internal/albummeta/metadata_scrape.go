@@ -22,7 +22,7 @@ func albumCoverBytes(cfg *provider.Runtime, meta model.Album, dir string) []byte
 			return b
 		}
 	}
-	if u := provider.PlatformAlbumCoverURL(cfg, meta.Obj()); u != "" {
+	if u := provider.PlatformAlbumCoverURL(cfg, meta); u != "" {
 		if b := provider.FetchCoverImage(cfg, u); len(b) > 0 {
 			return b
 		}

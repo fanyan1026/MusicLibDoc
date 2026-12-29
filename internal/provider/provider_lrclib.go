@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -33,25 +34,25 @@ func lrclibItem(it map[string]interface{}) Candidate {
 		HasSync: core.Str(it["syncedLyrics"]) != "",
 	}
 }
-func lrclibDuration(track map[string]any) string {
-	d := core.NumOr(track["duration"], 0)
+func lrclibDuration(track model.Track) string {
+	d := track.Duration
 	if d < 1 || d > 3600 {
 		return ""
 	}
 	return strconv.Itoa(int(core.MathRound(d, 0)))
 }
-func searchLRCLIB(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func searchLRCLIB(cfg *Runtime, track model.Track, limit int) []Candidate {
 	base := LRCLIBAPIBase
 	hdrs := map[string]string{"User-Agent": LrclibUA(cfg), "App-Id": LrclibAppID(cfg)}
 	dur := lrclibDuration(track)
-	variants := core.TitleVariants(track)
+	variants := titleVariantsFor(track)
 	for i := len(variants) - 1; i >= 0; i-- {
 		q := url.Values{}
 		q.Set("track_name", variants[i])
-		if a := core.Str(track["artist"]); a != "" {
+		if a := track.Artist; a != "" {
 			q.Set("artist_name", a)
 		}
-		if al := core.Str(track["album"]); al != "" {
+		if al := track.Album; al != "" {
 			q.Set("album_name", al)
 		}
 		if dur != "" {
@@ -72,10 +73,10 @@ func searchLRCLIB(cfg *Runtime, track map[string]any, limit int) []Candidate {
 		}
 	}
 	q2 := url.Values{}
-	if t := core.Str(track["title"]); t != "" {
+	if t := track.Title; t != "" {
 		q2.Set("track_name", t)
 	}
-	if a := core.Str(track["artist"]); a != "" {
+	if a := track.Artist; a != "" {
 		q2.Set("artist_name", a)
 	}
 	body, err := NewClient(cfg).Get(base+"search?"+q2.Encode(), hdrs, "")

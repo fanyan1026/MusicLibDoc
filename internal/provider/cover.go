@@ -11,20 +11,21 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 const CoverEmbedMax = 12 << 20
 
-func PlatformAlbumCoverURL(cfg *Runtime, meta map[string]any) string {
-	id := core.Str(meta["id"])
+func PlatformAlbumCoverURL(cfg *Runtime, meta model.Album) string {
+	id := meta.PlatformID
 	if id == "" {
 		return ""
 	}
 	// 专辑元数据里存的是界面上的中文平台名（「网易云」「QQ音乐」），
 	// 早期只认内部代号 netease/qq，导致平台封面回退几乎从不执行。
 	// 归一化后到注册表里找平台，具体请求由平台文件自己实现。
-	src := sourceByName(coverKind(core.Str(meta["source"])))
+	src := sourceByName(coverKind(meta.Source))
 	if src == nil || src.Cover == nil {
 		return ""
 	}

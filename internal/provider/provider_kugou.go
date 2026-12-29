@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 导出为变量，单测可以把它们指到本地测试服务器。
@@ -52,11 +53,11 @@ func parseKugouRows(body []byte) []map[string]interface{} {
 	return res.Data.Info
 }
 
-func searchKugou(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func searchKugou(cfg *Runtime, track model.Track, limit int) []Candidate {
 	if !ProviderOn(cfg, "kugou") {
 		return nil
 	}
-	kw := strings.TrimSpace(core.Str(track["title"]) + " " + core.Str(track["artist"]))
+	kw := strings.TrimSpace(track.Title + " " + track.Artist)
 	if kw == "" {
 		return nil
 	}

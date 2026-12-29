@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -47,17 +46,17 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 
 	// 不传显式搜索词：probe 应被文件真实标签纠正。
 	got := probeForCandidates(CandidateQuery{TrackID: "x"})
-	if core.Str(got["artist"]) != "S.H.E" {
-		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", core.Str(got["artist"]))
+	if got.Artist != "S.H.E" {
+		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", got.Artist)
 	}
-	if core.Str(got["album"]) != "Forever 新歌+精选" {
-		t.Fatalf("专辑应取文件真实标签，实际 %q", core.Str(got["album"]))
+	if got.Album != "Forever 新歌+精选" {
+		t.Fatalf("专辑应取文件真实标签，实际 %q", got.Album)
 	}
 
 	// 用户手动改名重搜：显式词优先。
 	got = probeForCandidates(CandidateQuery{TrackID: "x", Title: "触电 live", Artist: "手动歌手"})
-	if core.Str(got["artist"]) != "手动歌手" || core.Str(got["title"]) != "触电 live" {
-		t.Fatalf("手动搜索词应优先，实际 title=%q artist=%q", core.Str(got["title"]), core.Str(got["artist"]))
+	if got.Artist != "手动歌手" || got.Title != "触电 live" {
+		t.Fatalf("手动搜索词应优先，实际 title=%q artist=%q", got.Title, got.Artist)
 	}
 
 	// 路径不是绝对路径时不读文件，沿用库值（防相对路径乱指）。
@@ -66,7 +65,7 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 			"artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选"}), true
 	}
 	got = probeForCandidates(CandidateQuery{TrackID: "x"})
-	if !strings.Contains(core.Str(got["artist"]), "2CD") {
-		t.Fatalf("相对路径应沿用库值，实际 %q", core.Str(got["artist"]))
+	if !strings.Contains(got.Artist, "2CD") {
+		t.Fatalf("相对路径应沿用库值，实际 %q", got.Artist)
 	}
 }

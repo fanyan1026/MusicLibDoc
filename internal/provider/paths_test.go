@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestTsNormalKeyHandlesBrokenInput(t *testing.T) {
@@ -77,7 +78,7 @@ func TestLrclibItemAndDuration(t *testing.T) {
 		{3601, ""}, // 超过 1 小时说明是脏数据
 	}
 	for _, c := range cases {
-		if got := lrclibDuration(map[string]any{"duration": c.d}); got != c.want {
+		if got := lrclibDuration(model.Track{Duration: c.d}); got != c.want {
 			t.Errorf("lrclibDuration(%v)=%q，应为 %q", c.d, got, c.want)
 		}
 	}
@@ -409,14 +410,14 @@ func TestNetworkHelpersHonorCanceledContext(t *testing.T) {
 
 // 歌词源入口在不该联网时的分支：已有关闭开关、未知来源、空 id。
 func TestLyricEntryPointsWithoutNetwork(t *testing.T) {
-	if got := SearchNetease(runtimeFromObj(map[string]any{"providers": map[string]any{"netease": false}}), map[string]any{"title": "x"}, 5); got != nil {
+	if got := SearchNetease(runtimeFromObj(map[string]any{"providers": map[string]any{"netease": false}}), model.Track{Title: "x"}, 5); got != nil {
 		t.Fatalf("关闭网易云后不应检索：%v", got)
 	}
-	if got := SearchQQ(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": false}}), map[string]any{"title": "x"}, 5); got != nil {
+	if got := SearchQQ(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": false}}), model.Track{Title: "x"}, 5); got != nil {
 		t.Fatalf("关闭 QQ 后不应检索：%v", got)
 	}
 	cfg := runtimeFromObj(map[string]any{"providers": map[string]any{"netease": false, "qq": false, "kuwo": false}, "lrclib": map[string]any{"enabled": false}})
-	if got := SearchAll(map[string]any{"title": "x"}, cfg, 0); len(got) != 0 {
+	if got := SearchAll(model.Track{Title: "x"}, cfg, 0); len(got) != 0 {
 		t.Fatalf("所有源关闭时不应有候选：%v", got)
 	}
 	if got, err := QqLyricEx(runtimeFromObj(map[string]any{}), ""); got != "" || err != nil {
@@ -448,10 +449,10 @@ func TestFetchCoverImageRejectsUnsafeTargets(t *testing.T) {
 			t.Fatalf("%s 应被拒绝，实际拿到 %d 字节", u, len(got))
 		}
 	}
-	if got := PlatformAlbumCoverURL(runtimeFromObj(map[string]any{}), map[string]any{"source": "网易云"}); got != "" {
+	if got := PlatformAlbumCoverURL(runtimeFromObj(map[string]any{}), model.Album{Source: "网易云"}); got != "" {
 		t.Fatalf("缺专辑 id 应返回空：%q", got)
 	}
-	if got := PlatformAlbumCoverURL(runtimeFromObj(map[string]any{}), map[string]any{"source": "lrclib", "id": "1"}); got != "" {
+	if got := PlatformAlbumCoverURL(runtimeFromObj(map[string]any{}), model.Album{Source: "lrclib", PlatformID: "1"}); got != "" {
 		t.Fatalf("不认识的平台不应拼地址：%q", got)
 	}
 }

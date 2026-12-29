@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -90,7 +91,7 @@ func probeSources(ctx context.Context, cfg *provider.Runtime) (probeSample, bool
 	// 用户拿到的是 504 错误页而不是 JSON。调用方给整次探测一个总超时，
 	// 这里派生带 ctx 的运行时，超时即中断在途请求。
 	pcfg := cfg.WithContext(ctx)
-	probeTrack := map[string]any{"title": "海阔天空", "artist": "BEYOND", "duration": 0}
+	probeTrack := model.Track{Title: "海阔天空", Artist: "BEYOND"}
 	// 探测覆盖所有有检索能力的源（含无账号态的 LRCLIB 和无 Cookie 的酷狗/酷我），
 	// 全部并发发起：串行时 QQ 一旦占满总超时，后面的平台连状态都不会出现。
 	// 结果先落在本地结构里，等 goroutine 全部结束再写 sample，避免并发写 map。
@@ -130,7 +131,7 @@ type sourceProbeResult struct {
 	state      string
 }
 
-func probeOneSource(cfg *provider.Runtime, s *provider.Source, track map[string]any, ctx context.Context,
+func probeOneSource(cfg *provider.Runtime, s *provider.Source, track model.Track, ctx context.Context,
 	results chan<- sourceProbeResult, wg *sync.WaitGroup) {
 	defer wg.Done()
 	if ctx.Err() != nil {

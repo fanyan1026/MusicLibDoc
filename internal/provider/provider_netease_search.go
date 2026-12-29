@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func parseNeteaseSongsCode(body []byte) ([]map[string]interface{}, int, error) {
@@ -72,7 +73,7 @@ func neteaseQuery(cfg *Runtime, q string, n int) []map[string]interface{} {
 	}
 	return nil
 }
-func SearchNetease(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func SearchNetease(cfg *Runtime, track model.Track, limit int) []Candidate {
 	if !ProviderOn(cfg, "netease") {
 		return nil
 	}
@@ -82,11 +83,11 @@ func SearchNetease(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	}
 	var songs []map[string]interface{}
 	seen := map[string]bool{}
-	for i, tv := range core.TitleVariants(track) {
+	for i, tv := range titleVariantsFor(track) {
 		if i > 0 {
 			time.Sleep(150 * time.Millisecond)
 		}
-		q := strings.TrimSpace(tv + " " + core.Str(track["artist"]))
+		q := strings.TrimSpace(tv + " " + track.Artist)
 		for _, s := range neteaseQuery(cfg, q, n) {
 			sid := core.Str(s["id"])
 			if sid != "" && !seen[sid] {

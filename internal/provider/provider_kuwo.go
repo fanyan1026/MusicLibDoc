@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 导出为变量，单测可以把它们指到本地测试服务器。
@@ -85,11 +86,11 @@ func kuwoRid(v interface{}) string {
 	return strings.TrimSpace(strings.TrimPrefix(s, "MUSIC_"))
 }
 
-func searchKuwo(cfg *Runtime, track map[string]any, limit int) []Candidate {
+func searchKuwo(cfg *Runtime, track model.Track, limit int) []Candidate {
 	if !ProviderOn(cfg, "kuwo") {
 		return nil
 	}
-	kw := strings.TrimSpace(core.Str(track["title"]) + " " + core.Str(track["artist"]))
+	kw := strings.TrimSpace(track.Title + " " + track.Artist)
 	if kw == "" {
 		return nil
 	}
