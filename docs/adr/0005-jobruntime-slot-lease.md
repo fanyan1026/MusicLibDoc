@@ -1,0 +1,23 @@
+# ADR 0005：后台任务槽位与租约契约
+
+## 背景
+
+后台任务共有扫描、整理、修复、下载、无损检测、CUE 分轨/补标签、自动刮削与自动入库等任务族。历史上每个任务族维护自己的布尔忙标志和互斥变量，取消、重启或扫描槽位过期后可能出现旧持有者继续写入、重复启动同一任务，或释放了别人刚拿到的槽位。
+
+## 决策
+
+- `internal/jobruntime` 提供唯一互斥原语：`Slot` 分配带 fencing token 的 `Lease`，释放时必须同时匹配 owner 与 token；过期回收通过 `Revoke`/`ReclaimDue` 使旧 token 失效，迟到持有者不能再操作共享资源。
+- 需要 TTL/排队的共享槽位使用 `NewTimedSlot`；长任务通过 `HeartbeatSet` 续租并在失联时触发回收。状态取值与合法迁移由 `State/CanTransition` 统一定义。
+- `jobs.Job` 只保存任务展示/进度所需状态与本任务持有的 lease 列表；`ReleaseQueuedSlots` 按 token 幂等释放，不能按 owner 字符串误放新持有者。
+- 队列、持久化 Job 状态载体与 watchdog 仍留在 `jobs` 包按阶段迁移；`jobruntime` 不预建通用调度框架。新增任务族必须复用现有 `Slot/Lease` 与扫描槽位预留流程，不新增独立布尔忙标志。
+
+## 约束
+
+- `tools/check_structure.py` 与 `-race` 覆盖并发获取/过期/迟到释放；任务取消或扫描租约失效时，处理循环在每个可阻塞步骤之间检查 `scanSlotLeaseValid`。
+- 同一资源只能由有效 lease 持有者写入；释放/续租必须校验 token，不能只比较 owner 或布尔状态。
+
+## 后果
+
+正面：取消、超时、重复点击和旧任务迟到收尾都不会误解锁新任务；槽位所有权有可验证凭证。
+
+代价：任务启动需显式处理槽位获取失败与租约失效；后续若迁入队列/Task 接口，必须保持现有 token/fencing 语义不变。
