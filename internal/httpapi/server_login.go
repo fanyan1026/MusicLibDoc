@@ -323,15 +323,6 @@ func loginUpgradePasswordHash(cfg *store.Config, curUser, pass string) {
 	}
 }
 
-// issueLoginSession 签发会话。网关模式靠 X-Trim-Userid 鉴权，不需要会话
-// Cookie；若签发 Path=/ 的 Cookie，令牌会被发往同一 NAS 主机上的其它应用，
-// 存在泄露风险。
-func issueLoginSession(w http.ResponseWriter, r *http.Request, user string) {
-	if c := newLoginSessionCookie(r, user); c != nil {
-		http.SetCookie(w, c)
-	}
-}
-
 // newLoginSessionCookie 登记会话并返回待签发的 Cookie；网关模式返回 nil。
 func newLoginSessionCookie(r *http.Request, user string) *http.Cookie {
 	isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)

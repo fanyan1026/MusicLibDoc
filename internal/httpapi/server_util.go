@@ -22,11 +22,6 @@ func WriteJSON(w http.ResponseWriter, code int, v interface{}) {
 	httpkit.WriteJSON(w, code, v)
 }
 
-// encodeJSONBody 把响应编码成字节：编码失败时不发出任何半截正文。
-func encodeJSONBody(v interface{}) ([]byte, error) {
-	return httpkit.EncodeJSONBody(v)
-}
-
 // weakETag / ifNoneMatch / contentTag 与可缓存 JSON 响应统一由 httpkit 实现，
 // 这里保留包内别名，避免各 handler 和测试直接依赖协议细节所在包。
 func weakETag(parts ...string) string { return httpkit.WeakETag(parts...) }

@@ -76,10 +76,7 @@ func TestHeartbeatSetRenewFalseStopsAndStopAll(t *testing.T) {
 	hs := NewHeartbeatSet()
 	var calls atomic.Int32
 	hs.Start(1, 5*time.Millisecond, 0, func() bool {
-		if calls.Add(1) >= 2 {
-			return false
-		}
-		return true
+		return calls.Add(1) < 2
 	}, nil)
 	time.Sleep(40 * time.Millisecond)
 	if got := calls.Load(); got < 2 {

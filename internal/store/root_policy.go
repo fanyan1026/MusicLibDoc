@@ -355,10 +355,6 @@ func (c *pathCheck) resolvedPath() (string, bool) {
 	return c.real, c.realOK
 }
 
-func (p *RootPolicy) checkStrict(path string) PolicyDecision {
-	return p.checkStrictState(&pathCheck{raw: path})
-}
-
 func (p *RootPolicy) checkStrictState(st *pathCheck) PolicyDecision {
 	pAbs, ok := st.absPath()
 	if !ok {
