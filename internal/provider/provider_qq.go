@@ -63,7 +63,7 @@ func QqCookieHealth(cfg Obj, cookie string) CookieHealth {
 			"param":  map[string]interface{}{"uin_list": []string{uin}},
 		},
 	})
-	body, err := PostJSON(cfg, QQMusicu, payload, QqHeaders(), ck)
+	body, err := NewClient(cfg).PostJSON(QQMusicu, payload, QqHeaders(), ck)
 	if err != nil {
 		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
 			Message: "检测请求失败：" + err.Error()}
@@ -158,7 +158,7 @@ func qqCoverURL(cfg Obj, albumMid string) string {
 	q.Set("hostUin", "0")
 	q.Set("inCharset", "utf8")
 	q.Set("outCharset", "utf-8")
-	body, err := HttpGet(cfg, QQAlbumInfoURL+"?"+q.Encode(),
+	body, err := NewClient(cfg).Get(QQAlbumInfoURL+"?"+q.Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return ""

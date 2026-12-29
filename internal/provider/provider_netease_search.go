@@ -45,7 +45,7 @@ func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
 	v.Set("limit", strconv.Itoa(n))
 	v.Set("total", "true")
 	var lastErr error
-	body, err := GetFirstOK(cfg, NeteaseURLs("/api/search/get/web?"+v.Encode()), NeteaseHeaders(),
+	body, err := NewClient(cfg).GetFirstOK(NeteaseURLs("/api/search/get/web?"+v.Encode()), NeteaseHeaders(),
 		ProviderCookie(cfg, "netease"))
 	if err == nil {
 		songs, _, perr := parseNeteaseSongsCode(body)
@@ -56,7 +56,7 @@ func neteaseQuery(cfg Obj, q string, n int) []map[string]interface{} {
 	} else {
 		lastErr = err
 	}
-	body2, err2 := GetFirstOK(cfg, NeteaseURLs("/api/cloudsearch/pc?"+v.Encode()), NeteaseHeaders(),
+	body2, err2 := NewClient(cfg).GetFirstOK(NeteaseURLs("/api/cloudsearch/pc?"+v.Encode()), NeteaseHeaders(),
 		ProviderCookie(cfg, "netease"))
 	if err2 != nil {
 		lastErr = err2

@@ -1,6 +1,7 @@
 package provider
 
-// HTTP 收发：GET/POST 两条重试路径、首可用主机兜底。
+// HTTP 收发：Client 统一传输、重试、限流与 Cookie 降级；包级函数只保留
+// 兼容入口，平台文件统一通过 NewClient(cfg) 发起请求。
 import (
 	"bytes"
 	"context"
@@ -11,27 +12,42 @@ import (
 	"time"
 )
 
+// Client 绑定一份配置快照，提供平台适配层共用的 HTTP 入口。
+// 它不缓存连接池（连接池由 ProviderClient 管理），只是把传输策略收口到一处。
+type Client struct {
+	cfg Obj
+}
+
+func NewClient(cfg Obj) Client { return Client{cfg: cfg} }
+
 func HttpGet(cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	return HttpGetCtx(ctxOf(cfg), cfg, href, headers, cookie)
+	return NewClient(cfg).Get(href, headers, cookie)
 }
 
 // HttpGetCtx 是带 Cookie 的 GET 入口：被鉴权类错误挡住（3xx/401/403）时，
 // 换空 Cookie 再试一次，仍失败才报错。降级逻辑见 provider_cookie_fallback.go。
 func HttpGetCtx(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	body, err := httpGetOnce(ctx, cfg, href, headers, cookie)
+	return NewClient(cfg).GetCtx(ctx, href, headers, cookie)
+}
+
+func (c Client) Get(href string, headers map[string]string, cookie string) ([]byte, error) {
+	return c.GetCtx(ctxOf(c.cfg), href, headers, cookie)
+}
+
+func (c Client) GetCtx(ctx context.Context, href string, headers map[string]string, cookie string) ([]byte, error) {
+	body, err := c.getOnce(ctx, href, headers, cookie)
 	return retryWithoutCookie(ctx, cookie, body, err, func() ([]byte, error) {
-		return httpGetOnce(ctx, cfg, href, headers, "")
+		return c.getOnce(ctx, href, headers, "")
 	})
 }
 
-// httpGetOnce 是 GET 路径入口，不含 Cookie 降级。
-func httpGetOnce(ctx context.Context, cfg Obj, href string, headers map[string]string, cookie string) ([]byte, error) {
-	return requestWithRetry(ctx, cfg, http.MethodGet, href, nil, headers, cookie)
+func (c Client) getOnce(ctx context.Context, href string, headers map[string]string, cookie string) ([]byte, error) {
+	return c.requestWithRetry(ctx, http.MethodGet, href, nil, headers, cookie)
 }
 
 // requestWithRetry 是 GET/POST 共用的「两次尝试 + 429 退避」循环：
 // 统一构造请求、默认请求头、Cookie 注入、限速、取消与重试；Cookie 降级在外层。
-func requestWithRetry(ctx context.Context, cfg Obj, method, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+func (c Client) requestWithRetry(ctx context.Context, method, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -60,7 +76,7 @@ func requestWithRetry(ctx context.Context, cfg Obj, method, href string, body []
 		if cookie != "" {
 			req.Header.Set("Cookie", cookie)
 		}
-		out, retry, err, fatal := doOnce(ctx, noRedirectClient(cfg), req, href)
+		out, retry, err, fatal := doOnce(ctx, noRedirectClient(c.cfg), req, href)
 		if fatal {
 			return out, err
 		}
@@ -133,36 +149,48 @@ func doOnce(ctx context.Context, cl *http.Client, req *http.Request, href string
 }
 
 func PostJSON(cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return PostJSONCtx(ctxOf(cfg), cfg, href, body, headers, cookie)
+	return NewClient(cfg).PostJSON(href, body, headers, cookie)
 }
 
 // PostJSONCtx 是带 Cookie 的 POST 入口，Cookie 降级规则与 GET 一致。
 func PostJSONCtx(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	out, err := postJSONOnce(ctx, cfg, href, body, headers, cookie)
+	return NewClient(cfg).PostJSONCtx(ctx, href, body, headers, cookie)
+}
+
+func (c Client) PostJSON(href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+	return c.PostJSONCtx(ctxOf(c.cfg), href, body, headers, cookie)
+}
+
+func (c Client) PostJSONCtx(ctx context.Context, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+	out, err := c.postJSONOnce(ctx, href, body, headers, cookie)
 	return retryWithoutCookie(ctx, cookie, out, err, func() ([]byte, error) {
-		return postJSONOnce(ctx, cfg, href, body, headers, "")
+		return c.postJSONOnce(ctx, href, body, headers, "")
 	})
 }
 
-// postJSONOnce 与 httpGetOnce 对称：请求绑定任务的 ctx，重试退避也能被取消打断。
-func postJSONOnce(ctx context.Context, cfg Obj, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
-	return requestWithRetry(ctx, cfg, http.MethodPost, href, body, headers, cookie)
+// postJSONOnce 与 getOnce 对称：请求绑定任务的 ctx，重试退避也能被取消打断。
+func (c Client) postJSONOnce(ctx context.Context, href string, body []byte, headers map[string]string, cookie string) ([]byte, error) {
+	return c.requestWithRetry(ctx, http.MethodPost, href, body, headers, cookie)
 }
 
-// getFirstOK 依序试多个同源不同 CDN 的地址（NAS 到某个域名握手卡住时自动换下一个）。
+// GetFirstOK 依序试多个同源不同 CDN 的地址（NAS 到某个域名握手卡住时自动换下一个）。
 func GetFirstOK(cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
-	return getFirstOKCtx(ctxOf(cfg), cfg, hosts, headers, cookie)
+	return NewClient(cfg).GetFirstOK(hosts, headers, cookie)
 }
 
-// getFirstOKCtx 每个候选请求都绑定任务的 ctx；任务取消后不再继续试下一个域名。
-func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+func (c Client) GetFirstOK(hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+	return c.GetFirstOKCtx(ctxOf(c.cfg), hosts, headers, cookie)
+}
+
+// GetFirstOKCtx 每个候选请求都绑定任务的 ctx；任务取消后不再继续试下一个域名。
+func (c Client) GetFirstOKCtx(ctx context.Context, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
 	var err error
 	for _, h := range hosts {
 		if e := ctx.Err(); e != nil {
 			return nil, e
 		}
 		var body []byte
-		body, err = HttpGetCtx(ctx, cfg, h, headers, cookie)
+		body, err = c.GetCtx(ctx, h, headers, cookie)
 		if err == nil {
 			return body, nil
 		}
@@ -171,4 +199,9 @@ func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[str
 		err = fmt.Errorf("no host")
 	}
 	return nil, err
+}
+
+// getFirstOKCtx 保留给包内兼容测试与旧调用点。
+func getFirstOKCtx(ctx context.Context, cfg Obj, hosts []string, headers map[string]string, cookie string) ([]byte, error) {
+	return NewClient(cfg).GetFirstOKCtx(ctx, hosts, headers, cookie)
 }

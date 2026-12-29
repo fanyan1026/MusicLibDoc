@@ -40,7 +40,7 @@ func qqLyricFromMusicu(cfg Obj, songmid string) (string, bool, error) {
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
+	body, err := NewClient(cfg).PostJSON(QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		return "", false, err
 	}
@@ -77,7 +77,7 @@ func qqLyricFromLegacy(cfg Obj, songmid string, primaryErr error) (string, bool,
 	q.Set("nobase64", "1")
 	h := QqHeaders()
 	h["Referer"] = QQWebBase + "/n/ryqq/songDetail/" + songmid
-	body, err := HttpGet(cfg, qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
+	body, err := NewClient(cfg).Get(qqLegacyLyr+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err != nil {
 		if primaryErr != nil {
 			return "", false, primaryErr

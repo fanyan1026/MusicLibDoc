@@ -14,7 +14,7 @@ func QqSmartboxItems(cfg Obj, key string, limit int) []Candidate {
 	if strings.TrimSpace(key) == "" {
 		return nil
 	}
-	body, err := HttpGet(cfg, QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
+	body, err := NewClient(cfg).Get(QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
 		ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
@@ -116,7 +116,7 @@ func qqLegacySearchCandidates(list []qqLegacySong, limit int) []Candidate {
 }
 
 func qqLegacySearch(cfg Obj, track Obj, limit int) []Candidate {
-	body, err := HttpGet(cfg, qqLegacySoso+"?"+qqLegacySearchQuery(track, limit).Encode(),
+	body, err := NewClient(cfg).Get(qqLegacySoso+"?"+qqLegacySearchQuery(track, limit).Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)

@@ -26,7 +26,7 @@ func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
 	defer cancel()
 	var legacyErr error
 	legacyParseFailed := false
-	if body, err := HttpGetCtx(ctx, cfg, QQAlbumInfoURL+"?"+qqAlbumInfoQuery(cfg, albumMid).Encode(),
+	if body, err := NewClient(cfg).GetCtx(ctx, QQAlbumInfoURL+"?"+qqAlbumInfoQuery(cfg, albumMid).Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq")); err == nil {
 		if d := parseQQAlbumInfo(body); d != nil {
 			return d
@@ -44,7 +44,7 @@ func QqAlbumDetail(cfg Obj, albumMid string) *core.AlbumDetail {
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := PostJSONCtx(ctx, cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
+	body, err := NewClient(cfg).PostJSONCtx(ctx, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	// 老接口失败不立刻记诊断：musicu 兜底成功时这是正常降级，只有两条路都拿
 	// 不到结果才把两边的具体原因一起记下来，避免成功请求被误报为源异常。
 	recordLegacyFailure := func() {
@@ -213,7 +213,7 @@ func QqSongDetail(cfg Obj, songmid string) map[string]interface{} {
 	q.Set("notice", "0")
 	h := QqHeaders()
 	h["Referer"] = QQWebBase + "/n/ryqq/songDetail/" + songmid
-	body, err := HttpGet(cfg, QQSingleSong+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
+	body, err := NewClient(cfg).Get(QQSingleSong+"?"+q.Encode(), h, ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
 		return nil
@@ -332,7 +332,7 @@ func qqAlbumListPage(cfg Obj, singerMid string, begin, num int) ([]qqAlbumItemRo
 		},
 	}
 	b, _ := json.Marshal(payload)
-	body, err := PostJSON(cfg, QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
+	body, err := NewClient(cfg).PostJSON(QQMusicu, b, QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)
 		return nil, 0, err
@@ -445,7 +445,7 @@ func QqAlbumSearch(cfg Obj, key string, limit int) []core.AlbumItem {
 
 // qqSmartboxAlbums 读 smartbox 里的专辑列表；seen 用于后续「歌 → 专辑」补位去重。
 func qqSmartboxAlbums(cfg Obj, key string, limit int, seen map[string]bool) []core.AlbumItem {
-	body, err := HttpGet(cfg, QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
+	body, err := NewClient(cfg).Get(QQSmartbox+"?"+QqBaseQuery(cfg, key).Encode(), QqHeaders(),
 		ProviderCookie(cfg, "qq"))
 	if err != nil {
 		diagErr(cfg, "qq", err)

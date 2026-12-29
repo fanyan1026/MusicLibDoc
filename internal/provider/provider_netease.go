@@ -39,7 +39,7 @@ func NeteaseCookieHealth(cfg Obj, cookie string) CookieHealth {
 	if ck == "" {
 		return CookieHealth{State: "unset", Code: "cookie_unset", Message: "尚未填写，填写后可检测登录态"}
 	}
-	body, err := GetFirstOK(cfg, NeteaseURLs("/api/nuser/account/get"), NeteaseHeaders(), ck)
+	body, err := NewClient(cfg).GetFirstOK(NeteaseURLs("/api/nuser/account/get"), NeteaseHeaders(), ck)
 	if err != nil {
 		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
 			Message: "检测请求失败：" + err.Error()}
@@ -101,7 +101,7 @@ var neteaseSource = &Source{
 
 func neteaseCoverURL(cfg Obj, albumID string) string {
 	for _, u := range NeteaseURLs("/api/v1/album/" + albumID) {
-		body, err := HttpGet(cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
+		body, err := NewClient(cfg).Get(u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
 		}
@@ -145,7 +145,7 @@ func neteaseArtistLookupCtx(ctx context.Context, cfg Obj, name string) (*netease
 	if c, ok := cfg["cookies"].(Obj); ok {
 		cookie = core.Str(c["netease"])
 	}
-	body, err := HttpGetCtx(ctx, cfg, href, map[string]string{
+	body, err := NewClient(cfg).GetCtx(ctx, href, map[string]string{
 		"Referer": NeteaseWebBase + "/",
 		"Origin":  NeteaseWebBase,
 	}, cookie)
@@ -232,7 +232,7 @@ func NeteaseAlbumQuery(cfg Obj, q string, limit int) []core.AlbumItem {
 		v.Set("offset", "0")
 		v.Set("limit", strconv.Itoa(limit))
 		v.Set("total", "true")
-		body, err := GetFirstOK(cfg, NeteaseURLs(path+"?"+v.Encode()), NeteaseHeaders(),
+		body, err := NewClient(cfg).GetFirstOK(NeteaseURLs(path+"?"+v.Encode()), NeteaseHeaders(),
 			ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
@@ -300,7 +300,7 @@ func neteaseAlbumDetailBody(cfg Obj, albumID string) ([]byte, bool) {
 		if ctx.Err() != nil {
 			break
 		}
-		body, err := HttpGetCtx(ctx, cfg, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
+		body, err := NewClient(cfg).GetCtx(ctx, u, NeteaseHeaders(), ProviderCookie(cfg, "netease"))
 		if err != nil {
 			continue
 		}

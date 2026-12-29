@@ -70,7 +70,7 @@ func searchKugou(cfg Obj, track Obj, limit int) []Candidate {
 	v.Set("page", "1")
 	v.Set("pagesize", strconv.Itoa(n))
 	v.Set("showtype", "1")
-	body, err := HttpGet(cfg, KugouSearchURL+"?"+v.Encode(), kugouHeaders(), "")
+	body, err := NewClient(cfg).Get(KugouSearchURL+"?"+v.Encode(), kugouHeaders(), "")
 	if err != nil {
 		diagErr(cfg, LabelKugou, err)
 		return nil
@@ -113,7 +113,7 @@ func kugouLyricCandidates(cfg Obj, hash string) ([]kugouCandidate, error) {
 	v.Set("man", "yes")
 	v.Set("client", "mobi")
 	v.Set("hash", hash)
-	body, err := HttpGet(cfg, KugouLyricSearchURL+"?"+v.Encode(), kugouHeaders(), "")
+	body, err := NewClient(cfg).Get(KugouLyricSearchURL+"?"+v.Encode(), kugouHeaders(), "")
 	if err != nil {
 		diagErr(cfg, LabelKugou, err)
 		return nil, err
@@ -238,7 +238,7 @@ func kugouLyricEx(cfg Obj, songID string) (string, error) {
 	v.Set("accesskey", best.AccessKey)
 	v.Set("fmt", "lrc")
 	v.Set("charset", "utf8")
-	body, err := HttpGet(cfg, KugouLyricURL+"?"+v.Encode(), kugouHeaders(), "")
+	body, err := NewClient(cfg).Get(KugouLyricURL+"?"+v.Encode(), kugouHeaders(), "")
 	if err != nil {
 		return "", err
 	}

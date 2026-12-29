@@ -109,7 +109,7 @@ func neteaseLyricTransEx(cfg Obj, songID string) (string, bool, error) {
 		v.Set("lv", level)
 		v.Set("kv", "0")
 		v.Set("tv", "-1")
-		body, err := GetFirstOK(cfg, NeteaseURLs("/api/song/lyric?"+v.Encode()), NeteaseHeaders(),
+		body, err := NewClient(cfg).GetFirstOK(NeteaseURLs("/api/song/lyric?"+v.Encode()), NeteaseHeaders(),
 			ProviderCookie(cfg, "netease"))
 		if err != nil {
 			lastErr = err

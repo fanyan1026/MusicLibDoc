@@ -81,7 +81,7 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg Obj, name string) (MBArti
 	q := url.QueryEscape(`artist:"` + luceneEscape(name) + `"`)
 	href := MusicBrainzWSBase + "/artist/?query=" + q + "&fmt=json&limit=5"
 	ua := fmt.Sprintf("MusicLibDoc/%s (%s)", core.Version, ProjectURL)
-	body, err := HttpGetCtx(ctx, cfg, href, map[string]string{"User-Agent": ua}, "")
+	body, err := NewClient(cfg).GetCtx(ctx, href, map[string]string{"User-Agent": ua}, "")
 	if err != nil {
 		return res, err
 	}

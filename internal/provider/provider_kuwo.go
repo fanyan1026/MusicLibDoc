@@ -113,7 +113,7 @@ func searchKuwo(cfg Obj, track Obj, limit int) []Candidate {
 	v.Set("encoding", "utf8")
 	v.Set("rformat", "json")
 	v.Set("mobi", "1")
-	body, err := HttpGet(cfg, KuwoSearchURL+"?"+v.Encode(), kuwoHeaders(), "")
+	body, err := NewClient(cfg).Get(KuwoSearchURL+"?"+v.Encode(), kuwoHeaders(), "")
 	if err != nil {
 		diagErr(cfg, LabelKuwo, err)
 		return nil
@@ -189,7 +189,7 @@ func kuwoLyricEx(cfg Obj, songID string) (string, error) {
 	if id == "" {
 		return "", nil
 	}
-	body, err := HttpGet(cfg, KuwoLyricURL+"?musicId="+url.QueryEscape(id), kuwoHeaders(), "")
+	body, err := NewClient(cfg).Get(KuwoLyricURL+"?musicId="+url.QueryEscape(id), kuwoHeaders(), "")
 	if err != nil {
 		return "", err
 	}

@@ -63,7 +63,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 		if dur != "" {
 			q.Set("duration", dur)
 		}
-		body, err := HttpGet(cfg, base+"get?"+q.Encode(), hdrs, "")
+		body, err := NewClient(cfg).Get(base+"get?"+q.Encode(), hdrs, "")
 		if err != nil {
 			diagErr(cfg, "LRCLIB", err)
 			continue
@@ -84,7 +84,7 @@ func searchLRCLIB(cfg Obj, track Obj, limit int) []Candidate {
 	if a := core.Str(track["artist"]); a != "" {
 		q2.Set("artist_name", a)
 	}
-	body, err := HttpGet(cfg, base+"search?"+q2.Encode(), hdrs, "")
+	body, err := NewClient(cfg).Get(base+"search?"+q2.Encode(), hdrs, "")
 	if err != nil {
 		store.Logf("WARN", "LRCLIB lookup failed: "+err.Error())
 		diagErr(cfg, "LRCLIB", err)
