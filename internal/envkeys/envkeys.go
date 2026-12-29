@@ -20,6 +20,8 @@ const (
 	MusicLibStore        = "MUSICLIB_STORE"
 	MusicLibTagStageCopy = "MUSICLIB_TAG_STAGE_COPY"
 	MusicLibScanPace     = "MUSICLIB_SCAN_PACE"
+	// MusicLibPprof 仅设为 "1" 时挂载 /debug/pprof/，默认不注册路由。
+	MusicLibPprof = "MUSICLIB_PPROF"
 
 	// 部署相关的容量/缓存参数。默认值不变，只有显式设置环境变量时才覆盖。
 	PlayCacheMaxMB       = "MUSICLIB_PLAYCACHE_MAX_MB"

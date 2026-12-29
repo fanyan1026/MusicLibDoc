@@ -399,6 +399,7 @@ func (s *Server) Routes(assets fs.FS) http.Handler {
 	s.registerDiagRoutes(mux)
 	s.registerAlbumRoutes(mux)
 	s.registerAlbumEditRoutes(mux)
+	maybeRegisterProfileRoutes(mux)
 
 	// 静态资源与首页：具体逻辑在 server_static.go，这里只传依赖。
 	// 静态根是 web：前端页面与打包资产都在 dist/ 下。

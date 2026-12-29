@@ -3,6 +3,8 @@ package httpapi
 // 运行时环境：监听端口与网关前缀、首装门、会话表裁剪、版本更新检查。
 import (
 	"errors"
+	"net/http"
+	"net/http/pprof"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -210,4 +212,39 @@ func CheckUpdate(_ bool) UpdateInfo {
 var netProbeHosts = []string{
 	provider.NetProbeLRCLIB, provider.NetProbeNetease, provider.NetProbeQQ,
 	provider.NetProbeKugou, provider.NetProbeKuwo,
+}
+
+// 运行时性能诊断：默认不注册任何路由，只有显式设置 MUSICLIB_PPROF=1 时才挂载
+// /debug/pprof/，并且仅允许本机回环或管理员（密码会话/网关管理员）访问，
+// 避免把堆栈、命令行和配置路径暴露给普通访客或局域网匿名请求。
+func maybeRegisterProfileRoutes(mux *http.ServeMux) {
+	if os.Getenv(envkeys.MusicLibPprof) != "1" {
+		return
+	}
+	register := func(pattern string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, profileGuard(handler))
+	}
+	register("/debug/pprof/", pprof.Index)
+	register("/debug/pprof/cmdline", pprof.Cmdline)
+	register("/debug/pprof/profile", pprof.Profile)
+	register("/debug/pprof/symbol", pprof.Symbol)
+	register("/debug/pprof/trace", pprof.Trace)
+}
+
+func profileGuard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !profileAllowed(r) {
+			WriteErrC(w, http.StatusForbidden, "pprof_forbidden", "性能诊断仅限本机或管理员访问", nil)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func profileAllowed(r *http.Request) bool {
+	if LoopbackClient(r) || GatewayAdmin(r) {
+		return true
+	}
+	_, ok := CurrentSession(r)
+	return ok
 }
