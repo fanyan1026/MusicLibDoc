@@ -127,14 +127,14 @@ func limitStrings(list []string, n int) []string {
 func SongsMetaAny(list []SongMeta) []interface{} {
 	out := make([]interface{}, 0, len(list))
 	for _, s := range list {
-		out = append(out, Obj{"id": s.ID, "name": s.Name, "duration": s.Duration})
+		out = append(out, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
 	}
 	return out
 }
 
 // mergeSameVersion 等价 albummeta._merge_same_version：同名 + 同曲目数视为同一个版本。
-func mergeSameVersion(items []Obj) []Obj {
-	var merged []Obj
+func mergeSameVersion(items []map[string]any) []map[string]any {
+	var merged []map[string]any
 	for _, it := range items {
 		found := false
 		for i := range merged {
@@ -161,7 +161,7 @@ func mergeSameVersion(items []Obj) []Obj {
 			}
 		}
 		if !found {
-			cp := Obj{}
+			cp := map[string]any{}
 			for k, v := range it {
 				cp[k] = v
 			}
@@ -173,7 +173,7 @@ func mergeSameVersion(items []Obj) []Obj {
 }
 
 // TrackMatchCandidates 等价 albummeta.track_match_candidates：按「歌手全部专辑 × 曲目表重合度」找。
-func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []string, trackCount, limit, maxDetail int, platforms []string) []Obj {
+func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []string, trackCount, limit, maxDetail int, platforms []string) []map[string]any {
 	var titles []string
 	for _, t := range localTitles {
 		if strings.TrimSpace(t) != "" {
@@ -203,7 +203,7 @@ func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []st
 			cands = append(cands, albumSearchCached(cfg, src, artist, "", limit)...)
 		}
 	}
-	var out []Obj
+	var out []map[string]any
 	seen := map[string]bool{}
 	for _, c := range cands {
 		if c.ID == "" || !AlbumPlatformAllowed(platforms, c.Source) {
@@ -255,7 +255,7 @@ func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []st
 		if year == 0 {
 			year = c.Year
 		}
-		out = append(out, Obj{
+		out = append(out, map[string]any{
 			"source": c.Source, "id": c.ID, "name": name, "artist": web, "year": year,
 			"tracks_total": size, "name_score": 0.0, "artist_score": core.RoundN(artS, 3),
 			"size_score": core.RoundN(sScore, 2), "title_hits": hit, "title_rate": core.RoundN(locRate, 3),
@@ -272,7 +272,7 @@ func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []st
 }
 
 // resolvePy 等价 albummeta.resolve：给出 auto / auto_version / review / none 三档。
-func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) Obj {
+func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) map[string]any {
 	hint := scan.CleanAlbumName(albumHint)
 	versions := albumVersionsPy(cfg, artist, hint, localTitles, trackCount, 8, 16, nil)
 	if len(versions) == 0 {
@@ -317,7 +317,7 @@ func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, 
 		if i >= 4 {
 			break
 		}
-		alts = append(alts, Obj{"name": core.Str(v["name"]), "source": core.Str(v["source"]),
+		alts = append(alts, map[string]any{"name": core.Str(v["name"]), "source": core.Str(v["source"]),
 			"year": core.NumOr(v["year"], 0), "tracks_total": core.NumOr(v["tracks_total"], 0),
 			"id": core.Str(v["id"]), "score": core.NumOr(v["score"], 0),
 			"title_hits": core.NumOr(v["title_hits"], 0), "title_rate": core.NumOr(v["title_rate"], 0)})
@@ -326,7 +326,7 @@ func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, 
 	if webArtist == "" {
 		webArtist = artist
 	}
-	return Obj{
+	return map[string]any{
 		"name": core.Str(best["name"]), "artist": webArtist, "year": core.NumOr(best["year"], 0),
 		"source": core.Str(best["source"]), "id": core.Str(best["id"]),
 		"tracks_total": core.NumOr(best["tracks_total"], 0),

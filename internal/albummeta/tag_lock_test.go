@@ -11,15 +11,15 @@ import (
 // 仅设了 tag_locked 的专辑被强制重新匹配后锁字段消失，随后自动刮削
 // 会直接覆盖用户手工改过的标签，且没有任何提示。
 func TestMergeResolvedAlbumChangesKeepsTagLock(t *testing.T) {
-	cur := Obj{
-		"a1": Obj{"name": "手工专辑名", "manual": false, "tag_locked": true, "tag_lock_reason": "手改过"},
+	cur := map[string]any{
+		"a1": map[string]any{"name": "手工专辑名", "manual": false, "tag_locked": true, "tag_lock_reason": "手改过"},
 	}
-	changed := Obj{
-		"a1": Obj{"name": "平台专辑名", "source": "网易云", "id": "9", "state": "auto"},
+	changed := map[string]any{
+		"a1": map[string]any{"name": "平台专辑名", "source": "网易云", "id": "9", "state": "auto"},
 	}
-	items := Obj{}
+	items := map[string]any{}
 	MergeResolvedAlbumChanges(cur, changed, items)
-	got, _ := cur["a1"].(Obj)
+	got, _ := cur["a1"].(map[string]any)
 	if got == nil {
 		t.Fatal("合并后应保留专辑记录")
 	}

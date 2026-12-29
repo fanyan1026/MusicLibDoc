@@ -19,9 +19,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// Obj 沿用 core 的通用字典别名，避免各包重复定义。
-type Obj = map[string]any
-
 // 结构体定义已下沉到 core（provider 需要同一套类型），这里只留别名以免改引用。
 type SongMeta = core.SongMeta
 type AlbumDetail = core.AlbumDetail
@@ -30,12 +27,12 @@ type AlbumItem = core.AlbumItem
 // 曲库存取、单曲复检与人工标记仍由 main 实现；专辑包通过回调使用，
 // 保证依赖方向是 cmd → fix → albummeta。
 var (
-	TrackList      func() []Obj
-	TrackByID      func(id string) Obj
-	SaveTrackBatch func(recs []Obj, bases []Obj) error
+	TrackList      func() []map[string]any
+	TrackByID      func(id string) map[string]any
+	SaveTrackBatch func(recs []map[string]any, bases []map[string]any) error
 	RecheckTrack   func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
-	ApplyManual    func(rec Obj, manual, recManual Obj) Obj
-	ManualOf       func(rec Obj) Obj
+	ApplyManual    func(rec map[string]any, manual, recManual map[string]any) map[string]any
+	ManualOf       func(rec map[string]any) map[string]any
 	// Logf 写运行日志，由 main 在 bootstrap.go 装配。
 	Logf func(level, msg string)
 )

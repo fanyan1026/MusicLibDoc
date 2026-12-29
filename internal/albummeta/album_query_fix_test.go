@@ -5,7 +5,7 @@ import (
 )
 
 func TestAlbumQueryHint(t *testing.T) {
-	first := Obj{
+	first := map[string]any{
 		"tag_album":  "1989 (Taylor's Version)",
 		"album":      "2023 - 1989 (Taylor's Version)",
 		"album_name": "未分类专辑（1989 (Taylor's Version)）",
@@ -19,7 +19,7 @@ func TestAlbumQueryHint(t *testing.T) {
 		t.Errorf("手动兜底名 hint=%q，应为 1989 (Taylor's Version)", got)
 	}
 	// 无标签时：从显示名剥掉兜底前缀。
-	noTag := Obj{"album_name": "未分类专辑（25）"}
+	noTag := map[string]any{"album_name": "未分类专辑（25）"}
 	if got := albumQueryHint(noTag, ""); got != "25" {
 		t.Errorf("无标签 hint=%q，应为 25", got)
 	}

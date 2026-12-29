@@ -130,7 +130,7 @@ func TestAlbumSearchUsesCacheAndQueryFallback(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	cfg := Obj{}
+	cfg := map[string]any{}
 	first := AlbumSearch(testRuntime(cfg), "某人", "目标专辑", 5)
 	if len(first) != 1 || first[0].Name != "目标专辑" {
 		t.Fatalf("应检索到目标专辑：%+v", first)
@@ -173,7 +173,7 @@ func TestAlbumDetailNeteaseParsesSongsAndCaches(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	cfg := Obj{}
+	cfg := map[string]any{}
 	d := AlbumDetailNetease(testRuntime(cfg), "4001")
 	if d == nil {
 		t.Fatal("应能拿到专辑详情")

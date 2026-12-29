@@ -1,11 +1,59 @@
 {
   "note": "导出边界动态 map 基线：domain 项只减不增；json/config/error 边界长期保留；每项必须带 kind/owner/reason/review_after。",
   "symbols": {
-    "internal/albummeta/albummeta.go:Obj": {
-      "kind": "domain",
+    "internal/albummeta/albummeta_api.go:AlbumVersionsForAPI": {
+      "kind": "json",
       "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_api.go:CandidatesPayload": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_api.go:LoadAlbumMeta": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_api.go:MergeResolvedAlbumChanges": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_api.go:ResolveAlbums": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/albummeta_slots.go:TrackSlotMap": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/albummeta/metadata_scrape.go:ScrapeAudioTagsRange": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "review_after": "2027-12-31"
     },
     "internal/app/view_types.go:AlbumStatsView.Extra": {
       "kind": "json",

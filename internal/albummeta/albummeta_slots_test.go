@@ -5,11 +5,11 @@ import (
 )
 
 func TestTrackSlotMapStrong(t *testing.T) {
-	meta := Obj{
+	meta := map[string]any{
 		"songs":      []interface{}{"晴天", "七里香"},
-		"songs_meta": []interface{}{Obj{"id": "s1", "name": "晴天", "duration": 269.0}, Obj{"id": "s2", "name": "七里香", "duration": 299.0}},
+		"songs_meta": []interface{}{map[string]any{"id": "s1", "name": "晴天", "duration": 269.0}, map[string]any{"id": "s2", "name": "七里香", "duration": 299.0}},
 	}
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "t2", "track_no": "02", "title": "七里香", "duration": 299.0},
 		{"id": "t1", "track_no": "01", "title": "晴天", "duration": 269.0},
 	}
@@ -26,7 +26,7 @@ func TestTrackSlotMapStrong(t *testing.T) {
 }
 
 func TestTrackSlotMapNoSongs(t *testing.T) {
-	out, kind := TrackSlotMap([]Obj{{"id": "t1", "title": "晴天"}}, Obj{})
+	out, kind := TrackSlotMap([]map[string]any{{"id": "t1", "title": "晴天"}}, map[string]any{})
 	if kind != "no_songs" || len(out) != 0 {
 		t.Fatalf("kind=%q out=%v", kind, out)
 	}

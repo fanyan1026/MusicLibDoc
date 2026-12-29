@@ -22,7 +22,7 @@ type versionCand struct {
 
 // albumVersionsPy 汇总各平台的同名专辑版本，按名称/歌手/曲目覆盖度打分排序，
 // 再拉详情算标题命中率，最后按曲目数区间过滤同名版本。
-func albumVersionsPy(cfg *provider.Runtime, artist, albumHint string, localTitles []string, trackCount, limit, detailTop int, platforms []string) []Obj {
+func albumVersionsPy(cfg *provider.Runtime, artist, albumHint string, localTitles []string, trackCount, limit, detailTop int, platforms []string) []map[string]any {
 	hint := scan.CleanAlbumName(albumHint)
 	if trackCount == 0 {
 		trackCount = len(localTitles)
@@ -161,8 +161,8 @@ func fetchVersionDetails(cfg *provider.Runtime, top []versionCand) map[string]*A
 }
 
 // buildVersionObjs 把候选与详情合成接口返回的版本对象。
-func buildVersionObjs(top []versionCand, details map[string]*AlbumDetail, localTitles []string, trackCount int, artist string) []Obj {
-	var out []Obj
+func buildVersionObjs(top []versionCand, details map[string]*AlbumDetail, localTitles []string, trackCount int, artist string) []map[string]any {
+	var out []map[string]any
 	for _, c := range top {
 		det := details[c.Source+"\x00"+c.ID]
 		var songs []string
@@ -196,7 +196,7 @@ func buildVersionObjs(top []versionCand, details map[string]*AlbumDetail, localT
 		if year == 0 {
 			year = c.Year
 		}
-		out = append(out, Obj{
+		out = append(out, map[string]any{
 			"source": c.Source, "id": c.ID, "name": name, "artist": artistName, "year": year,
 			"tracks_total": size, "name_score": c.nameScore, "artist_score": c.artistScore,
 			"size_score": core.RoundN(sScore, 2), "title_hits": hit, "title_rate": core.RoundN(locRate, 3),
@@ -265,7 +265,7 @@ func titleDiff(localTitles, songs []string) (missing, extra []string) {
 	return missing, extra
 }
 
-func sortVersionsByScore(out []Obj) []Obj {
+func sortVersionsByScore(out []map[string]any) []map[string]any {
 	sort.SliceStable(out, func(i, j int) bool { return core.NumOr(out[i]["score"], 0) > core.NumOr(out[j]["score"], 0) })
 	return out
 }
@@ -273,7 +273,7 @@ func sortVersionsByScore(out []Obj) []Obj {
 // appendFallbackVersions 在没有命中或命中率过低时，追加「按曲目相似」的候选。
 // 版本列表按专辑名检索，遇到平台把专辑名写成与本地标签完全不同（如只有
 // 副标题）时会全军覆没，此时靠曲目匹配还能救回来。
-func appendFallbackVersions(out []Obj, cfg *provider.Runtime, artist, hint string, localTitles []string, trackCount int, platforms []string) []Obj {
+func appendFallbackVersions(out []map[string]any, cfg *provider.Runtime, artist, hint string, localTitles []string, trackCount int, platforms []string) []map[string]any {
 	bestRate := 0.0
 	for _, v := range out {
 		if r := core.NumOr(v["title_rate"], 0); r > bestRate {
@@ -303,7 +303,7 @@ func appendFallbackVersions(out []Obj, cfg *provider.Runtime, artist, hint strin
 }
 
 // pruneVersions 按本地曲目数过滤明显不匹配的版本，只留第一个（最佳）无条件保留。
-func pruneVersions(out []Obj, trackCount int) []Obj {
+func pruneVersions(out []map[string]any, trackCount int) []map[string]any {
 	if trackCount == 0 || len(out) == 0 {
 		return out
 	}
@@ -312,7 +312,7 @@ func pruneVersions(out []Obj, trackCount int) []Obj {
 		lo = 1
 	}
 	hi := 3*trackCount + 2
-	keep := []Obj{out[0]}
+	keep := []map[string]any{out[0]}
 	for _, v := range out[1:] {
 		n := int(core.NumOr(v["tracks_total"], 0))
 		rate := core.NumOr(v["title_rate"], 0)

@@ -29,9 +29,9 @@ func (a *autoRun) tagStage() bool {
 	// 标签阶段占 80–100：内部 Tick 必须映射到这段，按曲目序号直接 Tick
 	// 会让总进度从 80 倒退，曲目数超过 100 时还会越过 100。
 	tagged, covers, tagSaveFailed, tagCancelled := albummeta.ScrapeAudioTagsRange(j, a.rt, a.lyricCfg, tagSource, a.inScope,
-		func(id string) albummeta.Obj {
+		func(id string) map[string]any {
 			if t, ok := a.getTrack(id); ok {
-				return albummeta.Obj(t.Obj())
+				return t.Obj()
 			}
 			return nil
 		}, a.dryRun, 80, 100)

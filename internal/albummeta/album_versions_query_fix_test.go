@@ -27,8 +27,8 @@ func TestRealTagsForTrack(t *testing.T) {
 
 	old := TrackList
 	defer func() { TrackList = old }()
-	TrackList = func() []Obj {
-		return []Obj{{
+	TrackList = func() []map[string]any {
+		return []map[string]any{{
 			"id": "t1", "album_id": "a1", "path": path,
 			// title 是扫描时按文件名兜底取错段的旧值（写成歌手名）。
 			"title": "S.H.E", "artist": "2006 - Forever 新歌+精选 2CD",
@@ -56,7 +56,7 @@ func TestRealTagsForTrack(t *testing.T) {
 	}
 
 	// 相对路径不改，沿用库值。
-	got = realTagsForTrack(Obj{"path": "relative/song.mp3", "tag_artist": "旧歌手"})
+	got = realTagsForTrack(map[string]any{"path": "relative/song.mp3", "tag_artist": "旧歌手"})
 	if core.Str(got["tag_artist"]) != "旧歌手" {
 		t.Fatalf("相对路径应沿用库值，实际 %q", core.Str(got["tag_artist"]))
 	}

@@ -17,7 +17,7 @@ import (
 )
 
 // albumCoverBytes 取用于写入音频的封面：优先平台封面，其次专辑目录封面。
-func albumCoverBytes(cfg *provider.Runtime, meta Obj, dir string) []byte {
+func albumCoverBytes(cfg *provider.Runtime, meta map[string]any, dir string) []byte {
 	if u := core.Str(meta["cover_url"]); u != "" {
 		if b := provider.FetchCoverImage(cfg, u); len(b) > 0 {
 			return b
@@ -66,8 +66,8 @@ func coverAlreadyPresent(audioPath string, wantCover []byte) bool {
 
 // tagPending 是一首已写完标签、待整批保存的曲目记录。
 type tagPending struct {
-	rec           Obj
-	base          Obj
+	rec           map[string]any
+	base          map[string]any
 	tagged, cover bool
 }
 
@@ -76,14 +76,14 @@ type tagScrape struct {
 	j        ScrapeJob
 	cfg      *provider.Runtime
 	lyricCfg model.LyricConfig
-	source   []Obj
-	inScope  func(Obj) bool
-	getRec   func(string) Obj
+	source   []map[string]any
+	inScope  func(map[string]any) bool
+	getRec   func(string) map[string]any
 	dryRun   bool
 	from     int
 	to       int
 
-	metas     Obj
+	metas     map[string]any
 	coverMemo map[string][]byte
 	coverDone map[string]bool
 	pending   []tagPending
@@ -95,8 +95,8 @@ type tagScrape struct {
 // ScrapeAudioTagsRange 与 ScrapeAudioTagsFor 相同，但把逐曲进度映射到
 // [from, to] 这段百分比里。全自动任务的总进度是 0–100，标签阶段从 80 开始；
 // 如果用曲目序号直接 Tick，进度会从 80 倒退甚至超过 100。
-func ScrapeAudioTagsRange(j ScrapeJob, cfg *provider.Runtime, lyricCfg model.LyricConfig, source []Obj, inScope func(Obj) bool,
-	getRec func(string) Obj, dryRun bool, from, to int) (tagged, covers, saveFailed int, cancelled bool) {
+func ScrapeAudioTagsRange(j ScrapeJob, cfg *provider.Runtime, lyricCfg model.LyricConfig, source []map[string]any, inScope func(map[string]any) bool,
+	getRec func(string) map[string]any, dryRun bool, from, to int) (tagged, covers, saveFailed int, cancelled bool) {
 	s := &tagScrape{
 		j: j, cfg: cfg, lyricCfg: lyricCfg, source: source, inScope: inScope, getRec: getRec,
 		dryRun: dryRun, from: from, to: to,
@@ -152,7 +152,7 @@ func (s *tagScrape) loop() {
 	}
 }
 
-func (s *tagScrape) tick(i int, t Obj) {
+func (s *tagScrape) tick(i int, t map[string]any) {
 	if s.j == nil {
 		return
 	}
@@ -164,7 +164,7 @@ func (s *tagScrape) tick(i int, t Obj) {
 }
 
 // latest 取该曲目的最新记录（调用方给了 getRec 时以库里的为准）。
-func (s *tagScrape) latest(t Obj) Obj {
+func (s *tagScrape) latest(t map[string]any) map[string]any {
 	if s.getRec == nil {
 		return t
 	}
@@ -175,7 +175,7 @@ func (s *tagScrape) latest(t Obj) Obj {
 }
 
 // plan 决定要写哪些字段与封面。返回 false 表示这首无需改动。
-func (s *tagScrape) plan(rec, meta Obj) (map[string]string, []byte, bool) {
+func (s *tagScrape) plan(rec, meta map[string]any) (map[string]string, []byte, bool) {
 	albumName := strings.TrimSpace(core.Str(meta["name"]))
 	artist := strings.TrimSpace(core.Str(meta["artist"]))
 	if albumName == "" && artist == "" {
@@ -220,7 +220,7 @@ func (s *tagScrape) plan(rec, meta Obj) (map[string]string, []byte, bool) {
 }
 
 // coverFor 按专辑缓存封面字节：同一张专辑只取一次网络/目录封面。
-func (s *tagScrape) coverFor(rec, meta Obj) []byte {
+func (s *tagScrape) coverFor(rec, meta map[string]any) []byte {
 	aid := core.Str(rec["album_id"])
 	if s.coverDone[aid] {
 		return s.coverMemo[aid]
@@ -232,7 +232,7 @@ func (s *tagScrape) coverFor(rec, meta Obj) []byte {
 }
 
 // precheck 预检模式：只计数与记日志，不写盘。
-func (s *tagScrape) precheck(rec Obj, updates map[string]string, cover []byte) {
+func (s *tagScrape) precheck(rec map[string]any, updates map[string]string, cover []byte) {
 	if len(updates) > 0 {
 		s.tagged++
 	}
@@ -246,7 +246,7 @@ func (s *tagScrape) precheck(rec Obj, updates map[string]string, cover []byte) {
 
 // write 真正写标签+封面并打日志。写失败只 warn 并跳过这首。
 // 标签写入本身是 staging + 校验 + rename（失败时原文件不受影响），不再额外做备份。
-func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool {
+func (s *tagScrape) write(rec map[string]any, updates map[string]string, cover []byte) bool {
 	if err := media.WriteAudioTagsWithCover(core.Str(rec["path"]), updates, cover, nil, false); err != nil {
 		if s.j != nil {
 			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", core.Str(rec["name"]), err.Error()), "tag_scrape_write_failed", model.NoteParams{"name": core.Str(rec["name"]), "detail": err.Error()})
@@ -267,7 +267,7 @@ func (s *tagScrape) write(rec Obj, updates map[string]string, cover []byte) bool
 }
 
 // queue 复检后收进待保存批次。
-func (s *tagScrape) queue(rec, base Obj, updates map[string]string, cover []byte) {
+func (s *tagScrape) queue(rec, base map[string]any, updates map[string]string, cover []byte) {
 	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), s.lyricCfg).Obj()
 	fresh["edited_at"] = time.Now().Unix()
 	ApplyManual(fresh, ManualOf(rec), nil)
@@ -279,8 +279,8 @@ func (s *tagScrape) flush() {
 	if len(s.pending) == 0 {
 		return
 	}
-	recs := make([]Obj, 0, len(s.pending))
-	bases := make([]Obj, 0, len(s.pending))
+	recs := make([]map[string]any, 0, len(s.pending))
+	bases := make([]map[string]any, 0, len(s.pending))
 	for _, p := range s.pending {
 		recs = append(recs, p.rec)
 		bases = append(bases, p.base)

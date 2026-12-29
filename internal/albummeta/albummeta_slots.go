@@ -38,14 +38,14 @@ func splitBracketHead(s string) string {
 }
 
 // TrackSlotMap 等价 albummeta.track_slot_map：本地曲目对到平台曲目表槽位。
-func TrackSlotMap(tracks []Obj, meta Obj) (map[string]Obj, string) {
+func TrackSlotMap(tracks []map[string]any, meta map[string]any) (map[string]map[string]any, string) {
 	songs := slotSongNames(meta)
 	if len(songs) == 0 {
-		return map[string]Obj{}, "no_songs"
+		return map[string]map[string]any{}, "no_songs"
 	}
 	smeta := metaSongMeta(meta)
 	slots := slotIndex(songs)
-	out := map[string]Obj{}
+	out := map[string]map[string]any{}
 	used := map[int]bool{}
 	// 本地按音轨号排序，再依次做三段映射：块对齐 → 同名 → 唯一残留槽位。
 	seq := orderTracksByNumber(tracks)
@@ -65,7 +65,7 @@ func TrackSlotMap(tracks []Obj, meta Obj) (map[string]Obj, string) {
 }
 
 // slotSongNames 取平台曲目名列表，兼容 []interface{} 与 []string。
-func slotSongNames(meta Obj) []string {
+func slotSongNames(meta map[string]any) []string {
 	switch list := meta["songs"].(type) {
 	case []interface{}:
 		out := make([]string, 0, len(list))
@@ -80,8 +80,8 @@ func slotSongNames(meta Obj) []string {
 }
 
 // slotInfo 组装一个槽位记录：第 i 首（1 起）的名称、单曲 id 与时长。
-func slotInfo(songs []string, smeta []SongMeta, i int, how string) Obj {
-	d := Obj{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": how}
+func slotInfo(songs []string, smeta []SongMeta, i int, how string) map[string]any {
+	d := map[string]any{"no": i, "title": songs[i-1], "song_id": "", "duration": 0.0, "how": how}
 	if i-1 < len(smeta) {
 		d["song_id"] = smeta[i-1].ID
 		d["duration"] = smeta[i-1].Duration
@@ -114,7 +114,7 @@ func elemsOf(src []string, indexes []string) []string {
 }
 
 // fillByBlocks 用最长公共块把本地曲目与平台曲目整段对齐（strong）。
-func fillByBlocks(seq []Obj, songs []string, smeta []SongMeta, out map[string]Obj, used map[int]bool) int {
+func fillByBlocks(seq []map[string]any, songs []string, smeta []SongMeta, out map[string]map[string]any, used map[int]bool) int {
 	local := make([]string, len(seq))
 	for i, t := range seq {
 		local[i] = core.Str(t["title"])
@@ -142,7 +142,7 @@ func seqIndexes(n int) []string {
 }
 
 // fillByTitle 给块对齐没覆盖到的曲目按相似标题找未被占用的槽位（weak）。
-func fillByTitle(seq []Obj, songs []string, smeta []SongMeta, out map[string]Obj, used map[int]bool) int {
+func fillByTitle(seq []map[string]any, songs []string, smeta []SongMeta, out map[string]map[string]any, used map[int]bool) int {
 	n := 0
 	for _, t := range seq {
 		if _, ok := out[core.Str(t["id"])]; ok {
@@ -165,7 +165,7 @@ func fillByTitle(seq []Obj, songs []string, smeta []SongMeta, out map[string]Obj
 }
 
 // fillByUniqueSlot 标题只剩一个空槽位时直接认领（weak）。
-func fillByUniqueSlot(seq []Obj, songs []string, smeta []SongMeta, slots map[string][]int, out map[string]Obj, used map[int]bool) int {
+func fillByUniqueSlot(seq []map[string]any, songs []string, smeta []SongMeta, slots map[string][]int, out map[string]map[string]any, used map[int]bool) int {
 	n := 0
 	for _, t := range seq {
 		if _, ok := out[core.Str(t["id"])]; ok {
@@ -189,19 +189,19 @@ func fillByUniqueSlot(seq []Obj, songs []string, smeta []SongMeta, slots map[str
 
 // slotRefiner 是按时长精修槽位的过程状态。
 type slotRefiner struct {
-	loc     []Obj
+	loc     []map[string]any
 	smeta   []SongMeta
 	songs   []string
-	out     map[string]Obj
-	byID    map[string]Obj
+	out     map[string]map[string]any
+	byID    map[string]map[string]any
 	owner   map[int]string
 	changed int
 }
 
 // refineSlotsByDuration 给已映射的曲目找「标题相似且时长更贴」的槽位，必要时两首互换。
-func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[string]Obj) int {
+func refineSlotsByDuration(loc []map[string]any, smeta []SongMeta, songs []string, out map[string]map[string]any) int {
 	r := &slotRefiner{loc: loc, smeta: smeta, songs: songs, out: out,
-		byID: map[string]Obj{}, owner: map[int]string{}}
+		byID: map[string]map[string]any{}, owner: map[int]string{}}
 	for _, t := range loc {
 		id := core.Str(t["id"])
 		r.byID[id] = t
@@ -216,7 +216,7 @@ func refineSlotsByDuration(loc []Obj, smeta []SongMeta, songs []string, out map[
 }
 
 // refineOne 为单首曲目挑最优槽位；只在扫描结束后统一改 owner/out。
-func (r *slotRefiner) refineOne(t Obj) {
+func (r *slotRefiner) refineOne(t map[string]any) {
 	id := core.Str(t["id"])
 	curNo := 0
 	if cur, ok := r.out[id]; ok {
@@ -263,7 +263,7 @@ func (r *slotRefiner) refineOne(t Obj) {
 }
 
 // swapWith 判断槽位 i 是否要靠互换腾出：被别的曲目占着且换过去对方也更好才算。
-func (r *slotRefiner) swapWith(id string, t Obj, i, curNo int) (string, bool) {
+func (r *slotRefiner) swapWith(id string, t map[string]any, i, curNo int) (string, bool) {
 	other, taken := r.owner[i]
 	if !taken || other == id {
 		return "", true
@@ -281,7 +281,7 @@ func (r *slotRefiner) swapWith(id string, t Obj, i, curNo int) (string, bool) {
 }
 
 // durGap 本地与平台时长差；任一缺失按 999（视为完全不可比）。
-func (r *slotRefiner) durGap(t Obj, i int) float64 {
+func (r *slotRefiner) durGap(t map[string]any, i int) float64 {
 	locD := core.NumOr(t["duration"], 0)
 	plD := 0.0
 	if i-1 >= 0 && i-1 < len(r.smeta) {
@@ -298,7 +298,7 @@ func (r *slotRefiner) durGap(t Obj, i int) float64 {
 }
 
 // cost 是「时长差 + 标题是否不完全相同」的二元代价，按字典序比。
-func (r *slotRefiner) cost(t Obj, i int) (float64, int) {
+func (r *slotRefiner) cost(t map[string]any, i int) (float64, int) {
 	g := r.durGap(t, i)
 	if g > 999 {
 		g = 999
@@ -307,7 +307,7 @@ func (r *slotRefiner) cost(t Obj, i int) (float64, int) {
 }
 
 // exactOf 标题归一不一致时记 1（用于同代价下优先完全同名）。
-func (r *slotRefiner) exactOf(t Obj, i int) int {
+func (r *slotRefiner) exactOf(t map[string]any, i int) int {
 	if core.VerifySongKey(core.Str(t["title"])) == core.VerifySongKey(r.songs[i-1]) {
 		return 0
 	}
@@ -315,8 +315,8 @@ func (r *slotRefiner) exactOf(t Obj, i int) int {
 }
 
 // slotAt 构造 how=duration 的槽位记录。
-func (r *slotRefiner) slotAt(i int) Obj {
-	d := Obj{"no": i, "title": r.songs[i-1], "song_id": "", "duration": 0.0, "how": "duration"}
+func (r *slotRefiner) slotAt(i int) map[string]any {
+	d := map[string]any{"no": i, "title": r.songs[i-1], "song_id": "", "duration": 0.0, "how": "duration"}
 	if i-1 >= 0 && i-1 < len(r.smeta) {
 		d["song_id"] = r.smeta[i-1].ID
 		d["duration"] = r.smeta[i-1].Duration
@@ -325,17 +325,17 @@ func (r *slotRefiner) slotAt(i int) Obj {
 }
 
 // metaSongMeta 解析平台曲目元信息（时长用于逐首比对）。
-func metaSongMeta(meta Obj) []SongMeta {
+func metaSongMeta(meta map[string]any) []SongMeta {
 	list, ok := meta["songs_meta"].([]interface{})
 	if !ok {
 		return nil
 	}
 	var smeta []SongMeta
 	for _, x := range list {
-		m, _ := x.(Obj)
+		m, _ := x.(map[string]any)
 		if m == nil {
 			if mm, ok2 := x.(map[string]interface{}); ok2 {
-				m = Obj(mm)
+				m = map[string]any(mm)
 			}
 		}
 		if m == nil {
@@ -348,8 +348,8 @@ func metaSongMeta(meta Obj) []SongMeta {
 }
 
 // orderTracksByNumber 按曲目号排序（号相同再看标题），返回副本，不改入参。
-func orderTracksByNumber(tracks []Obj) []Obj {
-	seq := make([]Obj, len(tracks))
+func orderTracksByNumber(tracks []map[string]any) []map[string]any {
+	seq := make([]map[string]any, len(tracks))
 	copy(seq, tracks)
 	sort.SliceStable(seq, func(i, j int) bool {
 		ni, nj := trackNoOf(seq[i]), trackNoOf(seq[j])
@@ -362,7 +362,7 @@ func orderTracksByNumber(tracks []Obj) []Obj {
 }
 
 // trackNoOf 解析 track_no（去掉前导 0）；解析不出按 0。
-func trackNoOf(t Obj) int {
+func trackNoOf(t map[string]any) int {
 	s := strings.TrimLeft(core.Str(t["track_no"]), "0")
 	if s == "" {
 		return 0

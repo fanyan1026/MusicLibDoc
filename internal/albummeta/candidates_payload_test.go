@@ -11,13 +11,13 @@ import (
 
 func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	old := TrackByID
-	TrackByID = func(id string) Obj {
-		return Obj{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}
+	TrackByID = func(id string) map[string]any {
+		return map[string]any{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}
 	}
 	t.Cleanup(func() { TrackByID = old })
 
-	cfg := Obj{}
-	prov := Obj{}
+	cfg := map[string]any{}
+	prov := map[string]any{}
 	for _, s := range provider.Sources() {
 		prov[s.Name] = false
 	}
@@ -34,7 +34,7 @@ func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	if len(cands) != 0 {
 		t.Fatalf("没有来源时不该有候选：%v", cands)
 	}
-	q, _ := got["query"].(Obj)
+	q, _ := got["query"].(map[string]any)
 	if q == nil || q["title"] != "歌" {
 		t.Fatalf("应回传实际检索词：%v", got["query"])
 	}
