@@ -259,6 +259,7 @@ export const enApi: Record<string, string> = {
   "api.password_policy_invalid": "The password does not meet the security policy.",
   "api.password_same_as_initial": "The new password must differ from the initial password.",
   "api.password_save_failed": "Failed to save the account or password.",
+  "api.pprof_forbidden": "Performance diagnostics are only available locally or to administrators.",
   "api.password_too_long": "Password cannot exceed {max} bytes.",
   "api.password_too_short": "Password must be at least {min} characters.",
   "api.path_empty": "Track path is empty.",

@@ -236,6 +236,7 @@ var errKindTable = map[string]ErrKind{
 	"password_first_change_only":       ErrKindFatal,
 	"password_nothing_changed":         ErrKindFatal,
 	"password_same_as_initial":         ErrKindFatal,
+	"pprof_forbidden":                  ErrKindFatal,
 	"setup_code_invalid":               ErrKindFatal,
 	"viewer_cover_status_denied":       ErrKindFatal,
 	"viewer_diag_denied":               ErrKindFatal,
