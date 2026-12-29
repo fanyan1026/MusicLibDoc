@@ -43,3 +43,6 @@
 - `Config.RootPolicyForRoots(roots)` 用同一份类型化快照里的 `AllowedSymlinkDirs` 编译临时根集合的路径策略；CUE 列表/分割/补标签等只读入口已改为 `LoadConfigSnapshot()`，不再为一次路径白名单判断深拷贝整份配置。
 - 入库账本撤销/改路径/改标签的根集合与路径策略、整理命名风格读取、批量标签待整理目录解析，以及歌词落库复检配置都改走类型化快照；实时监听触发自动刮削在关闭状态下直接读 `Config.AutoScrape.Enabled` 返回，仅在真正启动任务时才回退克隆完整配置给兼容边界。
 - 自动刮削周期与监听主循环在无候选/关闭状态下不克隆完整配置；配置保存的「新增宽根」告警只取快照中的 `MusicDirs` / `AllowedSymlinkDirs`；`/api/config` 读写响应在一次性副本上原地脱敏投影，避免再深拷贝一遍。
+- 端口范围（`1..65535`）收口到 `core.ValidPort` / `core.MinPort` / `core.MaxPort`：命令行与环境变量、监听端口设置与首设写入、配置补丁 `email_port`、SMTP 通知端口共用同一判定。
+- `store.UpdateConfigWithResult` 在保存成功后把本次已持有的一次性配置副本返回给调用方；`/api/config` POST 响应用它直接做脱敏投影，不再在保存后重新 `LoadConfig()` 读盘并深拷贝。
+- `Config.MusicRoots()` 统一空白过滤口径，`OrganizeConfig.VerifyIntegritySet` 保留「未显式设置」语义；单曲手动入库从类型化快照直接构造命令配置与完整性设置，不再回退整份 map。

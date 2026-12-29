@@ -198,27 +198,35 @@ func UpdateConfig(mutate func(cfg Obj) error) error {
 // 这类不致命问题返回给调用方，让保存接口能把目录和授权位置直接提示给用户，
 // 而不是只写一条 WARN 日志。
 func UpdateConfigWithWarnings(mutate func(cfg Obj) error) ([]string, error) {
+	_, warns, err := UpdateConfigWithResult(mutate)
+	return warns, err
+}
+
+// UpdateConfigWithResult 与 UpdateConfigWithWarnings 相同，并把刚保存的配置
+// 一次性副本一并返回给调用方（例如保存接口直接构造响应），避免保存后再调用
+// LoadConfig 重新读盘并深拷贝一份等价配置。
+func UpdateConfigWithResult(mutate func(cfg Obj) error) (Obj, []string, error) {
 	if err := configWriteBlockedError(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	cfgMu.Lock()
 	if err := configWriteBlockedError(); err != nil {
 		cfgMu.Unlock()
-		return nil, err
+		return nil, nil, err
 	}
 	cfg := loadConfig(true)
 	if err := mutate(cfg); err != nil {
 		cfgMu.Unlock()
-		return nil, err
+		return nil, nil, err
 	}
 	newDirs, err := saveConfigLocked(cfg)
 	cfgMu.Unlock()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// 文件检查放在锁外等待：网络盘 Stat/CreateTemp 可能很慢，
 	// 不能让一次保存把其他配置写入（Cookie、密码等）一起堵住。
-	return waitDirCheck(newDirs), nil
+	return cfg, waitDirCheck(newDirs), nil
 }
 
 func LoadConfig() Obj {

@@ -201,7 +201,7 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	portCommitted, warns, err := saveConfigPatch(patch, portChanged, portVal)
+	savedCfg, portCommitted, warns, err := saveConfigPatch(patch, portChanged, portVal)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -210,7 +210,7 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
 	warns = append(warns, newBroadMusicDirWarnings(body, oldRoots)...)
 	return httpkit.Response{Body: configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
-		Config: configForClientInPlace(store.LoadConfig())}}, nil
+		Config: configForClientInPlace(savedCfg)}}, nil
 }
 
 // broadPoolRootTarget 返回路径对应的 fnOS 整池挂载根：支持字面 /volN，
@@ -368,27 +368,27 @@ func configRestartRequired() bool {
 // 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
 // 也不会出现端口值与已落盘配置不一致。失败返回结构化错误。
 // portCommitted 表示端口临时文件是否已成功 rename 提交，供上层决定是否追加重启提示。
-func saveConfigPatch(patch map[string]any, portChanged bool, portVal int) (portCommitted bool, warns []string, err error) {
+func saveConfigPatch(patch map[string]any, portChanged bool, portVal int) (saved store.Obj, portCommitted bool, warns []string, err error) {
 	if !portChanged {
-		warns, err = configApplyPatch(patch)
-		return false, warns, err
+		saved, warns, err = configApplyPatch(patch)
+		return saved, false, warns, err
 	}
 	portConfigMu.Lock()
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(portVal)
 	if err != nil {
-		return false, nil, httpkit.NewHandlerError(500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
+		return nil, false, nil, httpkit.NewHandlerError(500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	warns, err = configApplyPatch(patch)
+	saved, warns, err = configApplyPatch(patch)
 	if err != nil {
 		_ = os.Remove(tmp)
-		return false, nil, err
+		return nil, false, nil, err
 	}
 	if err := configCommitPort(tmp); err != nil {
 		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
-		return false, warns, nil
+		return saved, false, warns, nil
 	}
-	return true, warns, nil
+	return saved, true, warns, nil
 }
 
 // configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值返回结构化错误。
@@ -475,9 +475,9 @@ func configValidateMusicDirs(body RequestBody) error {
 // configApplyPatch 在锁内合并补丁并保存；返回非致命告警或结构化错误。
 // 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
 // 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
-func configApplyPatch(patch map[string]any) ([]string, error) {
+func configApplyPatch(patch map[string]any) (store.Obj, []string, error) {
 	aliasesChanged := false
-	warns, err := store.UpdateConfigWithWarnings(func(cfg map[string]any) error {
+	saved, warns, err := store.UpdateConfigWithResult(func(cfg map[string]any) error {
 		if v, ok := patch["artist_aliases"]; ok {
 			aliasesChanged = !SameStringList(v, cfg["artist_aliases"])
 		}
@@ -488,7 +488,7 @@ func configApplyPatch(patch map[string]any) ([]string, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, httpkit.NewHandlerError(500, "config_save_failed", "保存失败", causeDetail(err))
+		return nil, nil, httpkit.NewHandlerError(500, "config_save_failed", "保存失败", causeDetail(err))
 	}
 	scan.InvalidateRenameAudioCache()
 	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
@@ -496,7 +496,7 @@ func configApplyPatch(patch map[string]any) ([]string, error) {
 	if aliasesChanged {
 		scan.LibraryCache.Reset()
 	}
-	return warns, nil
+	return saved, warns, nil
 }
 
 func (s *Server) status(r *http.Request) (httpkit.Response, error) {
