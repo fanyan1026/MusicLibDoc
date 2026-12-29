@@ -1,5 +1,7 @@
 # ADR 0003：目录遍历与文件事务的唯一实现点
 
+> 状态：已落地。本文只记录决策；当前实施状态、验证基线与逐文件例外以 [REFACTORING.md](../REFACTORING.md) 和 [MODULES.md](../MODULES.md) 为准。
+
 ## 背景
 
 扫描、实时监控与目录体检曾各自实现目录遍历、软链授权、重复目录去重与跳过分类；配置写入、标签写入、歌词写入与整理落盘也曾各自处理 staging、fsync、备份、覆盖/不覆盖发布与失败恢复。同类规则多份实现会在边界条件（软链环、跨卷、Windows 占位文件、断电恢复）上产生行为漂移。
@@ -8,7 +10,7 @@
 
 ### 目录遍历：`internal/fswalk`
 
-- 扫描、监听与 `store/dirprobe` 共用 `fswalk.Walk`；目录身份去重使用 `atomicfs.DirVisitSet`，普通文件不参与按文件标识查重。
+- 扫描、监听、`store/dirprobe`、`organize/collect` 与 `library/relocate` 共用 `fswalk.Walk`；CUE 限深/ACL 遍历与独立诊断 CLI 作为逐文件例外保留专用遍历；目录身份去重使用 `atomicfs.DirVisitSet`，普通文件不参与按文件标识查重。
 - 节点类型优先使用 `DirEntry.Type()`，只有回调确实需要大小/时间等元数据时才调用 `Info`；文件型软链与断链仍按需解析。
 - 目录软链是否跟进由调用方传入的 `LinkAllowed` 策略决定，策略本身来自 `store.RootPolicy`；跳过原因由调用方用显式字段记录（例如扫描跳过目录区分 `unauthorized`、`benign` 与读取失败），不再比较错误字符串。
 - `fsnotify` 的订阅、重试与事件归一化只放在监听模块内，业务包不直接创建 watcher。

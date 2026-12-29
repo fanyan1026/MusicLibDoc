@@ -1,8 +1,8 @@
 # 重构状态跟踪 · MusicLibDoc 2.3.33
 
-> 性质：本文是重构实施状态的**跟踪文档**，不是新的重构提案；决策记录见 `docs/adr/0001`–`0005`，历史审核报告保留在 `docs/archive/`，不作为当前任务清单。
+> 性质：本文是重构实施状态、验证基线与剩余架构债的**单一来源**；模块规范和门禁口径见 [MODULES.md](MODULES.md)，运行时分层见 [ARCHITECTURE.md](ARCHITECTURE.md)，决策记录见 `docs/adr/0001`–`0005`，历史审核报告保留在 `docs/archive/`，不作为当前任务清单。
 >
-> 当前基线：`main` 分支 `cad667c`（2026-12-29）。本文只记录已经落地的事实、剩余项和明确的非目标；状态变化时更新本文。
+> 当前基线：`main` 分支（2026-12-29 收尾）。本文只记录已经落地的事实、剩余项和明确的非目标；状态变化时更新本文，不在其它文档重复维护同一份状态数字。
 
 ## 1. 总结论
 
@@ -23,8 +23,8 @@
 |---|---|---|
 | 路径 | `internal/store` 的 `RootPolicy`，经 `RootPolicyForConfig` / `RootPolicyForRoots` / `Config.RootPolicyForRoots` 编译 | 生产代码 `SafeInside*` 调用已清零；读写在策略快照上判定，批量任务复用单份策略；`check_legacy_path_calls.py` 阻止旧入口回流 |
 | 配置 | `store.Config` 类型化快照 + `LoadConfigSnapshot()`；`ConfigFromObj` 统一默认值与钳制；`provider.Runtime`、`scan.Config`、`organize.ConfigFromSnapshot`、`notify.ConfigFromSnapshot` 消费同一快照 | `SnapshotObj` 已删除；`RawView()` 仅用于 `/api/config` 顶层投影且脱敏逐段复制；`WithOrganizeOverride` / `WithNotifyOverride` 只合并目标子树；配置补丁先 `ValidateConfigPatch` 再 `SanitizeConfigPatch` 单一管线；`LoadConfig()` 仅剩写配置、启动鉴权、恢复与缓存回退等边界入口 |
-| 遍历 | `internal/fswalk` + `atomicfs.DirVisitSet` | 扫描、目录监听、`store/dirprobe` 共用；目录身份去重、`DirEntry.Type()` 惰性取信息、显式跳过原因分类 |
-| 文件事务 | `internal/filetx` + `internal/atomicfs` | organize、cue、media、store 的主要提交/覆盖路径统一走 `filetx`；覆盖留底与回滚收口到 `OverwriteTx`；`atomicfs` 独占底层原子写、no-replace/覆盖发布与目录 fsync；`check_primitive_calls.py` 限制 `os.Rename`、`fsnotify`、`filepath.EvalSymlinks` 的散落调用 |
+| 遍历 | `internal/fswalk` + `atomicfs.DirVisitSet` | 扫描、目录监听、`store/dirprobe`、`organize/collect`、`library/relocate` 共用；CUE 限深/ACL 遍历与独立诊断 CLI 作为逐文件例外保留；目录身份去重、`DirEntry.Type()` 惰性取信息、显式跳过原因分类 |
+| 文件事务 | `internal/filetx` + `internal/atomicfs` | organize、cue（标记/恢复）、media、store 的主要提交/覆盖路径走 `filetx`/`TxWrite`；CUE 分轨备份与恢复清单状态机、缓存、端口文件、损坏账本留档等按 §4.4 保留既有改名语义与逐文件例外，不强制迁移；覆盖留底与回滚收口到 `OverwriteTx`；`atomicfs` 独占底层原子写、no-replace/覆盖发布与目录 fsync；`check_primitive_calls.py` 限制 `os.Rename`、`fsnotify`、`filepath.EvalSymlinks` 的散落调用 |
 | 任务运行时 | `internal/jobruntime` + `internal/jobs` | `Slot` / `Lease` / `NewTimedSlot` / `HeartbeatSet` / `State` / `CanTransition` / `WatchdogPolicy` 在 `jobruntime`（仅依赖标准库）；持久化 `jobs.Job`、`jobQueue` 与 `Task` 接口由唯一消费方 `jobs` 持有；`jobs.JobState` 仅为 `jobruntime.State` 别名；旧 `Holds*` 布尔忙标志已清零 |
 | 媒体格式 | `internal/tagio.Caps` + `internal/media` 的 `audioCodecs` 钩子 | 能力表是扩展名/可写字段的唯一事实来源；codec 只登记 `read` / `prepareWrite` / `repairWrite`，通用管线统一 staging、回读校验、`filetx` 发布；不引入更重的通用 `Codec` 接口（见 ADR 0004） |
 | Provider | `provider.Runtime` + `provider.Client` | 运行时从类型化配置快照构造；任务取消上下文、检索预算与诊断通过 `WithContext` / `WithSearchBudget` / `WithDiag` 浅拷贝派生；删除 `__mld_request_ctx` / `_diag` 魔法键与全局注册表；平台文件按检索、专辑、歌词、Cookie 体检等拆分 |
@@ -32,12 +32,12 @@
 
 ## 3. 当前验证基线
 
-以下为 `cad667c` 及后续收尾改动（类型边界收口、`fswalk` 迁移、store 包契约）上实际跑过的检查，后续提交需保持通过：
+以下为当前 `main` 分支（含类型边界收口、`fswalk` 迁移、store 包契约）实际跑过的检查，后续提交需保持通过：
 
 - `go build ./...`、`go vet ./...`、`gofmt -l` 通过；`go test -count=1 ./cmd/... ./internal/...` 与 `go test -race -count=1 ./...` 全部通过（`internal/envkeys` 无测试）
 - Windows 本机禁止创建软链，软链相关测试（含新增夹具）按环境跳过；Linux CI 需实际执行并保持通过
 - Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py --strict`、`check_structure.py --strict`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py`、`release_notes.py --check`，以及门禁脚本 fixture 单测 `tools/test_check_typed_boundaries.py`、`tools/test_check_primitive_calls.py`
-- 前端 `npm run typecheck` 与 i18n 检查通过，321 个前端测试通过（本轮未改前端）
+- 前端 `npm test`（50 个测试文件、321 个用例）、`npm run typecheck` 与 i18n 检查通过（本轮未改前端）
 - `govulncheck ./...` 无已知漏洞；`gosec` 的 10 项告警已逐项核对为本项目边界下的误报（未接入门禁）
 
 ## 4. 剩余架构债与明确接受项
@@ -57,7 +57,7 @@
 - 本轮重点是把规则显式化并收口到原语包，不是拆包。
 - 只有在出现真实变更耦合、测试隔离困难或依赖方向需要收窄时，才按领域拆；不按行数硬拆。
 - `internal/store` 已补 `internal/store/doc.go` 包契约：写清职责、公开入口、文件族、允许依赖、公共不变量与明确不做什么；保持单包，按 `config*`/`repo*`/路径/审计等文件族管理，`config` 不强制拆，`repo`/路径策略仅在出现独立公共接口与独立测试证据时再评估。
-- `internal/jobs` 已有消息消费方 `Task` 接口（`Run(*Job)`）收口调度执行单元；`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知、入库账本和持久化状态共变，无法在不暴露内部状态的前提下抽出自然接口，因此不拆任务族、不预造 `TaskContext`/`Scheduler` 接口。
+- `internal/jobs` 已有消费方 `Task` 接口（`Run(*Job)`）收口调度执行单元；`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知、入库账本和持久化状态共变，无法在不暴露内部状态的前提下抽出自然接口，因此不拆任务族、不预造 `TaskContext`/`Scheduler` 接口。
 - `internal/httpapi` 保持单包，继续按域文件组织并减少 `WriteErrC` 样板，只有出现独立依赖与独立测试节奏的域才评估拆子包。
 
 ### 4.3 遍历

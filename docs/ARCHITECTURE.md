@@ -1,6 +1,6 @@
 # 架构说明
 
-模块职责、公开接口和门禁性质见 [MODULES.md](MODULES.md)；本文只描述运行时分层和数据流。
+> 文档分工：本文只描述运行时分层、依赖方向和主要数据流；模块规范、门禁口径与当前模块清单以 [MODULES.md](MODULES.md) 为准；重构状态、验证基线与例外以 [REFACTORING.md](REFACTORING.md) 为准；历史决策见 [adr/](adr/)，`docs/archive/` 仅作历史追溯，不作为现状依据。
 
 ## 总览
 

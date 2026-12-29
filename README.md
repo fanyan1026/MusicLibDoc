@@ -142,7 +142,7 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 │   ├── config/                                    # 权限与资源声明
 │   └── wizard/                                    # 安装 / 升级 / 卸载向导
 ├── tools/                                         # 打包、门禁与审计脚本
-├── docs/                                          # 安装、配置、开发、国际化文档
+├── docs/                                          # 安装、配置、开发、架构、模块、重构与国际化文档
 └── .github/workflows/                             # CI（测试与构建检查，不再发布 Release）
 ```
 
@@ -150,7 +150,7 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 
 - 应用默认只监听本机端口，并通过飞牛统一网关提供页面；不要直接暴露到公网。
 - Cookie 只保存在应用数据目录的 `config.json`，不会写入仓库。提交 Issue 前请删除日志和截图里的 Cookie、路径、账号信息。
-- 所有写入都走「留底 → 写入 → 读回校验 → 失败自动还原」，不再生成备份副本；操作记录追加在 `data/audit.jsonl`，不记录请求正文。
+- 覆盖已有用户文件的写入走「留底 → 写入 → 读回校验 → 失败自动还原」，不生成长期备份副本；其他原子改名与恢复清单按各自语义处理。操作记录追加在 `data/audit.jsonl`，不记录请求正文。
 - 路径校验会拒绝音乐库目录之外的音频和歌词路径，包括指向外部的软链接。
 - 2.3.06 起按飞牛官方规范运行：`run-as: package`，服务与生命周期脚本都以应用账号 `musiclibdoc` 执行，不再使用 root。曲库走官方授权路径——在「系统设置 → 应用 → 乐库医生 → 访问权限」添加目录，授权路径会经 `TRIM_DATA_ACCESSIBLE_PATHS` 注入并自动成为音乐目录；也可以在文件管理里给「应用」加 读/写/执行 ACL（或用 `setfacl -R -m u:musiclibdoc:rwX` + `-d` 兜底）。`/api/audio`、`/api/cover`、`/api/lyrics` 以及 CUE、整理预览等入口会按当前用户 `uid` 调 `trim.file.checkUserACL` 校验可读性；开放 API 不可用或校验失败时普通网关用户会被拒绝（失败关闭），管理员、`gateway_admins` 白名单和本机直连登录不受影响。
 - 默认只监听 `127.0.0.1`，页面通过飞牛统一网关访问；需要局域网直连 8899 时，在数据目录写 `bind` 文件为 `0.0.0.0` 后重启。
@@ -167,6 +167,9 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 - [配置说明](docs/CONFIGURATION.md)
 - [开发与发布](docs/DEVELOPMENT.md)
 - [架构说明](docs/ARCHITECTURE.md)
+- [模块规范与门禁](docs/MODULES.md)
+- [重构状态与验证基线](docs/REFACTORING.md)
+- [架构决策记录（ADR）](docs/adr/)
 - [国际化文案](docs/I18N.md)
 - [更新日志](CHANGELOG.md)
 

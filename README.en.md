@@ -54,6 +54,9 @@ The FPK is written to `dist/MusicLibDoc-<version>-amd64.fpk` (x86_64) or `dist/M
 - [Configuration (Chinese)](docs/CONFIGURATION.md)
 - [Development (Chinese)](docs/DEVELOPMENT.md)
 - [Architecture (Chinese)](docs/ARCHITECTURE.md)
+- [Modules and gates (Chinese)](docs/MODULES.md)
+- [Refactoring status and verification baseline (Chinese)](docs/REFACTORING.md)
+- [Architecture decision records (Chinese)](docs/adr/)
 - [Internationalization (Chinese)](docs/I18N.md)
 
 ## Security

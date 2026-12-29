@@ -1,5 +1,7 @@
 # 模块规范
 
+> 文档分工：本文是模块规范、门禁口径与当前模块清单的单一来源；运行时分层与数据流见 [ARCHITECTURE.md](ARCHITECTURE.md)；重构状态、验证基线与已知例外见 [REFACTORING.md](REFACTORING.md)；ADR 只记录决策，不再重复维护实施状态。
+
 这份文档定义“什么样的模块算合格”，以及仓库里的自动门禁分别代表什么。
 它优先于单个文件的行数、覆盖率数字，也优先于“先拆出来再说”的临时做法。
 
@@ -92,7 +94,7 @@ internal/<module>/
 | `cue` | CUE 分轨表解析、标签与 ffmpeg 切轨 | 分轨规划与执行 | 不改源文件，产物进待整理目录 |
 | `organize` | 待整理曲目的规划、校验与落位执行 | 预览与落位任务入口 | 依赖下层，不反向 |
 | `notify` | 邮件/企业微信通知与开关 | `SendEmail`、`SendWecom` | 依赖 `core`/`store` |
-| `jobs` | 任务状态机、扫描槽位 lease、队列与任务族（`jobs.Job` 持有持久化状态字段与私有控制字段） | `Manager`、`Job`、`JobState`、`ScanJob` | 不依赖 `httpapi` |
+| `jobs` | 任务状态机、扫描槽位 lease、队列与任务族（`jobs.Job` 持有持久化状态字段与私有控制字段） | `Manager`、`Job`、`Task`、`JobState`、`ScanJob` | 不依赖 `httpapi`；任务族暂不拆子包 |
 | `app` | 读模型缓存、视图投影、单曲/批量标记写入 | `Service`、`New` | 不依赖 `jobs` |
 | `httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | `WriteJSON`、`WriteJSONCacheable`、`WriteErrC`、`WriteErrE`、`Handle`、`HandlerError` | 不读写业务状态、不做鉴权/路由/请求体解析 |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes`、`HandlerWithManager` | 只做传输层 |
@@ -103,7 +105,7 @@ internal/<module>/
 `tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，按语义分两类：
 - `kind=domain`：领域适配器、别名与 `Obj`/`FromObj`/`ToObj` 转换，是待迁移债务，只减不增；迁完后同步删除条目。
 - `kind=json|config|error`：JSON/配置/错误协议等明确保留的边界，允许长期存在，但必须有 `owner/reason/review_after`。
-门禁输出按 domain 与 boundary 分类统计，目标不是 60 项全部归零，而是 domain 项逐步归零、boundary 项有名字有理由。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
+门禁输出按 domain 与 boundary 分类统计，目标不是把所有边界项归零，而是 `domain` 项只减不增直至归零（当前已清零）、`boundary` 项有名字有理由；具体基线数字以 `python tools/check_typed_boundaries.py --strict` 的输出和 [REFACTORING.md](REFACTORING.md) 为准。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
 
 `tools/check_primitive_calls.py` 的硬规则（`os.Rename`、`fsnotify`、`EvalSymlinks`）不开放例外；目录遍历只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中逐文件登记的例外（`organize/collect`、`library/relocate` 已迁 `fswalk`；保留 CUE 限深/ACL 遍历与独立 CLI 两处例外）；`atomicfs.RenameRetry` 只允许 `internal/filetx/` 与逐文件例外，缓存、端口文件、恢复协议里的既有改名保留。只有覆盖已有用户文件且需要 staging、备份、回滚时才强制走 `filetx`。例外清单每条必须写 `owner/reason/review_after`，无理由不放行；门禁脚本自身有 fixture 测试。
 
