@@ -462,7 +462,7 @@ func configValidateMusicDirs(body RequestBody) error {
 		return nil
 	}
 	oldDirs := map[string]bool{}
-	curDirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	curDirs := store.ConfigStringList("music_dirs")
 	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 	// 这里兜一层：已有目录的情况下不允许提交空列表。
 	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {

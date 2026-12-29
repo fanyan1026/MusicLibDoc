@@ -53,6 +53,25 @@ func TestLoadConfigReturnsIsolatedCopy(t *testing.T) {
 	}
 }
 
+func TestConfigStringListUsesCacheAndReturnsCopy(t *testing.T) {
+	setupConfigDir(t)
+	if err := SaveConfig(Obj{"gateway_admins": []interface{}{"alice", "bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := ConfigStringList("gateway_admins")
+	if len(got) != 2 || got[0] != "alice" || got[1] != "bob" {
+		t.Fatalf("读取网关白名单失败：%v", got)
+	}
+	got[0] = "mallory"
+	again := ConfigStringList("gateway_admins")
+	if len(again) != 2 || again[0] != "alice" {
+		t.Fatalf("返回切片污染缓存：%v", again)
+	}
+	if missing := ConfigStringList("no_such_key"); missing != nil {
+		t.Fatalf("缺失字段应返回 nil：%v", missing)
+	}
+}
+
 // AudioExt 必须返回副本：调用方增删键不能污染包内共享集合，
 // 否则一个测试改过之后，扫描/监听的扩展名判断会被悄悄改掉。
 func TestAudioExtReturnsIsolatedCopy(t *testing.T) {

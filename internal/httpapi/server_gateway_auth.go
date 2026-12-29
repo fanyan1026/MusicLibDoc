@@ -4,7 +4,6 @@ package httpapi
 // postOnlyAPIs 是「必须 POST 的路径清单」，和同源校验放在一起便于对照。
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"net"
 	"net/http"
@@ -38,7 +37,7 @@ func GatewayViewer(r *http.Request) bool {
 }
 
 func gatewayAllowlisted(id GatewayIdentity) bool {
-	allow := core.ParseStringList(store.LoadConfig()["gateway_admins"])
+	allow := store.ConfigStringList("gateway_admins")
 	for _, v := range allow {
 		v = strings.TrimSpace(v)
 		if v == "" {

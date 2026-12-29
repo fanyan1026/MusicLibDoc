@@ -78,6 +78,38 @@ func LoadRootPolicy() *RootPolicy {
 	return NewRootPolicy(core.ParseStringList(cfg["music_dirs"]))
 }
 
+// ConfigStringList 只读读取配置里的一个字符串列表字段。命中缓存时直接读取
+// 缓存快照中的值并返回独立副本，不克隆整份配置；适合鉴权白名单这类每请求
+// 都会调用的只读场景。返回值可安全修改，不会污染缓存。
+func ConfigStringList(key string) []string {
+	if !ConfigReadFailed() {
+		if v, ok := cachedConfigValue(key); ok {
+			return copyStringList(core.ParseStringList(v))
+		}
+	}
+	return copyStringList(core.ParseStringList(LoadConfig()[key]))
+}
+
+func cachedConfigValue(key string) (any, bool) {
+	cfgCacheMu.Lock()
+	defer cfgCacheMu.Unlock()
+	e := cfgCache
+	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
+		return nil, false
+	}
+	v, ok := e.cfg[key]
+	return v, ok
+}
+
+func copyStringList(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
+}
+
 func cachedRootPolicy() (*RootPolicy, bool) {
 	cfgCacheMu.Lock()
 	defer cfgCacheMu.Unlock()
