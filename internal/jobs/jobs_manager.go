@@ -58,11 +58,7 @@ func (m *Manager) repo() library.TrackRepository {
 
 // jobMaxParallel 读配置里的 jobs.max_parallel（1~8），与 1.8.38 取值一致。
 func jobMaxParallel() int {
-	cfg := store.LoadConfig()
-	n := 3
-	if j, ok := cfg["jobs"].(map[string]any); ok {
-		n = int(core.NumOr(j["max_parallel"], 3))
-	}
+	n := store.ConfigIntOr([]string{"jobs", "max_parallel"}, 3)
 	if n < 1 {
 		n = 1
 	}

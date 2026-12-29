@@ -11,9 +11,9 @@
 - `LoadConfig()` 保持“返回可写深拷贝”的契约，兼容既有调用方；只读热路径使用窄访问器，不克隆整份配置：
   - `LoadRootPolicy()`：复用缓存快照与白名单版本，直接返回路径策略；
   - `ConfigStringList(key)`：只读取一个列表字段并返回独立切片副本，调用方修改返回值不会污染缓存；
-  - `ConfigString(key)` / `ConfigBool(key)`：只读取单个标量字段，供鉴权、监听等高频只读路径使用；
+  - `ConfigString(key)` / `ConfigBool(key)` / `ConfigInt(key)` / `ConfigIntAt(path...)` / `ConfigIntOr(path, def)`：只读取单个标量字段或嵌套整数路径，供鉴权、监听、任务并行度与封面缓存上限等只读路径使用；
   - `AuthEnabled()` / `ConfigMustChangePassword()`：基于同一快照一次性判断鉴权/改密状态，避免每个请求克隆整份配置；
-  - `ConfigSnapshotVersion()`：配置保存、恢复、外部改文件或白名单变更时递增，供派生缓存判断失效。
+  - `ConfigSnapshotVersion()` / `ConfigFileChanged()`：前者在配置保存、恢复、外部改文件或白名单变更时递增；后者只做一次 stat 签名比较。目录监听每 30 秒巡检通过二者在配置未变时跳过 `LoadConfig()` 整份深拷贝，仍能发现内存保存与外部手改配置。
 - 只有明确的名单/根目录等简单只读字段使用窄访问器；需要多处关联字段或可能修改配置的调用方仍使用 `LoadConfig()` 或 `UpdateConfig`，避免把“只读约定”变成隐式共享 map。
 - 配置补丁继续经 `SanitizeConfigPatch` → `MergeObj` 合并，未知字段保留；校验入口逐步收口到配置保存/恢复流程，不在各 handler 重复实现同一规则。
 

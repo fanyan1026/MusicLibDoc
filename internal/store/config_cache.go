@@ -45,6 +45,18 @@ var (
 // 目录体检）可据此判断是否需要重建；保存、恢复、外部改文件与白名单变更都会递增。
 func ConfigSnapshotVersion() uint64 { return configSnapshotVersion.Load() }
 
+// ConfigFileChanged 只做一次 stat 比较缓存条目签名与当前配置文件，不读盘也不
+// 克隆配置；供周期性巡检（如目录监听每 30 秒）在配置未变时跳过整份深拷贝。
+func ConfigFileChanged() bool {
+	cfgCacheMu.Lock()
+	defer cfgCacheMu.Unlock()
+	e := cfgCache
+	if e == nil || e.path != cfgPath() {
+		return true
+	}
+	return !configFileSig().equal(e.sig)
+}
+
 func configFileSig() configSig {
 	info, err := os.Stat(cfgPath())
 	if err != nil {
@@ -105,6 +117,58 @@ func ConfigBool(key string) bool {
 		return core.Truthy(cfg[key])
 	}
 	return core.Truthy(LoadConfig()[key])
+}
+
+// ConfigInt 只读读取一个顶层整数字段，不克隆整份配置；缓存不可用时回退到 LoadConfig。
+func ConfigInt(key string) int { return ConfigIntAt(key) }
+
+// ConfigIntAt 按路径读取嵌套整数字段（例如 "jobs", "max_parallel"）。
+// 路径经过动态 map 时只读，不修改缓存快照。
+func ConfigIntAt(path ...string) int {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return cfgIntAt(cfg, path)
+	}
+	return cfgIntAt(LoadConfig(), path)
+}
+
+// ConfigIntOr 与 ConfigIntAt 类似，但仅当路径缺失或值不是数字时返回 def；
+// 显式写入 0 仍返回 0，便于调用方保留原有的范围钳制语义。
+func ConfigIntOr(path []string, def int) int {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return cfgIntOr(cfg, path, def)
+	}
+	return cfgIntOr(LoadConfig(), path, def)
+}
+
+func cfgIntAt(cfg Obj, path []string) int {
+	cur, ok := cfgPathValue(cfg, path)
+	if !ok {
+		return 0
+	}
+	return int(core.NumOr(cur, 0))
+}
+
+func cfgIntOr(cfg Obj, path []string, def int) int {
+	cur, ok := cfgPathValue(cfg, path)
+	if !ok {
+		return def
+	}
+	return int(core.NumOr(cur, float64(def)))
+}
+
+func cfgPathValue(cfg Obj, path []string) (any, bool) {
+	var cur any = cfg
+	for _, key := range path {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		cur, ok = m[key]
+		if !ok {
+			return nil, false
+		}
+	}
+	return cur, true
 }
 
 func cachedConfigValue(key string) (any, bool) {

@@ -482,3 +482,57 @@ func watchSubscribeErr(err error) error {
 	}
 	return err
 }
+
+// onConfigTick 每 30 秒兜底：补订阅失败的目录、兜底订阅「启动时不存在或
+// 运行中被删除」的音乐根，并判断配置是否变化到需要重建会话。
+func (s *watchSession) onConfigTick(sig *watchSig) bool {
+	version := store.ConfigSnapshotVersion()
+	if sig.enabled && sig.version != 0 && sig.version == version && !store.ConfigFileChanged() {
+		s.retryFailedAndSubscribeRoots()
+		return false
+	}
+	cur := store.LoadConfig()
+	sig.version = store.ConfigSnapshotVersion()
+	w, _ := cur["watch"].(map[string]any)
+	if w == nil || !core.Truthy(w["enabled"]) ||
+		watchDebounceOf(w) != sig.debounce || excludeSig(cur) != sig.excludes ||
+		allowedSymlinkSig(cur) != sig.symlinks {
+		return true
+	}
+	nowDirs := store.MusicDirs(cur)
+	nowDirsKey := strings.Join(nowDirs, "\x00")
+	if nowDirsKey != sig.dirs {
+		// 只增删音乐根时在当前 watcher 上增量更新订阅，不关闭会话重扫整棵树：
+		// 避免其它根的订阅被整体拆掉再重建，产生事件空窗与启动延迟。
+		if !s.updateMusicDirs(cur, nowDirs) {
+			return true
+		}
+		sig.dirs = nowDirsKey
+	} else {
+		s.cfg = cur
+	}
+	s.retryFailedAndSubscribeRoots()
+	return false
+}
+
+// retryFailedAndSubscribeRoots 重试订阅失败目录，并兜底订阅启动时不存在或
+// 运行中被删除的音乐根，避免「新文件永不入库」。
+func (s *watchSession) retryFailedAndSubscribeRoots() {
+	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
+	for _, d := range s.dirs {
+		if !store.ValidMusicDir(d) {
+			continue
+		}
+		dc := filepath.Clean(d)
+		real := s.roots.add(d)
+		if s.watched[real] {
+			continue
+		}
+		before := len(s.watched)
+		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
+		if len(s.watched) > before {
+			Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
+			s.schedule(dc)
+		}
+	}
+}

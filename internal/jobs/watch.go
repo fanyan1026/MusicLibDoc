@@ -256,6 +256,11 @@ type watchSig struct {
 	debounce time.Duration
 	excludes string
 	symlinks string
+	// version 是最近一次读取配置时的快照版本；与 ConfigFileChanged 一起让
+	// 30 秒巡检在配置未变时跳过 LoadConfig 深拷贝。
+	version uint64
+	// enabled 记录会话建立时 watch 是否开启；关闭时每轮都必须重新评估并退出。
+	enabled bool
 }
 
 // runWatchSession 订阅 dirs 下的所有子目录，聚合事件并按目录防抖后触发
@@ -290,7 +295,10 @@ func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time
 	if len(s.pending) > 0 {
 		s.arm()
 	}
-	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg), symlinks: allowedSymlinkSig(cfg)}
+	w, _ := cfg["watch"].(map[string]any)
+	sig := watchSig{dirs: strings.Join(dirs, "\x00"), debounce: debounce, excludes: excludeSig(cfg),
+		symlinks: allowedSymlinkSig(cfg), version: store.ConfigSnapshotVersion(),
+		enabled: w != nil && core.Truthy(w["enabled"])}
 	s.tick = time.NewTicker(watchConfigTick)
 	defer s.tick.Stop()
 	defer s.stopTimer()
@@ -360,51 +368,6 @@ func (s *watchSession) step(sig *watchSig) bool {
 		s.retryAndRequeue()
 	case <-s.timerC:
 		s.flush()
-	}
-	return false
-}
-
-// onConfigTick 每 30 秒兜底：补订阅失败的目录、兜底订阅「启动时不存在或
-// 运行中被删除」的音乐根，并判断配置是否变化到需要重建会话。
-func (s *watchSession) onConfigTick(sig *watchSig) bool {
-	cur := store.LoadConfig()
-	w, _ := cur["watch"].(map[string]any)
-	if w == nil || !core.Truthy(w["enabled"]) ||
-		watchDebounceOf(w) != sig.debounce || excludeSig(cur) != sig.excludes ||
-		allowedSymlinkSig(cur) != sig.symlinks {
-		return true
-	}
-	nowDirs := store.MusicDirs(cur)
-	nowDirsKey := strings.Join(nowDirs, "\x00")
-	if nowDirsKey != sig.dirs {
-		// 只增删音乐根时在当前 watcher 上增量更新订阅，不关闭会话重扫整棵树：
-		// 避免其它根的订阅被整体拆掉再重建，产生事件空窗与启动延迟。
-		if !s.updateMusicDirs(cur, nowDirs) {
-			return true
-		}
-		sig.dirs = nowDirsKey
-	} else {
-		s.cfg = cur
-	}
-	retryFailedWatches(s.watcher, s.watched, s.excludes, s.dirs)
-	// 根目录在启动时不存在（NAS 挂载未就绪）或运行中被删除后，会话里
-	// 就没有它的订阅；:337 的处理还会把根自己从 watched 摘掉。这里每
-	// 30 秒对配置的音乐目录做一次兜底订阅，避免「新文件永不入库」。
-	for _, d := range nowDirs {
-		if !store.ValidMusicDir(d) {
-			continue
-		}
-		dc := filepath.Clean(d)
-		real := s.roots.add(d)
-		if s.watched[real] {
-			continue
-		}
-		before := len(s.watched)
-		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
-		if len(s.watched) > before {
-			Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
-			s.schedule(dc)
-		}
 	}
 	return false
 }

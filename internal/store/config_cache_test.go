@@ -270,3 +270,48 @@ func TestLogLevelIsCaseInsensitive(t *testing.T) {
 	}
 	closeLogSink()
 }
+
+func TestCfgIntAtReadsNestedPaths(t *testing.T) {
+	cfg := Obj{"cover_cache_max_mb": float64(128), "jobs": map[string]any{"max_parallel": float64(5)}}
+	if got := cfgIntAt(cfg, []string{"jobs", "max_parallel"}); got != 5 {
+		t.Fatalf("nested int = %d, want 5", got)
+	}
+	if got := cfgIntAt(cfg, []string{"cover_cache_max_mb"}); got != 128 {
+		t.Fatalf("top int = %d, want 128", got)
+	}
+	if got := cfgIntAt(cfg, []string{"missing", "path"}); got != 0 {
+		t.Fatalf("missing path = %d, want 0", got)
+	}
+	zeroCfg := Obj{"jobs": map[string]any{"max_parallel": float64(0)}}
+	if got := cfgIntOr(zeroCfg, []string{"jobs", "max_parallel"}, 3); got != 0 {
+		t.Fatalf("explicit zero = %d, want 0", got)
+	}
+	if got := cfgIntOr(zeroCfg, []string{"jobs", "missing"}, 3); got != 3 {
+		t.Fatalf("missing default = %d, want 3", got)
+	}
+	if got := cfgIntOr(Obj{"jobs": map[string]any{"max_parallel": "5"}}, []string{"jobs", "max_parallel"}, 3); got != 3 {
+		t.Fatalf("non-numeric default = %d, want 3", got)
+	}
+}
+
+func TestConfigFileChangedDetectsExternalEdit(t *testing.T) {
+	dir := setupConfigDir(t)
+	if err := SaveConfig(Obj{"scan_workers": 3}); err != nil {
+		t.Fatal(err)
+	}
+	_ = LoadConfig() // 填充缓存快照
+	if ConfigFileChanged() {
+		t.Fatal("刚保存且缓存签名匹配时不应报告配置变化")
+	}
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(cfgPath, []byte(`{"scan_workers": 9}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(cfgPath, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if !ConfigFileChanged() {
+		t.Fatal("外部改写 config.json 后应报告签名变化")
+	}
+}
