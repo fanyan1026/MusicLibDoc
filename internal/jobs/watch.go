@@ -77,6 +77,10 @@ func failedWatchDirs() []string {
 // isWatchablePath 判断一个事件路径是否值得触发增量扫描。
 // 返回 (dir, ok)：ok 时 dir 是需要重新扫描的目录。
 func isWatchablePath(path string, cfg map[string]any) (string, bool) {
+	return isWatchablePathWithPolicy(path, cfg, nil)
+}
+
+func isWatchablePathWithPolicy(path string, cfg map[string]any, policy *store.RootPolicy) (string, bool) {
 	if path == "" {
 		return "", false
 	}
@@ -94,7 +98,10 @@ func isWatchablePath(path string, cfg map[string]any) (string, bool) {
 	// 只监听音乐目录内的路径。这里既接受真实路径在库内，也接受字面路径在
 	// 配置的音乐根内：扫描会跟进库内指向其它卷的软链专辑目录，监听既然
 	// 也要跟进这些软链，事件路径就可能是「逻辑库内、真实目标在库外」。
-	if !watchPathInsideDirs(path, store.MusicDirs(cfg)) {
+	if policy == nil {
+		policy = store.NewRootPolicy(store.MusicDirs(cfg))
+	}
+	if !policy.CheckLoose(path).Allow {
 		return "", false
 	}
 	// Watch 创建/删除目录本身：目录名可能是临时下载目录，按扩展名判断不到，
@@ -222,6 +229,7 @@ type watchSession struct {
 	m        *Manager
 	cfg      map[string]any
 	dirs     []string
+	policy   *store.RootPolicy
 	debounce time.Duration
 	watcher  *fsnotify.Watcher
 	watched  map[string]bool
@@ -231,6 +239,15 @@ type watchSession struct {
 	timer    *time.Timer
 	timerC   <-chan time.Time
 	tick     *time.Ticker
+}
+
+// pathInsideLibrary 用会话内复用的策略快照校验事件/目录路径；配置或软链
+// 白名单变化时会话整体重建，因此不会沿用旧配置。
+func (s *watchSession) pathInsideLibrary(p string) bool {
+	if s.policy == nil {
+		return watchPathInsideDirs(p, s.dirs)
+	}
+	return s.policy.CheckLoose(p).Allow
 }
 
 // watchSig 是会触发会话重建的配置量：音乐目录集合、防抖时长、排除目录与软链白名单。
@@ -249,7 +266,7 @@ func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) 
 
 func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
 	s := &watchSession{
-		m: m, cfg: cfg, dirs: dirs, debounce: debounce,
+		m: m, cfg: cfg, dirs: dirs, policy: store.NewRootPolicy(dirs), debounce: debounce,
 		watched:  map[string]bool{},
 		excludes: store.ExcludeDirs(cfg),
 		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
@@ -418,7 +435,7 @@ func (s *watchSession) onEvent(ev fsnotify.Event) {
 		}
 	}
 	for _, eventPath := range s.roots.toLogicalAll(ev.Name) {
-		if dir, ok := isWatchablePath(eventPath, s.cfg); ok {
+		if dir, ok := isWatchablePathWithPolicy(eventPath, s.cfg, s.policy); ok {
 			s.schedule(dir)
 		}
 	}
@@ -431,7 +448,7 @@ func (s *watchSession) onNewPath(name string) {
 	evReal := filepath.Clean(name)
 	created := false
 	for _, evLogical := range s.roots.toLogicalAll(evReal) {
-		if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !watchPathInsideDirs(evLogical, s.dirs) {
+		if st, err := os.Stat(evLogical); err != nil || !st.IsDir() || !s.pathInsideLibrary(evLogical) {
 			continue
 		}
 		base := filepath.Base(evLogical)
@@ -486,7 +503,7 @@ func (s *watchSession) onRemovedDir(name string) {
 		if scheduled[p] {
 			return
 		}
-		if watchPathInsideDirs(p, s.dirs) {
+		if s.pathInsideLibrary(p) {
 			scheduled[p] = true
 			s.schedule(p)
 		}
