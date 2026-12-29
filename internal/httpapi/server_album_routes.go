@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -40,12 +41,11 @@ func pickLyricCandidate(rec, cfg, choice map[string]any) (*core.Candidate, bool)
 	return nil, false
 }
 
-func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
+func (s *Server) candidates(r *http.Request) (httpkit.Response, error) {
 	// 每次调用都会起一个串行打多平台的后台检索任务：与 /api/album/versions 同级，
 	// 只读访客不能触发（否则可无限堆积队列、放大出网），管理员也限制并发排队数。
 	if GatewayViewer(r) {
-		WriteErrC(w, 403, "viewer_readonly", "只读访客不能检索歌词候选", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "viewer_readonly", "只读访客不能检索歌词候选", nil)
 	}
 	q := r.URL.Query()
 	// 多源检索 + 逐条拉正文耗时长，改为后台任务：接口秒回 job 快照，
@@ -61,29 +61,27 @@ func (s *Server) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	// 不能再像以前那样先 ActiveCount 再 Submit，那两步之间能挤进任意多个请求。
 	j := s.manager().StartCandidates(req, "检索歌词候选")
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "候选检索排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "候选检索排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
+func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	// postOnlyAPIs 已挡住网关只读访客；这里再显式拒绝一次，作为纵深防御。
 	if GatewayViewer(r) {
-		WriteErrC(w, 403, "viewer_readonly", "只读访客不能保存歌词候选", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "viewer_readonly", "只读访客不能保存歌词候选", nil)
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "zh_convert", "fill_meta") {
-		return
+	if err := boolFieldsError(body, "dry_run", "zh_convert", "fill_meta"); err != nil {
+		return httpkit.Response{}, err
 	}
 	id := core.Str(body["track_id"])
-	track, ok := s.trackByIDChecked(w, r, id, "曲目音频或歌词路径不在音乐目录内，已拒绝写入")
-	if !ok {
-		return
+	track, err := s.trackByIDError(r, id, "曲目音频或歌词路径不在音乐目录内，已拒绝写入")
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	rec := track.Obj()
 	base := core.CopyObj(rec)
@@ -94,32 +92,29 @@ func (s *Server) handleCandidatesSave(w http.ResponseWriter, r *http.Request) {
 	cfg["bi"] = lyricOpt.Bi
 	hit, ok := pickLyricCandidate(rec, cfg, choice)
 	if !ok {
-		WriteErrC(w, 404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 	}
 	// 单曲写入走统一任务入口（带同类队列上限）。文件层已有路径锁，写回走
 	// CommitLyrics 三方合并；这里不再占扫描槽位，避免用户扫库期间无法换歌词。
 	j := s.manager().StartLyricSave(id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricRuntimeConfig(cfg), lyricOpt)
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "歌词写入排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "歌词写入排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) albumVersions(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
 		// 每次调用都会起后台任务，且任务要串行打多平台接口。只读访客不该有这个
 		// 能力：既会占用队列把管理员发起的扫描排到后面，也是一条不必登录就能
 		// 反复触发的出口。
-		WriteErrC(w, 403, "viewer_readonly", "只读访客不能查询专辑版本", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "viewer_readonly", "只读访客不能查询专辑版本", nil)
 	}
 	// 参数从 POST body 取：GET 起任务等于给 <img src> 开了个出口（顶层 postOnlyAPIs
 	// 现在只放行 POST），查询串不再参与。
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	req := jobs.AlbumVersionsRequest{
 		AlbumID:   core.Str(body["album_id"]),
@@ -130,29 +125,27 @@ func (s *Server) handleAlbumVersions(w http.ResponseWriter, r *http.Request) {
 	j := s.manager().StartAlbumVersions(req, "查询专辑版本")
 	if j == nil {
 		// 同一类任务最多同时在跑/排队 8 个，判定在 Start* 内部与入队同锁。
-		WriteErrC(w, 429, "too_many_jobs", "专辑版本查询排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "专辑版本查询排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleAlbumDownloadPreview(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) albumDownloadPreview(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	// 逐首检索平台歌词生成差异，曲目多时很慢，改为后台任务避免网关超时（504）。
-	if !requireBoolFields(w, body, "force_all") {
-		return
+	if err := boolFieldsError(body, "force_all"); err != nil {
+		return httpkit.Response{}, err
 	}
 	forceAll, _ := body["force_all"].(bool)
 	req := jobs.AlbumPreviewRequest{AlbumID: core.Str(body["album_id"]), ForceAll: forceAll}
 	j := s.manager().StartAlbumPreview(req, "生成整张专辑预览")
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "专辑预览排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "专辑预览排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 // albumNameInputFromBody 把 /api/album/name 的请求体解析成专辑匹配命令。
@@ -184,26 +177,24 @@ func albumNameInputFromBody(body RequestBody) albummeta.AlbumNameInput {
 	return in
 }
 
-func (s *Server) handleAlbumName(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) albumName(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	albumID := core.Str(body["album_id"])
-	if !requireBoolFields(w, body, "download") {
-		return
+	if err := boolFieldsError(body, "download"); err != nil {
+		return httpkit.Response{}, err
 	}
 	if albumID == "" {
-		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
 	meta := albummeta.BuildAlbumNameMeta(albumNameInputFromBody(body))
 	if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
-		WriteErrC(w, 500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
-	WriteJSON(w, 200, albumNameResponse{OK: true, Songs: len(ids), Job: albumNameDownloadJob(body, ids, s.manager())})
+	return httpkit.Response{Body: albumNameResponse{OK: true, Songs: len(ids), Job: albumNameDownloadJob(body, ids, s.manager())}}, nil
 }
 
 // albumNameResponse 保存专辑信息并可选排队补歌词；job 为任务快照或跳过说明。
@@ -237,10 +228,10 @@ func albumNameDownloadJob(body RequestBody, ids []string, m *jobs.Manager) inter
 	return j.Snapshot()
 }
 
-func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) albumUnmatch(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	var ids []string
 	if v, ok := body["ids"].([]interface{}); ok {
@@ -262,51 +253,46 @@ func (s *Server) handleAlbumUnmatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(ids) == 0 {
-		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
 	if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
-		WriteErrC(w, 500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	WriteJSON(w, 200, albumUnmatchResponse{OK: true, Count: len(ids)})
+	return httpkit.Response{Body: albumUnmatchResponse{OK: true, Count: len(ids)}}, nil
 }
 
-func (s *Server) handleAlbumsResolve(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) albumsResolve(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	ids := core.ParseStringList(body["album_ids"])
-	if !requireBoolFields(w, body, "force") {
-		return
+	if err := boolFieldsError(body, "force"); err != nil {
+		return httpkit.Response{}, err
 	}
 	if len(ids) == 0 {
 		// 空 ids 以前会解析全库；误调用会把整库发到平台并写专辑元数据。
-		WriteErrC(w, 400, "album_ids_empty", "album_ids 不能为空", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "album_ids_empty", "album_ids 不能为空", nil)
 	}
 	// 匹配是长耗时网络任务，改为后台队列执行，HTTP 立即返回任务快照，
 	// 避免飞牛网关/反代等待超时返回 504（前端表现为「响应解析失败」）。
 	if cur := s.manager().ActiveByKind("resolve"); cur != nil {
-		WriteJSON(w, 200, cur.Snapshot())
-		return
+		return httpkit.Response{Body: cur.Snapshot()}, nil
 	}
 	force, _ := body["force"].(bool)
 	req := jobs.ResolveRequest{AlbumIDs: ids, Force: force}
 	j := s.manager().StartResolve(req, "自动匹配专辑")
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "专辑匹配排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "专辑匹配排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
 // registerAlbumRoutes routes: 专辑版本/改名/取消匹配。
 func (s *Server) registerAlbumRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/album/versions", RequireAuth(s.handleAlbumVersions))
-	mux.HandleFunc("/api/album/download/preview", RequireAuth(s.handleAlbumDownloadPreview))
-	mux.HandleFunc("/api/album/name", RequireAuth(s.handleAlbumName))
-	mux.HandleFunc("/api/album/unmatch", RequireAuth(s.handleAlbumUnmatch))
-	mux.HandleFunc("/api/albums/resolve", RequireAuth(s.handleAlbumsResolve))
+	mux.HandleFunc("/api/album/versions", RequireAuth(httpkit.Handle(s.albumVersions)))
+	mux.HandleFunc("/api/album/download/preview", RequireAuth(httpkit.Handle(s.albumDownloadPreview)))
+	mux.HandleFunc("/api/album/name", RequireAuth(httpkit.Handle(s.albumName)))
+	mux.HandleFunc("/api/album/unmatch", RequireAuth(httpkit.Handle(s.albumUnmatch)))
+	mux.HandleFunc("/api/albums/resolve", RequireAuth(httpkit.Handle(s.albumsResolve)))
 }

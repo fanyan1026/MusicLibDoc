@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lyrics"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -367,8 +368,8 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 
 // registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。
 func (s *Server) registerLyricRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/candidates", RequireAuth(s.handleCandidates))
-	mux.HandleFunc("/api/candidates/save", RequireAuth(s.handleCandidatesSave))
+	mux.HandleFunc("/api/candidates", RequireAuth(httpkit.Handle(s.candidates)))
+	mux.HandleFunc("/api/candidates/save", RequireAuth(httpkit.Handle(s.candidatesSave)))
 	mux.HandleFunc("/api/preview", RequireAuth(s.handlePreview))
 	mux.HandleFunc("/api/lrc/edit", RequireAuth(s.handleLrcEdit))
 	mux.HandleFunc("/api/lrc/save", RequireAuth(s.handleLrcSave))
