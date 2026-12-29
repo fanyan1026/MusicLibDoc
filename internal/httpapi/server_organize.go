@@ -137,22 +137,15 @@ func collectOrganizePreviewCached(cfg map[string]any, orgCfg organize.Config, r 
 	return res, nil
 }
 
-// handleOrganizePreview 只算路径，不碰磁盘。
-func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
-	// 预览是纯只读查询，只接受 GET/HEAD；以前允许任意方法读 body 规划，
-	// 写方法会被统一审计记成写操作，也放大了不需要的磁盘遍历入口。
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
-		return
-	}
+// organizePreview 只算路径，不碰磁盘。
+func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 	cfg := organizeCfg(nil)
 	orgCfg := organize.ConfigFrom(cfg)
 	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
 	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。
 	inboxPreview := orgCfg.Inbox
 	if inboxPreview != "" && !aclAllows(r, inboxPreview) {
-		WriteErrC(w, 403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(403, "organize_dir_access_denied", "当前用户无权访问待整理目录", nil)
 	}
 	// 把逐文件 ACL 交给收集阶段：过滤在 CUE 剔除和截断前完成，Total、截断
 	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
@@ -161,18 +154,15 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	res, err := collectOrganizePreviewCached(cfg, orgCfg, r)
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
-			WriteErrC(w, 400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
 		}
 		// 具体目录单独给参数：detail 是中文诊断，英文界面只剩兜底文案时
 		// 用户看不到到底是哪个目录读不了。只读访客不能拿到绝对路径和底层错误。
 		inbox := orgCfg.Inbox
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "organize_preview_failed", "整理预览失败", model.NoteParams{"dir": viewerPath(r, inbox)})
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(500, "organize_preview_failed", "整理预览失败", model.NoteParams{"dir": viewerPath(r, inbox)})
 		}
-		WriteErrC(w, 500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
 	}
 
 	items := app.OrganizePreviewItems(res.Items, nil)
@@ -180,23 +170,20 @@ func (s *Server) handleOrganizePreview(w http.ResponseWriter, r *http.Request) {
 	items = maskOrganizePreviewItems(r, items)
 
 	warnings := maskOrganizePreviewWarnings(r, res, res.Warnings)
-	WriteJSON(w, 200, organizePreviewResponse{
+	return httpkit.Response{Body: organizePreviewResponse{
 		DryRun: true, Inbox: viewerPath(r, res.Inbox), Root: viewerPath(r, res.Root),
 		Template: res.Template, Overwrite: res.Overwrite, Items: items, Summary: summary, Warnings: warnings,
-	})
+	}}, nil
 }
 
-// handleOrganizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
+// organizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
 // 反推用的是已经收进库的曲目，不含待整理目录，避免把「还没整理的」当成库的形状。
-func (s *Server) handleOrganizeStyle(w http.ResponseWriter, r *http.Request) {
-	if !requireGetOnly(w, r) {
-		return
-	}
+func (s *Server) organizeStyle(r *http.Request) (httpkit.Response, error) {
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
 	out := app.OrganizeStyle()
 	out.Root = viewerPath(r, out.Root)
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 // maskOrganizePreviewWarnings 按访客口径脱敏预览警告，路径来源覆盖待整理/目标根与条目。
@@ -433,12 +420,12 @@ func outcomeResponse(out organize.Outcome) app.OutcomeReply { return app.Outcome
 func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {
 	// 自动整理预览：只算路径，不碰文件（P1）。
 	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
-	mux.HandleFunc("/api/organize/preview", RequireAuth(s.handleOrganizePreview))
+	mux.HandleFunc("/api/organize/preview", RequireAuth(httpkit.Handle(s.organizePreview)))
 	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
 	// 账本只读，撤销是唯一的写操作。
 	mux.HandleFunc("/api/organize/run", RequireAuth(httpkit.Handle(s.organizeRun)))
 	mux.HandleFunc("/api/organize/one", RequireAuth(httpkit.Handle(s.organizeOne)))
 	mux.HandleFunc("/api/organize/tags", RequireAuth(httpkit.Handle(s.organizeTags)))
 	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(httpkit.Handle(s.organizeTagsBatch)))
-	mux.HandleFunc("/api/organize/style", RequireAuth(s.handleOrganizeStyle))
+	mux.HandleFunc("/api/organize/style", RequireAuth(httpkit.Handle(s.organizeStyle)))
 }

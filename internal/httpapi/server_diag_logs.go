@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -24,11 +25,8 @@ type logsResponse struct {
 	Text string `json:"text"`
 }
 
-func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
-	if !requireGetOnly(w, r) {
-		return
-	}
-	WriteJSON(w, 200, logsResponse{Text: tailText(store.LogFile(), logTailBytes, 400)})
+func (s *Server) logs(r *http.Request) (httpkit.Response, error) {
+	return httpkit.Response{Body: logsResponse{Text: tailText(store.LogFile(), logTailBytes, 400)}}, nil
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {

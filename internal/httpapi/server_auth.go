@@ -261,16 +261,8 @@ func gatewayIdentity(r *http.Request) (GatewayIdentity, bool) {
 //
 // 两张表都不靠人眼守：routes_authz_test.go 会解析路由表，要求每条 /api/ 路由
 // 都被显式归类，双方法接口的处理器必须自己查 r.Method。
-func RequireWrite(w http.ResponseWriter, r *http.Request) bool {
-	if err := requireWriteError(r); err != nil {
-		httpkit.WriteHandlerError(w, err)
-		return false
-	}
-	return true
-}
-
 // requireWriteError 把「POST + 非只读访客 + 已登录」的判定返回为结构化错误，
-// 供返回值式 handler 与 RequireWrite 共用同一套状态码、文案和 Allow 头。
+// 所有返回值式写 handler 共用同一套状态码、文案和 Allow 头。
 func requireWriteError(r *http.Request) *httpkit.HandlerError {
 	if r.Method != http.MethodPost {
 		return httpkit.NewHandlerError(http.StatusMethodNotAllowed, "method_post_only", "该接口只支持 POST", nil).

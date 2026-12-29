@@ -228,25 +228,22 @@ func TestRequireWriteRejectsViewerAndGet(t *testing.T) {
 	store.InitPathsForTest()
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/organize/run", nil)
-	rec := httptest.NewRecorder()
-	if RequireWrite(rec, getReq) || rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET 应被拒绝，实际 code=%d", rec.Code)
+	if err := requireWriteError(getReq); err == nil || err.Status != http.StatusMethodNotAllowed {
+		t.Fatalf("GET 应被拒绝，实际 err=%v", err)
 	}
 
 	viewer := httptest.NewRequest(http.MethodPost, "/api/organize/run", nil)
 	viewer.Header.Set("X-Trim-Userid", "1000")
 	viewer = viewer.WithContext(context.WithValue(viewer.Context(), gatewayCtxKey{}, true))
-	rec = httptest.NewRecorder()
-	if RequireWrite(rec, viewer) || rec.Code != http.StatusForbidden {
-		t.Fatalf("只读访客 POST 应被拒绝，实际 code=%d", rec.Code)
+	if err := requireWriteError(viewer); err == nil || err.Status != http.StatusForbidden {
+		t.Fatalf("只读访客 POST 应被拒绝，实际 err=%v", err)
 	}
 
 	admin := httptest.NewRequest(http.MethodPost, "/api/organize/run", nil)
 	admin.Header.Set("X-Trim-Userid", "1000")
 	admin.Header.Set("X-Trim-Isadmin", "1")
 	admin = admin.WithContext(context.WithValue(admin.Context(), gatewayCtxKey{}, true))
-	rec = httptest.NewRecorder()
-	if !RequireWrite(rec, admin) {
-		t.Fatalf("网关管理员 POST 应放行，实际 code=%d body=%s", rec.Code, rec.Body.String())
+	if err := requireWriteError(admin); err != nil {
+		t.Fatalf("网关管理员 POST 应放行，实际 err=%v", err)
 	}
 }

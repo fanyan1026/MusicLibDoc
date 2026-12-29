@@ -21,7 +21,7 @@ func decodeIntakeRecent(t *testing.T, url string) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, url, nil)
-	NewServer().handleIntakeRecent(rec, req)
+	httpkit.Handle(NewServer().intakeRecent)(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("%s 返回 %d：%s", url, rec.Code, rec.Body.String())
 	}

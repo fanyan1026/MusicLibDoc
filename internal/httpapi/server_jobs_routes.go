@@ -311,7 +311,7 @@ func (s *Server) auto(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: j.Snapshot()}, nil
 }
 
-func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
+func (s *Server) autoScrape(r *http.Request) (httpkit.Response, error) {
 	switch r.Method {
 	case http.MethodGet:
 		snap := s.manager().AutoScrapeSnapshot()
@@ -322,38 +322,33 @@ func (s *Server) handleAutoScrape(w http.ResponseWriter, r *http.Request) {
 			// 断言失败就跳过赋值会把未脱敏原文直接下发给访客（fail-open）。
 			snap.LastSummaryParts = maskAutoScrapeParts(snap.LastSummaryParts)
 		}
-		WriteJSON(w, 200, snap)
-		return
+		return httpkit.Response{Body: snap}, nil
 	case http.MethodPost:
 		// 触发扫描是写操作：必须是 POST 且管理员（GET 只读状态，不受此限制）。
-		if !RequireWrite(w, r) {
-			return
+		if err := requireWriteError(r); err != nil {
+			return httpkit.Response{}, err
 		}
-		// 继续走下面的触发逻辑。
 	default:
-		w.Header().Set("Allow", "GET, POST")
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil).
+			WithHeader("Allow", "GET, POST")
 	}
 	// 「立即检查新增/变更」是远程挂载/网盘没有 inotify 时的人工补漏入口，
 	// 不应被自动刮削总开关挡住；是否自动处理仍由 RunAutoScrapeCycle 内部
 	// 的下载/修复选项决定。
 	if s.manager().ActiveByKind("scan") != nil || s.manager().ActiveByKind("auto") != nil || s.manager().ActiveByKind("download") != nil {
-		WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
 	}
 	if !jobs.AutoScrapeBusy.CompareAndSwap(false, true) {
-		WriteErrC(w, 409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "auto_cycle_busy", "已有扫描、自动或下载任务在运行", nil)
 	}
 	go func() {
-		defer func() { jobs.AutoScrapeBusy.Store(false) }()
+		defer jobs.AutoScrapeBusy.Store(false)
 		// 放在 busy 复位之后注册，recover 先跑，保证崩了也一定复位 busy。
 		defer store.RecoverLog("自动周期任务", nil)
 		s.manager().RunAutoScrapeCycle()
 	}()
-	WriteJSON(w, 200, jobMessageResponse{OK: true, Message: "已开始检查新增/变更曲目",
-		MessageCode: "autoscrape_started"})
+	return httpkit.Response{Body: jobMessageResponse{OK: true, Message: "已开始检查新增/变更曲目",
+		MessageCode: "autoscrape_started"}}, nil
 }
 
 func (s *Server) verify(r *http.Request) (httpkit.Response, error) {
@@ -384,16 +379,12 @@ func verifyRequestFromBody(body RequestBody) jobs.VerifyRequest {
 	return req
 }
 
-func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		WriteErrC(w, 405, "method_get_only", "只支持 GET", nil)
-		return
-	}
+func (s *Server) audit(r *http.Request) (httpkit.Response, error) {
 	limit := auditLimitParam(r.URL.Query().Get("limit"))
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	WriteJSON(w, 200, auditListResponse{Items: store.ListAudit(limit)})
+	return httpkit.Response{Body: auditListResponse{Items: store.ListAudit(limit)}}, nil
 }
 
 // auditLimitParam 解析 ?limit=：数字解析失败才回默认。旧的
@@ -428,14 +419,14 @@ func (s *Server) registerJobRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/jobs", RequireAuth(httpkit.Handle(s.jobsList)))
 	mux.HandleFunc("/api/job/retry", RequireAuth(httpkit.Handle(s.jobRetry)))
 	mux.HandleFunc("/api/job/resume", RequireAuth(httpkit.Handle(s.jobResume)))
-	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))
+	mux.HandleFunc("/api/audit", RequireAuth(httpkit.Handle(s.audit)))
 	mux.HandleFunc("/api/job/cancel", RequireAuth(httpkit.Handle(s.jobCancel)))
 	mux.HandleFunc("/api/scan", RequireAuth(httpkit.Handle(s.scanStart)))
 	// 最近一次扫描的完整诊断清单（纯文本下载）。任务 summary 里的 skipped_dirs
 	// 只保留前 200 条，被截断的跳过目录、可疑空根和不可访问的音乐根只能从这里
 	// 拿到。内容包含完整文件系统路径，和目录体检一样拒绝只读访客。
 	mux.HandleFunc("/api/scan/skipped", RequireAuth(s.handleScanSkipped))
-	mux.HandleFunc("/api/scan/skipped/list", RequireAuth(s.handleScanDiagList))
+	mux.HandleFunc("/api/scan/skipped/list", RequireAuth(httpkit.Handle(s.scanDiagList)))
 }
 
 // registerFixRoutes routes: 修复、下载、校验与自动匹配入口。
@@ -445,7 +436,7 @@ func (s *Server) registerFixRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/verify", RequireAuth(httpkit.Handle(s.verify)))
 	mux.HandleFunc("/api/fix/quick", RequireAuth(httpkit.Handle(s.fixQuick)))
 	mux.HandleFunc("/api/auto", RequireAuth(httpkit.Handle(s.auto)))
-	mux.HandleFunc("/api/auto-scrape", RequireAuth(s.handleAutoScrape))
+	mux.HandleFunc("/api/auto-scrape", RequireAuth(httpkit.Handle(s.autoScrape)))
 }
 
 // 下载任务入口：把一批匹配结果交给 jobs 跑，接口本身只回快照。

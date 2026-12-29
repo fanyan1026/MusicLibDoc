@@ -65,7 +65,7 @@ type statusResponse struct {
 	Job     *model.JobSnapshot  `json:"job"`
 }
 
-func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+func (s *Server) health(r *http.Request) (httpkit.Response, error) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
 	cfg := store.LoadConfig()
 	_, hasAuth := store.AuthOf(cfg)
@@ -98,13 +98,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if configCorrupt && restoreAllowed {
 		configBackup = store.ConfigRestoreCandidate()
 	}
-	WriteJSON(w, 200, healthResponse{OK: true, Version: VERSION,
+	return httpkit.Response{Body: healthResponse{OK: true, Version: VERSION,
 		TokenEnabled: hasAuth, SetupRequired: firstSetup, FirstSetup: firstSetup,
 		MustChangePassword: mustChange, InitialPassword: initialPassword,
 		InitialPasswordFile: initialPasswordFile, SetupCodeRequired: setupCodeRequired,
 		ConfigCorrupt: configCorrupt, ConfigReadFailed: configReadFailed, ConfigBackup: configBackup,
 		ConfigRestoreAllowed: restoreAllowed, Viewer: GatewayViewer(r),
-		GatewayAdmin: GatewayAdmin(r), Platform: "go", Uptime: int(time.Since(startedAt).Seconds())})
+		GatewayAdmin: GatewayAdmin(r), Platform: "go", Uptime: int(time.Since(startedAt).Seconds())}}, nil
 }
 
 func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
@@ -510,7 +510,7 @@ func configApplyPatch(patch map[string]any) ([]string, error) {
 	return warns, nil
 }
 
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+func (s *Server) status(r *http.Request) (httpkit.Response, error) {
 	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
 	stats := StatsSnapshot()
 	running, queued := s.manager().List()
@@ -521,21 +521,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		running, queued, last = nil, nil, nil
 	}
 	// 不再把整份 config 塞进状态接口：里面有 access_token_hash、第三方 Cookie。
-	WriteJSON(w, 200, statusResponse{Stats: stats, Running: running, Queued: queued, Job: last})
+	return httpkit.Response{Body: statusResponse{Stats: stats, Running: running, Queued: queued, Job: last}}, nil
 }
 
 // registerSystemRoutes routes: 健康检查、配置、状态与运维类只读接口。
 func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.HandleFunc("/api/health", httpkit.Handle(s.health))
 	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
 	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
 	mux.HandleFunc("/api/config/restore-corrupt", httpkit.Handle(s.configRestore))
-	mux.HandleFunc("/api/update", RequireAuth(s.handleUpdate))
+	mux.HandleFunc("/api/update", RequireAuth(httpkit.Handle(s.update)))
 	mux.HandleFunc("/api/config", RequireAuth(httpkit.Handle(s.config)))
-	mux.HandleFunc("/api/status", RequireAuth(s.handleStatus))
+	mux.HandleFunc("/api/status", RequireAuth(httpkit.Handle(s.status)))
 	mux.HandleFunc("/api/notify/test", RequireAuth(httpkit.Handle(s.notifyTest)))
 	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))
-	mux.HandleFunc("/api/logs", RequireAuth(s.handleLogs))
+	mux.HandleFunc("/api/logs", RequireAuth(httpkit.Handle(s.logs)))
 	mux.HandleFunc("/api/sources", RequireAuth(httpkit.Handle(s.sources)))
 	// 探测会并发出网，必须 POST（顶层 postOnlyAPIs 兜底拦非 POST）。
 	mux.HandleFunc("/api/sources/probe", RequireAuth(httpkit.Handle(s.sourcesProbe)))

@@ -96,18 +96,16 @@ func IntakeMaintenance() {
 	}
 }
 
-// handleIntakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
+// intakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
 // 账本只记事实（谁、从哪来、到哪去）；「现在处理到哪一步」一律从曲库现读，
 // 不维护第二套状态机，避免状态漂移。
-func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
+func (s *Server) intakeRecent(r *http.Request) (httpkit.Response, error) {
 	led, err := intake.Default()
 	if err != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用", viewerDetailParams(nil))
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(500, "intake_ledger_unavailable", "入库账本不可用", viewerDetailParams(nil))
 		}
-		WriteErrC(w, 500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 	}
 	q := parseIntakeQuery(r)
 	entries, total, albumCounts, hasMore := intakeSelect(led, q)
@@ -116,11 +114,11 @@ func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	for _, e := range entries {
 		items = append(items, intakeItem(r, e, albumCounts, tracks))
 	}
-	WriteJSON(w, 200, intakeRecentResponse{
+	return httpkit.Response{Body: intakeRecentResponse{
 		Items: items, Queue: len(led.Queue(0)),
 		Confirmed: len(led.Confirmed(0)), Total: total, Truncated: hasMore,
 		Offset: q.offset, HasMore: hasMore,
-	})
+	}}, nil
 }
 
 // intakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
@@ -319,7 +317,7 @@ func repathedSidecars(old []string, oldDst string, placed []string) []string {
 }
 
 func (s *Server) registerIntakeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/intake/recent", RequireAuth(s.handleIntakeRecent))
+	mux.HandleFunc("/api/intake/recent", RequireAuth(httpkit.Handle(s.intakeRecent)))
 	mux.HandleFunc("/api/intake/revert", RequireAuth(httpkit.Handle(s.intakeRevert)))
 	mux.HandleFunc("/api/intake/forget", RequireAuth(httpkit.Handle(s.intakeForget)))
 	mux.HandleFunc("/api/intake/mark", RequireAuth(httpkit.Handle(s.intakeMark)))

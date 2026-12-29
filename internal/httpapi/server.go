@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -420,18 +421,13 @@ func requireGetOnly(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// handleScanDiagList 列出最近保留的扫描诊断快照，供设置页选择可下载的任务。
+// scanDiagList 列出最近保留的扫描诊断快照，供设置页选择可下载的任务。
 // 只返回 id、标题、时间与各分组数量，不返回完整路径；下载仍走 /api/scan/skipped。
-func (s *Server) handleScanDiagList(w http.ResponseWriter, r *http.Request) {
+func (s *Server) scanDiagList(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_scan_diag_denied", "只读访客不能查看扫描诊断清单", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_scan_diag_denied", "只读访客不能查看扫描诊断清单", nil)
 	}
-	if r.Method != http.MethodGet {
-		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
-		return
-	}
-	WriteJSON(w, 200, scanDiagsResponse{Items: jobs.RecentScanDiags(20)})
+	return httpkit.Response{Body: scanDiagsResponse{Items: jobs.RecentScanDiags(20)}}, nil
 }
 
 // handleScanSkipped 下载最近一次扫描的完整诊断清单。任务 summary 里的

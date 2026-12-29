@@ -108,11 +108,11 @@ type regionView struct {
 	choices []regionCatView
 }
 
-// handleRegions 返回地区缓存与映射统计。
+// regions 返回地区缓存与映射统计。
 //
 // 返回的是「识别到了什么」和「会落到哪个目录」，方便用户核对：
 // 识别错的一条，直接改 data/artist_region.json 里的 code 即可。
-func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) regions(r *http.Request) (httpkit.Response, error) {
 	cache := organize.LoadRegionCache()
 	v := newRegionView(store.LoadConfig())
 	keys := make([]string, 0, len(cache))
@@ -127,13 +127,13 @@ func (s *Server) handleRegions(w http.ResponseWriter, r *http.Request) {
 		list = list[:500]
 		truncated = true
 	}
-	WriteJSON(w, 200, regionListResponse{
+	return httpkit.Response{Body: regionListResponse{
 		Enabled: v.enabled, Total: relevant, Unmapped: st.unmapped,
 		Builtin: st.builtin, Online: st.online, OnlineMiss: st.onlineMiss,
 		BuiltinMiss: st.builtinMiss, Manual: st.manual, Fallback: st.fallback, Cats: v.choices,
 		Shown: len(list), Truncated: truncated,
 		Default: v.def, Map: v.m, Items: list,
-	})
+	}}, nil
 }
 
 func newRegionView(cfg map[string]any) *regionView {
@@ -421,25 +421,23 @@ func (s *Server) libraryTopDirs(r *http.Request) (httpkit.Response, error) {
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。
 func (s *Server) registerRegionRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(s.handleArtistAliasSuggest))
-	mux.HandleFunc("/api/artist-regions", RequireAuth(s.handleRegions))
+	mux.HandleFunc("/api/artist-aliases/suggest", RequireAuth(httpkit.Handle(s.artistAliasSuggest)))
+	mux.HandleFunc("/api/artist-regions", RequireAuth(httpkit.Handle(s.regions)))
 	mux.HandleFunc("/api/artist-regions/check", RequireAuth(httpkit.Handle(s.regionCheck)))
 	mux.HandleFunc("/api/artist-regions/forget", RequireAuth(httpkit.Handle(s.regionForget)))
 	mux.HandleFunc("/api/artist-regions/manual", RequireAuth(httpkit.Handle(s.regionManual)))
 }
 
-// 歌手别名建议：联网查询慢，走后台任务，接口只回 job 快照。
-func (s *Server) handleArtistAliasSuggest(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-		return
+// artistAliasSuggest 处理歌手别名建议：联网查询慢，走后台任务，接口只回 job 快照。
+func (s *Server) artistAliasSuggest(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
 	// 联网别名查询最多跑 120 秒，同步接口会被飞牛网关判 504。
 	// 改为后台任务：秒回 job 快照，结果通过 /api/job 的 summary 取回。
 	j := s.manager().StartArtistAliases()
 	if j == nil {
-		WriteErrC(w, 429, "too_many_jobs", "别名查询排队过多，请稍后再试", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "别名查询排队过多，请稍后再试", nil)
 	}
-	WriteJSON(w, 200, j.Snapshot())
+	return httpkit.Response{Body: j.Snapshot()}, nil
 }

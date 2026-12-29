@@ -45,71 +45,62 @@ func cueAllowedDirs(cfg map[string]any) []string {
 	return dirs
 }
 
-// handleCueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
+// cueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
 //
 // 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存，
 // 扫进去只会拖慢接口。
-func (s *Server) handleCueList(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
 	cfg := store.LoadConfig()
-	dir, inbox, ok := cueListDirs(w, r, cfg)
-	if !ok {
-		return
+	dir, inbox, err := cueListDirs(r, cfg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	logicalRoot := filepath.Clean(dir)
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_dir_resolve_failed", "目录无法解析", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
 		}
-		WriteErrC(w, 400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_dir_resolve_failed", "目录无法解析："+dir+"："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
 	}
 	base := cueOutBase(inbox, dir)
 	walked, werr := cueWalkItems(walkRoot, logicalRoot, base, func(p string) bool { return aclAllows(r, p) })
 	if werr != nil {
 		if GatewayViewer(r) {
-			WriteErrC(w, 500, "cue_dir_read_failed", "目录读取失败", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(500, "cue_dir_read_failed", "目录读取失败", viewerDetailParams(model.NoteParams{"dir": viewerPath(r, dir)}))
 		}
-		WriteErrC(w, 500, "cue_dir_read_failed", "读取 CUE 目录失败："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "cue_dir_read_failed", "读取 CUE 目录失败："+werr.Error(), model.NoteParams{"dir": dir, "detail": werr.Error()})
 	}
 	items := maskCueItems(r, walked)
 	sort.Slice(items, func(i, j int) bool { return items[i].Cue < items[j].Cue })
-	WriteJSON(w, 200, cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items})
+	return httpkit.Response{Body: cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items}}, nil
 }
 
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
-func cueListDirs(w http.ResponseWriter, r *http.Request, cfg map[string]any) (string, string, bool) {
+func cueListDirs(r *http.Request, cfg map[string]any) (string, string, error) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
 	inbox := organize.ConfigFrom(cfg).Inbox
 	if dir == "" {
 		dir = inbox
 	}
 	if dir == "" {
-		WriteErrC(w, 400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
-		return "", "", false
+		return "", "", httpkit.NewHandlerError(400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
 	}
 	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(dir).Allow {
-		WriteErrC(w, 403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
-		return "", "", false
+		return "", "", httpkit.NewHandlerError(403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 RootPolicy 白名单校验
 		if GatewayViewer(r) {
 			masked := viewerPath(r, dir)
-			WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+masked, model.NoteParams{"dir": masked})
-			return "", "", false
+			return "", "", httpkit.NewHandlerError(400, "cue_dir_not_found", "目录不存在："+masked, model.NoteParams{"dir": masked})
 		}
-		WriteErrC(w, 400, "cue_dir_not_found", "目录不存在："+dir, model.NoteParams{"dir": dir})
-		return "", "", false
+		return "", "", httpkit.NewHandlerError(400, "cue_dir_not_found", "目录不存在："+dir, model.NoteParams{"dir": dir})
 	}
 	// 目录边界与存在性通过后再按当前使用用户做 ACL：只读访客对该目录无权时不应枚举其下 CUE。
 	if !aclAllows(r, dir) {
-		WriteErrC(w, 403, "cue_dir_access_denied", "当前用户无权访问该目录", nil)
-		return "", "", false
+		return "", "", httpkit.NewHandlerError(403, "cue_dir_access_denied", "当前用户无权访问该目录", nil)
 	}
-	return dir, inbox, true
+	return dir, inbox, nil
 }
 
 // cueOutBase 是建议落点的基目录：优先待整理目录，没有就用当前目录。
@@ -527,7 +518,7 @@ func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
 // registerCueRoutes routes: CUE 整轨预览、分割与写标签。
 func (s *Server) registerCueRoutes(mux *http.ServeMux) {
 	// CUE 分割：整轨 + .cue → 分轨，落在待整理目录里等入库。
-	mux.HandleFunc("/api/cue/list", RequireAuth(s.handleCueList))
+	mux.HandleFunc("/api/cue/list", RequireAuth(httpkit.Handle(s.cueList)))
 	mux.HandleFunc("/api/cue/split", RequireAuth(httpkit.Handle(s.cueSplit)))
 	mux.HandleFunc("/api/cue/tag", RequireAuth(httpkit.Handle(s.cueTag)))
 }

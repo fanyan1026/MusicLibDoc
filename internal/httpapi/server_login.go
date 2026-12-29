@@ -38,10 +38,10 @@ type passwordResponse struct {
 	MessageCode        string `json:"message_code"`
 }
 
-func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) update(r *http.Request) (httpkit.Response, error) {
 	force := r.URL.Query().Get("force") == "1"
 	info := CheckUpdate(force)
-	WriteJSON(w, 200, info)
+	return httpkit.Response{Body: info}, nil
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

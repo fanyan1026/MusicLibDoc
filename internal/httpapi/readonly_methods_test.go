@@ -14,6 +14,7 @@ func TestReadOnlyHandlersRejectWriteMethods(t *testing.T) {
 	httpapiEnv(t)
 	s := &Server{}
 	dirProbe := GuardedHandler(httpkit.Handle(s.dirProbe))
+	organizePreview := GuardedHandler(httpkit.Handle(s.organizePreview))
 	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
 		rec := httptest.NewRecorder()
 		dirProbe.ServeHTTP(rec, newAdminRequest(m, "/api/dirprobe", ""))
@@ -21,7 +22,7 @@ func TestReadOnlyHandlersRejectWriteMethods(t *testing.T) {
 			t.Fatalf("%s /api/dirprobe 应 405 method_get_only，实际 %d：%s", m, rec.Code, rec.Body.String())
 		}
 		rec = httptest.NewRecorder()
-		s.handleOrganizePreview(rec, newAdminRequest(m, "/api/organize/preview", `{}`))
+		organizePreview.ServeHTTP(rec, newAdminRequest(m, "/api/organize/preview", `{}`))
 		if rec.Code != http.StatusMethodNotAllowed || decodeErrCode(t, rec) != "method_get_only" {
 			t.Fatalf("%s /api/organize/preview 应 405 method_get_only，实际 %d：%s", m, rec.Code, rec.Body.String())
 		}
