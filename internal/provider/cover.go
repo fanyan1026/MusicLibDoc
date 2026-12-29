@@ -16,7 +16,7 @@ import (
 
 const CoverEmbedMax = 12 << 20
 
-func PlatformAlbumCoverURL(cfg *Runtime, meta Obj) string {
+func PlatformAlbumCoverURL(cfg *Runtime, meta map[string]any) string {
 	id := core.Str(meta["id"])
 	if id == "" {
 		return ""

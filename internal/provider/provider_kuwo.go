@@ -85,7 +85,7 @@ func kuwoRid(v interface{}) string {
 	return strings.TrimSpace(strings.TrimPrefix(s, "MUSIC_"))
 }
 
-func searchKuwo(cfg *Runtime, track Obj, limit int) []Candidate {
+func searchKuwo(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	if !ProviderOn(cfg, "kuwo") {
 		return nil
 	}

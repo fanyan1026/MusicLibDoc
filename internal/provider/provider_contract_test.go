@@ -72,7 +72,7 @@ func TestProviderContractFixtures(t *testing.T) {
 		defer srv.Close()
 		withKugouEndpoints(t, srv.URL)
 
-		got := searchKugou(runtimeFromObj(Obj{"providers": Obj{"kugou": true}}), Obj{"title": "童话", "artist": "光良"}, 10)
+		got := searchKugou(runtimeFromObj(map[string]any{"providers": map[string]any{"kugou": true}}), map[string]any{"title": "童话", "artist": "光良"}, 10)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelKugou, id: "472ff9d57bce90288ec88cbe100bcb2a", title: "童话",
 				artist: "光良", album: "童话", duration: 244, hasSync: true},
@@ -99,7 +99,7 @@ func TestProviderContractFixtures(t *testing.T) {
 		defer srv.Close()
 		withKuwoEndpoints(t, srv.URL)
 
-		got := searchKuwo(runtimeFromObj(Obj{"providers": Obj{"kuwo": true}}), Obj{"title": "童话", "artist": "光良"}, 10)
+		got := searchKuwo(runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}}), map[string]any{"title": "童话", "artist": "光良"}, 10)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelKuwo, id: "126543", title: "童话",
 				artist: "光良", album: "童话", duration: 244, hasSync: true},
@@ -123,8 +123,8 @@ func TestProviderContractFixtures(t *testing.T) {
 		defer srv.Close()
 		withLRCLIBBase(t, srv.URL+"/api/")
 
-		got := searchLRCLIB(runtimeFromObj(Obj{"providers": Obj{"lrclib": true}}),
-			Obj{"title": "童话", "artist": "光良", "album": "童话 Fairy Tale", "duration": float64(241)}, 5)
+		got := searchLRCLIB(runtimeFromObj(map[string]any{"providers": map[string]any{"lrclib": true}}),
+			map[string]any{"title": "童话", "artist": "光良", "album": "童话 Fairy Tale", "duration": float64(241)}, 5)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelLRCLIB, id: "7340370", title: "童话", artist: "光良",
 				album: "童话 Fairy Tale", duration: 241, hasSync: true, textContains: "[00:11.36]"},
@@ -147,8 +147,8 @@ func TestProviderContractFixtures(t *testing.T) {
 		defer srv.Close()
 		withLRCLIBBase(t, srv.URL+"/api/")
 
-		got := searchLRCLIB(runtimeFromObj(Obj{"providers": Obj{"lrclib": true}}),
-			Obj{"title": "童话", "artist": "光良"}, 5)
+		got := searchLRCLIB(runtimeFromObj(map[string]any{"providers": map[string]any{"lrclib": true}}),
+			map[string]any{"title": "童话", "artist": "光良"}, 5)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelLRCLIB, id: "7340370", title: "童话", artist: "光良",
 				album: "童话 Fairy Tale", duration: 241, hasSync: true, textContains: "[00:11.36]"},
@@ -173,7 +173,7 @@ func TestProviderContractFixtures(t *testing.T) {
 		defer srv.Close()
 		withQQEndpoints(t, srv.URL)
 
-		got := SearchQQ(runtimeFromObj(Obj{"providers": Obj{"qq": true}}), Obj{"title": "童话", "artist": "光良"}, 10)
+		got := SearchQQ(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": true}}), map[string]any{"title": "童话", "artist": "光良"}, 10)
 		assertContractCandidates(t, got, []contractWant{
 			{source: LabelQQ, id: "004aupsp1RFXAN", title: "童话", artist: "光良", hasSync: true},
 			{source: LabelQQ, id: "004K9xID0UOHPr", title: "童话", artist: "光良/陈卓璇", hasSync: true},
@@ -208,7 +208,7 @@ func TestProviderContractFixtures(t *testing.T) {
 			{"别名匹配", "周杰伦", MBArtistInfo{Country: "TW", Area: "Taiwan", Gender: "male", Type: "Person"}},
 		}
 		for _, c := range cases {
-			got, err := MusicBrainzArtistInfoCtx(context.Background(), runtimeFromObj(Obj{}), c.input)
+			got, err := MusicBrainzArtistInfoCtx(context.Background(), runtimeFromObj(map[string]any{}), c.input)
 			if err != nil {
 				t.Fatalf("%s：查询失败：%v", c.name, err)
 			}

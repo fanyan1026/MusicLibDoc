@@ -38,7 +38,7 @@ func TestQqSmartboxItemsParsesItemlist(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	got := QqSmartboxItems(runtimeFromObj(Obj{}), "第一首", 8)
+	got := QqSmartboxItems(runtimeFromObj(map[string]any{}), "第一首", 8)
 	if len(got) != 2 {
 		t.Fatalf("应解析出两条候选：%+v", got)
 	}
@@ -49,7 +49,7 @@ func TestQqSmartboxItemsParsesItemlist(t *testing.T) {
 		t.Fatal("QQ 候选应标记为可带同步歌词")
 	}
 	// limit 截断
-	if got := QqSmartboxItems(runtimeFromObj(Obj{}), "第一首", 1); len(got) != 1 {
+	if got := QqSmartboxItems(runtimeFromObj(map[string]any{}), "第一首", 1); len(got) != 1 {
 		t.Fatalf("limit 应截断结果：%+v", got)
 	}
 }
@@ -65,13 +65,13 @@ func TestQqSmartboxItemsRejectsEmptyAndBroken(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	if got := QqSmartboxItems(runtimeFromObj(Obj{}), "  ", 5); got != nil {
+	if got := QqSmartboxItems(runtimeFromObj(map[string]any{}), "  ", 5); got != nil {
 		t.Fatalf("空关键词不该发请求：%+v", got)
 	}
-	if got := QqSmartboxItems(runtimeFromObj(Obj{}), "bad", 5); got != nil {
+	if got := QqSmartboxItems(runtimeFromObj(map[string]any{}), "bad", 5); got != nil {
 		t.Fatalf("非 JSON 响应应返回 nil：%+v", got)
 	}
-	if got := QqSmartboxItems(runtimeFromObj(Obj{}), "err", 5); got != nil {
+	if got := QqSmartboxItems(runtimeFromObj(map[string]any{}), "err", 5); got != nil {
 		t.Fatalf("接口失败应返回 nil：%+v", got)
 	}
 }
@@ -91,7 +91,7 @@ func TestQqLegacySearchParsesList(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	got := qqLegacySearch(runtimeFromObj(Obj{}), Obj{"title": "歌一", "artist": "甲"}, 10)
+	got := qqLegacySearch(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌一", "artist": "甲"}, 10)
 	if len(got) != 2 {
 		t.Fatalf("应解析两条：%+v", got)
 	}
@@ -114,7 +114,7 @@ func TestQqLegacySearchFailureReturnsNil(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	if got := qqLegacySearch(runtimeFromObj(Obj{}), Obj{"title": "歌"}, 5); got != nil {
+	if got := qqLegacySearch(runtimeFromObj(map[string]any{}), map[string]any{"title": "歌"}, 5); got != nil {
 		t.Fatalf("接口失败应返回 nil：%+v", got)
 	}
 }
@@ -140,7 +140,7 @@ func TestQqCoverURLParsesData(t *testing.T) {
 	QQAlbumInfoURL = srv.URL
 	t.Cleanup(func() { QQAlbumInfoURL = origAlbum })
 
-	cfg := runtimeFromObj(Obj{})
+	cfg := runtimeFromObj(map[string]any{})
 	if got := qqCoverURL(cfg, "photo"); got != "https://p.y.qq.com/a.jpg" {
 		t.Fatalf("photo 应补 https：%q", got)
 	}
@@ -171,7 +171,7 @@ func TestPostJSONSendsBodyAndReadsResult(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	out, err := PostJSON(runtimeFromObj(Obj{}), srv.URL, []byte(`{"q":"x"}`), map[string]string{"X-Test": "1"}, "key=v")
+	out, err := PostJSON(runtimeFromObj(map[string]any{}), srv.URL, []byte(`{"q":"x"}`), map[string]string{"X-Test": "1"}, "key=v")
 	if err != nil {
 		t.Fatalf("正常 POST 不该失败：%v", err)
 	}
@@ -191,13 +191,13 @@ func TestPostJSONErrorPaths(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer srv.Close()
-	if _, err := PostJSON(runtimeFromObj(Obj{}), srv.URL, []byte(`{}`), nil, ""); err == nil {
+	if _, err := PostJSON(runtimeFromObj(map[string]any{}), srv.URL, []byte(`{}`), nil, ""); err == nil {
 		t.Fatal("5xx 必须报错")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := PostJSONCtx(ctx, runtimeFromObj(Obj{}), srv.URL, []byte(`{}`), nil, ""); err != context.Canceled {
+	if _, err := PostJSONCtx(ctx, runtimeFromObj(map[string]any{}), srv.URL, []byte(`{}`), nil, ""); err != context.Canceled {
 		t.Fatalf("取消必须返回 context.Canceled，实际 %v", err)
 	}
 }
@@ -226,11 +226,11 @@ func TestQqSmartboxLimitCountsFilteredItems(t *testing.T) {
 	defer srv.Close()
 	withQQEndpoints(t, srv.URL)
 
-	items := QqSmartboxItems(runtimeFromObj(Obj{}), "某歌", 2)
+	items := QqSmartboxItems(runtimeFromObj(map[string]any{}), "某歌", 2)
 	if len(items) != 2 || items[0].ID != "dup" || items[1].ID != "ok1" {
 		t.Fatalf("曲目列表应先过滤再截断，实际 %+v", items)
 	}
-	albums := qqSmartboxAlbums(runtimeFromObj(Obj{}), "某专辑", 2, map[string]bool{})
+	albums := qqSmartboxAlbums(runtimeFromObj(map[string]any{}), "某专辑", 2, map[string]bool{})
 	if len(albums) != 2 || albums[0].ID != "adup" || albums[1].ID != "aok1" {
 		t.Fatalf("专辑列表应先过滤再截断，实际 %+v", albums)
 	}

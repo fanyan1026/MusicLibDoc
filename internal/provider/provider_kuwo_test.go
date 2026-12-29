@@ -33,8 +33,8 @@ func TestSearchKuwoParsesAbsList(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
-	got := searchKuwo(on, Obj{"title": "童话", "artist": "光良"}, 3)
+	on := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}})
+	got := searchKuwo(on, map[string]any{"title": "童话", "artist": "光良"}, 3)
 	if len(got) != 2 {
 		t.Fatalf("空 MUSICRID 应被跳过：%+v", got)
 	}
@@ -68,7 +68,7 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
+	on := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}})
 	text, err := kuwoLyricEx(on, "MUSIC_126543")
 	if err != nil {
 		t.Fatalf("取歌词不该报错：%v", err)
@@ -82,11 +82,11 @@ func TestKuwoLyricLRCAndVIP(t *testing.T) {
 		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
 	// 关闭平台后连请求都不该发生
-	cfg := runtimeFromObj(Obj{"providers": Obj{"kuwo": false}})
+	cfg := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": false}})
 	if got, err := kuwoLyricEx(cfg, "126543"); got != "" || err != nil {
 		t.Fatalf("关闭平台后应直接返回空：%q %v", got, err)
 	}
-	if got := searchKuwo(cfg, Obj{"title": "童话"}, 3); got != nil {
+	if got := searchKuwo(cfg, map[string]any{"title": "童话"}, 3); got != nil {
 		t.Fatalf("关闭平台后检索应为空：%+v", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestKuwoLyricBusinessStatusRecordedInDiag(t *testing.T) {
 	}))
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
-	cfg := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}}).WithDiag()
+	cfg := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}}).WithDiag()
 	if got, err := kuwoLyricEx(cfg, "MUSIC_126544"); got != "" || err == nil {
 		t.Fatalf("301 应返回错误：%q %v", got, err)
 	}
@@ -122,7 +122,7 @@ func TestKuwoLyricBadJSONAndStatusAreErrors(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	on := runtimeFromObj(Obj{"providers": Obj{"kuwo": true}})
+	on := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true}})
 	if got, err := kuwoLyricEx(on, "MUSIC_badjson"); got != "" || err == nil {
 		t.Fatalf("坏 JSON 应返回错误：%q %v", got, err)
 	}

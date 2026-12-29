@@ -28,7 +28,7 @@ func TestParseQQAlbumDetailRejectsErrorCode(t *testing.T) {
 
 // 检索预算必须真的给 ctx 加时限，并且清理后不残留注册项。
 func TestWithSearchBudgetBoundsContext(t *testing.T) {
-	cfg := runtimeFromObj(Obj{"providers": Obj{}})
+	cfg := runtimeFromObj(map[string]any{"providers": map[string]any{}})
 	scfg, cancel := WithSearchBudget(cfg)
 	if _, ok := Ctx(scfg).Deadline(); !ok {
 		t.Fatal("检索运行时上下文必须带截止时间")
@@ -45,7 +45,7 @@ func TestWithSearchBudgetBoundsContext(t *testing.T) {
 // 任务被取消时，检索上下文的错误立刻可见（各源的重试循环靠它提前退出）。
 func TestSearchBudgetInheritsTaskCancel(t *testing.T) {
 	base, cancelTask := context.WithCancel(context.Background())
-	cfg := runtimeFromObj(Obj{}).WithContext(base)
+	cfg := runtimeFromObj(map[string]any{}).WithContext(base)
 	scfg, cancelBudget := WithSearchBudget(cfg)
 	defer cancelBudget()
 	cancelTask()

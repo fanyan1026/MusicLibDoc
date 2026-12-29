@@ -29,7 +29,7 @@ func TestQQMusicuCodeFallbackToLegacy(t *testing.T) {
 	defer srv.Close()
 	withQQLyricEndpoints(t, srv.URL)
 
-	text, _, err := QqLyricTransEx(runtimeFromObj(Obj{"providers": Obj{"qq": true}}), "songmid1")
+	text, _, err := QqLyricTransEx(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": true}}), "songmid1")
 	if err != nil || !strings.Contains(text, "旧接口歌词") {
 		t.Fatalf("musicu 业务码失败应回退旧接口：text=%q err=%v", text, err)
 	}
@@ -47,7 +47,7 @@ func TestQQMusicuAndLegacyCodesAreErrors(t *testing.T) {
 	defer srv.Close()
 	withQQLyricEndpoints(t, srv.URL)
 
-	text, _, err := QqLyricTransEx(runtimeFromObj(Obj{"providers": Obj{"qq": true}}), "songmid2")
+	text, _, err := QqLyricTransEx(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": true}}), "songmid2")
 	if err == nil || text != "" {
 		t.Fatalf("新旧接口都报业务错误时应返回错误：text=%q err=%v", text, err)
 	}
@@ -71,7 +71,7 @@ func TestQQMusicuSuccessAndLegacyMissingCode(t *testing.T) {
 	defer srv.Close()
 	withQQLyricEndpoints(t, srv.URL)
 
-	text, _, err := QqLyricTransEx(runtimeFromObj(Obj{"providers": Obj{"qq": true}}), "songmid3")
+	text, _, err := QqLyricTransEx(runtimeFromObj(map[string]any{"providers": map[string]any{"qq": true}}), "songmid3")
 	if err != nil || !strings.Contains(text, "新接口歌词") {
 		t.Fatalf("musicu 成功响应应正常返回：text=%q err=%v", text, err)
 	}

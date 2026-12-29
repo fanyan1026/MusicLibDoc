@@ -50,6 +50,6 @@ const AlbumNetTimeout = 20 * time.Second
 type CookieHealth struct {
 	State   string
 	Code    string
-	Params  Obj
+	Params  map[string]any
 	Message string
 }

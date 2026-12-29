@@ -33,14 +33,14 @@ func lrclibItem(it map[string]interface{}) Candidate {
 		HasSync: core.Str(it["syncedLyrics"]) != "",
 	}
 }
-func lrclibDuration(track Obj) string {
+func lrclibDuration(track map[string]any) string {
 	d := core.NumOr(track["duration"], 0)
 	if d < 1 || d > 3600 {
 		return ""
 	}
 	return strconv.Itoa(int(core.MathRound(d, 0)))
 }
-func searchLRCLIB(cfg *Runtime, track Obj, limit int) []Candidate {
+func searchLRCLIB(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	base := LRCLIBAPIBase
 	hdrs := map[string]string{"User-Agent": LrclibUA(cfg), "App-Id": LrclibAppID(cfg)}
 	dur := lrclibDuration(track)

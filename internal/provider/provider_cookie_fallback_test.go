@@ -16,7 +16,7 @@ import (
 func withStats(t *testing.T) (*Runtime, func() *RunStatsSnapshot) {
 	t.Helper()
 	ctx := WithRunStats(context.Background())
-	rt := runtimeFromObj(Obj{}).WithContext(ctx)
+	rt := runtimeFromObj(map[string]any{}).WithContext(ctx)
 	return rt, func() *RunStatsSnapshot { return statsOf(Ctx(rt)).Snapshot() }
 }
 

@@ -12,7 +12,7 @@ import (
 type searchDiag struct {
 	mu    sync.Mutex
 	errs  []string
-	items []Obj
+	items []map[string]any
 }
 
 func diagErr(cfg *Runtime, src string, err error) {
@@ -44,7 +44,7 @@ func appendDiag(cfg *Runtime, src, detail string) {
 	msg := fmt.Sprintf("%s: %s", src, detail)
 	d.mu.Lock()
 	d.errs = append(d.errs, msg)
-	d.items = append(d.items, Obj{
+	d.items = append(d.items, map[string]any{
 		"error_code":   "provider_unavailable",
 		"error_params": map[string]any{"source": src, "detail": detail},
 		"error":        msg,
@@ -53,8 +53,8 @@ func appendDiag(cfg *Runtime, src, detail string) {
 }
 
 // DiagItems 返回带 error_code / error_params 的逐项诊断，供接口 error_items 使用。
-func (r *Runtime) DiagItems() []Obj {
-	out := []Obj{}
+func (r *Runtime) DiagItems() []map[string]any {
+	out := []map[string]any{}
 	if r == nil || r.diag == nil {
 		return out
 	}
@@ -80,7 +80,7 @@ func (r *Runtime) DiagList() []interface{} {
 
 // DiagSnapshotAndClear 一次性取走本轮诊断的纯文本列表和结构化明细，并清空
 // 当前 Runtime 的诊断收集器。
-func (r *Runtime) DiagSnapshotAndClear() ([]interface{}, []Obj) {
+func (r *Runtime) DiagSnapshotAndClear() ([]interface{}, []map[string]any) {
 	errors := r.DiagList()
 	items := r.DiagItems()
 	if r != nil {

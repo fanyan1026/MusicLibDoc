@@ -6,7 +6,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-type Obj = map[string]any
 type Candidate = core.Candidate
 
 type NeteaseArtist = neteaseArtist

@@ -57,7 +57,7 @@ func QqSmartboxItems(cfg *Runtime, key string, limit int) []Candidate {
 	}
 	return out
 }
-func qqLegacySearchQuery(track Obj, limit int) url.Values {
+func qqLegacySearchQuery(track map[string]any, limit int) url.Values {
 	q := url.Values{}
 	q.Set("ct", "24")
 	q.Set("qqmusic_ver", "1298")
@@ -115,7 +115,7 @@ func qqLegacySearchCandidates(list []qqLegacySong, limit int) []Candidate {
 	return out
 }
 
-func qqLegacySearch(cfg *Runtime, track Obj, limit int) []Candidate {
+func qqLegacySearch(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	body, err := NewClient(cfg).Get(qqLegacySoso+"?"+qqLegacySearchQuery(track, limit).Encode(),
 		QqHeaders(), ProviderCookie(cfg, "qq"))
 	if err != nil {
@@ -136,7 +136,7 @@ func qqLegacySearch(cfg *Runtime, track Obj, limit int) []Candidate {
 	return qqLegacySearchCandidates(res.Data.Song.List, limit)
 }
 
-func SearchQQ(cfg *Runtime, track Obj, limit int) []Candidate {
+func SearchQQ(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	if !ProviderOn(cfg, "qq") {
 		return nil
 	}

@@ -11,7 +11,7 @@ import (
 
 // 两个 WithDiag 派生的运行时各自持有独立收集器；清理一个不能影响另一个或原运行时。
 func TestRuntimeWithDiagIsolatedPerDerivedRuntime(t *testing.T) {
-	base := runtimeFromObj(Obj{})
+	base := runtimeFromObj(map[string]any{})
 	if base.diag != nil {
 		t.Fatal("基础运行时不应默认带诊断收集器")
 	}
@@ -43,14 +43,14 @@ func TestRuntimeWithDiagIsolatedPerDerivedRuntime(t *testing.T) {
 
 // lrclib.enabled 旧开关必须继续覆盖 providers.lrclib，显式 false 也不能被覆盖。
 func TestProviderOnLrclibLegacyOverridesProviders(t *testing.T) {
-	cfg := runtimeFromObj(Obj{
-		"providers": Obj{"lrclib": true},
-		"lrclib":    Obj{"enabled": false},
+	cfg := runtimeFromObj(map[string]any{
+		"providers": map[string]any{"lrclib": true},
+		"lrclib":    map[string]any{"enabled": false},
 	})
 	if ProviderOn(cfg, "lrclib") {
 		t.Fatal("lrclib.enabled=false 应关闭平台，即使 providers.lrclib=true")
 	}
-	cfg = runtimeFromObj(Obj{"providers": Obj{"lrclib": false}})
+	cfg = runtimeFromObj(map[string]any{"providers": map[string]any{"lrclib": false}})
 	if ProviderOn(cfg, "lrclib") {
 		t.Fatal("没有旧开关时 providers.lrclib=false 应生效")
 	}
@@ -66,7 +66,7 @@ func TestRuntimeCancelsInFlightRequest(t *testing.T) {
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	rt := runtimeFromObj(Obj{}).WithContext(ctx)
+	rt := runtimeFromObj(map[string]any{}).WithContext(ctx)
 	done := make(chan error, 1)
 	go func() {
 		_, err := NewClient(rt).Get(srv.URL, nil, "")
@@ -90,10 +90,10 @@ func TestRuntimeCancelsInFlightRequest(t *testing.T) {
 }
 
 func TestRuntimeMinMatchScoreDefault(t *testing.T) {
-	if got := runtimeFromObj(Obj{}).MinMatchScore(); got != 65 {
+	if got := runtimeFromObj(map[string]any{}).MinMatchScore(); got != 65 {
 		t.Fatalf("未配置 min_match_score 应回落 65，实际 %d", got)
 	}
-	if got := runtimeFromObj(Obj{"min_match_score": 80}).MinMatchScore(); got != 80 {
+	if got := runtimeFromObj(map[string]any{"min_match_score": 80}).MinMatchScore(); got != 80 {
 		t.Fatalf("显式 min_match_score 应生效，实际 %d", got)
 	}
 }

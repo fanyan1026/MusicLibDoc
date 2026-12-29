@@ -52,7 +52,7 @@ func parseKugouRows(body []byte) []map[string]interface{} {
 	return res.Data.Info
 }
 
-func searchKugou(cfg *Runtime, track Obj, limit int) []Candidate {
+func searchKugou(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	if !ProviderOn(cfg, "kugou") {
 		return nil
 	}

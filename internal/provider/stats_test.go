@@ -68,7 +68,7 @@ func TestEnsureLyricExCountsSuccessQuiet(t *testing.T) {
 	}}
 
 	ctx := WithRunStats(context.Background())
-	cfg := runtimeFromObj(Obj{}).WithContext(ctx)
+	cfg := runtimeFromObj(map[string]any{}).WithContext(ctx)
 	for _, id := range []string{"ok", "ok", "empty", "boom"} {
 		c := &Candidate{Source: "网易云", ID: id}
 		EnsureLyricEx(cfg, c)

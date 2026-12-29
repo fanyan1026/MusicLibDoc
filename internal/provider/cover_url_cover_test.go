@@ -36,7 +36,7 @@ func TestNeteaseCoverURLBranches(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	cfg := runtimeFromObj(Obj{})
+	cfg := runtimeFromObj(map[string]any{})
 	// 有 picUrl：协议相对地址要补 https
 	if got := neteaseCoverURL(cfg, "1"); got != "https://p1.music.126.net/a.jpg" {
 		t.Fatalf("应补全协议相对封面地址：%q", got)
@@ -60,10 +60,10 @@ func TestNeteaseCoverURLErrorPaths(t *testing.T) {
 	defer srv.Close()
 	withNeteaseHosts(t, []string{srv.URL})
 
-	if got := neteaseCoverURL(runtimeFromObj(Obj{}), "bad"); got != "" {
+	if got := neteaseCoverURL(runtimeFromObj(map[string]any{}), "bad"); got != "" {
 		t.Fatalf("非 JSON 响应应返回空串：%q", got)
 	}
-	if got := neteaseCoverURL(runtimeFromObj(Obj{}), "500"); got != "" {
+	if got := neteaseCoverURL(runtimeFromObj(map[string]any{}), "500"); got != "" {
 		t.Fatalf("5xx 应返回空串：%q", got)
 	}
 }
@@ -76,7 +76,7 @@ func TestNeteaseCoverURLAllHostsDown(t *testing.T) {
 	srv.Close() // 全部入口不可用：必须安全返回空串
 	withNeteaseHosts(t, []string{url})
 
-	if got := neteaseCoverURL(runtimeFromObj(Obj{}), "1"); got != "" {
+	if got := neteaseCoverURL(runtimeFromObj(map[string]any{}), "1"); got != "" {
 		t.Fatalf("全部入口不可用应返回空串：%q", got)
 	}
 }

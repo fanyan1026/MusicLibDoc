@@ -41,7 +41,7 @@ func NeteaseCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 	}
 	body, err := NewClient(cfg).GetFirstOK(NeteaseURLs("/api/nuser/account/get"), NeteaseHeaders(), ck)
 	if err != nil {
-		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
+		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: map[string]any{"detail": err.Error()},
 			Message: "检测请求失败：" + err.Error()}
 	}
 	var res struct {
@@ -57,7 +57,7 @@ func NeteaseCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 		return CookieHealth{State: "warn", Code: "cookie_bad_response", Message: "平台返回格式无法识别"}
 	}
 	if res.Code != 200 {
-		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: Obj{"code": res.Code},
+		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: map[string]any{"code": res.Code},
 			Message: fmt.Sprintf("平台返回 code=%d", res.Code)}
 	}
 	if res.Account == nil {
@@ -69,10 +69,10 @@ func NeteaseCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 	}
 	if res.Profile != nil && strings.TrimSpace(res.Profile.Nickname) != "" {
 		name := strings.TrimSpace(res.Profile.Nickname)
-		return CookieHealth{State: "ok", Code: "cookie_ok_nick", Params: Obj{"name": name, "id": id},
+		return CookieHealth{State: "ok", Code: "cookie_ok_nick", Params: map[string]any{"name": name, "id": id},
 			Message: "登录有效：" + name + "（ID " + id + "）"}
 	}
-	return CookieHealth{State: "ok", Code: "cookie_ok_id", Params: Obj{"id": id},
+	return CookieHealth{State: "ok", Code: "cookie_ok_id", Params: map[string]any{"id": id},
 		Message: "登录有效（ID " + id + "）"}
 }
 

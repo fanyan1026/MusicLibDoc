@@ -65,7 +65,7 @@ func QqCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 	})
 	body, err := NewClient(cfg).PostJSON(QQMusicu, payload, QqHeaders(), ck)
 	if err != nil {
-		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: Obj{"detail": err.Error()},
+		return CookieHealth{State: "warn", Code: "cookie_probe_failed", Params: map[string]any{"detail": err.Error()},
 			Message: "检测请求失败：" + err.Error()}
 	}
 	var res struct {
@@ -80,14 +80,14 @@ func QqCookieHealth(cfg *Runtime, cookie string) CookieHealth {
 		return CookieHealth{State: "warn", Code: "cookie_bad_response", Message: "平台返回格式无法识别"}
 	}
 	if res.Req.Code == 0 && res.Req.Data != nil && len(res.Req.Data.InfoMap) > 0 {
-		return CookieHealth{State: "ok", Code: "cookie_ok_uin", Params: Obj{"uin": uin},
+		return CookieHealth{State: "ok", Code: "cookie_ok_uin", Params: map[string]any{"uin": uin},
 			Message: "登录有效（UIN " + uin + "）"}
 	}
 	if res.Req.Code == 1000 {
 		return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}
 	}
 	if res.Req.Code != 0 {
-		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: Obj{"code": res.Req.Code},
+		return CookieHealth{State: "warn", Code: "cookie_platform_code", Params: map[string]any{"code": res.Req.Code},
 			Message: fmt.Sprintf("平台返回 code=%d", res.Req.Code)}
 	}
 	return CookieHealth{State: "bad", Code: "cookie_invalid", Message: "Cookie 未登录或已失效"}

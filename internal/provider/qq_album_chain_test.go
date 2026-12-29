@@ -98,13 +98,13 @@ func TestQqAlbumDetailUsesLegacyThenFallsBackToMusicu(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	if d := QqAlbumDetail(runtimeFromObj(Obj{}), "legacy"); d == nil || d.Name != "老接口专辑" {
+	if d := QqAlbumDetail(runtimeFromObj(map[string]any{}), "legacy"); d == nil || d.Name != "老接口专辑" {
 		t.Fatalf("老接口能出结果时不该走兜底：%+v", d)
 	}
-	if d := QqAlbumDetail(runtimeFromObj(Obj{}), "fallback"); d == nil || d.Name != "musicu专辑" {
+	if d := QqAlbumDetail(runtimeFromObj(map[string]any{}), "fallback"); d == nil || d.Name != "musicu专辑" {
 		t.Fatalf("老接口空结果时应退到 musicu：%+v", d)
 	}
-	if d := QqAlbumDetail(runtimeFromObj(Obj{}), ""); d != nil {
+	if d := QqAlbumDetail(runtimeFromObj(map[string]any{}), ""); d != nil {
 		t.Fatalf("空 albummid 应直接返回 nil：%+v", d)
 	}
 }
@@ -127,21 +127,21 @@ func TestQqSongDetailShapes(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	got := QqSongDetail(runtimeFromObj(Obj{}), "flat")
+	got := QqSongDetail(runtimeFromObj(map[string]any{}), "flat")
 	if got == nil || got["album_mid"] != "am" || got["singer_name"] != "歌手" || got["singer_mid"] != "sm" {
 		t.Fatalf("data 数组形状解析不对：%+v", got)
 	}
 	// interval 是字符串时 NumOr 不认（QQ 正常返回数字，这里只锁 album 字段兜底）
-	if got := QqSongDetail(runtimeFromObj(Obj{}), "list"); got == nil || got["album_mid"] != "am2" || got["singer_mid"] != "sm2" {
+	if got := QqSongDetail(runtimeFromObj(map[string]any{}), "list"); got == nil || got["album_mid"] != "am2" || got["singer_mid"] != "sm2" {
 		t.Fatalf("data.list 形状解析不对：%+v", got)
 	}
-	if got := QqSongDetail(runtimeFromObj(Obj{}), "track"); got == nil || got["album_mid"] != "am3" || got["singer_mid"] != "" {
+	if got := QqSongDetail(runtimeFromObj(map[string]any{}), "track"); got == nil || got["album_mid"] != "am3" || got["singer_mid"] != "" {
 		t.Fatalf("track_list 形状解析不对：%+v", got)
 	}
-	if got := QqSongDetail(runtimeFromObj(Obj{}), "empty"); got != nil {
+	if got := QqSongDetail(runtimeFromObj(map[string]any{}), "empty"); got != nil {
 		t.Fatalf("空列表应返回 nil：%+v", got)
 	}
-	if got := QqSongDetail(runtimeFromObj(Obj{}), ""); got != nil {
+	if got := QqSongDetail(runtimeFromObj(map[string]any{}), ""); got != nil {
 		t.Fatalf("空 songmid 应返回 nil：%+v", got)
 	}
 }
@@ -167,7 +167,7 @@ func TestQqAlbumListBySingerPagesAndDedup(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	items := QqAlbumListBySinger(runtimeFromObj(Obj{}), "sm", 8)
+	items := QqAlbumListBySinger(runtimeFromObj(map[string]any{}), "sm", 8)
 	if len(items) != 3 {
 		t.Fatalf("两页合计应得 3 张（去重后）：%+v", items)
 	}
@@ -177,7 +177,7 @@ func TestQqAlbumListBySingerPagesAndDedup(t *testing.T) {
 	if items[1].ID != "a2" || items[1].Year != 2018 || items[1].Name != "第二张" {
 		t.Fatalf("mid/name/publicTime 兜底不对：%+v", items[1])
 	}
-	if got := QqAlbumListBySinger(runtimeFromObj(Obj{}), "", 8); got != nil {
+	if got := QqAlbumListBySinger(runtimeFromObj(map[string]any{}), "", 8); got != nil {
 		t.Fatalf("空歌手 mid 应返回 nil：%+v", got)
 	}
 }
@@ -190,7 +190,7 @@ func TestQqAlbumListBySingerClipsToLimit(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	items := QqAlbumListBySinger(runtimeFromObj(Obj{}), "sm", 2)
+	items := QqAlbumListBySinger(runtimeFromObj(map[string]any{}), "sm", 2)
 	if len(items) != 2 {
 		t.Fatalf("应按 limit 截断：%+v", items)
 	}
@@ -217,12 +217,12 @@ func TestQqAlbumSearchUsesSmartboxAlbumsThenSongFallback(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	got := QqAlbumSearch(runtimeFromObj(Obj{}), "albumonly", 8)
+	got := QqAlbumSearch(runtimeFromObj(map[string]any{}), "albumonly", 8)
 	if len(got) != 2 || got[0].ID != "al1" || got[1].Name != "专辑二" {
 		t.Fatalf("smartbox 专辑解析不对：%+v", got)
 	}
 	// 只有歌没有专辑：应走「歌 → 专辑」补位
-	got = QqAlbumSearch(runtimeFromObj(Obj{}), "songonly", 8)
+	got = QqAlbumSearch(runtimeFromObj(map[string]any{}), "songonly", 8)
 	if len(got) != 1 || got[0].ID != "fal1" || got[0].Artist != "歌手" {
 		t.Fatalf("歌转专辑补位不对：%+v", got)
 	}
@@ -250,11 +250,11 @@ func TestQqArtistAlbumsMatchesSingerThenListsAlbums(t *testing.T) {
 	defer srv.Close()
 	withQQAlbumEndpoints(t, srv.URL)
 
-	got := QqArtistAlbums(runtimeFromObj(Obj{}), "目标歌手", 5)
+	got := QqArtistAlbums(runtimeFromObj(map[string]any{}), "目标歌手", 5)
 	if len(got) != 1 || got[0].ID != "x1" {
 		t.Fatalf("应跳过歌手不符的候选再抓专辑：%+v", got)
 	}
-	if got := QqArtistAlbums(runtimeFromObj(Obj{}), "", 5); got != nil {
+	if got := QqArtistAlbums(runtimeFromObj(map[string]any{}), "", 5); got != nil {
 		t.Fatalf("空歌手名应返回 nil：%+v", got)
 	}
 }

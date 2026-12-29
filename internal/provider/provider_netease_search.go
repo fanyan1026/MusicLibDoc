@@ -72,7 +72,7 @@ func neteaseQuery(cfg *Runtime, q string, n int) []map[string]interface{} {
 	}
 	return nil
 }
-func SearchNetease(cfg *Runtime, track Obj, limit int) []Candidate {
+func SearchNetease(cfg *Runtime, track map[string]any, limit int) []Candidate {
 	if !ProviderOn(cfg, "netease") {
 		return nil
 	}

@@ -319,11 +319,65 @@
       "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
       "review_after": "2027-06-30"
     },
-    "internal/provider/types.go:Obj": {
-      "kind": "domain",
+    "internal/provider/cover.go:PlatformAlbumCoverURL": {
+      "kind": "json",
       "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_diag.go:DiagItems": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_diag.go:DiagSnapshotAndClear": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_endpoints.go:CookieHealth.Params": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_netease_search.go:SearchNetease": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_qq_search.go:SearchQQ": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_search.go:SearchAll": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/provider_search.go:SearchAllOnly": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/source.go:ListSources": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/provider/source.go:Source.Search": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "review_after": "2027-12-31"
     },
     "internal/scan/scan.go:Obj": {
       "kind": "domain",

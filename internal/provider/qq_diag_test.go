@@ -18,7 +18,7 @@ func diagTextForTest(cfg *Runtime) string {
 	return strings.Join(parts, "\n")
 }
 
-func newDiagCfg() *Runtime { return runtimeFromObj(Obj{}).WithDiag() }
+func newDiagCfg() *Runtime { return runtimeFromObj(map[string]any{}).WithDiag() }
 
 // QQ 各入口在传输失败、坏 JSON、空曲目等路径上都必须留下诊断；
 // 正常成功、合法空结果以及「老接口失败但 musicu 兜底成功」不应误报。
@@ -110,7 +110,7 @@ func TestQqProviderDiagFailurePaths(t *testing.T) {
 
 	// 备用搜索：坏 JSON。
 	cfg = newDiagCfg()
-	if got := qqLegacySearch(cfg, Obj{"title": "歌"}, 3); got != nil {
+	if got := qqLegacySearch(cfg, map[string]any{"title": "歌"}, 3); got != nil {
 		t.Fatalf("备用搜索坏 JSON 应返回 nil：%+v", got)
 	}
 	if txt := diagTextForTest(cfg); !strings.Contains(txt, "JSON") {

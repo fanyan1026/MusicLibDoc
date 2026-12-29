@@ -7,9 +7,9 @@ import (
 )
 
 func TestDiagSnapshotAndClearKeepsItemsBeforeDelete(t *testing.T) {
-	rt := runtimeFromObj(Obj{}).WithDiag()
+	rt := runtimeFromObj(map[string]any{}).WithDiag()
 	rt.diag.errs = []string{"QQ: timeout"}
-	rt.diag.items = []Obj{{
+	rt.diag.items = []map[string]any{{
 		"error_code":   "provider_unavailable",
 		"error_params": map[string]any{"source": "QQ", "detail": "timeout"},
 		"error":        "QQ: timeout",

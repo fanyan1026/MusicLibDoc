@@ -41,18 +41,18 @@ const (
 //     通用 AlbumSearch 检索）。这三项只发请求、返回原始结构，查询词归一与缓存
 //     统一留在 albummeta，避免每个平台各写一套缓存策略。
 type Source struct {
-	Name         string                                               // 配置键：netease / qq / lrclib
-	Label        string                                               // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
-	Aliases      []string                                             // 除 Label 外的其它写法（大小写不敏感反查）
-	CookieKey    string                                               // 配置 cookies 下的键；空 = 不需要 Cookie
-	CookieHint   string                                               // 设置页输入框的占位示例（只展示，不当真解析）
-	NeedsContact bool                                                 // 需要用户填联系邮箱（LRCLIB 匿名限流严）
-	Priority     float64                                              // 歌词候选择优权重（越大越优先），由 provider 注册给 core
-	PrimaryAlbum bool                                                 // 主专辑平台：专辑记录缺 source 时按它回落
-	OptIn        bool                                                 // 缺键即关的新平台：老配置不主动开启，全新默认配置仍为 true
-	On           func(cfg *Runtime) bool                              // 是否启用（配置里的平台开关）
-	Search       func(cfg *Runtime, track Obj, limit int) []Candidate // 检索候选，不带正文
-	Lyric        func(cfg *Runtime, id string) (string, error)        // 按 id 取正文
+	Name         string                                                          // 配置键：netease / qq / lrclib
+	Label        string                                                          // 候选 Source 字段：网易云 / QQ音乐 / LRCLIB
+	Aliases      []string                                                        // 除 Label 外的其它写法（大小写不敏感反查）
+	CookieKey    string                                                          // 配置 cookies 下的键；空 = 不需要 Cookie
+	CookieHint   string                                                          // 设置页输入框的占位示例（只展示，不当真解析）
+	NeedsContact bool                                                            // 需要用户填联系邮箱（LRCLIB 匿名限流严）
+	Priority     float64                                                         // 歌词候选择优权重（越大越优先），由 provider 注册给 core
+	PrimaryAlbum bool                                                            // 主专辑平台：专辑记录缺 source 时按它回落
+	OptIn        bool                                                            // 缺键即关的新平台：老配置不主动开启，全新默认配置仍为 true
+	On           func(cfg *Runtime) bool                                         // 是否启用（配置里的平台开关）
+	Search       func(cfg *Runtime, track map[string]any, limit int) []Candidate // 检索候选，不带正文
+	Lyric        func(cfg *Runtime, id string) (string, error)                   // 按 id 取正文
 	// LyricTrans 与 Lyric 相同，但额外回传「是否合入了平台官方译文」。
 	// 只有提供双语的平台（网易云 tlyric、QQ trans）实现它，其它平台留空。
 	LyricTrans func(cfg *Runtime, id string) (string, bool, error)
@@ -107,18 +107,18 @@ const (
 // ListSources 把注册表导成前端可直接渲染的数据：平台展示名、开关状态、Cookie 键、
 // 能力标志与别名。前端据此渲染平台开关 / Cookie 输入框 / 状态列表，新增平台时
 // 页面自动多出一行，不需要再改前端文案表或后端 if。
-func ListSources(cfg *Runtime) []Obj {
-	out := make([]Obj, 0, len(sources))
+func ListSources(cfg *Runtime) []map[string]any {
+	out := make([]map[string]any, 0, len(sources))
 	for _, s := range sources {
 		caps := s.Caps()
 		on := true
 		if s.On != nil && cfg != nil {
 			on = s.On(cfg)
 		}
-		out = append(out, Obj{
+		out = append(out, map[string]any{
 			"name": s.Name, "label": s.Label, "aliases": s.Aliases,
 			"cookie_key": s.CookieKey, "cookie_hint": s.CookieHint, "enabled": on,
-			"caps": Obj{
+			"caps": map[string]any{
 				capKeyLyric:        caps.Lyric,
 				capKeyCover:        caps.Cover,
 				capKeyAlbum:        caps.Album,

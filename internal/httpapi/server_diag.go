@@ -51,11 +51,11 @@ type diagAudioProbeView struct {
 }
 
 type cookieCheckItem struct {
-	State         string       `json:"state"`
-	Message       string       `json:"message"`
-	TS            int64        `json:"ts"`
-	MessageCode   string       `json:"message_code"`
-	MessageParams provider.Obj `json:"message_params"`
+	State         string         `json:"state"`
+	Message       string         `json:"message"`
+	TS            int64          `json:"ts"`
+	MessageCode   string         `json:"message_code"`
+	MessageParams map[string]any `json:"message_params"`
 }
 
 type netprobeCell struct {

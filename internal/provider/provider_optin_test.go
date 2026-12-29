@@ -7,17 +7,17 @@ import (
 )
 
 func TestProviderOnOptInMissingKeysDisabled(t *testing.T) {
-	legacy := runtimeFromObj(Obj{"providers": Obj{"netease": true}})
+	legacy := runtimeFromObj(map[string]any{"providers": map[string]any{"netease": true}})
 	if ProviderOn(legacy, "kuwo") || ProviderOn(legacy, "kugou") {
 		t.Fatal("老配置缺少酷我/酷狗键时应默认关闭")
 	}
 	if !ProviderOn(legacy, "netease") || !ProviderOn(legacy, "qq") {
 		t.Fatal("老平台缺键仍默认开启")
 	}
-	if !ProviderOn(runtimeFromObj(Obj{}), "lrclib") || ProviderOn(runtimeFromObj(Obj{}), "kuwo") {
+	if !ProviderOn(runtimeFromObj(map[string]any{}), "lrclib") || ProviderOn(runtimeFromObj(map[string]any{}), "kuwo") {
 		t.Fatal("没有 providers 对象时新平台也应关闭、老平台保持开启")
 	}
-	explicit := runtimeFromObj(Obj{"providers": Obj{"kuwo": true, "kugou": false}})
+	explicit := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": true, "kugou": false}})
 	if !ProviderOn(explicit, "kuwo") || ProviderOn(explicit, "kugou") {
 		t.Fatal("显式开关应覆盖默认值")
 	}
@@ -36,7 +36,7 @@ func TestEnsureLyricExSkipsDisabledProvider(t *testing.T) {
 	defer srv.Close()
 	withKuwoEndpoints(t, srv.URL)
 
-	cfg := runtimeFromObj(Obj{"providers": Obj{"kuwo": false}})
+	cfg := runtimeFromObj(map[string]any{"providers": map[string]any{"kuwo": false}})
 	c := &Candidate{Source: LabelKuwo, ID: "MUSIC_1"}
 	text, err := EnsureLyricEx(cfg, c)
 	if err != nil || text != "" || hits != 0 {

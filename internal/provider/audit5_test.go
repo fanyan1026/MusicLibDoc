@@ -46,7 +46,7 @@ func TestHttpGetCtxRejectsRedirect(t *testing.T) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 	}))
 	defer srv.Close()
-	body, err := HttpGetCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/api", nil, "")
+	body, err := HttpGetCtx(context.Background(), runtimeFromObj(map[string]any{}), srv.URL+"/api", nil, "")
 	if err == nil {
 		t.Fatalf("3xx 应报错，实际拿到 %d 字节", len(body))
 	}
@@ -62,7 +62,7 @@ func TestPostJSONCtxRejectsRedirect(t *testing.T) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 	}))
 	defer srv.Close()
-	body, err := PostJSONCtx(context.Background(), runtimeFromObj(Obj{}), srv.URL+"/api", []byte("{}"), nil, "sid=1")
+	body, err := PostJSONCtx(context.Background(), runtimeFromObj(map[string]any{}), srv.URL+"/api", []byte("{}"), nil, "sid=1")
 	if err == nil {
 		t.Fatalf("POST 3xx 应报错，实际拿到 %d 字节", len(body))
 	}

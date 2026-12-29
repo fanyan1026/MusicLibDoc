@@ -9,13 +9,13 @@ import (
 
 // SearchAll 等价 providers.search_all：返回按得分排序、按 (source,id) 去重的候选（不含正文）。
 // 遍历顺序取自 sources 注册表，与界面上的「国内优先」一致。
-func SearchAll(track Obj, cfg *Runtime, limitPer int) []Candidate {
+func SearchAll(track map[string]any, cfg *Runtime, limitPer int) []Candidate {
 	return SearchAllOnly(track, cfg, limitPer, nil)
 }
 
 // SearchAllOnly 与 SearchAll 相同，但 only 非空时只在指定平台里检索
 // （单曲候选弹窗里勾选平台用）。key 是注册表里的配置代号，如 netease / qq。
-func SearchAllOnly(track Obj, cfg *Runtime, limitPer int, only map[string]bool) []Candidate {
+func SearchAllOnly(track map[string]any, cfg *Runtime, limitPer int, only map[string]bool) []Candidate {
 	if limitPer <= 0 {
 		limitPer = 5
 	}
