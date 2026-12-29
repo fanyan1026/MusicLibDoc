@@ -205,12 +205,19 @@ func advancePlacedIntake(led *intake.Ledger, tmap []model.Track, logf func(level
 // placed -> scanned 统一交给后面的 advancePlacedIntake 批量推进。
 
 func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
-	cfg := store.LoadConfig()
-	a, _ := cfg["auto_scrape"].(map[string]any)
-	if a == nil || !core.Truthy(a["enabled"]) {
+	snap := store.LoadConfigSnapshot()
+	if snap == nil || !snap.AutoScrape.Enabled {
 		return
 	}
 	if !AutoScrapeBusy.CompareAndSwap(false, true) {
+		return
+	}
+	// 只有真正要启动自动刮削任务时才克隆完整配置：StartAuto 的请求边界
+	// 仍接收兼容配置 map，关闭自动刮削时无需深拷贝整份配置。
+	cfg := snap.SnapshotObj()
+	a, _ := cfg["auto_scrape"].(map[string]any)
+	if a == nil {
+		AutoScrapeBusy.Store(false)
 		return
 	}
 	go runWatchAutoScrape(m, cfg, a, tmap)

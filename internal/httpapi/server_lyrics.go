@@ -231,6 +231,15 @@ func lyricRuntimeConfig(cfg map[string]any) jobs.LyricConfig {
 	return jobs.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }
 
+// lyricRuntimeConfigSnapshot 是只读落库路径的窄读取：不携带请求级 bi 覆盖，
+// 直接取类型化快照字段，避免为一次歌词复检深拷贝整份配置。
+func lyricRuntimeConfigSnapshot(cfg *store.Config) jobs.LyricConfig {
+	if cfg == nil {
+		return jobs.LyricConfig{}
+	}
+	return jobs.LyricConfig{WriteInstrumentalLRC: cfg.WriteInstrumentalLRC}
+}
+
 // commitLrcSave 把歌词文本写进 .lrc 并落库；失败时返回结构化错误。
 func (s *Server) commitLrcSave(rec, base model.Track, text, target string) error {
 	// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
@@ -243,7 +252,7 @@ func (s *Server) commitLrcSave(rec, base model.Track, text, target string) error
 		return httpkit.NewHandlerError(500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
+		Config: lyricRuntimeConfigSnapshot(store.LoadConfigSnapshot()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		return httpkit.NewHandlerError(500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 	}
 	return nil
@@ -325,7 +334,7 @@ func (s *Server) commitLrcOffset(rec, base model.Track, text, target string) err
 		return httpkit.NewHandlerError(500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
-		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
+		Config: lyricRuntimeConfigSnapshot(store.LoadConfigSnapshot()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
 		return httpkit.NewHandlerError(500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 	}
 	return nil

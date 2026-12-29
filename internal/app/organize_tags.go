@@ -41,9 +41,10 @@ type OrganizeTagBatchErrorItem struct {
 }
 
 func OrganizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	inbox := ""
+	if cfg := store.LoadConfigSnapshot(); cfg != nil {
+		inbox = strings.TrimSpace(cfg.Organize.Inbox)
+	}
 	if inbox == "" {
 		return "", nil, &TagEditFail{Code: "organize_inbox_unset", Msg: "待整理目录未设置", Status: 400}
 	}

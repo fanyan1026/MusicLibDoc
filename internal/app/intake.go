@@ -192,22 +192,26 @@ func intakeRevertEntry(id string) (*intake.Ledger, intake.Entry, *IntakeError) {
 }
 
 func intakeRevertRoots(e intake.Entry) (string, []string, *IntakeError) {
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	root := strings.TrimSpace(core.Str(org["root"]))
+	cfg := store.LoadConfigSnapshot()
+	root := ""
+	inbox := ""
+	if cfg != nil {
+		root = strings.TrimSpace(cfg.Organize.Root)
+		inbox = strings.TrimSpace(cfg.Organize.Inbox)
+	}
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法撤销"}
 	}
-	allowed := append([]string{}, intakeLibraryRoots(cfg)...)
-	inbox := strings.TrimSpace(core.Str(org["inbox"]))
+	libraryRoots := intakeLibraryRoots(cfg)
+	allowed := append([]string{}, libraryRoots...)
 	if inbox != "" {
 		allowed = append(allowed, inbox)
 	}
-	if !store.RootPolicyForRoots(cfg, allowed).CheckStrict(e.Src).Allow {
+	if !cfg.RootPolicyForRoots(allowed).CheckStrict(e.Src).Allow {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_source_outside_roots",
 			Msg: "这条记录的源路径不在待整理目录或音乐目录内，已拒绝撤销"}
 	}
-	if !store.RootPolicyForRoots(cfg, intakeLibraryRoots(cfg)).CheckStrict(e.Dst).Allow {
+	if !cfg.RootPolicyForRoots(libraryRoots).CheckStrict(e.Dst).Allow {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_outside_roots",
 			Msg: "这条记录的库内目标路径不在音乐目录内，已拒绝撤销"}
 	}
@@ -228,13 +232,22 @@ func intakePathLockedError() *IntakeError {
 // 账本里的 Dst 会被撤销、改路径和改标签直接读写，不能只信账本里的字符串。
 // 撤销是破坏性操作，仍按解析后的真实路径做严格 SafeInside 校验；改路径/改标签
 // 走 intakeLooseLibraryPath，允许受支持的库内软链专辑布局。
-func intakeLibraryRoots(cfg map[string]any) []string {
-	org, _ := cfg["organize"].(map[string]any)
-	dirs := make([]string, 0, 1+len(store.MusicDirs(cfg)))
-	if root := strings.TrimSpace(core.Str(org["root"])); root != "" {
+func intakeLibraryRoots(cfg *store.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	music := make([]string, 0, len(cfg.MusicDirs))
+	for _, d := range cfg.MusicDirs {
+		// 与 store.MusicDirs 对旧配置的容错保持一致：空白项不参与根集合。
+		if strings.TrimSpace(d) != "" {
+			music = append(music, d)
+		}
+	}
+	dirs := make([]string, 0, 1+len(music))
+	if root := strings.TrimSpace(cfg.Organize.Root); root != "" {
 		dirs = append(dirs, root)
 	}
-	return append(dirs, store.MusicDirs(cfg)...)
+	return append(dirs, music...)
 }
 
 // intakeLooseLibraryPath 判断非破坏性操作（改路径、改标签）的库内路径。
@@ -402,14 +415,16 @@ func intakeSourceStillExists(path string) bool {
 }
 
 func intakeMoveRoots() (string, *store.RootPolicy, *IntakeError) {
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	root := strings.TrimSpace(core.Str(org["root"]))
+	cfg := store.LoadConfigSnapshot()
+	root := ""
+	if cfg != nil {
+		root = strings.TrimSpace(cfg.Organize.Root)
+	}
 	if root == "" || !store.ValidMusicDir(root) {
 		return "", nil, &IntakeError{Status: 400, Code: "intake_target_root_unset", Msg: "目标音乐库目录未设置，无法改路径"}
 	}
 	roots := intakeLibraryRoots(cfg)
-	return root, store.RootPolicyForRoots(cfg, roots), nil
+	return root, cfg.RootPolicyForRoots(roots), nil
 }
 
 // intakeMoveDstStatError 区分目标已存在、父路径被普通文件占住和无法确认三种情况：

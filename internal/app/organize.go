@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -19,9 +18,9 @@ func IntakeTagTarget(p string) bool {
 	if clean == "" || clean == "." {
 		return false
 	}
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot()
 	roots := intakeLibraryRoots(cfg)
-	policy := store.RootPolicyForRoots(cfg, roots)
+	policy := cfg.RootPolicyForRoots(roots)
 	if !intakeLooseLibraryPath(clean, policy) {
 		return false
 	}
@@ -139,9 +138,10 @@ func OrganizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryV
 
 // OrganizeStyle 读取当前整理配置，按库内曲目路径反推命名风格。
 func OrganizeStyle() OrganizeStyleView {
-	cfg := store.LoadConfig()
-	org, _ := cfg["organize"].(map[string]any)
-	root := strings.TrimSpace(core.Str(org["root"]))
+	root := ""
+	if cfg := store.LoadConfigSnapshot(); cfg != nil {
+		root = strings.TrimSpace(cfg.Organize.Root)
+	}
 	var paths []string
 	store.DbRead(func(lib *model.Library) {
 		paths = make([]string, 0, len(lib.Tracks))

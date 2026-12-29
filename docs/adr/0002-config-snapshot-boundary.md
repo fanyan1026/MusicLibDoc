@@ -41,3 +41,4 @@
 
 - `store.ValidateMusicDirsUpdate(current, next)` 成为音乐目录变更的唯一校验入口：只校验新增目录、已有目录时拒绝提交空列表、结构化错误码与参数都在配置层决定；HTTP handler 只做 `RequestBody` 到 `[]string` 的解析和 `ConfigValidationError` 到 HTTP 错误的翻译，CLI/脚本复用同一规则。
 - `Config.RootPolicyForRoots(roots)` 用同一份类型化快照里的 `AllowedSymlinkDirs` 编译临时根集合的路径策略；CUE 列表/分割/补标签等只读入口已改为 `LoadConfigSnapshot()`，不再为一次路径白名单判断深拷贝整份配置。
+- 入库账本撤销/改路径/改标签的根集合与路径策略、整理命名风格读取、批量标签待整理目录解析，以及歌词落库复检配置都改走类型化快照；实时监听触发自动刮削在关闭状态下直接读 `Config.AutoScrape.Enabled` 返回，仅在真正启动任务时才回退克隆完整配置给兼容边界。
