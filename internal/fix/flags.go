@@ -17,18 +17,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func ManualOf(rec Obj) Obj {
+func ManualOf(rec map[string]any) map[string]any {
 	if rec == nil {
 		return nil
 	}
-	if m, ok := rec["manual"].(Obj); ok {
+	if m, ok := rec["manual"].(map[string]any); ok {
 		return m
 	}
 	return nil
 }
 
 // LyricLocked 表示歌词已人工确认/手动标记，默认不允许下载任务覆盖。
-func LyricLocked(rec Obj) bool {
+func LyricLocked(rec map[string]any) bool {
 	if rec == nil {
 		return false
 	}
@@ -139,11 +139,11 @@ var lyricCodes = map[string]bool{
 	"lrc_no_title": true, "traditional_text": true,
 }
 
-func dropLyricIssues(rec Obj, keepInstrumental bool) {
+func dropLyricIssues(rec map[string]any, keepInstrumental bool) {
 	// 必须初始化为空切片而非 nil：nil slice 经 JSON 序列化成 null，
 	// 前端 patchLocalTrack 用 Object.assign 覆盖后 t.issues 变 null，
 	// renderDetail 里 t.issues.length 会抛「Cannot read properties of null」。
-	keep := []Obj{}
+	keep := []map[string]any{}
 	for _, i := range scan.IssueList(rec) {
 		code := core.Str(i["code"])
 		if lyricCodes[code] {
@@ -181,7 +181,7 @@ func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
 // 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
 // placeholderTarget 计算占位歌词路径：曲目已登记了另一份歌词（如改用同名规范
 // 歌词）时，覆盖模式原地改写该路径；非覆盖模式只在旧路径已有普通文件时沿用。
-func placeholderTarget(rec Obj, path string, overwrite bool) string {
+func placeholderTarget(rec map[string]any, path string, overwrite bool) string {
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	target := filepath.Join(filepath.Dir(path), core.SafeFilename(base)+".lrc")
 	lp := strings.TrimSpace(core.Str(rec["lrc_path"]))
@@ -205,7 +205,7 @@ func placeholderTarget(rec Obj, path string, overwrite bool) string {
 	return target
 }
 
-func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
+func writePlaceholderEx(rec map[string]any, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
 	path := core.Str(rec["path"])
 	if path == "" {
 		return "", false, false
@@ -251,7 +251,7 @@ func writePlaceholderEx(rec Obj, overwrite, dryRun bool, logf ...LogFunc) (strin
 
 // WritePlaceholder 仅在没有占位歌词时新建，不覆盖已有歌词。
 // 保留给「扫描恢复标记 / 批量自动写占位」调用，避免它们误覆盖用户歌词。
-func WritePlaceholder(rec Obj, logf ...LogFunc) string {
+func WritePlaceholder(rec map[string]any, logf ...LogFunc) string {
 	p, _, _ := writePlaceholderEx(rec, false, false, logf...)
 	return p
 }
@@ -267,7 +267,7 @@ func (p FlagParams) Empty() bool { return p.Name == "" }
 // SetFlag 返回 (是否成功, 消息码, 中文消息, 消息参数)。
 // 参数由本函数按 code 提供，调用点不要自己猜占位符：以后新增 {path}
 // 这类占位符时改这里就能同步，不会在别的 handler 里漏传。
-func SetFlag(rec Obj, name string, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
+func SetFlag(rec map[string]any, name string, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	// 先判标记名再用 rec：flags_at 一旦写进去，调用方拿到 false 时内存里的
 	// 记录已经被改脏（落盘被跳过），后续读到的 flags_at 会和磁盘不一致。
 	switch name {
@@ -282,7 +282,7 @@ func SetFlag(rec Obj, name string, on bool, dryRun bool, logf ...LogFunc) (bool,
 		rec = core.CloneObj(rec)
 	}
 	// 手工标记先拷一份，各分支改完写回 rec["manual"]，避免漏写或多写。
-	manual := Obj{}
+	manual := map[string]any{}
 	for k, v := range ManualOf(rec) {
 		manual[k] = v
 	}
@@ -399,7 +399,7 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 		rec["manual"] = manual
 		rec["perfect"] = true
 		delete(rec, "perfect_note")
-		scan.SetIssues(rec, []Obj{})
+		scan.SetIssues(rec, []map[string]any{})
 		scan.RecomputeStatus(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
 	}
@@ -413,14 +413,14 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
-func ApplyManual(rec Obj, manual, recManual Obj) Obj {
+func ApplyManual(rec map[string]any, manual, recManual map[string]any) map[string]any {
 	if manual == nil {
 		manual = recManual
 	}
 	if len(manual) == 0 {
 		return rec
 	}
-	m := Obj{}
+	m := map[string]any{}
 	for k, v := range manual {
 		m[k] = v
 	}
@@ -456,7 +456,7 @@ func ApplyManual(rec Obj, manual, recManual Obj) Obj {
 		if cur != "" && cur == core.Str(m["perfect_sig"]) {
 			rec["perfect"] = true
 			delete(rec, "perfect_note")
-			scan.SetIssues(rec, []Obj{})
+			scan.SetIssues(rec, []map[string]any{})
 			scan.RecomputeStatus(rec)
 		} else {
 			rec["perfect"] = false
@@ -470,8 +470,8 @@ func ApplyManual(rec Obj, manual, recManual Obj) Obj {
 }
 
 // ApplyVerdict 把库里存的联网核对结论重新挂回 issues（歌词改过/规则变了就作废）。
-func ApplyVerdict(rec Obj, rules string) bool {
-	v, _ := rec["verify"].(Obj)
+func ApplyVerdict(rec map[string]any, rules string) bool {
+	v, _ := rec["verify"].(map[string]any)
 	if v == nil || core.Str(v["status"]) == "" {
 		return false
 	}
@@ -493,13 +493,13 @@ func ApplyVerdict(rec Obj, rules string) bool {
 	}
 	detail := core.OrDefault(core.Str(v["detail"]), "与平台歌词内容对不上")
 	scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-		Obj{"reason": "content", "sim": core.NumOr(v["sim"], 0), "source": core.Str(v["source"])})
+		map[string]any{"reason": "content", "sim": core.NumOr(v["sim"], 0), "source": core.Str(v["source"])})
 	return true
 }
 
 // ApplyCompare 把「已有歌词比对」的存疑结论重新挂回。
-func ApplyCompare(rec Obj, rules string) bool {
-	c, _ := rec["compare"].(Obj)
+func ApplyCompare(rec map[string]any, rules string) bool {
+	c, _ := rec["compare"].(map[string]any)
 	if c == nil || core.Str(c["verdict"]) == "" {
 		return false
 	}
@@ -513,6 +513,6 @@ func ApplyCompare(rec Obj, rules string) bool {
 	}
 	detail := core.OrDefault(core.Str(c["detail"]), "本地与平台时间轴不一致，需试听确认")
 	scan.AddIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
-		Obj{"reason": "axis_doubt", "cov": core.NumOr(c["cov"], 0), "source": core.Str(c["source"]), "at": core.NumOr(c["at"], 0)})
+		map[string]any{"reason": "axis_doubt", "cov": core.NumOr(c["cov"], 0), "source": core.Str(c["source"]), "at": core.NumOr(c["at"], 0)})
 	return true
 }

@@ -38,13 +38,13 @@ func orphanSetup(t *testing.T, names ...string) (string, string) {
 func TestFindOrphanLrcIgnoresSingleCharContain(t *testing.T) {
 	// "A" 是 "AB" 的子串，但只有一个字：不能作为配对依据。
 	_, audio := orphanSetup(t, "A.lrc")
-	if got := findOrphanLrcForTrack(Obj{"path": audio}); got != "" {
+	if got := findOrphanLrcForTrack(map[string]any{"path": audio}); got != "" {
 		t.Fatalf("单字歌词不该被包含匹配配上，实际 %q", got)
 	}
 	// 两个字的包含仍然有效（「晴天」配「01 - 晴天」这类常见命名）
 	dir, audio2 := orphanSetup(t, "晴天.lrc")
 	_ = dir
-	if got := findOrphanLrcForTrack(Obj{"path": audio2, "title": "晴天"}); got == "" {
+	if got := findOrphanLrcForTrack(map[string]any{"path": audio2, "title": "晴天"}); got == "" {
 		t.Fatal("两字歌名应仍能配上")
 	}
 }
@@ -64,7 +64,7 @@ func TestFindOrphanLrcExactSingleCharStillWorks(t *testing.T) {
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) { ch.SetMeta("orphans", []string{lrc}) }); err != nil {
 		t.Fatal(err)
 	}
-	if got := findOrphanLrcForTrack(Obj{"path": audio}); got != lrc {
+	if got := findOrphanLrcForTrack(map[string]any{"path": audio}); got != lrc {
 		t.Fatalf("同名歌词必须能配上，实际 %q", got)
 	}
 }

@@ -42,9 +42,9 @@ func TestActConvertEncodingRewritesGBK(t *testing.T) {
 	// 「中文测试歌」的 GBK 字节：检测应认出 gb18030 系编码
 	gbk := []byte{0xD6, 0xD0, 0xCE, 0xC4, 0xB2, 0xE2, 0xCA, 0xD4, 0xB8, 0xE8}
 	p := writeLrcFile(t, dir, "gbk.lrc", append([]byte("[00:01.00]"), gbk...))
-	track := Obj{"lrc_path": p}
+	track := map[string]any{"lrc_path": p}
 
-	msg, err := ActConvertEncoding(track, Obj{}, true)
+	msg, err := ActConvertEncoding(track, map[string]any{}, true)
 	if err != nil {
 		t.Fatalf("预检应成功：%v", err)
 	}
@@ -56,7 +56,7 @@ func TestActConvertEncodingRewritesGBK(t *testing.T) {
 		t.Fatal("预检不应改写文件")
 	}
 
-	if _, err := ActConvertEncoding(track, Obj{}, false); err != nil {
+	if _, err := ActConvertEncoding(track, map[string]any{}, false); err != nil {
 		t.Fatalf("真写应成功：%v", err)
 	}
 	text, enc, err := ReadLrcText(p)
@@ -76,8 +76,8 @@ func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
 		rawLE = append(rawLE, byte(u), byte(u>>8))
 	}
 	p := writeLrcFile(t, dir, "utf16le.lrc", rawLE)
-	track := Obj{"lrc_path": p}
-	msg, err := ActConvertEncoding(track, Obj{}, false)
+	track := map[string]any{"lrc_path": p}
+	msg, err := ActConvertEncoding(track, map[string]any{}, false)
 	if err != nil || !strings.Contains(msg, "→ UTF-8") {
 		t.Fatalf("无 BOM UTF-16 应能转为 UTF-8：msg=%q err=%v", msg, err)
 	}
@@ -89,7 +89,7 @@ func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
 	// 解码出现替换符（孤立代理项）或 NUL 时必须拒绝写回，原文一个字节都不能动。
 	badSurrogate := []byte{0xff, 0xfe, 0x00, 0xd8, 0x41, 0x00}
 	pBad := writeLrcFile(t, dir, "bad.lrc", badSurrogate)
-	if _, err := ActConvertEncoding(Obj{"lrc_path": pBad}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
+	if _, err := ActConvertEncoding(map[string]any{"lrc_path": pBad}, map[string]any{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
 		t.Fatalf("含替换符的解码结果应拒绝写回：%v", err)
 	}
 	after, _ := os.ReadFile(pBad)
@@ -100,7 +100,7 @@ func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
 	badNUL := []byte{0xff, 0xfe, 0x00, 0x00, 0x41, 0x00}
 	// 不能叫 nul.lrc：Windows 会把 NUL 当设备名，读回恒为空文件，测不到 NUL 拒绝分支。
 	pNUL := writeLrcFile(t, dir, "badnul.lrc", badNUL)
-	if _, err := ActConvertEncoding(Obj{"lrc_path": pNUL}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
+	if _, err := ActConvertEncoding(map[string]any{"lrc_path": pNUL}, map[string]any{}, false); err == nil || !strings.Contains(err.Error(), "拒绝写回") {
 		t.Fatalf("含 NUL 的解码结果应拒绝写回：%v", err)
 	}
 	after, _ = os.ReadFile(pNUL)
@@ -111,13 +111,13 @@ func TestActConvertEncodingUTF16NoBOMAndRefusesBrokenDecode(t *testing.T) {
 
 func TestActConvertEncodingReportsMissingAndNoChange(t *testing.T) {
 	dir := fixTempDir(t)
-	track := Obj{"lrc_path": filepath.Join(dir, "nope.lrc")}
-	if _, err := ActConvertEncoding(track, Obj{}, false); err == nil {
+	track := map[string]any{"lrc_path": filepath.Join(dir, "nope.lrc")}
+	if _, err := ActConvertEncoding(track, map[string]any{}, false); err == nil {
 		t.Fatal("歌词不存在时应报错")
 	}
 
 	p := writeLrcFile(t, dir, "utf8.lrc", []byte("[00:01.00]已经是 UTF-8"))
-	msg, err := ActConvertEncoding(Obj{"lrc_path": p}, Obj{}, false)
+	msg, err := ActConvertEncoding(map[string]any{"lrc_path": p}, map[string]any{}, false)
 	if !errors.Is(err, ErrNoChange) {
 		t.Fatalf("已规范的 UTF-8 应返回 ErrNoChange，实际 msg=%q err=%v", msg, err)
 	}
@@ -127,7 +127,7 @@ func TestActRepairTimelineDropsOutOfRangeLines(t *testing.T) {
 	dir := fixTempDir(t)
 	p := writeLrcFile(t, dir, "timeline.lrc", []byte(
 		"[00:01.00]第一句\n[00:02.00]第二句\n[09:00.00]越界的尾行\n"))
-	msg, err := ActRepairTimeline(Obj{"lrc_path": p, "duration": 180}, Obj{}, false)
+	msg, err := ActRepairTimeline(map[string]any{"lrc_path": p, "duration": 180}, map[string]any{}, false)
 	if err != nil {
 		t.Fatalf("清理时间轴应成功：%v", err)
 	}
@@ -147,7 +147,7 @@ func TestActRepairTimelineRefusesDangerousResults(t *testing.T) {
 	dir := fixTempDir(t)
 	// 没有时间轴：直接提示重新下载，不写盘
 	p := writeLrcFile(t, dir, "plain.lrc", []byte("只有正文，没有时间轴"))
-	if _, err := ActRepairTimeline(Obj{"lrc_path": p}, Obj{}, false); err == nil ||
+	if _, err := ActRepairTimeline(map[string]any{"lrc_path": p}, map[string]any{}, false); err == nil ||
 		!strings.Contains(err.Error(), "没有时间轴") {
 		t.Fatalf("无时间轴应拒绝：%v", err)
 	}
@@ -159,7 +159,7 @@ func TestActRepairTimelineRefusesDangerousResults(t *testing.T) {
 	}
 	p2 := writeLrcFile(t, dir, "short.lrc", []byte(strings.Join(many, "\n")))
 	before, _ := os.ReadFile(p2)
-	if _, err := ActRepairTimeline(Obj{"lrc_path": p2, "duration": 1}, Obj{}, false); err == nil {
+	if _, err := ActRepairTimeline(map[string]any{"lrc_path": p2, "duration": 1}, map[string]any{}, false); err == nil {
 		t.Fatal("清到空或不足一半时必须拒绝写回")
 	}
 	after, _ := os.ReadFile(p2)
@@ -174,7 +174,7 @@ func TestActMergeBilingualMergesPairAndReportsNoChange(t *testing.T) {
 	// （core.zhLine 要求 ≥3 个汉字），否则不会被认成一对
 	p := writeLrcFile(t, dir, "bi.lrc", []byte(
 		"[00:01.00]Hello\n[00:01.20]你好世界\n[00:02.00]World\n[00:02.20]美丽世界\n"))
-	msg, err := ActMergeBilingual(Obj{"lrc_path": p}, Obj{}, false, "merge")
+	msg, err := ActMergeBilingual(map[string]any{"lrc_path": p}, map[string]any{}, false, "merge")
 	if err != nil {
 		t.Fatalf("双语整理应成功：%v", err)
 	}
@@ -185,7 +185,7 @@ func TestActMergeBilingualMergesPairAndReportsNoChange(t *testing.T) {
 	if !strings.Contains(string(body), "Hello / 你好世界") {
 		t.Fatalf("合并模式应把中英对写在同一行：%q", body)
 	}
-	if _, err := ActMergeBilingual(Obj{"lrc_path": p}, Obj{}, false, "merge"); !errors.Is(err, ErrNoChange) {
+	if _, err := ActMergeBilingual(map[string]any{"lrc_path": p}, map[string]any{}, false, "merge"); !errors.Is(err, ErrNoChange) {
 		t.Fatalf("已整理过的歌词应返回 ErrNoChange，实际 %v", err)
 	}
 }
@@ -196,7 +196,7 @@ func TestActMergeBilingualCountsAlreadyPairedLines(t *testing.T) {
 	// 在「合并」模式下这类对也要并成一行，不能因为 Kind 已经是 ok 就报「无需修改」。
 	p := writeLrcFile(t, dir, "same.lrc", []byte(
 		"[00:01.00]Hello\n[00:01.00]你好世界\n"))
-	msg, err := ActMergeBilingual(Obj{"lrc_path": p}, Obj{}, false, "merge")
+	msg, err := ActMergeBilingual(map[string]any{"lrc_path": p}, map[string]any{}, false, "merge")
 	if errors.Is(err, ErrNoChange) {
 		t.Fatalf("同时间戳的中英对在合并模式下应被合并，实际报无需修改：%q", msg)
 	}
@@ -208,7 +208,7 @@ func TestActMergeBilingualCountsAlreadyPairedLines(t *testing.T) {
 		t.Fatalf("同时间戳对未合并：%q", body)
 	}
 	// 交错模式（inter）下这种对本来就是规范写法，重复排一次不算改动
-	if _, err := ActMergeBilingual(Obj{"lrc_path": p}, Obj{}, false, "inter"); err != nil && !errors.Is(err, ErrNoChange) {
+	if _, err := ActMergeBilingual(map[string]any{"lrc_path": p}, map[string]any{}, false, "inter"); err != nil && !errors.Is(err, ErrNoChange) {
 		t.Fatalf("交错模式重排失败：%v", err)
 	}
 }
@@ -216,7 +216,7 @@ func TestActMergeBilingualCountsAlreadyPairedLines(t *testing.T) {
 func TestActZhConvertSimplifiesAndDetectsNoChange(t *testing.T) {
 	dir := fixTempDir(t)
 	p := writeLrcFile(t, dir, "trad.lrc", []byte("[00:01.00]繁體歌詞測試"))
-	msg, err := ActZhConvert(Obj{"lrc_path": p}, false, false)
+	msg, err := ActZhConvert(map[string]any{"lrc_path": p}, false, false)
 	if err != nil {
 		t.Fatalf("繁转简应成功：%v", err)
 	}
@@ -227,11 +227,11 @@ func TestActZhConvertSimplifiesAndDetectsNoChange(t *testing.T) {
 	if !strings.Contains(string(body), "繁体歌词") {
 		t.Fatalf("繁转简结果不对：%q", body)
 	}
-	if _, err := ActZhConvert(Obj{"lrc_path": p}, false, false); !errors.Is(err, ErrNoChange) {
+	if _, err := ActZhConvert(map[string]any{"lrc_path": p}, false, false); !errors.Is(err, ErrNoChange) {
 		t.Fatalf("已简体应返回 ErrNoChange，实际 %v", err)
 	}
 	// 缺文件 / 目录时报「没有可转换的歌词文件」
-	if _, err := ActZhConvert(Obj{"lrc_path": filepath.Join(dir, "none.lrc")}, true, true); err == nil {
+	if _, err := ActZhConvert(map[string]any{"lrc_path": filepath.Join(dir, "none.lrc")}, true, true); err == nil {
 		t.Fatal("文件不存在时应报错")
 	}
 }
@@ -242,7 +242,7 @@ func TestRunActionWithOptionsDispatchAndDryRunPrefix(t *testing.T) {
 	p := writeLrcFile(t, dir, "d.lrc", append([]byte("[00:01.00]"), gbk...))
 
 	// 预检：动作自己的文案不带「预检」时统一补前缀
-	msg, err := RunActionWithOptions(Obj{"lrc_path": p}, "convert_encoding", nil, true, core.LyricWriteOptions{})
+	msg, err := RunActionWithOptions(map[string]any{"lrc_path": p}, "convert_encoding", nil, true, core.LyricWriteOptions{})
 	if err != nil {
 		t.Fatalf("预检分发失败：%v", err)
 	}
@@ -256,7 +256,7 @@ func TestRunActionWithOptionsDispatchAndDryRunPrefix(t *testing.T) {
 
 	// 动作自己已经写了「预检」时不再重复加前缀
 	tradPath := writeLrcFile(t, dir, "t.lrc", []byte("[00:01.00]繁體"))
-	msg2, err := RunActionWithOptions(Obj{"lrc_path": tradPath}, "to_simplified", nil, true, core.LyricWriteOptions{})
+	msg2, err := RunActionWithOptions(map[string]any{"lrc_path": tradPath}, "to_simplified", nil, true, core.LyricWriteOptions{})
 	if err != nil {
 		t.Fatalf("简繁预检失败：%v", err)
 	}
@@ -265,12 +265,12 @@ func TestRunActionWithOptionsDispatchAndDryRunPrefix(t *testing.T) {
 	}
 
 	// issue 为 nil 时按空对象处理（动作不该因 nil map 崩）
-	if _, err := RunActionWithOptions(Obj{"lrc_path": filepath.Join(dir, "missing.lrc")}, "convert_encoding", nil, true, core.LyricWriteOptions{}); err == nil {
+	if _, err := RunActionWithOptions(map[string]any{"lrc_path": filepath.Join(dir, "missing.lrc")}, "convert_encoding", nil, true, core.LyricWriteOptions{}); err == nil {
 		t.Fatal("文件缺失时应报错而不是 panic")
 	}
 
 	// 未知动作必须明确报错，不能静默成功
-	if _, err := RunActionWithOptions(Obj{}, "no_such_action", nil, false, core.LyricWriteOptions{}); err == nil {
+	if _, err := RunActionWithOptions(map[string]any{}, "no_such_action", nil, false, core.LyricWriteOptions{}); err == nil {
 		t.Fatal("未知动作应返回错误")
 	}
 }
@@ -282,7 +282,7 @@ func TestSaveLyricWithOptionsWritesBacksUpAndGuards(t *testing.T) {
 	if err := os.WriteFile(song, []byte("fake audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	track := Obj{"path": song}
+	track := map[string]any{"path": song}
 
 	// 未指定 lrc_path 时按音频同目录同名推导
 	path, lines, err := SaveLyricWithOptions(track, "[00:01.00]第一句\n[00:02.00]第二句\n", false, core.LyricWriteOptions{})
@@ -318,7 +318,7 @@ func TestSaveLyricWithOptionsWritesBacksUpAndGuards(t *testing.T) {
 
 	// 目标路径可由 track["lrc_path"] 指定
 	other := writeLrcFile(t, dir, "other.lrc", []byte("[00:01.00]占位\n"))
-	track2 := Obj{"path": song, "lrc_path": other}
+	track2 := map[string]any{"path": song, "lrc_path": other}
 	if got, _, err := SaveLyricWithOptions(track2, "[00:01.00]指定目标\n", false, core.LyricWriteOptions{}); err != nil || !core.AbsEqual(got, other) {
 		t.Fatalf("应写到 lrc_path 指定的文件，实际 %q err=%v", got, err)
 	}
@@ -331,14 +331,14 @@ func TestSaveLyricWithOptionsWritesBacksUpAndGuards(t *testing.T) {
 	// 音乐目录外的路径一律拒绝（防止伪造 lrc_path 写任意文件）
 	outside := filepath.Join(t.TempDir(), "evil.mp3")
 	_ = os.WriteFile(outside, []byte("x"), 0o644)
-	if _, _, err := SaveLyricWithOptions(Obj{"path": outside}, "[00:01.00]越界\n", false, core.LyricWriteOptions{}); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
+	if _, _, err := SaveLyricWithOptions(map[string]any{"path": outside}, "[00:01.00]越界\n", false, core.LyricWriteOptions{}); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
 		t.Fatalf("目录外路径应被拒绝，实际 %v", err)
 	}
 
 	// 预检不写盘
 	bakPath := filepath.Join(dir, "dry.lrc")
 	_ = os.WriteFile(bakPath, []byte("[00:01.00]旧\n"), 0o644)
-	dry := Obj{"path": song, "lrc_path": bakPath}
+	dry := map[string]any{"path": song, "lrc_path": bakPath}
 	if got, _, err := SaveLyricWithOptions(dry, "[00:01.00]预检新内容\n", true, core.LyricWriteOptions{}); err != nil || !core.AbsEqual(got, bakPath) {
 		t.Fatalf("预检应返回目标路径，实际 %q err=%v", got, err)
 	}
@@ -352,8 +352,8 @@ func TestActAdoptNamedLrcRegistersOrphan(t *testing.T) {
 	allowMusicDirForTest(t, dir)
 	old := writeLrcFile(t, dir, "旧歌词.lrc", []byte("[00:01.00]旧\n"))
 	target := writeLrcFile(t, dir, "规范歌词.lrc", []byte("[00:01.00]新\n"))
-	track := Obj{"lrc_path": old}
-	issue := Obj{"extra": Obj{"target_lrc": target}}
+	track := map[string]any{"lrc_path": old}
+	issue := map[string]any{"extra": map[string]any{"target_lrc": target}}
 
 	// 预检：不改曲目字段，也不登记孤立歌词
 	if msg, err := ActAdoptNamedLrc(track, issue, true); err != nil || !strings.Contains(msg, "改用同名歌词") {
@@ -394,14 +394,14 @@ func TestActAdoptNamedLrcRegistersOrphan(t *testing.T) {
 	}
 
 	// 缺 target / 目标已消失必须报错
-	if _, err := ActAdoptNamedLrc(Obj{}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "没有找到") {
+	if _, err := ActAdoptNamedLrc(map[string]any{}, map[string]any{}, false); err == nil || !strings.Contains(err.Error(), "没有找到") {
 		t.Fatalf("缺 target_lrc 应报错，实际 %v", err)
 	}
-	if _, err := ActAdoptNamedLrc(Obj{}, Obj{"extra": Obj{"target_lrc": filepath.Join(dir, "gone.lrc")}}, false); err == nil || !strings.Contains(err.Error(), "已不存在") {
+	if _, err := ActAdoptNamedLrc(map[string]any{}, map[string]any{"extra": map[string]any{"target_lrc": filepath.Join(dir, "gone.lrc")}}, false); err == nil || !strings.Contains(err.Error(), "已不存在") {
 		t.Fatalf("目标消失应报错，实际 %v", err)
 	}
 	// 目录外目标同样拒绝
-	if _, err := ActAdoptNamedLrc(Obj{}, Obj{"extra": Obj{"target_lrc": filepath.Join(t.TempDir(), "x.lrc")}}, false); err == nil {
+	if _, err := ActAdoptNamedLrc(map[string]any{}, map[string]any{"extra": map[string]any{"target_lrc": filepath.Join(t.TempDir(), "x.lrc")}}, false); err == nil {
 		t.Fatal("音乐目录外的目标应被拒绝")
 	}
 }
@@ -431,7 +431,7 @@ func TestWritePlaceholderCreatesWithoutOverwrite(t *testing.T) {
 	allowMusicDirForTest(t, dir)
 	song := filepath.Join(dir, "track01.mp3")
 	_ = os.WriteFile(song, []byte("x"), 0o644)
-	rec := Obj{"path": song, "title": "测试曲", "artist": "某人"}
+	rec := map[string]any{"path": song, "title": "测试曲", "artist": "某人"}
 
 	p := WritePlaceholder(rec)
 	if p == "" || filepath.Base(p) != "track01.lrc" {
@@ -444,7 +444,7 @@ func TestWritePlaceholderCreatesWithoutOverwrite(t *testing.T) {
 	// 已有非占位歌词时绝不覆盖（这是「批量自动写占位」的安全边界）
 	lyricP := filepath.Join(dir, "track02.lrc")
 	_ = os.WriteFile(lyricP, []byte("[00:01.00]用户自己放的歌词\n"), 0o644)
-	p2 := WritePlaceholder(Obj{"path": filepath.Join(dir, "track02.mp3")})
+	p2 := WritePlaceholder(map[string]any{"path": filepath.Join(dir, "track02.mp3")})
 	if !core.AbsEqual(p2, lyricP) {
 		t.Fatalf("应返回已存在的歌词路径，实际 %q", p2)
 	}
@@ -452,7 +452,7 @@ func TestWritePlaceholderCreatesWithoutOverwrite(t *testing.T) {
 		t.Fatalf("非占位歌词被覆盖了：%q", raw)
 	}
 	// 路径为空时返回空串，不 panic
-	if got := WritePlaceholder(Obj{}); got != "" {
+	if got := WritePlaceholder(map[string]any{}); got != "" {
 		t.Fatalf("空路径应返回空串，实际 %q", got)
 	}
 }
@@ -461,35 +461,35 @@ func TestActFixTagsBranches(t *testing.T) {
 	dir := fixTempDir(t)
 	song := filepath.Join(dir, "a.mp3")
 	_ = os.WriteFile(song, []byte("x"), 0o644)
-	track := Obj{"path": song, "name": "a.mp3", "album_id": "al1", "artist": "旧歌手", "album": "旧专辑", "tag_writable": true}
+	track := map[string]any{"path": song, "name": "a.mp3", "album_id": "al1", "artist": "旧歌手", "album": "旧专辑", "tag_writable": true}
 
 	// 字段缺失 / 非 artist|album → 必须报错，不能瞎写
-	if _, err := ActFixTags(track, Obj{"extra": Obj{"field": "title"}}, false); err == nil || !strings.Contains(err.Error(), "标签字段") {
+	if _, err := ActFixTags(track, map[string]any{"extra": map[string]any{"field": "title"}}, false); err == nil || !strings.Contains(err.Error(), "标签字段") {
 		t.Fatalf("非法字段应报错，实际 %v", err)
 	}
 	// 格式不支持写标签
-	ro := Obj{"path": song, "tag_writable": false}
-	if _, err := ActFixTags(ro, Obj{"extra": Obj{"field": "artist"}}, false); err == nil || !strings.Contains(err.Error(), "不支持写标签") {
+	ro := map[string]any{"path": song, "tag_writable": false}
+	if _, err := ActFixTags(ro, map[string]any{"extra": map[string]any{"field": "artist"}}, false); err == nil || !strings.Contains(err.Error(), "不支持写标签") {
 		t.Fatalf("只读格式应报错，实际 %v", err)
 	}
 	// 没有平台刮削的专辑元数据 → 不许用文件夹名猜
-	if _, err := ActFixTags(track, Obj{"extra": Obj{"field": "artist"}}, false); err == nil || !strings.Contains(err.Error(), "刮削") {
+	if _, err := ActFixTags(track, map[string]any{"extra": map[string]any{"field": "artist"}}, false); err == nil || !strings.Contains(err.Error(), "刮削") {
 		t.Fatalf("缺专辑元数据应报错，实际 %v", err)
 	}
 	// 有真实标签：预检只出文案不写盘
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("albums")
-		ch.SetAlbum("al1", model.AlbumFromObj(Obj{"artist": "真歌手", "name": "真专辑"}))
+		ch.SetAlbum("al1", model.AlbumFromObj(map[string]any{"artist": "真歌手", "name": "真专辑"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	msg, err := ActFixTags(track, Obj{"extra": Obj{"field": "artist"}}, true)
+	msg, err := ActFixTags(track, map[string]any{"extra": map[string]any{"field": "artist"}}, true)
 	if err != nil || !strings.Contains(msg, "预检") || !strings.Contains(msg, "真歌手") {
 		t.Fatalf("预检文案异常：%q err=%v", msg, err)
 	}
 	// 当前值已与平台一致 → ErrNoChange
-	same := Obj{"path": song, "name": "a.mp3", "album_id": "al1", "tag_writable": true}
-	if _, err := ActFixTags(same, Obj{"extra": Obj{"field": "artist", "current": "真歌手"}}, false); !errors.Is(err, ErrNoChange) {
+	same := map[string]any{"path": song, "name": "a.mp3", "album_id": "al1", "tag_writable": true}
+	if _, err := ActFixTags(same, map[string]any{"extra": map[string]any{"field": "artist", "current": "真歌手"}}, false); !errors.Is(err, ErrNoChange) {
 		t.Fatalf("已一致应返回 ErrNoChange，实际 %v", err)
 	}
 }
@@ -499,32 +499,32 @@ func TestActWriteInlineGuards(t *testing.T) {
 	allowMusicDirForTest(t, dir)
 
 	// 没有 .lrc → 报错
-	if _, err := ActWriteInline(Obj{"path": filepath.Join(dir, "a.mp3")}, Obj{}, true); err == nil || !strings.Contains(err.Error(), "没有可写回") {
+	if _, err := ActWriteInline(map[string]any{"path": filepath.Join(dir, "a.mp3")}, map[string]any{}, true); err == nil || !strings.Contains(err.Error(), "没有可写回") {
 		t.Fatalf("缺 .lrc 应报错，实际 %v", err)
 	}
 	// 不支持的格式（比如 .m4a）要给出可操作的替代建议
 	lrc := writeLrcFile(t, dir, "b.lrc", []byte("[00:01.00]词\n"))
-	if _, err := ActWriteInline(Obj{"path": filepath.Join(dir, "b.m4a"), "lrc_path": lrc}, Obj{}, true); err == nil || !strings.Contains(err.Error(), "导出内嵌歌词") {
+	if _, err := ActWriteInline(map[string]any{"path": filepath.Join(dir, "b.m4a"), "lrc_path": lrc}, map[string]any{}, true); err == nil || !strings.Contains(err.Error(), "导出内嵌歌词") {
 		t.Fatalf("不支持的格式应提示反向导出，实际 %v", err)
 	}
 	// 写内嵌会顶掉音频里已有的歌词：没勾确认必须拒绝
 	mp3 := filepath.Join(dir, "b.mp3")
 	_ = os.WriteFile(mp3, []byte("x"), 0o644)
-	if _, err := ActWriteInline(Obj{"path": mp3, "lrc_path": lrc}, Obj{}, false); err == nil || !strings.Contains(err.Error(), "需要先确认") {
+	if _, err := ActWriteInline(map[string]any{"path": mp3, "lrc_path": lrc}, map[string]any{}, false); err == nil || !strings.Contains(err.Error(), "需要先确认") {
 		t.Fatalf("未确认覆盖应拒绝，实际 %v", err)
 	}
 	// 预检：确认过了也只出文案
-	msg, err := ActWriteInline(Obj{"path": mp3, "lrc_path": lrc}, Obj{"overwrite": true}, true)
+	msg, err := ActWriteInline(map[string]any{"path": mp3, "lrc_path": lrc}, map[string]any{"overwrite": true}, true)
 	if err != nil || !strings.Contains(msg, "预检") {
 		t.Fatalf("预检文案异常：%q err=%v", msg, err)
 	}
 	// extra 里的 overwrite 同样生效（两种入参写法都要认）
-	if msg, err := ActWriteInline(Obj{"path": mp3, "lrc_path": lrc}, Obj{"extra": Obj{"overwrite": true}}, true); err != nil || !strings.Contains(msg, "唯一的 LYRICS") {
+	if msg, err := ActWriteInline(map[string]any{"path": mp3, "lrc_path": lrc}, map[string]any{"extra": map[string]any{"overwrite": true}}, true); err != nil || !strings.Contains(msg, "唯一的 LYRICS") {
 		t.Fatalf("extra.overwrite 未生效：%q err=%v", msg, err)
 	}
 }
 
-func issueCodes(rec Obj) []string {
+func issueCodes(rec map[string]any) []string {
 	var out []string
 	for _, i := range scan.IssueList(rec) {
 		out = append(out, core.Str(i["code"]))
@@ -532,7 +532,7 @@ func issueCodes(rec Obj) []string {
 	return out
 }
 
-func hasIssue(rec Obj, code string) bool {
+func hasIssue(rec map[string]any, code string) bool {
 	for _, c := range issueCodes(rec) {
 		if c == code {
 			return true
@@ -546,16 +546,16 @@ func TestApplyManualRestoresFlags(t *testing.T) {
 	allowMusicDirForTest(t, dir)
 
 	// 空标记原样返回
-	empty := Obj{"path": filepath.Join(dir, "e.mp3")}
-	if rec := ApplyManual(empty, nil, Obj{}); len(ManualOf(rec)) != 0 {
+	empty := map[string]any{"path": filepath.Join(dir, "e.mp3")}
+	if rec := ApplyManual(empty, nil, map[string]any{}); len(ManualOf(rec)) != 0 {
 		t.Fatalf("空标记不该写入 manual：%v", rec["manual"])
 	}
 
 	// 手动标记纯音乐：必须同时落下占位歌词，否则「纯音乐」会一直显示缺歌词
 	song := filepath.Join(dir, "i.mp3")
 	_ = os.WriteFile(song, []byte("x"), 0o644)
-	rec := Obj{"path": song}
-	rec = ApplyManual(rec, nil, Obj{"instrumental": true})
+	rec := map[string]any{"path": song}
+	rec = ApplyManual(rec, nil, map[string]any{"instrumental": true})
 	if b, _ := rec["instrumental"].(bool); !b {
 		t.Fatal("纯音乐标记未生效")
 	}
@@ -570,8 +570,8 @@ func TestApplyManualRestoresFlags(t *testing.T) {
 	// 非双语：签名一致才恢复标记
 	lrc := writeLrcFile(t, dir, "n.lrc", []byte("[00:01.00]Hello\n[00:02.00]世界很美\n"))
 	sig := FileSig(lrc)
-	nb := Obj{"lrc_path": lrc}
-	nb = ApplyManual(nb, Obj{"notbilingual": true, "notbilingual_sig": sig}, nil)
+	nb := map[string]any{"lrc_path": lrc}
+	nb = ApplyManual(nb, map[string]any{"notbilingual": true, "notbilingual_sig": sig}, nil)
 	if b, _ := nb["notbilingual"].(bool); !b {
 		t.Fatal("签名一致时非双语标记应恢复")
 	}
@@ -580,7 +580,7 @@ func TestApplyManualRestoresFlags(t *testing.T) {
 	}
 	// 歌词改过 → 标记失效并留下说明（不能继续骗用户「已确认非双语」）
 	_ = os.WriteFile(lrc, []byte("[00:01.00]Hello\n[00:02.00]换了一句\n"), 0o644)
-	nb2 := ApplyManual(Obj{"lrc_path": lrc}, Obj{"notbilingual": true, "notbilingual_sig": sig}, nil)
+	nb2 := ApplyManual(map[string]any{"lrc_path": lrc}, map[string]any{"notbilingual": true, "notbilingual_sig": sig}, nil)
 	if b, _ := nb2["notbilingual"].(bool); b {
 		t.Fatal("歌词变了，非双语标记应失效")
 	}
@@ -594,14 +594,14 @@ func TestApplyManualRestoresFlags(t *testing.T) {
 	// 已处理（perfect）：同样按签名判定
 	p2 := writeLrcFile(t, dir, "p.lrc", []byte("[00:01.00]词\n"))
 	psig := FileSig(p2)
-	perf := ApplyManual(Obj{"lrc_path": p2}, Obj{"perfect": true, "perfect_sig": psig}, nil)
+	perf := ApplyManual(map[string]any{"lrc_path": p2}, map[string]any{"perfect": true, "perfect_sig": psig}, nil)
 	if b, _ := perf["perfect"].(bool); !b {
 		t.Fatal("签名一致时「已处理」应恢复")
 	}
 	if len(issueCodes(perf)) != 0 {
 		t.Fatalf("「已处理」应清空 issues，实际 %v", issueCodes(perf))
 	}
-	perf2 := ApplyManual(Obj{"lrc_path": p2}, Obj{"perfect": true, "perfect_sig": "stale"}, nil)
+	perf2 := ApplyManual(map[string]any{"lrc_path": p2}, map[string]any{"perfect": true, "perfect_sig": "stale"}, nil)
 	if b, _ := perf2["perfect"].(bool); b {
 		t.Fatal("签名不一致时「已处理」应失效")
 	}
@@ -618,7 +618,7 @@ func TestFlagNotesClearedWhenRemarkedOrRestored(t *testing.T) {
 	sig := FileSig(lrc)
 
 	// 重新标记已处理：清除 perfect_note
-	rec := Obj{"lrc_path": lrc, "perfect_note": "歌词文件已变更，已处理标记自动失效"}
+	rec := map[string]any{"lrc_path": lrc, "perfect_note": "歌词文件已变更，已处理标记自动失效"}
 	if ok, code, _, _ := SetFlag(rec, "perfect", true, false); !ok || code != "flag_perfect_set" {
 		t.Fatalf("重新标记已处理失败：ok=%v code=%q", ok, code)
 	}
@@ -635,7 +635,7 @@ func TestFlagNotesClearedWhenRemarkedOrRestored(t *testing.T) {
 	}
 
 	// 重新标记非双语：清除 notbilingual_note
-	nb := Obj{"lrc_path": lrc, "notbilingual_note": "歌词文件已变更，「非双语」标记自动失效"}
+	nb := map[string]any{"lrc_path": lrc, "notbilingual_note": "歌词文件已变更，「非双语」标记自动失效"}
 	if ok, code, _, _ := SetFlag(nb, "notbilingual", true, false); !ok || code != "flag_notbilingual_set" {
 		t.Fatalf("重新标记非双语失败：ok=%v code=%q", ok, code)
 	}
@@ -651,7 +651,7 @@ func TestFlagNotesClearedWhenRemarkedOrRestored(t *testing.T) {
 	}
 
 	// 指纹匹配恢复标记：同样清除旧说明
-	restored := ApplyManual(Obj{"lrc_path": lrc, "perfect_note": "旧说明"}, Obj{
+	restored := ApplyManual(map[string]any{"lrc_path": lrc, "perfect_note": "旧说明"}, map[string]any{
 		"perfect": true, "perfect_sig": sig,
 		"notbilingual": true, "notbilingual_sig": sig,
 	}, nil)
@@ -675,10 +675,10 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	sig := FileSig(lrc)
 
 	// 没有核对结论 → 什么都不做
-	if ApplyVerdict(Obj{}, "r1") {
+	if ApplyVerdict(map[string]any{}, "r1") {
 		t.Fatal("没有结论时应返回 false")
 	}
-	rec := Obj{"lrc_path": lrc, "verify": Obj{"status": "wrong", "sig": sig, "rules": "r1", "detail": "整首对不上", "sim": 0.2, "source": "qq"}}
+	rec := map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "wrong", "sig": sig, "rules": "r1", "detail": "整首对不上", "sim": 0.2, "source": "qq"}}
 	if !ApplyVerdict(rec, "r1") {
 		t.Fatal("结论有效时应挂回 lrc_wrong")
 	}
@@ -691,16 +691,16 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 		}
 	}
 	// 规则版本变了 → 旧结论作废（不能拿上一版规则的结论继续判定）
-	if ApplyVerdict(Obj{"lrc_path": lrc, "verify": Obj{"status": "wrong", "sig": sig, "rules": "r1"}}, "r2") {
+	if ApplyVerdict(map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "wrong", "sig": sig, "rules": "r1"}}, "r2") {
 		t.Fatal("规则不一致时结论应作废")
 	}
 	// 歌词改过 → 结论作废
-	if ApplyVerdict(Obj{"lrc_path": lrc, "verify": Obj{"status": "wrong", "sig": "old", "rules": "r1"}}, "r1") {
+	if ApplyVerdict(map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "wrong", "sig": "old", "rules": "r1"}}, "r1") {
 		t.Fatal("签名不一致时结论应作废")
 	}
 	// status=ok → 清掉旧 issue 但不再挂回
-	okRec := Obj{"lrc_path": lrc, "verify": Obj{"status": "ok", "sig": sig, "rules": "r1"}}
-	scan.AddIssue(okRec, "lrc_wrong", "high", "旧结论", "replace_lyric", Obj{})
+	okRec := map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "ok", "sig": sig, "rules": "r1"}}
+	scan.AddIssue(okRec, "lrc_wrong", "high", "旧结论", "replace_lyric", map[string]any{})
 	if ApplyVerdict(okRec, "r1") {
 		t.Fatal("status=ok 不该挂回 issue")
 	}
@@ -709,17 +709,17 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	}
 
 	// 比对结论：doubt 才挂 lrc_axis_doubt
-	cmp := Obj{"lrc_path": lrc, "compare": Obj{"verdict": "doubt", "sig": sig, "cov": 0.6, "source": "qq"}}
+	cmp := map[string]any{"lrc_path": lrc, "compare": map[string]any{"verdict": "doubt", "sig": sig, "cov": 0.6, "source": "qq"}}
 	if !ApplyCompare(cmp, "r1") || !hasIssue(cmp, "lrc_axis_doubt") {
 		t.Fatal("doubt 应挂回 lrc_axis_doubt")
 	}
-	if ApplyCompare(Obj{"lrc_path": lrc, "compare": Obj{"verdict": "match", "sig": sig}}, "r1") {
+	if ApplyCompare(map[string]any{"lrc_path": lrc, "compare": map[string]any{"verdict": "match", "sig": sig}}, "r1") {
 		t.Fatal("非 doubt 结论不该挂回")
 	}
-	if ApplyCompare(Obj{"lrc_path": lrc, "compare": Obj{"verdict": "doubt", "sig": "old"}}, "r1") {
+	if ApplyCompare(map[string]any{"lrc_path": lrc, "compare": map[string]any{"verdict": "doubt", "sig": "old"}}, "r1") {
 		t.Fatal("签名不一致时比对结论应作废")
 	}
-	if ApplyCompare(Obj{}, "r1") {
+	if ApplyCompare(map[string]any{}, "r1") {
 		t.Fatal("没有比对结论时应返回 false")
 	}
 }

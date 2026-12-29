@@ -20,7 +20,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, int, error) {
+func SaveLyricWithOptions(track map[string]any, text string, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, int, error) {
 	text = core.FinalizeLyricText(track, text, opt)
 	if !core.HasEffectiveLyricText(text) {
 		return "", 0, errors.New("候选歌词没有时间轴或有效歌词正文，已拒绝写入")
@@ -49,7 +49,7 @@ func SaveLyricWithOptions(track Obj, text string, dryRun bool, opt core.LyricWri
 	}
 	return target, len(core.ParseText(text).Entries), nil
 }
-func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func ActReplaceLyric(track map[string]any, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	cfg := store.LoadConfigSnapshot()
 	pr := match.ChooseForTrack(track, provider.NewRuntime(cfg), nil)
 	if pr == nil || pr.Text == "" {
@@ -65,7 +65,7 @@ func ActReplaceLyric(track Obj, issue Obj, dryRun bool, opt core.LyricWriteOptio
 	}
 	return fmt.Sprintf("重新下载歌词 → %s（评分 %.0f，%s，%d 行）", pr.Cand.Source, pr.Score, pr.How, lines), nil
 }
-func ActRenameAudio(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActRenameAudio(track map[string]any, issue map[string]any, dryRun bool) (string, error) {
 	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，规划与执行同源。
 	pl, err := PlanRenameAction(track, "rename_audio", issue)
 	if err != nil {
@@ -181,7 +181,7 @@ func renameSuffix(moveLrc, adoptLrc bool) string {
 	}
 	return ""
 }
-func ActFixTags(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActFixTags(track map[string]any, issue map[string]any, dryRun bool) (string, error) {
 	extra := scan.GetExtra(issue)
 	field := core.Str(extra["field"])
 	if field != "artist" && field != "album" {
@@ -233,7 +233,7 @@ func inlineCapable(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	return ext == ".flac" || ext == ".mp3" || ext == ".wav" || ext == ".ape" || ext == ".dsf"
 }
-func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
+func ActWriteInline(track map[string]any, issue map[string]any, dryRun bool) (string, error) {
 	p := core.Str(track["path"])
 	lp := core.Str(track["lrc_path"])
 	if st, err := os.Stat(lp); err != nil || st.IsDir() {
@@ -271,7 +271,7 @@ func ActWriteInline(track Obj, issue Obj, dryRun bool) (string, error) {
 	track["edited_at"] = time.Now().Unix()
 	return fmt.Sprintf("内嵌歌词已统一为一份 LYRICS（%d 行，其它歌词字段已清掉）", strings.Count(text, "\n")), nil
 }
-func ActExportInline(track Obj, issue Obj, dryRun bool, logf ...LogFunc) (string, error) {
+func ActExportInline(track map[string]any, issue map[string]any, dryRun bool, logf ...LogFunc) (string, error) {
 	p := core.Str(track["path"])
 	if err := requireMusicPath(p); err != nil {
 		return "", err

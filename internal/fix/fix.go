@@ -19,9 +19,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// Obj 沿用 core 的通用字典别名。
-type Obj = map[string]any
-
 // ErrNoChange 表示动作检查后确认「本来就是目标状态」，没有任何写入。
 // 调用方必须把它计入 skipped 而不是 applied，否则用户会看到
 // 「已处理 N 首」但文件一个字节都没动（预检/抬头已一致等场景）。
@@ -187,9 +184,9 @@ var PathMoved func(oldPath, newPath string)
 // Sidecars 路径；与 PathMoved 分开是因为侧车改名可能独立发生或需要回滚。
 var SidecarMoved func(oldPath, newPath string)
 
-func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func RunActionWithOptions(track map[string]any, action string, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	if issue == nil {
-		issue = Obj{}
+		issue = map[string]any{}
 	}
 	msg, err := runAction(track, action, issue, dryRun, opt, logf...)
 	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
@@ -201,7 +198,7 @@ func RunActionWithOptions(track Obj, action string, issue Obj, dryRun bool, opt 
 	return msg, err
 }
 
-func runAction(track Obj, action string, issue Obj, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func runAction(track map[string]any, action string, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	switch action {
 	case "convert_encoding":
 		return ActConvertEncoding(track, issue, dryRun, logf...)

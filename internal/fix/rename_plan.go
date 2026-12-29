@@ -35,8 +35,8 @@ const (
 // PlanRenameAction 计算某个改名动作的目标路径。
 // 返回值字段：id/name/kind/action/old_path/new_path/old_lrc/new_lrc/
 // move_lrc/adopt_lrc/adopt_path/status/reason。
-func PlanRenameAction(track Obj, action string, issue Obj) (Obj, error) {
-	out := Obj{
+func PlanRenameAction(track map[string]any, action string, issue map[string]any) (map[string]any, error) {
+	out := map[string]any{
 		"id": core.Str(track["id"]), "name": core.Str(track["name"]),
 		"action": action, "status": RenamePlan,
 	}
@@ -58,7 +58,7 @@ func PlanRenameAction(track Obj, action string, issue Obj) (Obj, error) {
 }
 
 // planAdoptNamedLrc 扫描已确认同目录存在规范歌词：不改名任何文件，只把曲目指过去。
-func planAdoptNamedLrc(out Obj, track, issue Obj) error {
+func planAdoptNamedLrc(out map[string]any, track, issue map[string]any) error {
 	target := core.Str(scan.GetExtra(issue)["target_lrc"])
 	if target == "" {
 		return errors.New("没有找到可改用的规范歌词")
@@ -95,7 +95,7 @@ func adoptableLrcError(target, selfID, missing string) error {
 }
 
 // planRenameLrc 歌词只跟随音频主文件名，不按标签生成目标名。
-func planRenameLrc(out Obj, track Obj) error {
+func planRenameLrc(out map[string]any, track map[string]any) error {
 	p := core.Str(track["lrc_path"])
 	audio := core.Str(track["path"])
 	if p == "" || audio == "" {
@@ -129,7 +129,7 @@ func planRenameLrc(out Obj, track Obj) error {
 }
 
 // planRenameAudio 重命名音频；目标已存在时规划阶段就标冲突（执行侧会中止）。
-func planRenameAudio(out Obj, track Obj) error {
+func planRenameAudio(out map[string]any, track map[string]any) error {
 	if !store.LoadConfigSnapshot().RenameAudioWithLRC {
 		return errors.New("未开启「允许重命名音频文件」")
 	}
@@ -160,7 +160,7 @@ func planRenameAudio(out Obj, track Obj) error {
 }
 
 // planAudioLyric 算随音频改名的歌词：优先用曲目记录的 .lrc，没有就找同名旧歌词。
-func planAudioLyric(out Obj, track Obj, audio string, policy *store.RootPolicy, expected string) error {
+func planAudioLyric(out map[string]any, track map[string]any, audio string, policy *store.RootPolicy, expected string) error {
 	oldStem := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio))
 	newStem := strings.TrimSuffix(expected, filepath.Ext(expected))
 	curLrc := core.Str(track["lrc_path"])

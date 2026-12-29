@@ -12,7 +12,7 @@ import (
 )
 
 func TestSetFlagUnknownNameDoesNotTouchRecord(t *testing.T) {
-	rec := Obj{"id": "t1", "name": "歌", "flags_at": int64(100)}
+	rec := map[string]any{"id": "t1", "name": "歌", "flags_at": int64(100)}
 	ok, code, _, _ := SetFlag(rec, "bogus", true, false)
 	if ok {
 		t.Fatalf("未知标记不该返回成功")
@@ -29,7 +29,7 @@ func TestSetFlagUnknownNameDoesNotTouchRecord(t *testing.T) {
 }
 
 func TestSetFlagKnownNameStampsRecord(t *testing.T) {
-	rec := Obj{"id": "t2", "name": "歌"}
+	rec := map[string]any{"id": "t2", "name": "歌"}
 	// 取消标记这条路径无条件成功（不依赖曲目有没有歌词/双语证据）。
 	ok, _, _, _ := SetFlag(rec, "notbilingual", false, false)
 	if !ok {
@@ -49,7 +49,7 @@ func TestSetFlagDryRunDoesNotMutateRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"perfect", "notbilingual"} {
-		rec := Obj{"id": "t-" + name, "lrc_path": lrc, "issues": []interface{}{Obj{"code": "x"}}}
+		rec := map[string]any{"id": "t-" + name, "lrc_path": lrc, "issues": []interface{}{map[string]any{"code": "x"}}}
 		ok, _, _, _ := SetFlag(rec, name, true, true)
 		if !ok {
 			t.Fatalf("%s 预检应返回成功", name)
@@ -65,7 +65,7 @@ func TestSetFlagDryRunDoesNotMutateRecord(t *testing.T) {
 		}
 	}
 	// 真正落盘的那次仍然要改 rec（调用方据此写库）
-	rec := Obj{"id": "t3", "lrc_path": lrc}
+	rec := map[string]any{"id": "t3", "lrc_path": lrc}
 	SetFlag(rec, "perfect", true, false)
 	if rec["perfect"] != true {
 		t.Fatalf("非预检必须把标记写进 rec：%v", rec)
@@ -85,8 +85,8 @@ func TestSetFlagInstrumentalWriteFailureLeavesRecordClean(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "song.lrc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rec := Obj{"id": "t1", "path": audio, "title": "song", "flags_at": int64(100),
-		"issues": []interface{}{Obj{"code": "lyric_missing", "level": "high"}}}
+	rec := map[string]any{"id": "t1", "path": audio, "title": "song", "flags_at": int64(100),
+		"issues": []interface{}{map[string]any{"code": "lyric_missing", "level": "high"}}}
 	ok, code, _, _ := SetFlag(rec, "instrumental", true, false)
 	if ok || code != "flag_instrumental_placeholder_failed" {
 		t.Fatalf("写入失败应拒绝标记：ok=%v code=%q", ok, code)

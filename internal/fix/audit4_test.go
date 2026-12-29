@@ -32,8 +32,8 @@ func TestActAdoptLrcPicksOrphanFromDB(t *testing.T) {
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) { ch.SetMeta("orphans", []string{other, guess}) }); err != nil {
 		t.Fatal(err)
 	}
-	track := Obj{"path": audio, "title": "晴天"}
-	msg, err := ActAdoptLrc(track, Obj{}, false)
+	track := map[string]any{"path": audio, "title": "晴天"}
+	msg, err := ActAdoptLrc(track, map[string]any{}, false)
 	if err != nil {
 		t.Fatalf("应从孤立歌词里自动配对: %v msg=%s", err, msg)
 	}
@@ -68,9 +68,9 @@ func TestActRenameAudioRecomputesTrackID(t *testing.T) {
 	if err := os.WriteFile(old, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	track := Obj{"id": "old-id", "path": old, "name": filepath.Base(old),
+	track := map[string]any{"id": "old-id", "path": old, "name": filepath.Base(old),
 		"tag_title": "晴天", "tag_artist": "周杰伦", "tag_album": "七里香", "tag_track": "03"}
-	if _, err := ActRenameAudio(track, Obj{}, false); err != nil {
+	if _, err := ActRenameAudio(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	dest := track["path"].(string)

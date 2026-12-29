@@ -223,11 +223,143 @@
       "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/fix/fix.go:Obj": {
-      "kind": "domain",
+    "internal/fix/fix.go:RunActionWithOptions": {
+      "kind": "json",
       "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:ActExportInline": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:ActFixTags": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:ActRenameAudio": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:ActReplaceLyric": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:ActWriteInline": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_audio.go:SaveLyricWithOptions": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_file.go:ActAdoptLrc": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_file.go:ActAdoptNamedLrc": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_file.go:ActFixLrcMeta": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_file.go:ActRenameLrc": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_text.go:ActConvertEncoding": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_text.go:ActMergeBilingual": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_text.go:ActRepairTimeline": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix_lrc_text.go:ActZhConvert": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:ApplyCompare": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:ApplyManual": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:ApplyVerdict": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:LyricLocked": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:ManualOf": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:SetFlag": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/flags.go:WritePlaceholder": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/rename_plan.go:PlanRenameAction": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "review_after": "2027-12-31"
     },
     "internal/httpapi/server_util.go:RequestBody": {
       "kind": "json",

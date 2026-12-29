@@ -150,7 +150,7 @@ func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
 // 退回中文文案，所以每种成功分支都必须给码。
 func TestSetFlagSuccessCodes(t *testing.T) {
 	dir := t.TempDir()
-	rec := Obj{"path": filepath.Join(dir, "a.flac")}
+	rec := map[string]any{"path": filepath.Join(dir, "a.flac")}
 	if ok, code, msg, _ := SetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
 		t.Fatalf("纯音乐预检码不对: ok=%v code=%q msg=%s", ok, code, msg)
 	}
