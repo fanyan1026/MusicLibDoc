@@ -471,15 +471,20 @@ func parseConfigStringMap(v interface{}) map[string]string {
 	return out
 }
 
-// SnapshotObj 返回当前快照对应的完整配置副本（包含未建模的未知键）。
-// 仅用于兼容旧 map 边界的调用方，不修改配置本身。
+// RawView 返回配置顶层的浅拷贝视图（包含未建模的未知键），嵌套值与快照共享。
+// 仅用于 /api/config 的完整配置响应投影：调用方只能读嵌套值，修改任何嵌套段前
+// 必须先复制成自有对象（httpapi 的脱敏函数已按此约定逐段复制）。
 //
-// typed-boundary: 配置快照回退到兼容 map 的序列化边界
-func (c *Config) SnapshotObj() Obj {
+// typed-boundary: /api/config 完整配置响应的序列化边界
+func (c *Config) RawView() Obj {
 	if c == nil {
 		return nil
 	}
-	return core.CloneObj(c.raw)
+	out := make(Obj, len(c.raw))
+	for k, v := range c.raw {
+		out[k] = v
+	}
+	return out
 }
 
 // WithOrganizeOverride 返回应用了整理段请求级覆盖的副本。

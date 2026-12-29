@@ -3,8 +3,6 @@ package store
 import (
 	"reflect"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestConfigFromObjMapsTypedSnapshotAndPreservesRaw(t *testing.T) {
@@ -40,8 +38,13 @@ func TestConfigFromObjMapsTypedSnapshotAndPreservesRaw(t *testing.T) {
 	if got := cfg.AutoScrape.LastSummaryParts; len(got) != 2 {
 		t.Fatalf("last_summary_parts 解析错误：%v", got)
 	}
-	if got := cfg.SnapshotObj(); !reflect.DeepEqual(got, core.CloneObj(raw)) {
-		t.Fatalf("兼容 map 快照应与原始配置往返一致")
+	got := cfg.RawView()
+	if !reflect.DeepEqual(got, raw) {
+		t.Fatalf("响应视图应与原始配置一致（包含未知键）")
+	}
+	got["custom_unknown"] = "changed"
+	if cfg.RawView()["custom_unknown"] == "changed" {
+		t.Fatalf("顶层视图修改不应污染快照")
 	}
 }
 

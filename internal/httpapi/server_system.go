@@ -153,7 +153,7 @@ func configReadFailedError(r *http.Request) *httpkit.HandlerError {
 }
 
 func configCurrentResponse(r *http.Request) httpkit.Response {
-	cfg := store.LoadConfigSnapshot().SnapshotObj()
+	cfg := store.LoadConfigSnapshot().RawView()
 	if GatewayViewer(r) {
 		return httpkit.Response{Body: configForViewerInPlace(configForClientInPlace(cfg))}
 	}

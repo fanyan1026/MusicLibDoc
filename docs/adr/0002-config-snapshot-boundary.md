@@ -13,7 +13,7 @@
   - `LoadRootPolicy()`：复用缓存快照与白名单版本，直接返回路径策略；
   - `AuthEnabled()` / `ConfigMustChangePassword()`：基于同一快照一次性判断鉴权/改密状态，避免每个请求克隆整份配置；
   - `ConfigSnapshotVersion()` / `ConfigFileChanged()`：前者在配置保存、恢复、外部改文件或白名单变更时递增；后者只做一次 stat 签名比较。目录监听每 30 秒巡检通过二者在配置未变时跳过 `LoadConfig()` 整份深拷贝，仍能发现内存保存与外部手改配置。
-- 类型化快照（`config_types.go`）：`type Config struct` 按 schema 建模顶层与 `net`/`jobs`/`auto_scrape`/`watch`/`organize`（含分类与地区）/`notify` 等只读字段；`LoadConfigSnapshot()` 随 `configCacheEntry` 一起构建并复用同一版本，配置保存/外部修改后整体替换。`ConfigFromObj` 与 `SnapshotObj` 是显式标注的配置 map 边界，未知键仍由原始快照保留；鉴权、`/health`、诊断、通知、扫描与任务只读路径已迁到类型化快照，不再为只读请求深拷贝整份配置。`Config` 只读，修改配置仍走 `LoadConfig` 副本与现有补丁/保存流程。
+- 类型化快照（`config_types.go`）：`type Config struct` 按 schema 建模顶层与 `net`/`jobs`/`auto_scrape`/`watch`/`organize`（含分类与地区）/`notify` 等只读字段；`LoadConfigSnapshot()` 随 `configCacheEntry` 一起构建并复用同一版本，配置保存/外部修改后整体替换。`ConfigFromObj` 是配置 map 进入类型化模型的边界，`RawView` 是 `/api/config` 完整响应投影的只读顶层视图，未知键仍由原始快照保留；鉴权、`/health`、诊断、通知、扫描与任务只读路径已迁到类型化快照，不再为只读请求深拷贝整份配置。`Config` 只读，修改配置仍走 `LoadConfig` 副本与现有补丁/保存流程。
 - `Config` 是配置 schema 的唯一类型化视图，领域默认值与范围钳制只在 `store.ConfigFromObj` 落地一次：`net.prefer_ipv4`、`notify.email_tls`/`email_port`、`watch.debounce_seconds`（30，5..300 钳制）、`organize` 的模板/覆盖策略/延迟（120，30..3600 钳制）/完整性校验/复用专辑目录，以及地区 `enabled`（默认 true）、`skip` 清洗与 `split.mode`（mode 优先、旧 enabled 兼容语义）和默认名称都在解析时成为生效值。`NotifyConfig.Present`/`OrganizeConfig.Configured` 只表达原始配置段是否存在，不再为每个默认字段保留 `*Set` 标记。`notify.ConfigFromSnapshot`/`organize.ConfigFromSnapshot` 只做字段投影与领域目录归一化，不再补默认值或重复钳制，并以与仅测试保留的 `configFromMap` 的逐字段对比测试锁定旧口径；生产代码不再暴露原始 map 的 `ConfigFrom`。
 - 配置补丁走单一管线：`ValidateConfigPatch(body, current)` 直接校验原始请求，随后 `SanitizeConfigPatch` 产出白名单补丁并经 `MergeObj` 落盘，不再维护第二套 typed 补丁 DTO。统一校验音乐目录更新、监听端口范围、整理根目录与软链白名单；根目录合法性复用 `validateConfigRootPath`，配置恢复与设置页补丁共用同一套“绝对路径/禁卷根/可解析目录”规则，恢复错误码由调用方翻译。未知字段仍由清洗白名单控制，不进入可落盘补丁。
 
@@ -27,7 +27,7 @@
 
 正面：鉴权白名单、保存前目录校验等高频只读路径不再每请求深拷贝整份配置；缓存快照的不可变约束清晰，可用 `ConfigSnapshotVersion` 做派生缓存失效。
 
-代价：完整类型化配置迁移仍按调用点渐进推进，不一次性替换 `Obj`；默认值与范围钳制统一在 `store.ConfigFromObj`，领域 `ConfigFromSnapshot` 只消费生效字段，新增有默认值的配置必须先落到 store schema 与对比测试；`provider` 运行时已改由类型化快照构造，扫描配置由 `scan.ConfigFromSnapshot` 从同一快照投影，`jobs.jobConfig` 只返回类型化快照与 `*provider.Runtime`。剩余生产 `SnapshotObj()` 仅用于 `/api/config` 的整份配置序列化响应；`LoadConfig()` 仅限写配置/启动鉴权/恢复边界与 `LoadRootPolicy`/快照构建的缓存回退，不再作为只读业务入口。
+代价：完整类型化配置迁移仍按调用点渐进推进，不一次性替换 `Obj`；默认值与范围钳制统一在 `store.ConfigFromObj`，领域 `ConfigFromSnapshot` 只消费生效字段，新增有默认值的配置必须先落到 store schema 与对比测试；`provider` 运行时已改由类型化快照构造，扫描配置由 `scan.ConfigFromSnapshot` 从同一快照投影，`jobs.jobConfig` 只返回类型化快照与 `*provider.Runtime`。`SnapshotObj()` 已删除，`/api/config` 响应只取 `Config.RawView()` 的顶层浅拷贝（脱敏函数逐段复制待修改的嵌套段），不再深拷贝整份配置；`LoadConfig()` 仅限写配置/启动鉴权/恢复边界与 `LoadRootPolicy`/快照构建的缓存回退，不再作为只读业务入口。
 
 
 ## 从窄访问器收敛到类型化快照
@@ -46,7 +46,7 @@
 - `store.UpdateConfigWithResult` 在保存成功后把本次已持有的一次性配置副本返回给调用方；`/api/config` POST 响应用它直接做脱敏投影，不再在保存后重新 `LoadConfig()` 读盘并深拷贝。
 - `Config.MusicRoots()` 统一空白过滤口径，`OrganizeConfig.VerifyIntegrity` 为默认 true 的生效布尔值；单曲手动入库从类型化快照直接构造命令配置与完整性设置，不再回退整份 map。
 - 整理域新增 `organize.ConfigFromSnapshot`：地区页视图、入库统计分类器与缓存键（改用 `ConfigSnapshotVersion` 不再每请求 JSON 序列化配置）、预览、整理/自动入库/地区识别任务及手动入库兼容入口全部改走类型化快照；`organize.ConfigFrom` 降为仅测试使用的 `configFromMap`，类型边界基线再减少一项。
-- 只读业务层迁移收尾：登录/改密校验改读类型化快照（`Config.AuthCredentials` / `PasswordOK` / `PasswordHashNeedsUpgrade`），配置响应、平台状态/探测、诊断、歌词候选保存、专辑元数据、匹配缓存、歌词替换、任务配置边界与目录体检全部改用 `LoadConfigSnapshot()`；整份 `SnapshotObj()` 只剩 `/api/config` 响应序列化一处。请求级局部覆盖不再克隆整份配置：`Config.WithOrganizeOverride` / `WithNotifyOverride` 只复制并合并对应配置子树后重新走同一 schema 解析。生产 `LoadConfig()` 只剩写配置/启动鉴权/恢复与 `LoadRootPolicy`/快照缓存的内部回退。
+- 只读业务层迁移收尾：登录/改密校验改读类型化快照（`Config.AuthCredentials` / `PasswordOK` / `PasswordHashNeedsUpgrade`），配置响应、平台状态/探测、诊断、歌词候选保存、专辑元数据、匹配缓存、歌词替换、任务配置边界与目录体检全部改用 `LoadConfigSnapshot()`；整份配置响应投影走 `Config.RawView()` 顶层浅拷贝，脱敏函数只复制要改写的嵌套段。请求级局部覆盖不再克隆整份配置：`Config.WithOrganizeOverride` / `WithNotifyOverride` 只复制并合并对应配置子树后重新走同一 schema 解析。生产 `LoadConfig()` 只剩写配置/启动鉴权/恢复与 `LoadRootPolicy`/快照缓存的内部回退。
 - 配置补丁收敛：删除 `ConfigPatch` 双轨 DTO，设置页 POST `/api/config` 统一先 `ValidateConfigPatch(body, LoadConfigSnapshot())` 再 `SanitizeConfigPatch(body)`；handler 不再自行解析 `music_dirs`、`listen_port` 或相对 `organize.root/inbox`；恢复校验与补丁校验共用 `validateConfigRootPath`，保留恢复流程既有错误码与离线目录兼容语义。
 
 ## provider 运行时上下文类型化
