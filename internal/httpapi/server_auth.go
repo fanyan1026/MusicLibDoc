@@ -54,9 +54,7 @@ func loginStatePath() string {
 }
 
 func TokenEnabled() bool {
-	cfg := store.LoadConfig()
-	_, has := store.AuthOf(cfg)
-	return has
+	return store.AuthEnabled()
 }
 
 // configForClient 去掉口令哈希与第三方凭据再返回给页面。
@@ -293,7 +291,7 @@ func IsAuthed(r *http.Request) bool {
 
 // MustChangePassword 当前是否还处于「首次登录必须改初始密码」状态。
 func MustChangePassword() bool {
-	return store.MustChangePassword(store.LoadConfig())
+	return store.ConfigMustChangePassword()
 }
 
 type auditStatusWriter struct {

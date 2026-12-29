@@ -53,6 +53,33 @@ func TestLoadConfigReturnsIsolatedCopy(t *testing.T) {
 	}
 }
 
+func TestScalarConfigAccessorsFollowCachedSnapshot(t *testing.T) {
+	setupConfigDir(t)
+	if err := SaveConfig(Obj{
+		"username":             "alice",
+		"access_token":         "tok",
+		"must_change_password": true,
+		"watch":                Obj{"enabled": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !AuthEnabled() || ConfigString("username") != "alice" {
+		t.Fatalf("标量访问器读取缓存失败：auth=%v user=%q", AuthEnabled(), ConfigString("username"))
+	}
+	if !ConfigMustChangePassword() {
+		t.Fatal("must_change_password 应为 true")
+	}
+	if err := SaveConfig(Obj{"access_token": "", "must_change_password": false}); err != nil {
+		t.Fatal(err)
+	}
+	if AuthEnabled() || ConfigMustChangePassword() {
+		t.Fatalf("保存后标量访问器未生效：auth=%v must=%v", AuthEnabled(), ConfigMustChangePassword())
+	}
+	if ConfigString("no_such_key") != "" || ConfigBool("no_such_key") {
+		t.Fatal("缺失字段应返回零值")
+	}
+}
+
 func TestConfigStringListUsesCacheAndReturnsCopy(t *testing.T) {
 	setupConfigDir(t)
 	if err := SaveConfig(Obj{"gateway_admins": []interface{}{"alice", "bob"}}); err != nil {

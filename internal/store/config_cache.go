@@ -90,15 +90,42 @@ func ConfigStringList(key string) []string {
 	return copyStringList(core.ParseStringList(LoadConfig()[key]))
 }
 
+// ConfigString 只读读取配置里的一个标量字段，避免调用方为了取单个值而深拷贝
+// 整份配置；缓存不可用时回退到 LoadConfig。返回字符串可直接修改，不涉及共享切片。
+func ConfigString(key string) string {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return core.Str(cfg[key])
+	}
+	return core.Str(LoadConfig()[key])
+}
+
+// ConfigBool 只读读取一个布尔语义字段（口径与 core.Truthy 一致）。
+func ConfigBool(key string) bool {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return core.Truthy(cfg[key])
+	}
+	return core.Truthy(LoadConfig()[key])
+}
+
 func cachedConfigValue(key string) (any, bool) {
+	cfg, ok := cachedConfigReadOnly()
+	if !ok {
+		return nil, false
+	}
+	v, ok := cfg[key]
+	return v, ok
+}
+
+// cachedConfigReadOnly 返回缓存中的配置对象（只读，禁止修改）以及是否命中。
+// 仅限 store 包内部只读派生使用；对外仍通过副本或标量访问器暴露。
+func cachedConfigReadOnly() (Obj, bool) {
 	cfgCacheMu.Lock()
 	defer cfgCacheMu.Unlock()
 	e := cfgCache
 	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
 		return nil, false
 	}
-	v, ok := e.cfg[key]
-	return v, ok
+	return e.cfg, true
 }
 
 func copyStringList(in []string) []string {

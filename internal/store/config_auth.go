@@ -24,6 +24,25 @@ func AuthOf(cfg Obj) (string, bool) {
 	return user, has
 }
 
+// AuthEnabled 只读判断是否已配置管理员访问令牌，不克隆整份配置；
+// 供每个请求都会调用的鉴权入口使用。
+func AuthEnabled() bool {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		_, has := AuthOf(cfg)
+		return has
+	}
+	_, has := AuthOf(LoadConfig())
+	return has
+}
+
+// ConfigMustChangePassword 只读判断当前是否处于首次改密状态，不克隆整份配置。
+func ConfigMustChangePassword() bool {
+	if cfg, ok := cachedConfigReadOnly(); ok {
+		return MustChangePassword(cfg)
+	}
+	return MustChangePassword(LoadConfig())
+}
+
 // ---------------- 口令哈希 -------------
 // 新格式：pbkdf2-hmac-sha256$600000$盐$摘要，标准 PBKDF2-HMAC-SHA256。
 // 旧配置兼容 iter-sha256 / pbkdf2-sha256（早期误用前缀，算法其实是

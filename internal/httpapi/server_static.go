@@ -88,7 +88,7 @@ func redirectToLogin(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// 内置默认账号的初始密码还没改过：即使飞牛网关已认证，也先回
 	// 登录页完成一次改密，改完才能进主界面。
-	if store.MustChangePassword(store.LoadConfig()) {
+	if store.ConfigMustChangePassword() {
 		http.Redirect(w, r, "/login.html", http.StatusFound)
 		return true
 	}
