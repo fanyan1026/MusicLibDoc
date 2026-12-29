@@ -517,7 +517,11 @@ func (c *Config) cloneWithSectionOverride(section string, patch map[string]any, 
 	}
 	out := *c
 	rawSection, _ := c.raw[section].(map[string]any)
-	merged := MergeObj(core.CloneObj(rawSection), patch)
+	base := Obj{}
+	if rawSection != nil {
+		base = core.CloneObj(rawSection)
+	}
+	merged := MergeObj(base, patch)
 	apply(&out, merged)
 	raw := make(Obj, len(c.raw)+1)
 	for k, v := range c.raw {

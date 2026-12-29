@@ -48,6 +48,44 @@ func TestConfigFromObjMapsTypedSnapshotAndPreservesRaw(t *testing.T) {
 	}
 }
 
+func TestSectionOverrideHandlesMissingOrNilSection(t *testing.T) {
+	// 空快照 / 原始段为 null 时，覆盖必须从空段开始合并，不能对 nil map 写入。
+	organize := ConfigFromObj(nil).WithOrganizeOverride(map[string]any{
+		"inbox":         "/inbox",
+		"delete_source": true,
+	})
+	if organize.Organize.Inbox != "/inbox" || !organize.Organize.DeleteSource {
+		t.Fatalf("空快照整理覆盖未生效：%+v", organize.Organize)
+	}
+	if organize.Organize.Template == "" || !organize.Organize.VerifyIntegrity {
+		t.Fatalf("空快照整理覆盖应保留 schema 默认值：%+v", organize.Organize)
+	}
+
+	organizeNull := ConfigFromObj(Obj{"organize": nil}).WithOrganizeOverride(map[string]any{
+		"root": "/library",
+	})
+	if organizeNull.Organize.Root != "/library" || organizeNull.Organize.Template == "" {
+		t.Fatalf("organize=null 覆盖未生效或丢失默认值：%+v", organizeNull.Organize)
+	}
+
+	notify := ConfigFromObj(Obj{"notify": nil}).WithNotifyOverride(map[string]any{
+		"email_enabled": true,
+		"email_host":    "smtp.example.com",
+	})
+	if !notify.Notify.EmailEnabled || notify.Notify.EmailHost != "smtp.example.com" {
+		t.Fatalf("notify=null 覆盖未生效：%+v", notify.Notify)
+	}
+	if notify.Notify.EmailPort != 465 || !notify.Notify.EmailTLS {
+		t.Fatalf("notify=null 覆盖应保留 schema 默认值：%+v", notify.Notify)
+	}
+
+	var nilCfg *Config
+	nilNotify := nilCfg.WithNotifyOverride(map[string]any{"email_enabled": true})
+	if !nilNotify.Notify.EmailEnabled || nilNotify.Notify.EmailPort != 465 {
+		t.Fatalf("nil Config 通知覆盖未生效或丢失默认值：%+v", nilNotify.Notify)
+	}
+}
+
 func TestLoadConfigSnapshotFollowsCacheLifecycle(t *testing.T) {
 	setupConfigDir(t)
 	if err := SaveConfig(Obj{"username": "first", "scan_workers": 2}); err != nil {
