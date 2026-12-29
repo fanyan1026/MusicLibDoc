@@ -5,7 +5,6 @@ package library
 // 所有试听请求一起挂死。
 
 import (
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -161,25 +161,26 @@ func (r *Relocator) buildIndex(dirs []string) map[string][]string {
 			continue
 		}
 		logicalRoot := filepath.Clean(d)
-		_ = filepath.Walk(walkRoot, func(p string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil || info == nil || info.IsDir() {
+		_ = fswalk.Walk(walkRoot, fswalk.Options{
+			OnFile: func(e fswalk.Entry) error {
+				// 跳过软链文件：库内软链可能指向配置根之外，收进索引会越过音乐根边界。
+				// 目录软链由 fswalk 默认不跟进，这里只处理普通文件。
+				if e.Kind != fswalk.KindFile {
+					return nil
+				}
+				lp := e.Path
+				if walkRoot != logicalRoot && strings.HasPrefix(lp, walkRoot+string(filepath.Separator)) {
+					lp = logicalRoot + lp[len(walkRoot):]
+				}
+				ext := strings.ToLower(filepath.Ext(lp))
+				// 主名单统一从能力表派生；.aac 只在重命名索引里作为历史格式保留。
+				if store.IsAudioExt(ext) || tagio.CapsFor(ext).Read || ext == ".aac" {
+					k := strings.ToLower(core.ToSimplified(filepath.Base(lp)))
+					idx[k] = append(idx[k], lp)
+				}
 				return nil
-			}
-			// 跳过软链文件：库内软链可能指向配置根之外，收进索引会越过音乐根边界。
-			if info.Mode()&os.ModeSymlink != 0 {
-				return nil
-			}
-			lp := p
-			if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
-				lp = logicalRoot + p[len(walkRoot):]
-			}
-			ext := strings.ToLower(filepath.Ext(lp))
-			// 主名单统一从能力表派生；.aac 只在重命名索引里作为历史格式保留。
-			if store.IsAudioExt(ext) || tagio.CapsFor(ext).Read || ext == ".aac" {
-				k := strings.ToLower(core.ToSimplified(info.Name()))
-				idx[k] = append(idx[k], lp)
-			}
-			return nil
+			},
+			OnError: func(fswalk.Entry, error) error { return nil },
 		})
 	}
 	return idx

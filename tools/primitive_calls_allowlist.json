@@ -3,20 +3,6 @@
   "exceptions": [
     {
       "rule": "filepath.Walk/WalkDir",
-      "path": "internal/organize/collect.go",
-      "owner": "fanyan1026",
-      "reason": "walk-migration：待整理目录遍历，计划迁 fswalk；当前需跳过隐藏/临时文件与软链",
-      "review_after": "2027-03-31"
-    },
-    {
-      "rule": "filepath.Walk/WalkDir",
-      "path": "internal/library/relocate.go",
-      "owner": "fanyan1026",
-      "reason": "walk-migration：音乐根索引遍历，计划迁 fswalk；需跳过软链文件",
-      "review_after": "2027-03-31"
-    },
-    {
-      "rule": "filepath.Walk/WalkDir",
       "path": "internal/httpapi/server_cue.go",
       "owner": "fanyan1026",
       "reason": "cue-special：CUE 专用遍历，限深 3 层、逐目录 ACL、软链不跟随",

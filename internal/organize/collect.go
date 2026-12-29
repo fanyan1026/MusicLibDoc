@@ -5,13 +5,13 @@ package organize
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
+	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -185,69 +185,42 @@ func collectAudio(dir string) ([]string, error) {
 		return nil, err
 	}
 	var files []string
-	err = filepath.WalkDir(walkRoot, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			// 单个子目录读不了不该让整次预览失败。
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
+	err = fswalk.Walk(walkRoot, fswalk.Options{
+		SkipName: func(name string, isDir bool) bool {
+			if strings.HasPrefix(name, ".") {
+				return true
 			}
-			return nil
-		}
-		// 跳过遍历中遇到的软链（含 Windows junction）：根目录自身的软链已由
-		// ResolveWalkRoot 解析，嵌套软链文件/目录则一律不收录，避免预览读取
-		// 或后续改标签写到待整理目录之外。普通目录也 Readlink 一次，因为
-		// Windows 上 junction 在 DirEntry 里可能表现为普通目录。
-		if isLinkedWalkEntry(p, d) {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			if filepath.Clean(p) == walkRoot {
+			return isDir && skipDirs[name]
+		},
+		OnFile: func(e fswalk.Entry) error {
+			// 嵌套软链（含 Windows junction）一律不收录：根目录自身的软链已由
+			// ResolveWalkRoot 解析，其它软链文件/目录跳过，避免读取或后续改标签
+			// 写到待整理目录之外。
+			if e.Kind != fswalk.KindFile {
 				return nil
 			}
-			name := d.Name()
-			if strings.HasPrefix(name, ".") || skipDirs[name] {
-				return fs.SkipDir
+			if store.IsWriteTempName(filepath.Base(e.Path)) {
+				return nil
 			}
+			if !store.IsAudioExt(strings.ToLower(filepath.Ext(e.Path))) {
+				return nil
+			}
+			// 软链根按真实路径遍历，但对外仍返回用户配置的逻辑前缀，后续
+			// insideDir/整理落位才不会把整批文件判成“库外”。
+			p := e.Path
+			if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
+				p = logicalRoot + p[len(walkRoot):]
+			}
+			files = append(files, p)
 			return nil
-		}
-		// 跳过隐藏文件与写入事务残留的半成品（.名.mldtmp.mp3、.名.mldbak-xxxx.flac、
-		// .cover.jpg.mldpart）：进程崩溃会留下这些带音频扩展名的截断文件，
-		// 不能被当成正式曲目预览/入库。
-		if strings.HasPrefix(d.Name(), ".") || store.IsWriteTempName(d.Name()) {
-			return nil
-		}
-		if !store.IsAudioExt(strings.ToLower(filepath.Ext(p))) {
-			return nil
-		}
-		// 软链根按真实路径遍历，但对外仍返回用户配置的逻辑前缀，后续
-		// insideDir/整理落位才不会把整批文件判成“库外”。
-		if walkRoot != logicalRoot && strings.HasPrefix(p, walkRoot+string(os.PathSeparator)) {
-			p = logicalRoot + p[len(walkRoot):]
-		}
-		files = append(files, p)
-		return nil
+		},
+		// 单个子目录读不了不该让整次预览失败。
+		OnError: func(fswalk.Entry, error) error { return nil },
 	})
 	if err != nil {
 		return nil, err
 	}
 	return files, nil
-}
-
-// isLinkedWalkEntry 判断遍历到的条目本身是否是软链/junction。
-// DirEntry.Type 对常见软链够用；Windows 的 junction 可能仍标成普通目录，
-// 所以目录额外用 Readlink 探测（普通目录会返回错误，和 store.pathBlocksFallback 同口径）。
-func isLinkedWalkEntry(p string, d fs.DirEntry) bool {
-	if d.Type()&fs.ModeSymlink != 0 {
-		return true
-	}
-	if !d.IsDir() {
-		return false
-	}
-	_, err := os.Readlink(p)
-	return err == nil
 }
 
 // insideDir 判断 child 是否在 parent 内部（含 parent 自身）。
