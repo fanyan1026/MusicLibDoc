@@ -247,6 +247,7 @@ type debugMetricsView struct {
 	Playback       playback.ProbeStats `json:"playback"`
 	Scan           scan.RuntimeStats   `json:"scan"`
 	Watch          jobs.WatchStats     `json:"watch"`
+	SQLite         store.SQLiteStats   `json:"sqlite"`
 }
 
 // debugMetrics 输出轻量运行计数（不依赖 expvar），与 pprof 共用同一访问守卫。
@@ -261,6 +262,7 @@ func debugMetrics(w http.ResponseWriter, _ *http.Request) {
 		Playback:       audioProber.Stats(),
 		Scan:           scan.ScanRuntimeStats(),
 		Watch:          jobs.WatchRuntimeStats(),
+		SQLite:         store.SQLiteStatsSnapshot(),
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(view)

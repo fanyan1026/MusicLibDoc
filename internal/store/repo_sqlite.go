@@ -115,6 +115,31 @@ func (r *sqliteRepo) prepareQueryReady() error {
 }
 
 func (r *sqliteRepo) Load() (*model.Library, error) {
+	started := time.Now()
+	lib, err := r.load()
+	sqliteStats.load.record(started, err)
+	return lib, err
+}
+
+// loadOpenFailure 区分库文件真损坏与可恢复的打开失败：只有格式损坏才交给
+// 上层改名留档，其余按读取失败返回（失败关闭但不搬文件）。
+func (r *sqliteRepo) loadOpenFailure(err error) (*model.Library, error) {
+	_, serr := os.Stat(r.path)
+	switch {
+	case serr == nil:
+		if sqliteIsCorrupt(err) {
+			return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, err)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
+	case errors.Is(serr, os.ErrNotExist):
+		// 文件确实不存在（从未建库或整库被移走）：退回 JSON 至少能启动。
+		return activateJSONFallback(r.jsonPath).Load()
+	default:
+		return nil, fmt.Errorf("%w: 无法确认库文件状态：%v", ErrRepoReadFail, serr)
+	}
+}
+
+func (r *sqliteRepo) load() (*model.Library, error) {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
 	r.loadSkipped = 0
@@ -126,24 +151,7 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 		return nil, ErrRepoNotExist
 	}
 	if err := r.openLocked(); err != nil {
-		_, serr := os.Stat(r.path)
-		switch {
-		case serr == nil:
-			// 库文件在但打不开。只有真正的格式损坏才交给上层改名留档；
-			// busy / 权限 / 只读 / I/O 抖动都是可恢复的，改名会把健康库锁死，
-			// 必须按「读取失败」处理（失败关闭但不搬文件）。
-			if sqliteIsCorrupt(err) {
-				return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, err)
-			}
-			return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
-		case errors.Is(serr, os.ErrNotExist):
-			// 文件确实不存在（从未建库或整库被移走）：退回 JSON 至少能启动。
-			return activateJSONFallback(r.jsonPath).Load()
-		default:
-			// 权限/EIO 等导致 Stat 也失败：库状态未知。此时降级 JSON 会凭空
-			// 造出第二份曲库并往那边写，必须按读取失败返回，让上层重试/报错。
-			return nil, fmt.Errorf("%w: 无法确认库文件状态：%v", ErrRepoReadFail, serr)
-		}
+		return r.loadOpenFailure(err)
 	}
 	// 库文件存在但一条记录都没有、旧 tracks.json 仍在：说明先前只建了空库
 	// 却没执行迁移，此时读空库会让旧曲库在界面上「消失」。先补一次迁移。
@@ -280,6 +288,13 @@ func countDBRows(lib *model.Library) int {
 }
 
 func (r *sqliteRepo) Save(prev, next *model.Library) error {
+	started := time.Now()
+	err := r.save(prev, next)
+	sqliteStats.save.record(started, err)
+	return err
+}
+
+func (r *sqliteRepo) save(prev, next *model.Library) error {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
 	if err := r.openLocked(); err != nil {
@@ -354,7 +369,14 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 	return nil
 }
 
-func (r *sqliteRepo) SaveChange(_ *model.Library, ch *Change) error {
+func (r *sqliteRepo) SaveChange(base *model.Library, ch *Change) error {
+	started := time.Now()
+	err := r.saveChange(base, ch)
+	sqliteStats.saveChange.record(started, err)
+	return err
+}
+
+func (r *sqliteRepo) saveChange(_ *model.Library, ch *Change) error {
 	r.opMu.Lock()
 	defer r.opMu.Unlock()
 	if err := r.openLocked(); err != nil {
@@ -497,6 +519,13 @@ func (r *sqliteRepo) removeFailedMigrationFiles() {
 }
 
 func (r *sqliteRepo) BackupCorrupt() (string, error) {
+	started := time.Now()
+	bak, err := r.backupCorrupt()
+	sqliteStats.backupCorrupt.record(started, err)
+	return bak, err
+}
+
+func (r *sqliteRepo) backupCorrupt() (string, error) {
 	_ = r.Close()
 	// 迁移阶段损坏的是 JSON，SQLite 还没建起来，改名的应是 JSON 原文件。
 	if _, err := os.Stat(r.path); os.IsNotExist(err) {

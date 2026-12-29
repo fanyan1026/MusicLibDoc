@@ -138,10 +138,6 @@
       "lines": 88,
       "why": "历史巨型函数，待按步骤拆分"
     },
-    "internal/store/repo_sqlite.go:Load": {
-      "lines": 80,
-      "why": "历史巨型函数，待按步骤拆分"
-    },
     "internal/httpapi/server.go:migrateAlbumMetaAfterReidWithRepo": {
       "lines": 81,
       "why": "历史巨型函数，待按步骤拆分"

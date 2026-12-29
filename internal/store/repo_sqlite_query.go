@@ -86,6 +86,13 @@ type TrackPageResult struct {
 // TrackPage 在 SQLite 索引上执行曲目分页查询；JSON 回退模式在只读内存快照上
 // 执行等价的筛选/排序/分页，保证紧急回退时页面仍可正常使用。
 func TrackPage(q TrackPageQuery) (TrackPageResult, error) {
+	started := time.Now()
+	res, err := trackPage(q)
+	sqliteStats.trackPage.record(started, err)
+	return res, err
+}
+
+func trackPage(q TrackPageQuery) (TrackPageResult, error) {
 	dbMu.RLock()
 	repo := activeRepo()
 	if sr, ok := repo.(*sqliteRepo); ok {

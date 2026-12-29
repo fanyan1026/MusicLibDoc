@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -43,6 +44,72 @@ type Repo interface {
 	// BackupCorrupt 把损坏的库文件改名留档，返回留档路径。
 	BackupCorrupt() (string, error)
 	Close() error
+}
+
+// SQLiteOpStats 是一类 SQLite 顶层操作的累计耗时与次数，供 /debug/metrics 使用。
+type SQLiteOpStats struct {
+	Calls   uint64 `json:"calls"`
+	Errors  uint64 `json:"errors"`
+	LastMS  uint64 `json:"last_ms"`
+	TotalMS uint64 `json:"total_ms"`
+	MaxMS   uint64 `json:"max_ms"`
+}
+
+// SQLiteStats 汇总曲库读写与分页查询的耗时，毫秒取整（不足 1ms 记 0）。
+type SQLiteStats struct {
+	Load          SQLiteOpStats `json:"load"`
+	Save          SQLiteOpStats `json:"save"`
+	SaveChange    SQLiteOpStats `json:"save_change"`
+	BackupCorrupt SQLiteOpStats `json:"backup_corrupt"`
+	TrackPage     SQLiteOpStats `json:"track_page"`
+}
+
+type sqliteOpCounter struct {
+	calls   atomic.Uint64
+	errors  atomic.Uint64
+	lastMS  atomic.Uint64
+	totalMS atomic.Uint64
+	maxMS   atomic.Uint64
+}
+
+func (c *sqliteOpCounter) record(started time.Time, err error) {
+	ms := uint64(time.Since(started).Milliseconds())
+	c.calls.Add(1)
+	if err != nil {
+		c.errors.Add(1)
+	}
+	c.lastMS.Store(ms)
+	c.totalMS.Add(ms)
+	for {
+		old := c.maxMS.Load()
+		if ms <= old || c.maxMS.CompareAndSwap(old, ms) {
+			break
+		}
+	}
+}
+
+func (c *sqliteOpCounter) snapshot() SQLiteOpStats {
+	return SQLiteOpStats{
+		Calls: c.calls.Load(), Errors: c.errors.Load(), LastMS: c.lastMS.Load(),
+		TotalMS: c.totalMS.Load(), MaxMS: c.maxMS.Load(),
+	}
+}
+
+var sqliteStats struct {
+	load          sqliteOpCounter
+	save          sqliteOpCounter
+	saveChange    sqliteOpCounter
+	backupCorrupt sqliteOpCounter
+	trackPage     sqliteOpCounter
+}
+
+// SQLiteStatsSnapshot 返回 SQLite 操作耗时快照。
+func SQLiteStatsSnapshot() SQLiteStats {
+	return SQLiteStats{
+		Load: sqliteStats.load.snapshot(), Save: sqliteStats.save.snapshot(),
+		SaveChange: sqliteStats.saveChange.snapshot(), BackupCorrupt: sqliteStats.backupCorrupt.snapshot(),
+		TrackPage: sqliteStats.trackPage.snapshot(),
+	}
 }
 
 // ---------------- 变更差集 ----------------
