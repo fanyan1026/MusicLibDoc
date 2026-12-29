@@ -103,8 +103,7 @@ func ReadBodyWithLimit(r *http.Request, max int64) (RequestBody, int, error) {
 	return out, 0, nil
 }
 
-// readBody 把请求体解码为返回值式 handler 可返回的结构化错误；
-// 错误码、状态码与旧 ReadBodyOrReject 保持完全一致。
+// readBody 把请求体解码为返回值式 handler 可返回的结构化错误。
 func readBody(r *http.Request) (RequestBody, error) {
 	return readBodyLimit(r, MaxRequestBodyBytes)
 }
@@ -115,25 +114,6 @@ func readBodyLimit(r *http.Request, max int64) (RequestBody, error) {
 		return nil, httpkit.HandlerErrorFrom(status, err, "bad_request")
 	}
 	return body, nil
-}
-
-func ReadBodyOrReject(w http.ResponseWriter, r *http.Request) (RequestBody, bool) {
-	body, err := readBody(r)
-	if err != nil {
-		httpkit.WriteHandlerError(w, err)
-		return nil, false
-	}
-	return body, true
-}
-
-// ReadBodyOrRejectLimit 同 ReadBodyOrReject，用于带封面 data URL 的端点。
-func ReadBodyOrRejectLimit(w http.ResponseWriter, r *http.Request, max int64) (RequestBody, bool) {
-	body, err := readBodyLimit(r, max)
-	if err != nil {
-		httpkit.WriteHandlerError(w, err)
-		return nil, false
-	}
-	return body, true
 }
 
 // SameStringList 比较两份字符串列表是否包含同样的行（顺序无关）。

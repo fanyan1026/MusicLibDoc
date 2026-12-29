@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
@@ -22,11 +23,12 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
 	start := time.Now()
-	token, ok := s.beginManualWrite(rec, req)
+	token, err := s.beginManualWriteError(req)
 	elapsed := time.Since(start)
-	if ok || token != 0 {
-		t.Fatalf("槽位被占时不应拿到 token：ok=%v token=%d", ok, token)
+	if err == nil || token != 0 {
+		t.Fatalf("槽位被占时不应拿到 token：err=%v token=%d", err, token)
 	}
+	httpkit.WriteHandlerError(rec, err)
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "manual_write_busy" {
 		t.Fatalf("应 409 manual_write_busy，实际 %d：%s", rec.Code, rec.Body.String())
 	}
@@ -43,8 +45,10 @@ func TestManualWriteLeaseCheckRejectsExpiredToken(t *testing.T) {
 	}
 	jobs.ReleaseScanSlot("manual-write", token)
 	rec := httptest.NewRecorder()
-	if manualWriteLeaseOK(rec, token) {
+	if err := manualWriteLeaseError(token); err == nil {
 		t.Fatal("已释放的 token 不应通过写入校验")
+	} else {
+		httpkit.WriteHandlerError(rec, err)
 	}
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "manual_write_lease_expired" {
 		t.Fatalf("应 409 manual_write_lease_expired，实际 %d：%s", rec.Code, rec.Body.String())
@@ -56,9 +60,9 @@ func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 	s := NewServerWithManager(jobs.NewManager())
 	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
-	token, ok := s.beginManualWrite(rec, req)
-	if !ok || token == 0 {
-		t.Fatalf("槽位空闲应拿到 token：ok=%v token=%d body=%s", ok, token, rec.Body.String())
+	token, err := s.beginManualWriteError(req)
+	if err != nil || token == 0 {
+		t.Fatalf("槽位空闲应拿到 token：err=%v token=%d body=%s", err, token, rec.Body.String())
 	}
 	if _, ok := jobs.ClaimScanSlot("probe"); ok {
 		t.Fatal("手动写入持有槽位期间其他任务不应抢到")

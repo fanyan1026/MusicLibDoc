@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -118,8 +119,10 @@ func TestOrganizeTagsRejectedWhileOrganizeRunning(t *testing.T) {
 	s := NewServerWithManager(m)
 
 	rec := httptest.NewRecorder()
-	if !s.rejectOrganizeBusy(rec) {
+	if err := s.organizeBusyError(); err == nil {
 		t.Fatal("存在进行中的整理任务时应拒绝修改标签")
+	} else {
+		httpkit.WriteHandlerError(rec, err)
 	}
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "organize_busy") {
 		t.Fatalf("应返回 409 organize_busy：code=%d body=%s", rec.Code, rec.Body.String())
@@ -130,16 +133,17 @@ func TestOrganizeTagsRejectedWhileOrganizeRunning(t *testing.T) {
 	_ = autoMgr.NewJob("全自动整理", "auto")
 	autoSrv := NewServerWithManager(autoMgr)
 	recAuto := httptest.NewRecorder()
-	if !autoSrv.rejectOrganizeBusy(recAuto) {
+	if err := autoSrv.organizeBusyError(); err == nil {
 		t.Fatal("存在进行中的全自动整理任务时应拒绝修改标签")
+	} else {
+		httpkit.WriteHandlerError(recAuto, err)
 	}
 	if recAuto.Code != http.StatusConflict || !strings.Contains(recAuto.Body.String(), "organize_busy") {
 		t.Fatalf("应返回 409 organize_busy：code=%d body=%s", recAuto.Code, recAuto.Body.String())
 	}
 
 	idle := NewServerWithManager(jobs.NewManager())
-	rec2 := httptest.NewRecorder()
-	if idle.rejectOrganizeBusy(rec2) {
+	if err := idle.organizeBusyError(); err != nil {
 		t.Fatal("没有整理任务时不应拦截")
 	}
 }

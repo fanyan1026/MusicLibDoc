@@ -509,12 +509,3 @@ func boolFieldsError(body RequestBody, fields ...string) *httpkit.HandlerError {
 	}
 	return nil
 }
-
-// requireBoolFields 保留旧写回入口，供尚未迁移的 handler 使用。
-func requireBoolFields(w http.ResponseWriter, body RequestBody, fields ...string) bool {
-	if err := boolFieldsError(body, fields...); err != nil {
-		httpkit.WriteHandlerError(w, err)
-		return false
-	}
-	return true
-}

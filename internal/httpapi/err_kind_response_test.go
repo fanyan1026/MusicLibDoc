@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 )
 
 // 已登记的错误码必须带 kind，同时保留旧的 code/message/error 字段不变。
@@ -48,7 +49,7 @@ func TestWriteErrCOmitsKindForUnknownCode(t *testing.T) {
 	}
 }
 
-// 入库错误经 writeIntakeError 透出时同样带分类，且 500/409 状态不被改动。
+// 入库错误经 intakeHandlerError 透出时同样带分类，且 500/409 状态不被改动。
 func TestWriteIntakeErrorCarriesKind(t *testing.T) {
 	cases := []struct {
 		fail *app.IntakeError
@@ -60,7 +61,7 @@ func TestWriteIntakeErrorCarriesKind(t *testing.T) {
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
-		writeIntakeError(rec, c.fail)
+		httpkit.WriteHandlerError(rec, intakeHandlerError(c.fail))
 		var body map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatalf("响应不是合法 JSON：%v", err)

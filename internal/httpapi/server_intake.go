@@ -162,10 +162,6 @@ func intakeHandlerError(fail *app.IntakeError) *httpkit.HandlerError {
 	return httpkit.NewHandlerError(status, fail.Code, fail.Msg, fail.Params)
 }
 
-func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
-	httpkit.WriteHandlerError(w, intakeHandlerError(fail))
-}
-
 // intakeForget 把一条永远撤销不了的入库记录结案（忽略）。
 func (s *Server) intakeForget(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {

@@ -107,40 +107,35 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		GatewayAdmin: GatewayAdmin(r), Platform: "go", Uptime: int(time.Since(startedAt).Seconds())})
 }
 
-func (s *Server) handleConfigRestoreCorrupt(w http.ResponseWriter, r *http.Request) {
+func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
 	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "只支持 POST", nil)
 	}
 	if !GatewayAdmin(r) && !LoopbackClient(r) {
-		WriteErrC(w, http.StatusForbidden, "config_restore_admin_only", "只允许飞牛网关管理员或 NAS 本机恢复配置", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "config_restore_admin_only", "只允许飞牛网关管理员或 NAS 本机恢复配置", nil)
 	}
 	// 跨站 HTML 表单不能携带 application/json；只接受 JSON 请求头可挡住
 	// 其他页面借管理员/本机回环浏览器发起盲 POST（CSRF）。
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/json") {
-		WriteErrC(w, http.StatusUnsupportedMediaType, "json_content_type_required", "该接口只接受 application/json 请求", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusUnsupportedMediaType, "json_content_type_required", "该接口只接受 application/json 请求", nil)
 	}
 	if !store.ConfigCorrupt() {
-		WriteErrC(w, 409, "config_restore_not_corrupt", "配置当前不处于损坏状态，无需恢复", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "config_restore_not_corrupt", "配置当前不处于损坏状态，无需恢复", nil)
 	}
 	source := r.URL.Query().Get("source")
 	restored, err := store.RestoreConfigBackup(source)
 	if err != nil {
-		WriteErrE(w, 400, err, "config_restore_failed")
-		return
+		return httpkit.Response{}, httpkit.HandlerErrorFrom(400, err, "config_restore_failed")
 	}
 	// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
 	// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
 	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
 		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
-	WriteJSON(w, 200, configRestoreResponse{OK: true, RestoredFrom: restored})
+	return httpkit.Response{Body: configRestoreResponse{OK: true, RestoredFrom: restored}}, nil
 }
 
-func writeConfigReadFailed(w http.ResponseWriter, r *http.Request) {
+func configReadFailedError(r *http.Request) *httpkit.HandlerError {
 	params := model.NoteParams{}
 	if !GatewayViewer(r) {
 		detail := store.ConfigReadError()
@@ -153,69 +148,64 @@ func writeConfigReadFailed(w http.ResponseWriter, r *http.Request) {
 		}
 		params["detail"] = detail
 	}
-	WriteErrC(w, http.StatusServiceUnavailable, "config_read_failed",
+	return httpkit.NewHandlerError(http.StatusServiceUnavailable, "config_read_failed",
 		"无法读取配置文件，请检查应用数据目录的读取权限或磁盘状态后重启应用",
 		params)
 }
 
-func writeConfigCurrent(w http.ResponseWriter, r *http.Request) {
+func configCurrentResponse(r *http.Request) httpkit.Response {
 	cfg := store.LoadConfig()
 	if GatewayViewer(r) {
-		WriteJSON(w, 200, configForViewer(cfg))
-	} else {
-		WriteJSON(w, 200, configForClient(cfg))
+		return httpkit.Response{Body: configForViewer(cfg)}
 	}
+	return httpkit.Response{Body: configForClient(cfg)}
 }
 
-func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if store.ConfigReadFailed() {
-		writeConfigReadFailed(w, r)
-		return
+		return httpkit.Response{}, configReadFailedError(r)
 	}
 	if r.Method == "GET" {
-		writeConfigCurrent(w, r)
-		return
+		return configCurrentResponse(r), nil
 	}
 	// 只开放 GET / POST：此前 PUT / DELETE / PATCH 也会落进保存分支写配置。
 	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_get_post_only", "只支持 GET / POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_get_post_only", "只支持 GET / POST", nil)
 	}
 	// 路由本身由 RequireAuth 放行只读访客，保存配置仍需再挡一次写权限：
 	// 防止以后路由装配调整时访客能通过 POST 改配置（包括清空配置绕过只读）。
-	if !RequireWrite(w, r) {
-		return
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !configValidateMusicDirs(w, body) {
-		return
+	if err := configValidateMusicDirs(body); err != nil {
+		return httpkit.Response{}, err
 	}
 	patch := store.SanitizeConfigPatch(body)
-	portChanged, portVal, portOK := configParsePort(w, body)
-	if !portOK {
-		return
+	portChanged, portVal, err := configParsePort(body)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	if len(patch) == 0 && !portChanged {
-		WriteErrC(w, 400, "config_nothing_to_save", "没有可保存的设置", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "config_nothing_to_save", "没有可保存的设置", nil)
 	}
 	oldCfg := store.LoadConfig()
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	applied, portCommitted, warns := saveConfigPatch(w, patch, portChanged, portVal)
-	if !applied {
-		return
+	portCommitted, warns, err := saveConfigPatch(patch, portChanged, portVal)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	restartRequired := configRestartRequired()
 	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
 	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
 	warns = append(warns, newBroadMusicDirWarnings(body, oldCfg)...)
-	WriteJSON(w, 200, configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
-		Config: configForClient(store.LoadConfig())})
+	return httpkit.Response{Body: configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
+		Config: configForClient(store.LoadConfig())}}, nil
 }
 
 // broadPoolRootTarget 返回路径对应的 fnOS 整池挂载根：支持字面 /volN，
@@ -371,44 +361,42 @@ func configRestartRequired() bool {
 
 // saveConfigPatch 保存配置补丁；端口有变更时，先在唯一临时文件预检可写性、配置落盘
 // 成功后再原子提交端口。整段在 portConfigMu 内串行，并发保存不会共用/覆盖临时文件，
-// 也不会出现端口值与已落盘配置不一致。失败时已回写错误响应，返回 false 供调用方返回。
+// 也不会出现端口值与已落盘配置不一致。失败返回结构化错误。
 // portCommitted 表示端口临时文件是否已成功 rename 提交，供上层决定是否追加重启提示。
-func saveConfigPatch(w http.ResponseWriter, patch map[string]any, portChanged bool, portVal int) (applied bool, portCommitted bool, warns []string) {
+func saveConfigPatch(patch map[string]any, portChanged bool, portVal int) (portCommitted bool, warns []string, err error) {
 	if !portChanged {
-		applied, warns = configApplyPatch(w, patch)
-		return applied, false, warns
+		warns, err = configApplyPatch(patch)
+		return false, warns, err
 	}
 	portConfigMu.Lock()
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(portVal)
 	if err != nil {
-		WriteErrC(w, 500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return false, false, nil
+		return false, nil, httpkit.NewHandlerError(500, "port_write_failed", "端口写入失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	applied, warns = configApplyPatch(w, patch)
-	if !applied {
+	warns, err = configApplyPatch(patch)
+	if err != nil {
 		_ = os.Remove(tmp)
-		return false, false, nil
+		return false, nil, err
 	}
 	if err := configCommitPort(tmp); err != nil {
 		warns = append(warns, "端口文件未能更新，请重启后检查监听端口")
-		return true, false, warns
+		return false, warns, nil
 	}
-	return true, true, warns
+	return true, warns, nil
 }
 
-// configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值已回写错误。
-func configParsePort(w http.ResponseWriter, body RequestBody) (changed bool, port int, ok bool) {
+// configParsePort 解析提交体里的 listen_port：未带该字段视为未变更；非法值返回结构化错误。
+func configParsePort(body RequestBody) (changed bool, port int, err error) {
 	v, ok := body["listen_port"]
 	if !ok {
-		return false, 0, true
+		return false, 0, nil
 	}
 	port = int(core.NumOr(v, 0))
 	if port < 1 || port > 65535 {
-		WriteErrC(w, 400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": 1, "max": 65535})
-		return false, 0, false
+		return false, 0, httpkit.NewHandlerError(400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": 1, "max": 65535})
 	}
-	return true, port, true
+	return true, port, nil
 }
 
 // configStagePort 在 DataDir() 下用 CreateTemp 生成唯一临时文件写入端口值，预检
@@ -464,22 +452,21 @@ func configCommitPort(tmp string) error {
 	return nil
 }
 
-// configValidateMusicDirs 校验提交的音乐目录，返回 false 表示已回写错误响应。
+// configValidateMusicDirs 校验提交的音乐目录，返回非 nil 即拒绝保存。
 // 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
 // 否则用户连 SMTP / 企业微信通知设置都改不了。离线目录会在扫描阶段由
 // BadRoots 拦截，不会导致半份扫描覆盖整库。
-func configValidateMusicDirs(w http.ResponseWriter, body RequestBody) bool {
+func configValidateMusicDirs(body RequestBody) error {
 	v, ok := body["music_dirs"]
 	if !ok {
-		return true
+		return nil
 	}
 	oldDirs := map[string]bool{}
 	curDirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
 	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
 	// 这里兜一层：已有目录的情况下不允许提交空列表。
 	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-		WriteErrC(w, 400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", model.NoteParams{"count": len(curDirs)})
-		return false
+		return httpkit.NewHandlerError(400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", model.NoteParams{"count": len(curDirs)})
 	}
 	for _, p := range curDirs {
 		oldDirs[filepath.Clean(strings.TrimSpace(p))] = true
@@ -490,17 +477,16 @@ func configValidateMusicDirs(w http.ResponseWriter, body RequestBody) bool {
 			continue
 		}
 		if !store.ValidMusicDir(p) {
-			WriteErrC(w, 400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, model.NoteParams{"path": p})
-			return false
+			return httpkit.NewHandlerError(400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, model.NoteParams{"path": p})
 		}
 	}
-	return true
+	return nil
 }
 
-// configApplyPatch 在锁内合并补丁并保存；返回是否成功与非致命告警。
+// configApplyPatch 在锁内合并补丁并保存；返回非致命告警或结构化错误。
 // 前端设置页每次都会带上 artist_aliases，即使一个字没改；必须在锁内
 // 比较新旧值，否则每保存一次 SMTP / 标签设置都会白重建整套曲库视图。
-func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []string) {
+func configApplyPatch(patch map[string]any) ([]string, error) {
 	aliasesChanged := false
 	warns, err := store.UpdateConfigWithWarnings(func(cfg map[string]any) error {
 		if v, ok := patch["artist_aliases"]; ok {
@@ -513,8 +499,7 @@ func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []stri
 		return nil
 	})
 	if err != nil {
-		WriteErrC(w, 500, "config_save_failed", "保存失败", causeDetail(err))
-		return false, nil
+		return nil, httpkit.NewHandlerError(500, "config_save_failed", "保存失败", causeDetail(err))
 	}
 	scan.InvalidateRenameAudioCache()
 	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
@@ -522,7 +507,7 @@ func configApplyPatch(w http.ResponseWriter, patch map[string]any) (bool, []stri
 	if aliasesChanged {
 		scan.LibraryCache.Reset()
 	}
-	return true, warns
+	return warns, nil
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -544,9 +529,9 @@ func (s *Server) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	// 配置损坏恢复：不要求登录（配置损坏后管理员凭据也随默认配置丢失），
 	// 但只允许飞牛网关管理员或本机回环调用，避免局域网任意用户覆盖配置。
-	mux.HandleFunc("/api/config/restore-corrupt", s.handleConfigRestoreCorrupt)
+	mux.HandleFunc("/api/config/restore-corrupt", httpkit.Handle(s.configRestore))
 	mux.HandleFunc("/api/update", RequireAuth(s.handleUpdate))
-	mux.HandleFunc("/api/config", RequireAuth(s.handleConfig))
+	mux.HandleFunc("/api/config", RequireAuth(httpkit.Handle(s.config)))
 	mux.HandleFunc("/api/status", RequireAuth(s.handleStatus))
 	mux.HandleFunc("/api/notify/test", RequireAuth(httpkit.Handle(s.notifyTest)))
 	mux.HandleFunc("/api/report", RequireAuth(s.handleReport))

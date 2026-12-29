@@ -292,17 +292,8 @@ func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
 // 允许两种来源：①「待整理」目录里的文件——改完前端重新预览，目标路径会按新标签重算；
 // ②本应用刚刚放进库里、账本里还有记录的曲目——「最近入库」工作台里改标签用。
 // 第二种按账本目标路径白名单比对，不接受任意路径，避免变成「认证用户可写库内任意文件」。
-// rejectOrganizeBusy 在整理任务执行期间挡住改标签：整理会移动/改名文件，
+// organizeBusyError 在整理任务执行期间挡住改标签：整理会移动/改名文件，
 // 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
-func (s *Server) rejectOrganizeBusy(w http.ResponseWriter) bool {
-	if err := s.organizeBusyError(); err != nil {
-		httpkit.WriteHandlerError(w, err)
-		return true
-	}
-	return false
-}
-
-// organizeBusyError 是「整理/全自动任务进行中」判定的返回值式内核。
 func (s *Server) organizeBusyError() *httpkit.HandlerError {
 	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
 		return httpkit.NewHandlerError(http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再试", nil)
