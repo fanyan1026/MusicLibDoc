@@ -374,6 +374,16 @@ func (c *Config) SnapshotObj() Obj {
 	return core.CloneObj(c.raw)
 }
 
+// RootPolicyForRoots 用快照里的软链白名单为调用方指定的根集合编译策略。
+// 待整理目录、CUE、撤销源目录等根集合可能比 music_dirs 更宽，白名单必须
+// 跟随同一份配置快照，不能回退到全局当前值。
+func (c *Config) RootPolicyForRoots(musicDirs []string) *RootPolicy {
+	if c == nil {
+		return NewRootPolicy(musicDirs)
+	}
+	return NewRootPolicyWithSymlinks(musicDirs, c.AllowedSymlinkDirs)
+}
+
 // LoadConfigSnapshot 返回当前配置的只读类型化快照。
 // 命中配置缓存时零深拷贝；缓存不可用时回退到 LoadConfig 后重新获取。
 func LoadConfigSnapshot() *Config {

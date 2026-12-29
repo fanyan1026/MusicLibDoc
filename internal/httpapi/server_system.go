@@ -4,7 +4,6 @@ package httpapi
 // 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"path"
@@ -452,33 +451,17 @@ func configCommitPort(tmp string) error {
 	return nil
 }
 
-// configValidateMusicDirs 校验提交的音乐目录，返回非 nil 即拒绝保存。
-// 只校验新增/改动的目录：NAS 挂载或存储池临时离线时，已保存的目录允许保留，
-// 否则用户连 SMTP / 企业微信通知设置都改不了。离线目录会在扫描阶段由
-// BadRoots 拦截，不会导致半份扫描覆盖整库。
+// configValidateMusicDirs 把提交的音乐目录翻译为配置层的统一校验结果；
+// 「只校验新增目录、已有目录时拒绝空列表」的规则本身在 store.ValidateMusicDirsUpdate，
+// CLI/脚本改配置复用同一入口。离线目录会在扫描阶段由 BadRoots 拦截，
+// 不会导致半份扫描覆盖整库。
 func configValidateMusicDirs(body RequestBody) error {
 	v, ok := body["music_dirs"]
 	if !ok {
 		return nil
 	}
-	oldDirs := map[string]bool{}
-	curDirs := store.ConfigStringList("music_dirs")
-	// 前端设置页读取失败时会按空配置回填，保存就变成空数组把音乐目录全清了。
-	// 这里兜一层：已有目录的情况下不允许提交空列表。
-	if len(curDirs) > 0 && len(core.ParseStringList(v)) == 0 {
-		return httpkit.NewHandlerError(400, "music_dirs_empty", "音乐目录不能为空（当前已配置 "+fmt.Sprint(len(curDirs))+" 个目录）", model.NoteParams{"count": len(curDirs)})
-	}
-	for _, p := range curDirs {
-		oldDirs[filepath.Clean(strings.TrimSpace(p))] = true
-	}
-	for _, p := range core.ParseStringList(v) {
-		p = strings.TrimSpace(p)
-		if oldDirs[filepath.Clean(p)] {
-			continue
-		}
-		if !store.ValidMusicDir(p) {
-			return httpkit.NewHandlerError(400, "music_dir_invalid", "音乐目录不存在或不是绝对路径："+p, model.NoteParams{"path": p})
-		}
+	if verr := store.ValidateMusicDirsUpdate(store.ConfigStringList("music_dirs"), core.ParseStringList(v)); verr != nil {
+		return httpkit.NewHandlerError(400, verr.Code, verr.Message, verr.Params)
 	}
 	return nil
 }

@@ -34,10 +34,12 @@ func cueParseDetail(err error) model.NoteParams {
 
 // cueAllowedDirs 是分割允许触碰的目录：音乐目录 + 待整理目录 + 整理根。
 // cue 通常躺在待整理目录里，只认 music_dirs 会把最常见的情况挡在外面。
-func cueAllowedDirs(cfg map[string]any) []string {
-	dirs := core.ParseStringList(cfg["music_dirs"])
-	org := organize.ConfigFrom(cfg)
-	for _, v := range []string{org.Inbox, org.Root} {
+func cueAllowedDirs(cfg *store.Config) []string {
+	if cfg == nil {
+		return nil
+	}
+	dirs := append([]string(nil), cfg.MusicDirs...)
+	for _, v := range []string{cfg.Organize.Inbox, cfg.Organize.Root} {
 		if v != "" {
 			dirs = append(dirs, v)
 		}
@@ -50,7 +52,7 @@ func cueAllowedDirs(cfg map[string]any) []string {
 // 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存，
 // 扫进去只会拖慢接口。
 func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot()
 	dir, inbox, err := cueListDirs(r, cfg)
 	if err != nil {
 		return httpkit.Response{}, err
@@ -76,14 +78,17 @@ func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items}}, nil
 }
 
-func cueRootPolicy(cfg map[string]any) *store.RootPolicy {
-	return store.RootPolicyForRoots(cfg, cueAllowedDirs(cfg))
+func cueRootPolicy(cfg *store.Config) *store.RootPolicy {
+	return cfg.RootPolicyForRoots(cueAllowedDirs(cfg))
 }
 
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
-func cueListDirs(r *http.Request, cfg map[string]any) (string, string, error) {
+func cueListDirs(r *http.Request, cfg *store.Config) (string, string, error) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-	inbox := organize.ConfigFrom(cfg).Inbox
+	inbox := ""
+	if cfg != nil {
+		inbox = cfg.Organize.Inbox
+	}
 	if dir == "" {
 		dir = inbox
 	}
@@ -412,7 +417,7 @@ func (s *Server) cueSplit(r *http.Request) (httpkit.Response, error) {
 	if cuePath == "" || audio == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
 	}
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot()
 	policy := cueRootPolicy(cfg)
 	if err := checkCueSourcePaths(policy, cuePath, audio); err != nil {
 		return httpkit.Response{}, err
@@ -461,8 +466,11 @@ func checkCueSourcePaths(policy *store.RootPolicy, cuePath, audio string) error 
 }
 
 // defaultCueOutDir 未显式给输出目录时，默认落到「待整理目录/专辑名」。
-func defaultCueOutDir(cfg map[string]any, cuePath, album string) string {
-	inbox := organize.ConfigFrom(cfg).Inbox
+func defaultCueOutDir(cfg *store.Config, cuePath, album string) string {
+	inbox := ""
+	if cfg != nil {
+		inbox = cfg.Organize.Inbox
+	}
 	if inbox == "" {
 		inbox = filepath.Dir(cuePath)
 	}
@@ -498,7 +506,7 @@ func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
 	if cuePath == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 路径", nil)
 	}
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot()
 	if !cueRootPolicy(cfg).CheckLoose(cuePath).Allow {
 		return httpkit.Response{}, httpkit.NewHandlerError(403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 	}

@@ -36,3 +36,8 @@
 - 新增 `ConfigStringAt`、`ConfigBoolAt`、`ConfigBoolOr`、`ConfigStringListAt`、`ConfigListClonedAt`：按路径读取嵌套标量、列表或列表深拷贝，未命中缓存时才回退 `LoadConfig()`。
 - `AutoScrapeSnapshot` 每秒轮询所需的字段改为逐项读取，只克隆 `last_summary_parts` 列表，不再深拷贝整份配置；`scan` 的歌手别名/种子开关与 `rename_audio_with_lrc` 读取也改为窄访问器。
 - 约定：需要返回可变容器或跨 goroutine 序列化的列表必须走 `ConfigListClonedAt`，不能把缓存内部容器直接交给调用方。
+
+## 校验与路径策略收口
+
+- `store.ValidateMusicDirsUpdate(current, next)` 成为音乐目录变更的唯一校验入口：只校验新增目录、已有目录时拒绝提交空列表、结构化错误码与参数都在配置层决定；HTTP handler 只做 `RequestBody` 到 `[]string` 的解析和 `ConfigValidationError` 到 HTTP 错误的翻译，CLI/脚本复用同一规则。
+- `Config.RootPolicyForRoots(roots)` 用同一份类型化快照里的 `AllowedSymlinkDirs` 编译临时根集合的路径策略；CUE 列表/分割/补标签等只读入口已改为 `LoadConfigSnapshot()`，不再为一次路径白名单判断深拷贝整份配置。
