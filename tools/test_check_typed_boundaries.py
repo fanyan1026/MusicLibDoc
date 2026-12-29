@@ -131,6 +131,20 @@ class TypedBoundaryGateTest(unittest.TestCase):
         finally:
             repo.close()
 
+    def test_non_domain_pending_reason_is_rejected(self) -> None:
+        repo = MiniRepo(
+            {"internal/demo/demo.go": "package demo\n\nfunc Foo(v map[string]any) {}\n"},
+            {
+                "internal/demo/demo.go:Foo": meta("json", "历史接口边界，待后续类型化"),
+            },
+        )
+        try:
+            code, out = repo.run_main("--strict")
+            self.assertEqual(code, 1)
+            self.assertIn("应归类为 domain", out)
+        finally:
+            repo.close()
+
     def test_same_package_file_move_keeps_baseline_match(self) -> None:
         repo = MiniRepo(
             {"internal/demo/new_file.go": DEMO},

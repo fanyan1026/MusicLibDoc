@@ -1,58 +1,58 @@
 {
-  "note": "导出边界动态 map 基线：domain 项只减不增；json/config/error 边界长期保留；每项必须带 kind/owner/reason/review_after。",
+  "note": "导出边界动态 map 基线：domain 项为领域类型化债务，只减不增；json/config/error 必须是明确的协议/配置/错误边界且不得用待类型化理由登记；每项必须带 kind/owner/reason/review_after。",
   "symbols": {
     "internal/albummeta/albummeta_api.go:AlbumVersionsForAPI": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "HTTP 专辑版本响应载荷边界：按前端版本查询协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_api.go:CandidatesPayload": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "HTTP 候选项响应载荷边界：按前端候选协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_api.go:LoadAlbumMeta": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：专辑元数据 raw map 在读取/合并路径中流转，应迁 model.AlbumMeta 等类型化记录",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_api.go:MergeResolvedAlbumChanges": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：专辑元数据 raw map 在读取/合并路径中流转，应迁 model.AlbumMeta 等类型化记录",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_api.go:ResolveAlbums": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：专辑解析返回并写回 raw map，应迁类型化解析结果",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：专辑解析返回并写回 raw map，应迁类型化解析结果",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "候选项评分响应载荷边界：按候选列表协议返回 score/tracks 字段 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/albummeta_slots.go:TrackSlotMap": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：本地曲目与平台槽位映射使用 raw map，应迁类型化槽位结构",
       "review_after": "2027-12-31"
     },
     "internal/albummeta/metadata_scrape.go:ScrapeAudioTagsRange": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史专辑/接口载荷边界：移除 albummeta.Obj 别名后显式保留专辑记录与响应 map，待后续类型化",
+      "reason": "领域类型化债务：批量标签刮削接收曲目 raw map 与 map 回调，应迁 model.Track 结构",
       "review_after": "2027-12-31"
     },
     "internal/app/view_types.go:AlbumStatsView.Extra": {
@@ -224,141 +224,141 @@
       "review_after": "2027-12-31"
     },
     "internal/fix/fix.go:RunActionWithOptions": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:ActExportInline": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:ActFixTags": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:ActRenameAudio": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:ActReplaceLyric": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:ActWriteInline": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_audio.go:SaveLyricWithOptions": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_file.go:ActAdoptLrc": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_file.go:ActAdoptNamedLrc": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_file.go:ActFixLrcMeta": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_file.go:ActRenameLrc": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_text.go:ActConvertEncoding": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_text.go:ActMergeBilingual": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_text.go:ActRepairTimeline": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/fix_lrc_text.go:ActZhConvert": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:ApplyCompare": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:ApplyManual": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:ApplyVerdict": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:LyricLocked": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:ManualOf": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:SetFlag": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/flags.go:WritePlaceholder": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/fix/rename_plan.go:PlanRenameAction": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/问题记录边界：移除 fix.Obj 别名后显式保留修复动作 raw map，待后续类型化",
+      "reason": "领域类型化债务：修复动作/标记/改名规划直接处理曲目与问题 raw map，应迁 model.Track/Issue 或窄请求结构",
       "review_after": "2027-12-31"
     },
     "internal/httpapi/server_util.go:RequestBody": {
@@ -374,51 +374,51 @@
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:AlbumMetaFor": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:AlbumPerfect": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:AlbumTracks": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:AnalyzeDirectLyric": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:ChooseForTrack": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:PickLyric": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/choose.go:SlotForTrack": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/match/online_alias.go:SuggestOnlineArtistAliasesWithCfg": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "reason": "领域类型化债务：匹配选择/专辑槽位直接处理曲目与专辑记录 raw map，应迁 model.Track/匹配请求结构",
       "review_after": "2027-12-31"
     },
     "internal/model/codec.go:AlbumFromObj": {
@@ -512,195 +512,195 @@
       "review_after": "2027-12-31"
     },
     "internal/provider/cover.go:PlatformAlbumCoverURL": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：专辑封面 URL 解析直接处理专辑 meta raw map，应迁类型化专辑记录",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_diag.go:DiagItems": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "诊断响应载荷边界：诊断条目按 HTTP 诊断协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_diag.go:DiagSnapshotAndClear": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "诊断响应载荷边界：诊断快照按 HTTP 诊断协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_endpoints.go:CookieHealth.Params": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "i18n 状态参数协议边界：供前端按 code+params 本地化，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_netease_search.go:SearchNetease": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_qq_search.go:SearchQQ": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_search.go:SearchAll": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/provider/provider_search.go:SearchAllOnly": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/provider/source.go:ListSources": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "前端平台列表响应载荷边界：按 /api/sources 协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/provider/source.go:Source.Search": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
+      "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/coverstore.go:CoverHashOfTrack": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_artist.go:AlbumArtistOf": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_artist.go:AlbumDirOf": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_artist.go:AlbumGroupInfoOf": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_artist.go:NormalizeFallbackAlbumNames": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_cover_url.go:CoverFromEmbedded": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_cover_url.go:CoverURL": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:AddIssue": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:DropFailedEmbeddedCovers": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:DropIssue": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:GetExtra": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:IssueList": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:RecomputeStatus": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect.go:SetIssues": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect_track.go:AudioReadFailed": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect_track.go:ClearAudioReadError": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_inspect_track.go:InspectTrackWithHint": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_library.go:LrcSigArrCached": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_library.go:Progress.Params": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "任务进度 i18n 参数协议边界：供前端按 code+params 本地化，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_library.go:ScanResult.Stats": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "扫描/曲库统计响应载荷边界：按 stats JSON 协议读写，允许长期保留",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_names.go:AudioRenameTarget": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/scan/scan_sig_legacy.go:MigrateAutoBaselines": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/store/audit.go:AuditEntry.Extra": {
