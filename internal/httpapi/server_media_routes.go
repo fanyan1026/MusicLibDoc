@@ -32,9 +32,10 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := track.Obj()
 	path := core.Str(rec["path"])
-	conf := store.LoadConfig()
-	dirs := core.ParseStringList(conf["music_dirs"])
-	policy := store.RootPolicyForConfig(conf)
+	// 试听/拖动进度条会高频进入这里，直接复用配置缓存编译好的路径策略，
+	// 不再每个 Range 请求克隆整份配置并重新解析软链白名单。
+	policy := store.LoadRootPolicy()
+	dirs := store.ConfigStringList("music_dirs")
 	if !policy.CheckLoose(path).Allow {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目路径不在音乐目录内", nil)
 		return
