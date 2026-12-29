@@ -28,8 +28,8 @@ type RegionConfig struct {
 	hasOrganize bool
 }
 
-// Config 是整理域的类型化配置快照：当前配置页 organize 段里规划与地区识别
-// 需要的字段已一次解析完成，业务函数不再接收整份配置 map。
+// Config 是整理域的类型化配置快照：organize 段里的默认值、裁剪和范围钳制
+// 已由 store.ConfigFromObj 统一落地，这里只做字段投影与地区目录归一化。
 type Config struct {
 	Inbox           string
 	Root            string
@@ -39,7 +39,7 @@ type Config struct {
 	DeleteSource    bool
 	AutoIngest      bool
 	AutoIngestDelay time.Duration
-	VerifyIntegrity *bool
+	VerifyIntegrity bool
 	FFmpegPath      string
 	FFprobePath     string
 	LedgerBatch     int
@@ -54,17 +54,18 @@ type Config struct {
 func configFromMap(cfg map[string]any) Config {
 	org, _ := cfg["organize"].(map[string]any)
 	c := Config{
-		Inbox:         strings.TrimSpace(core.Str(org["inbox"])),
-		Root:          strings.TrimSpace(core.Str(org["root"])),
-		Template:      strings.TrimSpace(core.Str(org["template"])),
-		Overwrite:     strings.ToLower(strings.TrimSpace(core.Str(org["overwrite"]))),
-		ReuseAlbumDir: true,
-		DeleteSource:  core.Truthy(org["delete_source"]),
-		AutoIngest:    core.Truthy(org["auto_ingest"]),
-		FFmpegPath:    strings.TrimSpace(core.Str(org["ffmpeg_path"])),
-		FFprobePath:   strings.TrimSpace(core.Str(org["ffprobe_path"])),
-		LedgerBatch:   int(core.NumOr(org["ledger_batch"], 0)),
-		Regions:       regionsFromConfig(cfg),
+		Inbox:           strings.TrimSpace(core.Str(org["inbox"])),
+		Root:            strings.TrimSpace(core.Str(org["root"])),
+		Template:        strings.TrimSpace(core.Str(org["template"])),
+		Overwrite:       strings.ToLower(strings.TrimSpace(core.Str(org["overwrite"]))),
+		ReuseAlbumDir:   true,
+		DeleteSource:    core.Truthy(org["delete_source"]),
+		AutoIngest:      core.Truthy(org["auto_ingest"]),
+		VerifyIntegrity: true,
+		FFmpegPath:      strings.TrimSpace(core.Str(org["ffmpeg_path"])),
+		FFprobePath:     strings.TrimSpace(core.Str(org["ffprobe_path"])),
+		LedgerBatch:     int(core.NumOr(org["ledger_batch"], 0)),
+		Regions:         regionsFromConfig(cfg),
 	}
 	delaySec := int(core.NumOr(org["auto_ingest_delay"], 120))
 	if delaySec < 30 {
@@ -75,7 +76,7 @@ func configFromMap(cfg map[string]any) Config {
 	}
 	c.AutoIngestDelay = time.Duration(delaySec) * time.Second
 	if v, ok := org["verify_integrity"].(bool); ok {
-		c.VerifyIntegrity = &v
+		c.VerifyIntegrity = v
 	}
 	if c.Overwrite == "" {
 		c.Overwrite = "quality"
@@ -89,48 +90,26 @@ func configFromMap(cfg map[string]any) Config {
 	return c
 }
 
-// ConfigFromSnapshot 从 store 的类型化配置快照构造整理域配置：默认值与
-// 范围钳制仍只在整理域决定，不要求调用方为了整理判断再克隆整份配置 map。
+// ConfigFromSnapshot 从 store 的类型化配置快照投影整理域配置：默认值和范围
+// 钳制只在 store 解析时落一次，这里不再重复判断。
 func ConfigFromSnapshot(cfg *store.Config) Config {
 	if cfg == nil {
-		return configFromMap(map[string]any{})
+		cfg = store.ConfigFromObj(nil)
 	}
 	org := cfg.Organize
 	c := Config{
-		Inbox:         strings.TrimSpace(org.Inbox),
-		Root:          strings.TrimSpace(org.Root),
-		Template:      strings.TrimSpace(org.Template),
-		Overwrite:     strings.ToLower(strings.TrimSpace(org.Overwrite)),
-		ReuseAlbumDir: true,
-		DeleteSource:  org.DeleteSource,
-		AutoIngest:    org.AutoIngest,
-		FFmpegPath:    strings.TrimSpace(org.FFmpegPath),
-		FFprobePath:   strings.TrimSpace(org.FFprobePath),
-		LedgerBatch:   org.LedgerBatch,
-	}
-	delaySec := 120
-	if org.AutoIngestDelaySet {
-		delaySec = org.AutoIngestDelay
-	}
-	if delaySec < 30 {
-		delaySec = 30
-	}
-	if delaySec > 3600 {
-		delaySec = 3600
-	}
-	c.AutoIngestDelay = time.Duration(delaySec) * time.Second
-	if org.VerifyIntegritySet {
-		v := org.VerifyIntegrity
-		c.VerifyIntegrity = &v
-	}
-	if c.Overwrite == "" {
-		c.Overwrite = "quality"
-	}
-	if c.Template == "" {
-		c.Template = DefaultTemplate
-	}
-	if org.ReuseAlbumDirSet {
-		c.ReuseAlbumDir = org.ReuseAlbumDir
+		Inbox:           org.Inbox,
+		Root:            org.Root,
+		Template:        org.Template,
+		Overwrite:       org.Overwrite,
+		ReuseAlbumDir:   org.ReuseAlbumDir,
+		DeleteSource:    org.DeleteSource,
+		AutoIngest:      org.AutoIngest,
+		AutoIngestDelay: time.Duration(org.AutoIngestDelay) * time.Second,
+		VerifyIntegrity: org.VerifyIntegrity,
+		FFmpegPath:      org.FFmpegPath,
+		FFprobePath:     org.FFprobePath,
+		LedgerBatch:     org.LedgerBatch,
 	}
 	c.Regions = regionsFromSnapshot(org)
 	return c
@@ -139,19 +118,9 @@ func ConfigFromSnapshot(cfg *store.Config) Config {
 func regionsFromSnapshot(org store.OrganizeConfig) RegionConfig {
 	r := org.Regions
 	rc := RegionConfig{
-		Enabled:     true,
-		hasOrganize: org.OrganizeSet,
-	}
-	if r.EnabledSet {
-		rc.Enabled = r.Enabled
-	}
-	if r.RegionsSet {
-		rc.Skip = make([]string, 0, len(r.Skip))
-		for _, s := range r.Skip {
-			if s = strings.TrimSpace(s); s != "" {
-				rc.Skip = append(rc.Skip, s)
-			}
-		}
+		Enabled:     r.Enabled,
+		hasOrganize: org.Configured,
+		Skip:        r.Skip,
 	}
 	rc.Dirs = cleanSnapshotDirs(r.Dirs)
 	rc.Manual = snapshotManualRegions(r.Manual, rc.Dirs)
@@ -240,36 +209,11 @@ func snapshotRegionMap(raw map[string]string, defRaw string) (map[string]string,
 }
 
 func snapshotRegionSplit(sp store.RegionSplitConfig) (RegionSplit, string) {
-	mode := SplitAuto
-	if sp.ModeSet {
-		switch strings.ToLower(strings.TrimSpace(sp.Mode)) {
-		case SplitOn:
-			mode = SplitOn
-		case SplitOff:
-			mode = SplitOff
-		}
-	} else if sp.EnabledSet {
-		if !sp.Enabled {
-			mode = SplitOff
-		} else if sp.MaleSet {
-			mode = SplitOn
-		}
+	mode := sp.Mode
+	if mode != SplitOn && mode != SplitOff {
+		mode = SplitAuto
 	}
-	name := func(v, def string) string {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-		return def
-	}
-	out := RegionSplit{
-		Male:   name(sp.Male, "男歌手"),
-		Female: name(sp.Female, "女歌手"),
-		Group:  name(sp.Group, "组合"),
-	}
-	if out.Male == "" && out.Female == "" && out.Group == "" {
-		mode = SplitOff
-	}
-	return out, mode
+	return RegionSplit{Male: sp.Male, Female: sp.Female, Group: sp.Group}, mode
 }
 
 // regionsFromConfig 解析配置中的 organize.regions 与分类规则；外部包通过

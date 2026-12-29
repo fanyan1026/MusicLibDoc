@@ -1,10 +1,9 @@
 package store
 
 // 类型化只读快照：只读路径不再为单个字段深拷贝整份配置 map。
-// 它是配置 schema 的类型化读取视图，不是领域生效配置的唯一实现：
-// store 只补齐自身 schema 的标量默认值；organize/notify 等领域的默认值与
-// 范围钳制仍由领域 ConfigFrom 负责，调用方不能把这里的原始字段直接当作
-// 领域生效值使用。
+// 它是配置 schema 的唯一类型化视图：默认值与范围钳制只在 ConfigFromObj
+// 落地一次，organize/notify 等领域配置直接消费这里的生效值，不再各自补
+// 默认值或重复钳制。
 //
 // 约定：
 //   - 调用方只读 Config，不修改其切片/映射字段；
@@ -55,11 +54,10 @@ type Config struct {
 	raw Obj
 }
 
-// NetConfig 是网络偏好配置；PreferIPv4Set 保留“显式写 bool”的语义。
+// NetConfig 是网络偏好配置；PreferIPv4 已是应用 schema 默认值后的生效值。
 type NetConfig struct {
-	PreferIPv4    bool
-	PreferIPv4Set bool
-	Proxy         string
+	PreferIPv4 bool
+	Proxy      string
 }
 
 // LRCLibConfig 是 LRCLib 接口配置。
@@ -94,34 +92,32 @@ func (a AutoScrapeConfig) ClonedLastSummaryParts() []interface{} {
 	return out
 }
 
-// WatchConfig 是目录监听配置。
+// WatchConfig 是目录监听配置；DebounceSeconds 为已按 schema 默认值和边界
+// 钳制后的生效秒数。
 type WatchConfig struct {
-	Enabled            bool
-	DebounceSeconds    int
-	DebounceSecondsSet bool
+	Enabled         bool
+	DebounceSeconds int
 }
 
-// OrganizeConfig 是自动整理配置。
+// OrganizeConfig 是自动整理配置；数值/布尔字段均为已应用 schema 默认值
+// 和范围钳制后的生效值，Configured 仅表示原始配置里存在 organize 段。
 type OrganizeConfig struct {
-	OrganizeSet        bool
-	Inbox              string
-	Root               string
-	Template           string
-	Overwrite          string
-	Style              string
-	Categories         []OrganizeCategory
-	DeleteSource       bool
-	AutoIngest         bool
-	AutoIngestDelay    int
-	AutoIngestDelaySet bool
-	VerifyIntegrity    bool
-	VerifyIntegritySet bool
-	FFmpegPath         string
-	FFprobePath        string
-	LedgerBatch        int
-	ReuseAlbumDir      bool
-	ReuseAlbumDirSet   bool
-	Regions            RegionConfig
+	Configured      bool
+	Inbox           string
+	Root            string
+	Template        string
+	Overwrite       string
+	Style           string
+	Categories      []OrganizeCategory
+	DeleteSource    bool
+	AutoIngest      bool
+	AutoIngestDelay int
+	VerifyIntegrity bool
+	FFmpegPath      string
+	FFprobePath     string
+	LedgerBatch     int
+	ReuseAlbumDir   bool
+	Regions         RegionConfig
 }
 
 // OrganizeCategory 是整理分类规则（已按领域解析口径裁剪）。
@@ -132,41 +128,33 @@ type OrganizeCategory struct {
 	Script   string
 }
 
-// RegionConfig 是歌手地区归类配置；EnabledSet 保留“是否显式写 bool”的语义。
+// RegionConfig 是歌手地区归类配置；Enabled 与 Split.Mode 均为生效值。
 type RegionConfig struct {
-	RegionsSet  bool
-	Enabled     bool
-	EnabledSet  bool
-	Map         map[string]string
-	MapExplicit bool
-	Dirs        map[string]string
-	Manual      map[string]string
-	Default     string
-	Skip        []string
-	Split       RegionSplitConfig
+	Enabled bool
+	Map     map[string]string
+	Dirs    map[string]string
+	Manual  map[string]string
+	Default string
+	Skip    []string
+	Split   RegionSplitConfig
 }
 
-// RegionSplitConfig 是地区细分层配置；ModeSet/EnabledSet 保留旧配置的
-// mode 优先、enabled 兼容语义。
+// RegionSplitConfig 是地区细分层配置；Mode 已按 mode 优先、旧 enabled
+// 兼容语义解析为 auto/on/off，Male/Female/Group 已补默认值。
 type RegionSplitConfig struct {
-	Mode       string
-	ModeSet    bool
-	Enabled    bool
-	EnabledSet bool
-	Male       string
-	MaleSet    bool
-	Female     string
-	Group      string
+	Mode   string
+	Male   string
+	Female string
+	Group  string
 }
 
-// NotifyConfig 是通知通道配置；EmailPort 按通知域规则解析（默认 465），
-// EmailTLS/NotifySet 保留“是否显式配置”的语义供领域层补默认值。
+// NotifyConfig 是通知通道配置；EmailPort/EmailTLS 已是生效值，Present 表示
+// 原始配置里存在 notify 段。
 type NotifyConfig struct {
 	EmailEnabled bool
 	EmailHost    string
 	EmailPort    int
 	EmailTLS     bool
-	EmailTLSSet  bool
 	EmailUser    string
 	EmailPass    string
 	EmailFrom    string
@@ -177,7 +165,7 @@ type NotifyConfig struct {
 	OnAuto       bool
 	OnError      bool
 	OnIngest     bool
-	NotifySet    bool
+	Present      bool
 }
 
 // ConfigFromObj 把已合并默认值的配置对象解析为类型化快照。
@@ -185,8 +173,9 @@ type NotifyConfig struct {
 //
 // typed-boundary: 配置原始 map 与类型化快照的转换边界
 func ConfigFromObj(cfg Obj) *Config {
+	raw := cfg
 	if cfg == nil {
-		return &Config{}
+		cfg = Obj{}
 	}
 	c := &Config{
 		MusicDirs:              core.ParseStringList(cfg["music_dirs"]),
@@ -220,21 +209,16 @@ func ConfigFromObj(cfg Obj) *Config {
 		Organize:               parseOrganizeConfig(cfg["organize"]),
 		Notify:                 parseNotifyConfig(cfg["notify"]),
 		CoverCacheMaxMB:        int(core.NumOr(cfg["cover_cache_max_mb"], 0)),
-		raw:                    cfg,
+		raw:                    raw,
 	}
 	return c
 }
 
 func parseNetConfig(v interface{}) NetConfig {
 	m, _ := v.(map[string]any)
-	if m == nil {
-		return NetConfig{}
-	}
-	prefer, preferSet := m["prefer_ipv4"].(bool)
 	return NetConfig{
-		PreferIPv4:    prefer,
-		PreferIPv4Set: preferSet,
-		Proxy:         core.Str(m["proxy"]),
+		PreferIPv4: configBoolOr(m["prefer_ipv4"], DefaultPreferIPv4),
+		Proxy:      strings.TrimSpace(core.Str(m["proxy"])),
 	}
 }
 
@@ -269,42 +253,51 @@ func parseAutoScrapeConfig(v interface{}) AutoScrapeConfig {
 
 func parseWatchConfig(v interface{}) WatchConfig {
 	m, _ := v.(map[string]any)
+	sec := int(core.NumOr(m["debounce_seconds"], float64(DefaultWatchDebounceSeconds)))
+	if sec < MinWatchDebounceSeconds {
+		sec = MinWatchDebounceSeconds
+	}
+	if sec > MaxWatchDebounceSeconds {
+		sec = MaxWatchDebounceSeconds
+	}
 	return WatchConfig{
-		Enabled:            core.Truthy(m["enabled"]),
-		DebounceSeconds:    int(core.NumOr(m["debounce_seconds"], 0)),
-		DebounceSecondsSet: configNumSet(m["debounce_seconds"]),
+		Enabled:         core.Truthy(m["enabled"]),
+		DebounceSeconds: sec,
 	}
 }
 
 func parseOrganizeConfig(v interface{}) OrganizeConfig {
 	m, _ := v.(map[string]any)
-	if m == nil {
-		return OrganizeConfig{}
+	delay := int(core.NumOr(m["auto_ingest_delay"], float64(DefaultAutoIngestDelaySec)))
+	if delay < MinAutoIngestDelaySec {
+		delay = MinAutoIngestDelaySec
 	}
-	verify, verifySet := m["verify_integrity"].(bool)
+	if delay > MaxAutoIngestDelaySec {
+		delay = MaxAutoIngestDelaySec
+	}
 	out := OrganizeConfig{
-		OrganizeSet:        len(m) > 0,
-		Inbox:              core.Str(m["inbox"]),
-		Root:               core.Str(m["root"]),
-		Template:           core.Str(m["template"]),
-		Overwrite:          core.Str(m["overwrite"]),
-		Style:              core.Str(m["style"]),
-		DeleteSource:       core.Truthy(m["delete_source"]),
-		AutoIngest:         core.Truthy(m["auto_ingest"]),
-		AutoIngestDelay:    int(core.NumOr(m["auto_ingest_delay"], 0)),
-		AutoIngestDelaySet: configNumSet(m["auto_ingest_delay"]),
-		VerifyIntegrity:    verify,
-		VerifyIntegritySet: verifySet,
-		FFmpegPath:         core.Str(m["ffmpeg_path"]),
-		FFprobePath:        core.Str(m["ffprobe_path"]),
-		LedgerBatch:        int(core.NumOr(m["ledger_batch"], 0)),
-		ReuseAlbumDir:      configBoolOr(m["reuse_album_dir"], false),
-		Categories:         parseOrganizeCategories(m["categories"]),
-		Regions:            parseRegionConfig(m["regions"]),
+		Configured:      len(m) > 0,
+		Inbox:           strings.TrimSpace(core.Str(m["inbox"])),
+		Root:            strings.TrimSpace(core.Str(m["root"])),
+		Template:        strings.TrimSpace(core.Str(m["template"])),
+		Overwrite:       strings.ToLower(strings.TrimSpace(core.Str(m["overwrite"]))),
+		Style:           core.Str(m["style"]),
+		DeleteSource:    core.Truthy(m["delete_source"]),
+		AutoIngest:      core.Truthy(m["auto_ingest"]),
+		AutoIngestDelay: delay,
+		VerifyIntegrity: configBoolOr(m["verify_integrity"], DefaultVerifyIntegrity),
+		FFmpegPath:      strings.TrimSpace(core.Str(m["ffmpeg_path"])),
+		FFprobePath:     strings.TrimSpace(core.Str(m["ffprobe_path"])),
+		LedgerBatch:     int(core.NumOr(m["ledger_batch"], 0)),
+		ReuseAlbumDir:   configBoolOr(m["reuse_album_dir"], DefaultReuseAlbumDir),
+		Categories:      parseOrganizeCategories(m["categories"]),
+		Regions:         parseRegionConfig(m["regions"]),
 	}
-	if b, ok := m["reuse_album_dir"].(bool); ok {
-		out.ReuseAlbumDirSet = true
-		out.ReuseAlbumDir = b
+	if out.Template == "" {
+		out.Template = DefaultOrganizeTemplate
+	}
+	if out.Overwrite == "" {
+		out.Overwrite = DefaultOrganizeOverwrite
 	}
 	return out
 }
@@ -348,59 +341,64 @@ func parseOrganizeCategories(v interface{}) []OrganizeCategory {
 
 func parseRegionConfig(v interface{}) RegionConfig {
 	m, _ := v.(map[string]any)
-	if m == nil {
-		return RegionConfig{}
-	}
-	enabled, enabledSet := m["enabled"].(bool)
 	out := RegionConfig{
-		RegionsSet:  true,
-		Enabled:     enabled,
-		EnabledSet:  enabledSet,
-		Map:         parseConfigStringMap(m["map"]),
-		MapExplicit: core.Truthy(m["map_explicit"]),
-		Dirs:        parseConfigStringMap(m["dirs"]),
-		Manual:      parseConfigStringMap(m["manual"]),
-		Default:     core.Str(m["default"]),
-		Skip:        core.ParseStringList(m["skip"]),
+		Enabled: configBoolOr(m["enabled"], true),
+		Map:     parseConfigStringMap(m["map"]),
+		Dirs:    parseConfigStringMap(m["dirs"]),
+		Manual:  parseConfigStringMap(m["manual"]),
+		Default: core.Str(m["default"]),
+		Split:   parseRegionSplitConfig(m["split"]),
 	}
-	if split, _ := m["split"].(map[string]any); split != nil {
-		mode, modeSet := split["mode"].(string)
-		en, enSet := split["enabled"].(bool)
-		_, maleSet := split["male"]
-		out.Split = RegionSplitConfig{
-			Mode:       mode,
-			ModeSet:    modeSet,
-			Enabled:    en,
-			EnabledSet: enSet,
-			Male:       core.Str(split["male"]),
-			MaleSet:    maleSet,
-			Female:     core.Str(split["female"]),
-			Group:      core.Str(split["group"]),
+	if m != nil {
+		list := core.ParseStringList(m["skip"])
+		out.Skip = make([]string, 0, len(list))
+		for _, item := range list {
+			if item = strings.TrimSpace(item); item != "" {
+				out.Skip = append(out.Skip, item)
+			}
 		}
 	}
 	return out
 }
 
-func configNumSet(v interface{}) bool {
-	switch v.(type) {
-	case float64, float32, int, int32, int64, uint64:
-		return true
+func parseRegionSplitConfig(v interface{}) RegionSplitConfig {
+	split, _ := v.(map[string]any)
+	mode := DefaultRegionSplitMode
+	if rawMode, ok := split["mode"].(string); ok {
+		switch strings.ToLower(strings.TrimSpace(rawMode)) {
+		case "on":
+			mode = "on"
+		case "off":
+			mode = "off"
+		}
+	} else if enabled, ok := split["enabled"].(bool); ok {
+		if !enabled {
+			mode = "off"
+		} else if _, explicit := split["male"]; explicit {
+			mode = "on"
+		}
 	}
-	return false
+	name := func(key, def string) string {
+		if value := strings.TrimSpace(core.Str(split[key])); value != "" {
+			return value
+		}
+		return def
+	}
+	return RegionSplitConfig{
+		Mode:   mode,
+		Male:   name("male", DefaultRegionSplitMale),
+		Female: name("female", DefaultRegionSplitFemale),
+		Group:  name("group", DefaultRegionSplitGroup),
+	}
 }
 
 func parseNotifyConfig(v interface{}) NotifyConfig {
 	m, _ := v.(map[string]any)
-	if m == nil {
-		return NotifyConfig{EmailPort: 465}
-	}
-	tls, tlsSet := m["email_tls"].(bool)
 	return NotifyConfig{
 		EmailEnabled: core.Truthy(m["email_enabled"]),
 		EmailHost:    core.Str(m["email_host"]),
 		EmailPort:    parseNotifyPort(m["email_port"]),
-		EmailTLS:     tls,
-		EmailTLSSet:  tlsSet,
+		EmailTLS:     configBoolOr(m["email_tls"], DefaultEmailTLS),
 		EmailUser:    core.Str(m["email_user"]),
 		EmailPass:    core.Str(m["email_pass"]),
 		EmailFrom:    core.Str(m["email_from"]),
@@ -411,14 +409,14 @@ func parseNotifyConfig(v interface{}) NotifyConfig {
 		OnAuto:       core.Truthy(m["on_auto"]),
 		OnError:      core.Truthy(m["on_error"]),
 		OnIngest:     core.Truthy(m["on_ingest"]),
-		NotifySet:    true,
+		Present:      m != nil,
 	}
 }
 
 // parseNotifyPort 与 notify.portOr 保持同一口径：接受数字或数字字符串，
 // 非法值回退 465，供 notify.ConfigFromSnapshot 直接使用。
 func parseNotifyPort(v interface{}) int {
-	const defaultPort = 465
+	const defaultPort = DefaultEmailPort
 	if s := strings.TrimSpace(core.Str(v)); s != "" {
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
 			n := int(f)

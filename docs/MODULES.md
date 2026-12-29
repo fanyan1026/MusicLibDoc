@@ -65,7 +65,7 @@ internal/<module>/
 | `atomicfs` | 文件系统原子原语与目录去重 | `RenameNoReplace`、`DirVisitSet` | 仅标准库/平台包 |
 | `fswalk` | 音乐库目录遍历原语（目录软链、去重、跳过回调） | `Walk`、`Options`、`Entry` | 依赖 `atomicfs`；不读业务规则与文件内容 |
 | `filetx` | 同目录文件事务原语：staged 写入、流式写入、接管已有 staging、留底还原、非覆盖/覆盖/交换发布策略 | `WriteFile`、`WriteStream`、`Staged`、`Adopt`、`Backup`、`PublishNoReplace`、`PublishOverwrite` | 依赖 `atomicfs`/`core`；不做跨目录事务与长期备份 |
-| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease、TTL/排队租约、心跳集合、状态迁移表与持久化 `JobState` 状态载体 | `Slot`、`Lease`、`NewSlot`、`NewTimedSlot`、`HeartbeatSet`、`State`、`CanTransition`、`JobState` | 标准库、`model`；不含队列/锁/任务闭包 |
+| `jobruntime` | 后台任务运行时原语：命名独占槽位、fencing lease、TTL/排队租约、心跳集合、状态迁移表与看门狗策略 | `Slot`、`Lease`、`NewSlot`、`NewTimedSlot`、`HeartbeatSet`、`State`、`CanTransition` | 仅标准库；不含队列、Job 状态载体、锁与任务闭包 |
 | `auditmeta` | 操作审计动作码与中文展示文案 | 动作码表、`ActionLabel` | 仅标准库 |
 | `envkeys` | 运行环境变量名常量 | `TRIM_PKGVAR` 等常量 | 仅常量，无业务逻辑 |
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |
@@ -90,7 +90,7 @@ internal/<module>/
 | `cue` | CUE 分轨表解析、标签与 ffmpeg 切轨 | 分轨规划与执行 | 不改源文件，产物进待整理目录 |
 | `organize` | 待整理曲目的规划、校验与落位执行 | 预览与落位任务入口 | 依赖下层，不反向 |
 | `notify` | 邮件/企业微信通知与开关 | `SendEmail`、`SendWecom` | 依赖 `core`/`store` |
-| `jobs` | 任务状态机、扫描槽位 lease、队列与任务族 | `Manager`、`JobState`、`ScanJob` | 不依赖 `httpapi` |
+| `jobs` | 任务状态机、扫描槽位 lease、队列与任务族（`jobs.Job` 持有持久化状态字段与私有控制字段） | `Manager`、`Job`、`JobState`、`ScanJob` | 不依赖 `httpapi` |
 | `app` | 读模型缓存、视图投影、单曲/批量标记写入 | `Service`、`New` | 不依赖 `jobs` |
 | `httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | `WriteJSON`、`WriteJSONCacheable`、`WriteErrC`、`WriteErrE`、`Handle`、`HandlerError` | 不读写业务状态、不做鉴权/路由/请求体解析 |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes`、`HandlerWithManager` | 只做传输层 |

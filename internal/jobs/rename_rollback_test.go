@@ -176,7 +176,7 @@ func TestFixRunReportSaveFailureCountsLyricsOnlyRollbackFailure(t *testing.T) {
 	}
 	oldLrc := filepath.Join(dir, "missing-parent", "old.lrc")
 
-	j := &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "fix-lrc"}
+	j := &Job{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "fix-lrc"}
 	r := &fixRun{j: j}
 	r.pendingBase = []model.Track{
 		{ID: "a", Path: audio, LrcPath: oldLrc},

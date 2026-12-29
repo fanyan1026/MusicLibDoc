@@ -26,12 +26,8 @@ func watchPathInsideDirs(path string, dirs []string) bool {
 	return store.NewRootPolicy(dirs).CheckLoose(path).Allow
 }
 
-// allowedSymlinkSig 把 allowed_symlink_dirs 归一成会话重建签名：授权变化后
-// 监听树要重新遍历，否则新授权的软链专辑不会补订阅、撤销的仍会被监听。
-func allowedSymlinkSig(cfg map[string]any) string {
-	return allowedSymlinkSigSnapshot(store.ConfigFromObj(cfg))
-}
-
+// allowedSymlinkSigSnapshot 把 allowed_symlink_dirs 归一成会话重建签名：
+// 授权变化后监听树要重新遍历，否则新授权的软链专辑不会补订阅、撤销的仍会被监听。
 func allowedSymlinkSigSnapshot(cfg *store.Config) string {
 	if cfg == nil || len(cfg.AllowedSymlinkDirs) == 0 {
 		return ""

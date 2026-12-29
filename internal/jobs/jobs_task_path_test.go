@@ -20,7 +20,7 @@ func startQueuedSync(t *testing.T, start func() *Job) *Job {
 	t.Helper()
 	blockers := []string{"b1", "b2", "b3"}
 	for _, id := range blockers {
-		Default.Running[id] = &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: id}
+		Default.Running[id] = &Job{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: id}
 	}
 	j := start()
 	for _, id := range blockers {

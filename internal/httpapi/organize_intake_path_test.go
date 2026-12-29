@@ -462,13 +462,13 @@ func TestIntakePageAndSourceAllowed(t *testing.T) {
 	root := filepath.Join("vol", "lib")
 	inbox := filepath.Join("vol", "inbox")
 	cfg := store.Obj{"organize": store.Obj{"inbox": inbox}}
-	if !IntakeSourceAllowed(cfg, root, filepath.Join(inbox, "a.mp3")) {
+	if !intakeSourceAllowed(cfg, root, filepath.Join(inbox, "a.mp3")) {
 		t.Fatal("待整理目录内的源应允许")
 	}
-	if !IntakeSourceAllowed(cfg, root, filepath.Join(root, "a.mp3")) {
+	if !intakeSourceAllowed(cfg, root, filepath.Join(root, "a.mp3")) {
 		t.Fatal("库内的源应允许")
 	}
-	if IntakeSourceAllowed(cfg, root, filepath.Join("vol", "other", "a.mp3")) {
+	if intakeSourceAllowed(cfg, root, filepath.Join("vol", "other", "a.mp3")) {
 		t.Fatal("库外源必须拒绝")
 	}
 }

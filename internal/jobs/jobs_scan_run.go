@@ -21,7 +21,13 @@ import (
 // jobConfig 把该任务的取消上下文挂到本次任务专用的 cfg 浅克隆上。
 // 任务内所有歌词源 HTTP 请求会在取消时立刻中断；返回的清理函数注销注册表。
 func jobConfig(j *Job) (map[string]any, func()) {
-	cfg := store.LoadConfigSnapshot().SnapshotObj()
+	return jobConfigFromSnapshot(j, store.LoadConfigSnapshot())
+}
+
+// jobConfigFromSnapshot 与 jobConfig 相同，但复用调用方已读取的同一份配置
+// 快照，避免任务内类型化读取与 map 兼容边界看到不同版本的配置。
+func jobConfigFromSnapshot(j *Job, snap *store.Config) (map[string]any, func()) {
+	cfg := snap.SnapshotObj()
 	if j == nil {
 		return cfg, func() {}
 	}
@@ -90,9 +96,10 @@ type scanRun struct {
 	bi            string
 	started       int64
 
-	cfg  map[string]any
-	snap *model.Library
-	dirs []string
+	cfg     map[string]any
+	cfgSnap *store.Config
+	snap    *model.Library
+	dirs    []string
 	// prevTracks 是扫描前曲库里的记录；空扫描判据与保留逻辑都以它为基线。
 	prevTracks []model.Track
 	res        scan.ScanResult
@@ -157,9 +164,11 @@ func (r *scanRun) Run(j *Job) {
 
 // execute 推进一次扫描：准备 → 扫描 → 三道保护 → 合并旧记录 → 写库 → 收尾。
 func (r *scanRun) execute(releaseSlot func()) {
-	cfg, doneCfg := jobConfig(r.j)
+	cfgSnap := store.LoadConfigSnapshot()
+	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
 	defer doneCfg()
 	r.cfg = cfg
+	r.cfgSnap = cfgSnap
 	// 降权盖住整次任务：扫描之后还有收尾判重和一口气写完整个曲库，
 	// 那两段都是短时重活，留在正常 nice 上会和 NAS 上的下载、转码抢 CPU。
 	restorePrio := scan.StartScanPriority(cfg)
@@ -200,7 +209,7 @@ func (r *scanRun) execute(releaseSlot func()) {
 
 // prepareDirs 检查音乐目录配置与可读性，并取扫描前的曲库快照。
 func (r *scanRun) prepareDirs() bool {
-	r.dirs = store.MusicDirs(r.cfg)
+	r.dirs = r.cfgSnap.MusicRoots()
 	if len(r.dirs) == 0 {
 		r.j.LogC("warn", "还没有配置音乐目录：请到「设置 → 音乐目录」添加，或在飞牛「系统设置 → 应用 → 乐库医生 → 访问权限」里授予曲库目录", "no_music_dirs")
 		r.j.SetSummary(model.NoteParams{"warning": "尚未配置音乐目录"})

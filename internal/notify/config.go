@@ -86,18 +86,14 @@ func configFromMap(cfg map[string]any) Config {
 	return c
 }
 
-// ConfigFromSnapshot 从类型化配置快照构造通知域配置，默认值与 ConfigFrom
-// 保持同一口径，避免为了发通知再克隆整份配置 map。
+// ConfigFromSnapshot 从类型化配置快照构造通知域配置：默认值、端口回退和
+// 布尔默认都已在 store 解析时落地，这里不再重复补默认值。
 func ConfigFromSnapshot(cfg *store.Config) Config {
 	if cfg == nil {
-		return configFromMap(map[string]any{})
+		cfg = store.ConfigFromObj(nil)
 	}
 	n := cfg.Notify
-	port := n.EmailPort
-	if !core.ValidPort(port) {
-		port = 465
-	}
-	c := Config{
+	return Config{
 		Notify: NotifySettings{
 			EmailEnabled: n.EmailEnabled,
 			WecomEnabled: n.WeComEnabled,
@@ -108,22 +104,15 @@ func ConfigFromSnapshot(cfg *store.Config) Config {
 		},
 		Email: EmailSettings{
 			Host: n.EmailHost,
-			Port: port,
+			Port: n.EmailPort,
 			User: n.EmailUser,
 			Pass: n.EmailPass,
 			From: n.EmailFrom,
 			To:   SplitNotifyList(n.EmailTo),
-			TLS:  true,
+			TLS:  n.EmailTLS,
 		},
 		Wecom:     WecomSettings{Webhook: n.WeComWebhook},
-		Net:       NetworkSettings{PreferIPv4: true, Proxy: strings.TrimSpace(cfg.Net.Proxy)},
-		hasNotify: n.NotifySet,
+		Net:       NetworkSettings{PreferIPv4: cfg.Net.PreferIPv4, Proxy: strings.TrimSpace(cfg.Net.Proxy)},
+		hasNotify: n.Present,
 	}
-	if n.EmailTLSSet {
-		c.Email.TLS = n.EmailTLS
-	}
-	if cfg.Net.PreferIPv4Set {
-		c.Net.PreferIPv4 = cfg.Net.PreferIPv4
-	}
-	return c
 }

@@ -19,17 +19,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// IntakeSourceAllowed 判断手动入库的源路径是否在允许范围内：
-// 待整理目录、目标音乐库、以及配置的所有音乐目录。
-//
-// 源路径不设边界时，已认证调用者能让进程读取并复制库外任意音频，
-// 开启删源后还会连带删除原文件及其同名歌词。
-func IntakeSourceAllowed(cfg store.Obj, root, src string) bool {
-	cmdCfg, _ := organizeOneConfigFromStore(cfg)
-	cmdCfg.Root = strings.TrimSpace(root)
-	return app.IntakeSourceAllowed(cmdCfg, src)
-}
-
 // intakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
 func intakeAlbumKey(p string) string {
 	return filepath.ToSlash(filepath.Dir(p))

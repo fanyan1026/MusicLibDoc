@@ -88,7 +88,7 @@ func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
-	emptyRoots := suspiciousEmptyRoots(scanCfg, canonicalTopRoots(scanCfg, store.MusicDirs(scanCfg)), prevTracks, next, res.BadRoots)
+	emptyRoots := suspiciousEmptyRoots(scanCfg, canonicalTopRoots(scanCfg, a.cfgSnap.MusicRoots()), prevTracks, next, res.BadRoots)
 	if a.blockEmptyScan(res, len(prevTracks), emptyRoots) {
 		return false
 	}

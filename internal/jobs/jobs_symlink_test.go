@@ -42,7 +42,10 @@ func TestNormalizeWatchRootsKeepsSymlinkAlbum(t *testing.T) {
 	symlinkDirOrSkip(t, outsideAlbum, albumLink)
 	store.SetAllowedSymlinkTargetsForTest([]string{outsideAlbum})
 	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
-	cfg := map[string]any{"music_dirs": []interface{}{root}}
+	cfg := map[string]any{
+		"music_dirs":           []interface{}{root},
+		"allowed_symlink_dirs": []interface{}{outsideAlbum},
+	}
 
 	got := normalizeWatchRoots(cfg, []string{albumLink})
 	if len(got) != 1 || got[0] != filepath.Clean(albumLink) {

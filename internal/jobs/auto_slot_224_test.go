@@ -4,8 +4,8 @@ import "testing"
 
 func TestDropQueuedRemovesCancelledQueueEntry(t *testing.T) {
 	m := &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}}
-	a := &Job{JobState: jobState{Status: "queued"}, ID: "a"}
-	b := &Job{JobState: jobState{Status: "queued"}, ID: "b"}
+	a := &Job{Status: "queued", ID: "a"}
+	b := &Job{Status: "queued", ID: "b"}
 	m.Jobs["a"] = a
 	m.Jobs["b"] = b
 	resetQueue(m, a, b)

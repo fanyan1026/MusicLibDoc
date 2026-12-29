@@ -180,15 +180,16 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	patch := store.NewConfigPatch(body)
-	if verr := patch.Validate(store.LoadConfigSnapshot()); verr != nil {
+	if verr := store.ValidateConfigPatch(body, store.LoadConfigSnapshot()); verr != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, verr.Code, verr.Message, verr.Params)
 	}
-	portChanged, portVal := patch.ListenPort != nil, 0
-	if portChanged {
-		portVal = *patch.ListenPort
+	portChanged, portVal := false, 0
+	if v, ok := body["listen_port"]; ok {
+		portChanged = true
+		portVal = int(core.NumOr(v, 0))
 	}
-	if patch.Empty() {
+	patch := store.SanitizeConfigPatch(body)
+	if len(patch) == 0 && !portChanged {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "config_nothing_to_save", "没有可保存的设置", nil)
 	}
 	// 保存前只需记下旧根集合用于「新增宽根」告警，窄读快照即可，
@@ -201,7 +202,7 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
-	savedCfg, portCommitted, warns, err := saveConfigPatch(patch.Values(), portChanged, portVal)
+	savedCfg, portCommitted, warns, err := saveConfigPatch(patch, portChanged, portVal)
 	if err != nil {
 		return httpkit.Response{}, err
 	}

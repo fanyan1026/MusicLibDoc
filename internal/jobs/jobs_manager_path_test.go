@@ -39,7 +39,7 @@ func submitQueued(t *testing.T, j *Job, fn func(*Job)) *Job {
 	t.Helper()
 	blockers := []string{"b1", "b2", "b3"}
 	for _, id := range blockers {
-		Default.Running[id] = &Job{JobState: jobState{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: id}
+		Default.Running[id] = &Job{Status: "running", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: id}
 	}
 	Default.Submit(j, fn)
 	for _, id := range blockers {
@@ -278,7 +278,7 @@ func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 func TestMarkZombieIgnoresFinishedJob(t *testing.T) {
 	newTestManager(t)
 	for _, st := range []string{"done", "error", "cancelled"} {
-		j := &Job{JobState: jobState{Status: st, Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "j-" + st}
+		j := &Job{Status: st, Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "j-" + st}
 		Default.markZombie(j, "x")
 		if j.GetStatus() != st {
 			t.Fatalf("%s 任务被改成 %q", st, j.GetStatus())
@@ -313,7 +313,7 @@ func TestReleaseQueuedSlotsCoversAllSlots(t *testing.T) {
 		t.Fatal("测试准备：cue 槽位应可占用")
 	}
 
-	j := &Job{JobState: jobState{Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "j1", Kind: "auto"}
+	j := &Job{Status: "queued", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "j1", Kind: "auto"}
 	j.addSlotLease(autoLease)
 	j.addSlotLease(downloadLease)
 	j.addSlotLease(fixLease)
@@ -441,7 +441,7 @@ func TestNewJobTrimsOnlyFinishedJobs(t *testing.T) {
 
 // 空闲时长以 lastBeat 为准；从未 beat 过的任务回退到开始时间。
 func TestIdleForFallsBackToStarted(t *testing.T) {
-	j := &Job{JobState: jobState{Status: "running", Started: time.Now().Add(-time.Minute)}}
+	j := &Job{Status: "running", Started: time.Now().Add(-time.Minute)}
 	if got := j.IdleFor(); got < 30*time.Second {
 		t.Fatalf("无 lastBeat 时 IdleFor 应回退到 Started，实际 %v", got)
 	}
@@ -480,7 +480,7 @@ func TestAbortMarksError(t *testing.T) {
 	if j.GetStatus() != "error" {
 		t.Fatalf("abort 后状态应为 error，实际 %q", j.GetStatus())
 	}
-	if j.AbortMsg == "" || !j.Cancelled() {
+	if j.abortMsg == "" || !j.Cancelled() {
 		t.Fatalf("abort 应记录原因并置取消标记：%#v", j)
 	}
 	Default.finish(j)

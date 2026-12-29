@@ -19,6 +19,7 @@ type autoRun struct {
 	j        *Job
 	req      AutoRequest
 	cfg      map[string]any
+	cfgSnap  *store.Config
 	cfgDone  func()
 	lyricOpt core.LyricWriteOptions
 
@@ -90,7 +91,8 @@ func (a *autoRun) closeConfig() {
 }
 
 func (a *autoRun) prepare() {
-	a.cfg, a.cfgDone = jobConfig(a.j)
+	a.cfgSnap = store.LoadConfigSnapshot()
+	a.cfg, a.cfgDone = jobConfigFromSnapshot(a.j, a.cfgSnap)
 	// 自动整理落位的曲目：路径由整理决定，自动流程只补歌词，不写标签、不改名。
 	a.ownedPaths, a.ownedErr = organizeOwnedPaths()
 	if a.ownedErr != nil {

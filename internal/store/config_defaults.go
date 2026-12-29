@@ -1,5 +1,29 @@
 package store
 
+// 配置 schema 的生效默认值与范围钳制只在 store 解析时落地一次；领域包直接
+// 消费类型化快照，不再各自补默认值或重复钳制。
+const (
+	DefaultPreferIPv4 = true
+
+	DefaultWatchDebounceSeconds = 30
+	MinWatchDebounceSeconds     = 5
+	MaxWatchDebounceSeconds     = 300
+
+	DefaultOrganizeTemplate   = "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}"
+	DefaultOrganizeOverwrite  = "quality"
+	DefaultAutoIngestDelaySec = 120
+	MinAutoIngestDelaySec     = 30
+	MaxAutoIngestDelaySec     = 3600
+	DefaultVerifyIntegrity    = true
+	DefaultReuseAlbumDir      = true
+	DefaultRegionSplitMode    = "auto"
+	DefaultRegionSplitMale    = "男歌手"
+	DefaultRegionSplitFemale  = "女歌手"
+	DefaultRegionSplitGroup   = "组合"
+	DefaultEmailPort          = 465
+	DefaultEmailTLS           = true
+)
+
 // 配置的出厂默认值。按用途分段，改默认值只需动对应那一段，
 // 不必在一百行的字面量里找键。
 func defaultConfig() Obj {
@@ -14,7 +38,7 @@ func defaultConfig() Obj {
 		// 歌手分组是否自动套用内置别名清单（中文名/英文名/拼音归到同一位）。
 		// 缺省开启；用户显式关掉时必须能存下来，否则每次保存又被默认值盖回去。
 		"artist_alias_seed": true,
-		"net":               Obj{"prefer_ipv4": true, "proxy": ""},
+		"net":               Obj{"prefer_ipv4": DefaultPreferIPv4, "proxy": ""},
 		"lrclib":            Obj{"contact": "", "app_id": "MusicLibDoc"},
 		"min_match_score":   65,
 		"skip_hidden":       true,
@@ -33,7 +57,7 @@ func defaultConfig() Obj {
 		"access_token_hash":        "",
 		"jobs":                     Obj{"max_parallel": 3},
 		"auto_scrape":              Obj{"enabled": false, "max_batch": 200, "last_run": 0, "last_status": "", "last_summary": ""},
-		"watch":                    Obj{"enabled": true, "debounce_seconds": 30},
+		"watch":                    Obj{"enabled": true, "debounce_seconds": DefaultWatchDebounceSeconds},
 		"organize":                 defaultOrganizeConfig(),
 		"notify":                   defaultNotifyConfig(),
 	}
@@ -46,8 +70,8 @@ func defaultOrganizeConfig() Obj {
 	return Obj{
 		"inbox":     "",
 		"root":      "",
-		"template":  "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}",
-		"overwrite": "quality",
+		"template":  DefaultOrganizeTemplate,
+		"overwrite": DefaultOrganizeOverwrite,
 		// 内置四类：华语 / 日韩 / 欧美 / 其它。字形兜底让新艺人先有地方落，
 		// 用户可以在设置里改成自己库里的目录名或再加类别。
 		"categories": []interface{}{
@@ -60,15 +84,15 @@ func defaultOrganizeConfig() Obj {
 		// 自动入库：后台定时把「识别完整、无同名冲突」的文件直接落位；
 		// 开关默认关闭，delay 是文件写入后至少静置多少秒才搬（防下载器还在写）。
 		"auto_ingest":       false,
-		"auto_ingest_delay": 120,
+		"auto_ingest_delay": DefaultAutoIngestDelaySec,
 		// 自动入库前是否完整解码一遍（调用系统 ffmpeg）。
 		// 飞牛自带 ffmpeg；没有时自动入库会停下来等配置，而不是冒险搬半成品。
-		"verify_integrity": true,
+		"verify_integrity": DefaultVerifyIntegrity,
 		"ffmpeg_path":      "",
 		// 整理入库账本每批提交条数（1-200）；越大写盘越少，崩溃时待核对的一批也越大。
 		"ledger_batch": 20,
 		// 复用库里已有的同专辑目录（只差年份写法），避免一张专辑被拆成两个目录。
-		"reuse_album_dir": true,
+		"reuse_album_dir": DefaultReuseAlbumDir,
 		"regions":         defaultRegionsConfig(),
 	}
 }
@@ -93,7 +117,7 @@ func defaultRegionsConfig() Obj {
 		// 细分层：地区下面再按性别/组合分一层，只对库里没有的新艺人生效。
 		// mode=auto 表示跟着库里已有结构走：平三层库保持平，
 		// 已经细分过的分类才给新艺人补一层。
-		"split": Obj{"mode": "auto", "male": "男歌手", "female": "女歌手", "group": "组合"},
+		"split": Obj{"mode": DefaultRegionSplitMode, "male": DefaultRegionSplitMale, "female": DefaultRegionSplitFemale, "group": DefaultRegionSplitGroup},
 	}
 }
 
@@ -118,7 +142,7 @@ func defaultRegionMap() Obj {
 
 // 通知：邮件与企微，以及哪些事件触发。
 func defaultNotifyConfig() Obj {
-	return Obj{"email_enabled": false, "email_host": "", "email_port": 465, "email_tls": true,
+	return Obj{"email_enabled": false, "email_host": "", "email_port": DefaultEmailPort, "email_tls": DefaultEmailTLS,
 		"email_user": "", "email_pass": "", "email_from": "", "email_to": "",
 		"wecom_enabled": false, "wecom_webhook": "",
 		"on_download": true, "on_auto": true, "on_error": true, "on_ingest": false}

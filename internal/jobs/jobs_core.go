@@ -35,7 +35,7 @@ func (j *Job) logf(level, msg, code string, params model.NoteParams) {
 		params = core.EnsureDetailCode(params)
 	}
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	entry := model.JobLog{
 		T:       time.Now().Format("15:04:05"),
 		L:       level,
@@ -72,7 +72,7 @@ func (j *Job) State() JobState {
 func (j *Job) StateEpoch() uint64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.Epoch
+	return j.stateEpoch
 }
 
 func (j *Job) setQPos(n int) {
@@ -83,7 +83,7 @@ func (j *Job) setQPos(n int) {
 
 func (j *Job) SetStage(stage, msg string) {
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	j.Stage = stage
 	if msg != "" {
 		j.Message = msg
@@ -99,7 +99,7 @@ func (j *Job) SetStage(stage, msg string) {
 func (j *Job) SetStageC(stage, msg, code string, params model.NoteParams) {
 	params = core.EnsureDetailCode(params)
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	j.Stage = stage
 	if msg != "" {
 		j.Message = msg
@@ -149,7 +149,7 @@ func (j *Job) AddLiveItem(it model.LiveItem) {
 
 func (j *Job) SetTotal(n int) {
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	j.Total = n
 	j.mu.Unlock()
 	j.renewScanSlotLease()
@@ -157,7 +157,7 @@ func (j *Job) SetTotal(n int) {
 
 func (j *Job) Tick(progress int, msg string) {
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	j.Progress = progress
 	if msg != "" {
 		j.Message = msg
@@ -173,7 +173,7 @@ func (j *Job) Tick(progress int, msg string) {
 func (j *Job) TickC(progress int, msg, code string, params model.NoteParams) {
 	params = core.EnsureDetailCode(params)
 	j.mu.Lock()
-	j.LastBeat = time.Now()
+	j.lastBeat = time.Now()
 	j.Progress = progress
 	if msg != "" {
 		j.Message = msg
@@ -187,10 +187,10 @@ func (j *Job) TickC(progress int, msg, code string, params model.NoteParams) {
 func (j *Job) IdleFor() time.Duration {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.LastBeat.IsZero() {
+	if j.lastBeat.IsZero() {
 		return time.Since(j.Started)
 	}
-	return time.Since(j.LastBeat)
+	return time.Since(j.lastBeat)
 }
 
 func (j *Job) abort(msg string) {
@@ -199,8 +199,8 @@ func (j *Job) abort(msg string) {
 		j.mu.Unlock()
 		return
 	}
-	j.Cancel = true
-	j.AbortMsg = msg
+	j.cancel = true
+	j.abortMsg = msg
 	j.transitionLocked(JobError, "abort")
 	stop := j.stop
 	j.mu.Unlock()
@@ -213,14 +213,14 @@ func (j *Job) abort(msg string) {
 func (j *Job) Cancelled() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.Cancel
+	return j.cancel
 }
 
 // stopRequested 合并用户取消与扫描槽位租约失效：写盘/写库循环统一用它判断
 // 是否继续，租约被回收后旧 worker 即使刚从阻塞 IO 返回也必须停止后续操作。
 func (j *Job) stopRequested() bool {
 	j.mu.Lock()
-	cancelled := j.Cancel
+	cancelled := j.cancel
 	j.mu.Unlock()
 	if cancelled {
 		return true
@@ -234,7 +234,7 @@ func (j *Job) RequestCancel() bool {
 		j.mu.Unlock()
 		return false
 	}
-	j.Cancel = true
+	j.cancel = true
 	// 立刻中断该任务在途的歌词源 HTTP 请求，不必等满 8 秒客户端超时。
 	if j.stop != nil {
 		j.stop()
@@ -401,7 +401,7 @@ func (j *Job) transitionLocked(to JobState, reason string) bool {
 		return false
 	}
 	j.Status = string(to)
-	j.Epoch++
+	j.stateEpoch++
 	return true
 }
 
@@ -421,10 +421,6 @@ func (f TaskFunc) Run(j *Job) {
 	}
 }
 
-// jobState 是 jobruntime.JobState 的包内别名，让测试与生产构造 Job 时
-// 不必重复写包名；持久化状态字段定义仍只在 jobruntime。
-type jobState = jobruntime.JobState
-
 type Job struct {
 	ID    string
 	Title string
@@ -436,15 +432,40 @@ type Job struct {
 	// SuppressNotify 为 true 时任务收尾不单独发通知（实时监控分批任务由
 	// 外层汇总发一条）。只在创建期写入，收尾只读。
 	SuppressNotify bool
-	// JobState 是持久化/快照状态载体：状态、进度、日志、摘要、事件等
-	// 对外可见字段统一由 jobruntime 定义，Job 只负责锁、闭包与运行时资源。
-	jobruntime.JobState
+	Status         string // queued / running / cancelling / done / error / cancelled
+	// stateEpoch 每次合法状态迁移递增，供异步收尾识别自己看到的是哪一轮状态。
+	stateEpoch uint64
 	// scanLease 是共享扫描槽位的 fencing token；0 表示旧路径/测试 Job。
 	scanLease uint64
+	Stage     string
+	Message   string
+	// MessageCode / MessageParams 是 Message 的结构化版本，供前端本地化。
+	MessageCode   string
+	MessageParams model.NoteParams
+	Progress      int
+	Total         int
+	Logs          []model.JobLog
+	// LiveItems 保存匹配任务最近命中的专辑摘要，供前端在任务运行中静默刷新列表。
+	// 只保留最近若干条，完整结果仍在任务结束后的 Summary / 曲库刷新里。
+	LiveItems []model.LiveItem
+	// Events / EventSeq 是任务的结构化事件流：逐项结果（done/skipped/failed）
+	// 与少量阶段级汇总，seq 单调递增供客户端按 ?after=N 增量拉取。
+	// 只保留最近 maxJobEvents 条，完整结果仍在 Summary 里。
+	Events   []model.JobEvent
+	EventSeq int
+	// LogSeq 每次追加日志递增，供前端判断运行中任务快照是否有新日志。
+	LogSeq  int
+	Summary model.NoteParams
 	// Request 保存启动任务时的原始请求字段，供“继续/只重试失败项”复用同样的
 	// 动作与选项。不放进 Snapshot，避免把内部参数和路径暴露给前端日志。
-	Request RequestParams
-	mu      sync.Mutex
+	Request  RequestParams
+	Started  time.Time
+	Ended    time.Time
+	QPos     int
+	mu       sync.Mutex
+	cancel   bool
+	lastBeat time.Time
+	abortMsg string
 	// finishOnce 保证看门狗与正常结束只有一方做清理/调度下一任务。
 	finishOnce sync.Once
 	finished   atomic.Bool
@@ -514,13 +535,13 @@ func (j *Job) finalStatusLocked() {
 		return
 	}
 	switch {
-	case j.AbortMsg != "":
+	case j.abortMsg != "":
 		j.Status = string(JobError)
-	case j.Cancel:
+	case j.cancel:
 		j.Status = string(JobCancelled)
 	}
 	if JobState(j.Status) != before {
-		j.Epoch++
+		j.stateEpoch++
 	}
 }
 

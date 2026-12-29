@@ -6,7 +6,7 @@ import (
 )
 
 func TestJobStateMachineNormalFlow(t *testing.T) {
-	j := &Job{JobState: jobState{Status: string(JobQueued)}}
+	j := &Job{Status: string(JobQueued)}
 	if !j.claimRunning() {
 		t.Fatal("queued 任务应能认领为 running")
 	}
@@ -20,7 +20,7 @@ func TestJobStateMachineNormalFlow(t *testing.T) {
 }
 
 func TestJobStateMachineRejectsLateTerminalOverwrite(t *testing.T) {
-	j := &Job{JobState: jobState{Status: string(JobRunning)}}
+	j := &Job{Status: string(JobRunning)}
 	j.SetStatus(string(JobCancelled))
 	epoch := j.StateEpoch()
 	j.SetStatus(string(JobDone))
@@ -33,7 +33,7 @@ func TestJobStateMachineRejectsLateTerminalOverwrite(t *testing.T) {
 }
 
 func TestJobStateMachineQueuedCancelThenClaimFails(t *testing.T) {
-	j := &Job{JobState: jobState{Status: string(JobQueued)}}
+	j := &Job{Status: string(JobQueued)}
 	if !j.transitionLocked(JobCancelled, "cancel_queued") {
 		t.Fatal("queued -> cancelled 应合法")
 	}
@@ -75,7 +75,7 @@ func TestStuckJobLeaseExpiresAndFencesLateRelease(t *testing.T) {
 	resetScanSlotLeaseForTest()
 	t.Cleanup(resetScanSlotLeaseForTest)
 
-	j := &Job{JobState: jobState{Status: string(JobRunning)}, ID: "stuck-scan"}
+	j := &Job{Status: string(JobRunning), ID: "stuck-scan"}
 	j.scanSlotHeld = true
 	j.claimScanSlotLease()
 	if !j.scanSlotLeaseValid() {
@@ -133,7 +133,7 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	if !ok {
 		t.Fatal("测试准备：fix 槽位应可占用")
 	}
-	old := &Job{JobState: jobState{Status: string(JobRunning)}, ID: "stuck-fix"}
+	old := &Job{Status: string(JobRunning), ID: "stuck-fix"}
 	old.addSlotLease(oldFixLease)
 	old.scanSlotHeld = true
 	old.auxSlot = "fix"
@@ -154,7 +154,7 @@ func TestExpiredFixLeaseClearsAuxSlotAndFencesLateRelease(t *testing.T) {
 	if !ok {
 		t.Fatal("测试准备：新修复任务应能占用 fix 槽位")
 	}
-	next := &Job{JobState: jobState{Status: string(JobRunning)}, ID: "next-fix"}
+	next := &Job{Status: string(JobRunning), ID: "next-fix"}
 	next.addSlotLease(nextFixLease)
 	next.scanSlotHeld = true
 	next.auxSlot = "fix"
@@ -181,7 +181,7 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 		t.Fatal("测试准备：cue 槽位应空闲")
 	}
 
-	old := &Job{JobState: jobState{Status: string(JobRunning)}, ID: "stuck-cue"}
+	old := &Job{Status: string(JobRunning), ID: "stuck-cue"}
 	old.addSlotLease(oldCueLease)
 	old.scanSlotHeld = true
 	old.auxSlot = "cue"
@@ -195,7 +195,7 @@ func TestExpiredCueLeaseFencesLateCueRelease(t *testing.T) {
 	if !ok {
 		t.Fatal("测试准备：新 CUE 任务应能占用 cue 槽位")
 	}
-	next := &Job{JobState: jobState{Status: string(JobRunning)}, ID: "next-cue"}
+	next := &Job{Status: string(JobRunning), ID: "next-cue"}
 	next.addSlotLease(nextCueLease)
 	next.scanSlotHeld = true
 	next.auxSlot = "cue"
@@ -291,7 +291,7 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 
 	j := Default.NewJob("等待扫描", "scan")
 	j.mu.Lock()
-	j.Cancel = true // 模拟已请求取消但尚未出队的异常窗口，避免被排队续租救回
+	j.cancel = true // 模拟已请求取消但尚未出队的异常窗口，避免被排队续租救回
 	j.mu.Unlock()
 	j.claimScanSlotLease()
 	next := Default.NewJob("后续扫描", "scan")
@@ -350,7 +350,7 @@ func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 	j.SetStatus("running")
 	j.claimScanSlotLease()
 	j.mu.Lock()
-	j.Cancel = true
+	j.cancel = true
 	j.transitionLocked(JobCancelling, "cancel_running")
 	j.mu.Unlock()
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))

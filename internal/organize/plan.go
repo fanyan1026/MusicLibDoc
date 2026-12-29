@@ -21,12 +21,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // DefaultTemplate 默认命名规则，贴合用户现有库的形状：
 // 音乐/中文歌手/飞儿乐团/2011 - 亚特兰提斯/01 - 亚特兰提斯.flac
 // 分类层没有规则命中时会自动略过，不会硬塞一个猜出来的目录。
-const DefaultTemplate = "{分类}/{专辑艺人}/{年} - {专辑}/{碟盘}/{曲号:02} - {歌名}"
+const DefaultTemplate = store.DefaultOrganizeTemplate
 
 // 未识别时的兜底值。用中文而不是 Unknown，是因为这些名字会真的出现在目录上。
 const (

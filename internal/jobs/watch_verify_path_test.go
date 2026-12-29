@@ -715,7 +715,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if got := completedAutoIDs(nil, []string{"x"}); !reflect.DeepEqual(got, []string{"x"}) {
 		t.Fatalf("没有任务时应退回 fallback，实际 %v", got)
 	}
-	j := &Job{JobState: jobState{Logs: []model.JobLog{}, Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}, "done_ids": []interface{}{"a"}}}, ID: "j1"}
+	j := &Job{Logs: []model.JobLog{}, Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}, "done_ids": []interface{}{"a"}}, ID: "j1"}
 	if got := completedAutoIDs(j, []string{"x"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("应优先用任务 summary 的 scope_ids，实际 %v", got)
 	}
@@ -725,7 +725,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if got := autoDoneIDs(nil); got != nil {
 		t.Fatalf("没有任务时应返回 nil，实际 %v", got)
 	}
-	if got := autoDoneIDs(&Job{JobState: jobState{Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "j2"}); len(got) != 0 {
+	if got := autoDoneIDs(&Job{Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "j2"}); len(got) != 0 {
 		t.Fatalf("没有 done_ids 时应返回空，实际 %v", got)
 	}
 
@@ -733,11 +733,11 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 	if !waitJob(nil, time.Hour) {
 		t.Fatal("nil 任务应视为已完成")
 	}
-	done := &Job{JobState: jobState{Status: "done", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "d"}
+	done := &Job{Status: "done", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "d"}
 	if !waitJob(done, time.Hour) {
 		t.Fatal("done 任务应返回 true")
 	}
-	failed := &Job{JobState: jobState{Status: "error", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "e"}
+	failed := &Job{Status: "error", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "e"}
 	if waitJob(failed, time.Hour) {
 		t.Fatal("error 任务应返回 false")
 	}

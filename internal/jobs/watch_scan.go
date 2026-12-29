@@ -25,6 +25,7 @@ type watchRun struct {
 	j          *Job
 	dirs       []string
 	cfg        map[string]any
+	cfgSnap    *store.Config
 	snap       *model.Library
 	prevTracks []model.Track
 	roots      []string
@@ -74,13 +75,15 @@ func (r *watchRun) Run(j *Job) {
 
 // execute 取配置 → 归一化变化目录 → 扫描 → 三道保护 → 写库 → 收尾。
 func (r *watchRun) execute(releaseSlot func()) {
-	cfg, doneCfg := jobConfig(r.j)
+	cfgSnap := store.LoadConfigSnapshot()
+	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
 	defer doneCfg()
 	// 和手动扫描用同一档降权：增量扫描是后台触发的，更该把 CPU 让给下载与
 	// 转码。降权要盖住收尾判重与写库，所以整段 defer。
 	restorePrio := scan.StartScanPriority(cfg)
 	defer restorePrio()
 	r.cfg = cfg
+	r.cfgSnap = cfgSnap
 	if !r.prepare() {
 		return
 	}
@@ -101,7 +104,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 func (r *watchRun) prepare() bool {
 	r.snap = dbScanSnapshot()
 	r.prevTracks = r.snap.TrackList()
-	r.roots = normalizeWatchRoots(r.cfg, r.dirs)
+	r.roots = normalizeWatchRootsWithConfig(r.cfgSnap, r.cfg, r.dirs)
 	if len(r.roots) == 0 {
 		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
 		r.j.SetStatus("done")
@@ -162,7 +165,7 @@ func (r *watchRun) plan() {
 func (r *watchRun) coveredTopRoots() []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, topRoot := range store.MusicDirs(r.cfg) {
+	for _, topRoot := range r.cfgSnap.MusicRoots() {
 		candidate, ok := topRootCandidate(r.cfg, topRoot, r.roots)
 		if !ok {
 			continue
@@ -336,13 +339,16 @@ func mergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 	return out
 }
 
-func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
-	configured := store.MusicDirs(cfg)
-	if len(dirs) == 0 {
-		return scan.CanonicalRoots(cfg, configured)
+func normalizeWatchRootsWithConfig(snap *store.Config, rawCfg map[string]any, dirs []string) []string {
+	if snap == nil {
+		snap = store.ConfigFromObj(rawCfg)
 	}
-	excludes := store.ExcludeDirs(cfg)
-	policy := store.RootPolicyForRoots(cfg, configured)
+	configured := snap.MusicRoots()
+	if len(dirs) == 0 {
+		return scan.CanonicalRoots(rawCfg, configured)
+	}
+	excludes := excludeMapSnapshot(snap)
+	policy := snap.RootPolicyForRoots(configured)
 	valid := map[string]bool{}
 	for _, d := range configured {
 		valid[filepath.Clean(d)] = true
@@ -380,7 +386,7 @@ func normalizeWatchRoots(cfg map[string]any, dirs []string) []string {
 	}
 	// 同一真实目录的多个逻辑别名、以及父目录软链下的子根，必须映射回
 	// 配置里的主逻辑根；否则 watch 增量和全库扫描会各选一个别名生成 TrackID。
-	return scan.CanonicalRoots(cfg, compact)
+	return scan.CanonicalRoots(rawCfg, compact)
 }
 
 func inAnyRoot(path string, roots []string) bool {
@@ -437,11 +443,14 @@ func watchDebounceOf(w map[string]any) time.Duration {
 }
 
 func watchDebounceFromSnapshot(cfg *store.Config) time.Duration {
-	now := watchDebounceDefault
-	if cfg != nil && cfg.Watch.DebounceSecondsSet {
-		now = time.Duration(cfg.Watch.DebounceSeconds) * time.Second
+	if cfg == nil {
+		return time.Duration(store.DefaultWatchDebounceSeconds) * time.Second
 	}
-	return clampWatchDebounce(now)
+	sec := cfg.Watch.DebounceSeconds
+	if sec <= 0 {
+		sec = store.DefaultWatchDebounceSeconds
+	}
+	return time.Duration(sec) * time.Second
 }
 
 func clampWatchDebounce(now time.Duration) time.Duration {

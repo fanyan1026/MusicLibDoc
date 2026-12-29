@@ -12,7 +12,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -121,25 +120,15 @@ func rawParamsJSON(params any) json.RawMessage {
 	return raw
 }
 
-// organizeOneConfigFromStore 从整库配置提取手动入库需要的目录与完整性设置。
-func organizeOneConfigFromStore(cfg store.Obj) (app.OrganizeOneConfig, intake.IntegrityConfig) {
-	org := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
-	return organizeOneConfigParts(org.Root, org.Inbox, store.MusicDirs(cfg), org.VerifyIntegrity, org.FFmpegPath)
-}
-
-// organizeOneConfigFromSnapshot 直接从类型化快照提取同一组手动入库配置，避免克隆整份配置。
+// organizeOneConfigFromSnapshot 从类型化快照提取手动入库需要的目录与完整性设置。
 func organizeOneConfigFromSnapshot(cfg *store.Config) (app.OrganizeOneConfig, intake.IntegrityConfig) {
 	org := cfg.Organize
-	var verify *bool
-	if org.VerifyIntegritySet {
-		v := org.VerifyIntegrity
-		verify = &v
-	}
+	verify := org.VerifyIntegrity
 	return organizeOneConfigParts(
 		strings.TrimSpace(org.Root),
 		strings.TrimSpace(org.Inbox),
 		cfg.MusicRoots(),
-		verify,
+		&verify,
 		strings.TrimSpace(org.FFmpegPath),
 	)
 }

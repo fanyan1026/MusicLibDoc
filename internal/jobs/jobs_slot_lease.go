@@ -223,7 +223,7 @@ func (j *Job) queuedForLeaseRenewal() bool {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return JobState(j.Status) == JobQueued && !j.Cancel
+	return JobState(j.Status) == JobQueued && !j.cancel
 }
 
 // markScanLeaseExpired 在租约已被回收后把仍停在 queued/running/cancelling 的任务
@@ -248,7 +248,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	j.mu.Lock()
 	wasQueued := j.Status == string(JobQueued)
 	owner := j.owner
-	cancelled := j.Cancel
+	cancelled := j.cancel
 	target := JobError
 	if cancelled {
 		target = JobCancelled
@@ -256,8 +256,8 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 	}
 	switched := false
 	if !JobState(j.Status).Terminal() {
-		if !cancelled && j.AbortMsg == "" {
-			j.AbortMsg = msg
+		if !cancelled && j.abortMsg == "" {
+			j.abortMsg = msg
 		}
 		switched = j.transitionLocked(target, reason)
 		if switched {
@@ -335,7 +335,7 @@ func (j *Job) renewScanSlotLease() {
 	j.mu.Lock()
 	token := j.scanLease
 	status := JobState(j.Status)
-	expired := j.Cancel || status.Terminal() || status == JobCancelling
+	expired := j.cancel || status.Terminal() || status == JobCancelling
 	j.mu.Unlock()
 	if token == 0 || expired {
 		return

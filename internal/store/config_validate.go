@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -91,6 +92,62 @@ func ValidateMusicDirsUpdate(current, next []string) *ConfigValidationError {
 				Code:    "music_dir_invalid",
 				Message: "音乐目录不存在或不是绝对路径：" + p,
 				Params:  model.NoteParams{"path": p},
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateConfigPatch 校验设置页提交的原始补丁：只检查有特殊语义约束的
+// 字段，不复制保存用 DTO。其余字段由 SanitizeConfigPatch 做白名单清洗。
+// 注意目录字段必须从原始 body 读取，否则非法值会先被清洗器静默丢掉而绕过报错。
+func ValidateConfigPatch(body Obj, current *Config) *ConfigValidationError {
+	if body == nil {
+		return nil
+	}
+	if v, ok := body["listen_port"]; ok {
+		port := int(core.NumOr(v, 0))
+		if !core.ValidPort(port) {
+			return &ConfigValidationError{
+				Code:    "port_range_invalid",
+				Message: "端口范围 1-65535",
+				Params:  model.NoteParams{"min": core.MinPort, "max": core.MaxPort},
+			}
+		}
+	}
+	var currentDirs []string
+	if current != nil {
+		currentDirs = current.MusicDirs
+	}
+	if v, ok := body["music_dirs"]; ok {
+		if err := ValidateMusicDirsUpdate(currentDirs, core.ParseStringList(v)); err != nil {
+			return err
+		}
+	}
+	if raw, ok := body["organize"].(map[string]any); ok {
+		for _, field := range []string{"root", "inbox"} {
+			value, ok := raw[field].(string)
+			if !ok || strings.TrimSpace(value) == "" {
+				continue
+			}
+			if issue := validateConfigRootPath("organize."+field, value); issue != nil {
+				return &ConfigValidationError{
+					Code:    "config_root_path_invalid",
+					Message: "根目录必须是合法的绝对路径：" + value,
+					Params:  model.NoteParams{"field": issue.Field, "path": issue.Path},
+				}
+			}
+		}
+	}
+	if v, ok := body["allowed_symlink_dirs"]; ok {
+		for _, raw := range core.ParseStringList(v) {
+			d := strings.TrimSpace(raw)
+			if d != "" && !ValidConfiguredRoot(d) {
+				return &ConfigValidationError{
+					Code:    "allowed_symlink_dir_invalid",
+					Message: "软链白名单目录路径不合法：" + d,
+					Params:  model.NoteParams{"path": d},
+				}
 			}
 		}
 	}

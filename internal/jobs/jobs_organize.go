@@ -106,9 +106,7 @@ func (r *organizeRun) Run(j *Job) {
 
 // execute 预检 → 收集 → 取账本 → 逐项落位。
 func (r *organizeRun) execute() {
-	cfg, doneCfg := jobConfig(r.j)
-	defer doneCfg()
-	snap := store.ConfigFromObj(r.applyOverride(cfg))
+	snap := r.configSnapshot()
 	r.org = organize.ConfigFromSnapshot(snap)
 	r.root = r.org.Root
 	r.inbox = r.org.Inbox
@@ -129,20 +127,22 @@ func (r *organizeRun) execute() {
 	r.runItems(led)
 }
 
-// applyOverride 把调用方带来的整理配置叠到已保存配置上。
-// 复制一份再合并：cfg 里的嵌套对象与全局配置共享，直接改会污染下一次读配置。
-func (r *organizeRun) applyOverride(cfg map[string]any) map[string]any {
+// configSnapshot 返回本次整理使用的配置快照。无请求级覆盖时直接复用全局
+// 类型化快照；只有带 JSON 覆盖参数时才在克隆后的 map 上合并，不污染全局配置。
+func (r *organizeRun) configSnapshot() *store.Config {
+	base := store.LoadConfigSnapshot()
 	if len(r.override) == 0 {
-		return cfg
+		return base
 	}
-	base := model.NoteParams{}
+	cfg := base.SnapshotObj()
+	orgBase := model.NoteParams{}
 	if cur, ok := cfg["organize"].(map[string]any); ok {
 		for k, v := range cur {
-			base[k] = v
+			orgBase[k] = v
 		}
 	}
-	cfg["organize"] = store.MergeObj(base, r.override)
-	return cfg
+	cfg["organize"] = store.MergeObj(orgBase, r.override)
+	return store.ConfigFromObj(cfg)
 }
 
 // abort 写一条可本地化的失败结论；属于「还没搬动任何文件」的预检中止。

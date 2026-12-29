@@ -39,12 +39,12 @@ func TestJobSettersAndAbort(t *testing.T) {
 		t.Fatal("IdleFor 不应为负")
 	}
 	j.abort("boom")
-	if j.GetStatus() != "error" || !j.Cancelled() || j.AbortMsg != "boom" {
-		t.Fatalf("abort 状态=%s cancel=%v msg=%s", j.GetStatus(), j.Cancelled(), j.AbortMsg)
+	if j.GetStatus() != "error" || !j.Cancelled() || j.abortMsg != "boom" {
+		t.Fatalf("abort 状态=%s cancel=%v msg=%s", j.GetStatus(), j.Cancelled(), j.abortMsg)
 	}
 	// 已进入终态后再 abort 不应覆盖原消息。
 	j.abort("again")
-	if j.AbortMsg != "boom" {
-		t.Fatalf("终态被重复覆盖: %s", j.AbortMsg)
+	if j.abortMsg != "boom" {
+		t.Fatalf("终态被重复覆盖: %s", j.abortMsg)
 	}
 }

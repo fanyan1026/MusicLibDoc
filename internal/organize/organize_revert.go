@@ -70,7 +70,9 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	if len(alive) > 0 {
 		aliveFn = alive[0]
 	}
-	if err := validateRevertPaths(src, dst, srcDirs); err != nil {
+	// 一次撤销从校验到落位复用同一份根策略快照，避免逐目录/逐阶段重复编译。
+	policy := store.NewRootPolicy(srcDirs)
+	if err := validateRevertPathsWithPolicy(policy, src, dst); err != nil {
 		return err
 	}
 	if !leaseAlive(aliveFn) {
@@ -97,14 +99,13 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	if done, err := finishPartialRevert(src, dst, root, st, aliveFn); done || err != nil {
 		return err
 	}
-	return moveRevertItem(src, dst, root, srcDirs, aliveFn)
+	return moveRevertItem(src, dst, root, policy, aliveFn)
 }
 
-func validateRevertPaths(src, dst string, srcDirs []string) error {
+func validateRevertPathsWithPolicy(policy *store.RootPolicy, src, dst string) error {
 	if src == "" || dst == "" {
 		return errors.New("记录缺少源或目标路径")
 	}
-	policy := store.NewRootPolicy(srcDirs)
 	if !policy.CheckStrict(src).Allow {
 		return errors.New("记录里的源路径不在待整理目录或音乐目录内，已拒绝撤销")
 	}
@@ -255,7 +256,7 @@ func revertReadDone(err error) (bool, error) {
 	}
 }
 
-func moveRevertItem(src, dst, root string, srcDirs []string, alive func() bool) error {
+func moveRevertItem(src, dst, root string, policy *store.RootPolicy, alive func() bool) error {
 	it := Item{
 		Src:     dst,
 		DstDir:  filepath.Dir(src),
@@ -263,19 +264,13 @@ func moveRevertItem(src, dst, root string, srcDirs []string, alive func() bool) 
 		DstName: filepath.Base(src),
 	}
 	// 撤销的落位目标可能在「待整理」目录，也可能在某个音乐目录，不能把
-	// 音乐库根直接当 ExecOptions.Root（会误拒待整理目录）。先从允许的
-	// 源目录里选出真正包含 src 的那个根，让 ExecuteItem 在锁内再校验一次。
-	execRoot := ""
-	for _, d := range srcDirs {
-		if strings.TrimSpace(d) != "" && store.NewRootPolicy([]string{d}).CheckStrict(src).Allow {
-			execRoot = d
-			break
-		}
-	}
-	if execRoot == "" {
+	// 音乐库根直接当 ExecOptions.Root（会误拒待整理目录）。直接从策略匹配
+	// 结果选出真正包含 src 的根，并在 ExecuteItem 中复用同一策略再次校验。
+	decision := policy.CheckStrict(src)
+	if !decision.Allow || decision.Root == "" {
 		return errors.New("记录里的源路径不在允许的目录内，已拒绝撤销")
 	}
-	out := ExecuteItem(it, ExecOptions{DeleteSource: true, Root: execRoot, Alive: alive})
+	out := ExecuteItem(it, ExecOptions{DeleteSource: true, Root: decision.Root, Policy: policy, Alive: alive})
 	if out.Status != ExecPlaced {
 		if out.Note == "" {
 			out.Note = out.Status

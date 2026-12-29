@@ -220,7 +220,8 @@ func (r *autoIngestRun) prepare() bool {
 	if r.org.Root != "" {
 		r.policy = snap.RootPolicyForRoots([]string{r.org.Root})
 	}
-	ic := intake.IntegrityConfig{FFmpegPath: r.org.FFmpegPath, Verify: r.org.VerifyIntegrity}
+	verify := r.org.VerifyIntegrity
+	ic := intake.IntegrityConfig{FFmpegPath: r.org.FFmpegPath, Verify: &verify}
 	r.verifyIntegrity = integrityEnabled(ic)
 	if !r.verifyIntegrity {
 		return true

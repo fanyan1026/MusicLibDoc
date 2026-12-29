@@ -17,7 +17,7 @@ import (
 )
 
 func newTestJob() *Job {
-	return &Job{JobState: jobState{Status:  "queued", Started: time.Now(), Logs:    []model.JobLog{}, Summary: map[string]any{}}, ID:      "j1", Title:   "测试任务", Kind:    "scan"}
+	return &Job{Status: "queued", Started: time.Now(), Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "j1", Title: "测试任务", Kind: "scan"}
 }
 
 // 任务结束时必须清掉曲库聚合视图缓存，避免 2 秒版本漂移宽限让收尾刷新读到旧数据。
@@ -34,7 +34,7 @@ func TestJobFinishResetsLibraryCache(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("首次构建应调用 builder 1 次，实际 %d", calls)
 	}
-	j := &Job{JobState: jobState{Status: "done", Started: time.Now(), Logs: []model.JobLog{}, Summary: model.NoteParams{}}, ID: "finish-cache", Kind: "fix"}
+	j := &Job{Status: "done", Started: time.Now(), Logs: []model.JobLog{}, Summary: model.NoteParams{}, ID: "finish-cache", Kind: "fix"}
 	j.SuppressNotify = true
 	NewManager().finish(j)
 	_ = store.LibraryCache().Get()
@@ -75,7 +75,7 @@ func TestScanSnapshotExposesFullFlag(t *testing.T) {
 	freeScanSlot(t)
 
 	// 非扫描任务不应带 full，避免前端误判为可续扫。
-	fixJob := &Job{JobState: jobState{Status: "done", Logs: []model.JobLog{}, Summary: map[string]any{}}, ID: "j3", Kind: "fix", Request: map[string]any{"full": true}}
+	fixJob := &Job{Status: "done", Logs: []model.JobLog{}, Summary: map[string]any{}, ID: "j3", Kind: "fix", Request: map[string]any{"full": true}}
 	if fixJob.Snapshot().Full != nil {
 		t.Fatal("非扫描任务不应带 full")
 	}
@@ -118,7 +118,7 @@ func TestJobSnapshotJSONProtocol(t *testing.T) {
 		t.Fatalf("快照摘要必须深拷贝：%v", snap.Summary)
 	}
 
-	plain := (&Job{JobState: jobState{Status: "done", Started: time.Now(), Logs: []model.JobLog{}, Summary: model.NoteParams{}}, ID: "f1", Kind: "fix"}).Snapshot()
+	plain := (&Job{Status: "done", Started: time.Now(), Logs: []model.JobLog{}, Summary: model.NoteParams{}, ID: "f1", Kind: "fix"}).Snapshot()
 	raw, err = json.Marshal(plain)
 	if err != nil {
 		t.Fatalf("序列化普通任务失败：%v", err)
@@ -236,7 +236,7 @@ func TestJobCancelAndAbort(t *testing.T) {
 		t.Fatal("已取消任务不应再次取消")
 	}
 
-	done := &Job{JobState: jobState{Status: "done", Started: time.Now()}}
+	done := &Job{Status: "done", Started: time.Now()}
 	if done.RequestCancel() {
 		t.Fatal("已完成任务不应可取消")
 	}
@@ -458,7 +458,7 @@ func TestRenamedScopeIDs(t *testing.T) {
 }
 
 func TestCompletedAutoIDs(t *testing.T) {
-	j := &Job{JobState: jobState{Started: time.Now(), Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}}}}
+	j := &Job{Started: time.Now(), Summary: map[string]any{"scope_ids": []interface{}{"a", "b"}}}
 	if got := completedAutoIDs(j, []string{"fallback"}); !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Fatalf("应优先读任务 summary：%v", got)
 	}

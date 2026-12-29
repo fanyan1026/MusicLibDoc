@@ -73,14 +73,9 @@ func failedWatchDirs() []string {
 	return out
 }
 
-// isWatchablePath 判断一个事件路径是否值得触发增量扫描。
+// isWatchablePathWithPolicy 判断一个事件路径是否值得触发增量扫描。
 // 返回 (dir, ok)：ok 时 dir 是需要重新扫描的目录。
-// isWatchablePath 保留 map 入口给单测按原始配置构造策略；生产事件循环走
-// isWatchablePathWithPolicy 复用会话已编译的策略。
-func isWatchablePath(path string, cfg map[string]any) (string, bool) {
-	return isWatchablePathWithPolicy(path, store.RootPolicyForRoots(cfg, store.MusicDirs(cfg)))
-}
-
+// 生产事件循环复用会话已编译的策略，避免每处理一条事件重建 RootPolicy。
 func isWatchablePathWithPolicy(path string, policy *store.RootPolicy) (string, bool) {
 	if policy == nil {
 		policy = store.LoadRootPolicy()
@@ -177,15 +172,8 @@ func watchSessionOnce(m *Manager, carry []string) []string {
 	return runWatchSessionWithManager(snap, dirs, watchDebounceFromSnapshot(snap), m, carry)
 }
 
-// excludeSig 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
-// 用于会话重建判断。保留给旧单测与 map 配置对照入口。
-func excludeSig(cfg map[string]any) string {
-	if cfg == nil || cfg["exclude_dirs"] == nil {
-		return ""
-	}
-	return excludeSigSnapshot(store.ConfigFromObj(cfg))
-}
-
+// excludeSigSnapshot 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
+// 用于会话重建判断。
 func excludeSigSnapshot(cfg *store.Config) string {
 	if cfg == nil || len(cfg.ExcludeDirs) == 0 {
 		return ""

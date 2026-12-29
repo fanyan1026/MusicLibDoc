@@ -68,10 +68,10 @@ func TestAutoScrapePickOrderAndBatch(t *testing.T) {
 }
 
 func TestAutoDoneIDs(t *testing.T) {
-	j := &Job{JobState: jobState{Started: time.Now(), Summary: map[string]any{
+	j := &Job{Started: time.Now(), Summary: map[string]any{
 		"scope_ids": []interface{}{"a", "b", "c"},
 		"done_ids":  []interface{}{"a"},
-	}}}
+	}}
 	if got := autoDoneIDs(j); !reflect.DeepEqual(got, []string{"a"}) {
 		t.Fatalf("done_ids 解析错误：%v", got)
 	}

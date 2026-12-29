@@ -29,7 +29,7 @@ LAYERS = {
     "internal/filetx": 0,
     "internal/pathguard": 1,
     "internal/config": 1,
-    "internal/jobruntime": 1,
+    "internal/jobruntime": 0,
     # 文件/清单/音频原语
     "internal/storage": 1,
     "internal/seed": 1,

@@ -95,10 +95,11 @@ func (r *regionRun) Run(*Job) { r.execute() }
 
 // execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
 func (r *regionRun) execute() {
-	cfg, doneCfg := jobConfig(r.j)
+	cfgSnap := store.LoadConfigSnapshot()
+	cfg, doneCfg := jobConfigFromSnapshot(r.j, cfgSnap)
 	defer doneCfg()
 	r.cfg = cfg
-	org := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
+	org := organize.ConfigFromSnapshot(cfgSnap)
 	r.regions = org.Regions
 	r.root = org.Root
 	r.prepare()
