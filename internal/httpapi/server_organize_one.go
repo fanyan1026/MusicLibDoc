@@ -123,7 +123,7 @@ func rawParamsJSON(params any) json.RawMessage {
 
 // organizeOneConfigFromStore 从整库配置提取手动入库需要的目录与完整性设置。
 func organizeOneConfigFromStore(cfg store.Obj) (app.OrganizeOneConfig, intake.IntegrityConfig) {
-	org := organize.ConfigFrom(cfg)
+	org := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
 	return organizeOneConfigParts(org.Root, org.Inbox, store.MusicDirs(cfg), org.VerifyIntegrity, org.FFmpegPath)
 }
 

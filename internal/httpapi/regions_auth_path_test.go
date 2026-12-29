@@ -520,14 +520,13 @@ func TestLibraryTopDirsRedactsRootsForViewer(t *testing.T) {
 func TestLibraryStatsCacheKeyTracksRegionCache(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	cfg := store.LoadConfig()
-	before := libraryStatsCacheKey(cfg)
+	before := libraryStatsCacheKey()
 	if _, err := organize.UpdateRegionCache(func(cur map[string]seed.RegionEntry) {
 		cur["test-cache-version-artist"] = seed.RegionEntry{Code: "CN", Source: "musicbrainz"}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	after := libraryStatsCacheKey(cfg)
+	after := libraryStatsCacheKey()
 	if before == after {
 		t.Fatalf("地区缓存更新后统计缓存键未变化：%s", before)
 	}

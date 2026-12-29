@@ -34,7 +34,7 @@ func TestCollectExcludesRootInsideSymlinkedInbox(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfg := map[string]any{"organize": map[string]any{"inbox": logicalInbox, "root": root}}
-	res, err := Collect(ConfigFrom(cfg), 10)
+	res, err := Collect(configFromMap(cfg), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestCollectExcludesAllLibraryAudioWhenInboxAliasesRoot(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfg := map[string]any{"organize": map[string]any{"inbox": logicalInbox, "root": root}}
-	res, err := Collect(ConfigFrom(cfg), 10)
+	res, err := Collect(configFromMap(cfg), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestCollectExcludesRootInsideInboxCaseAlias(t *testing.T) {
 		t.Fatalf("测试路径未产生大小写差异：%s", inbox)
 	}
 	cfg := map[string]any{"organize": map[string]any{"inbox": aliasInbox, "root": root}}
-	res, err := Collect(ConfigFrom(cfg), 10)
+	res, err := Collect(configFromMap(cfg), 10)
 	if err != nil {
 		t.Fatal(err)
 	}

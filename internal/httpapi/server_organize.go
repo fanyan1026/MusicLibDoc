@@ -140,7 +140,7 @@ func collectOrganizePreviewCached(cfg map[string]any, orgCfg organize.Config, r 
 // organizePreview 只算路径，不碰磁盘。
 func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 	cfg := organizeCfg(nil)
-	orgCfg := organize.ConfigFrom(cfg)
+	orgCfg := organize.ConfigFromSnapshot(store.ConfigFromObj(cfg))
 	// 目录边界通过后先按当前使用用户做 ACL，再枚举「待整理」目录：只读访客
 	// 无权时不应触发 Collect 的磁盘遍历、标签读取或规划计算。
 	inboxPreview := orgCfg.Inbox

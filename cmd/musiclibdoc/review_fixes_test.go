@@ -28,14 +28,14 @@ import (
 
 // 失败任务不能因为「下载完成通知」没勾就被吞掉：on_error 必须独立放行。
 func TestNotifyGateErrorBeatsDownloadSwitch(t *testing.T) {
-	n := notify.ConfigFrom(map[string]any{"notify": map[string]any{"on_error": true, "on_download": false, "on_auto": false}}).Notify
+	n := notify.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"notify": map[string]any{"on_error": true, "on_download": false, "on_auto": false}})).Notify
 	if !notify.NotifyGate(n, "error", "download", notify.JobSummary{}) {
 		t.Fatal("下载任务失败且开启 on_error 时必须发通知")
 	}
 	if !notify.NotifyGate(n, "error", "auto", notify.JobSummary{}) {
 		t.Fatal("自动任务失败且开启 on_error 时必须发通知")
 	}
-	off := notify.ConfigFrom(map[string]any{"notify": map[string]any{"on_download": false}}).Notify
+	off := notify.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"notify": map[string]any{"on_download": false}})).Notify
 	if notify.NotifyGate(off, "error", "download", notify.JobSummary{}) {
 		t.Fatal("未开启 on_error 的失败任务不应发通知")
 	}
@@ -43,7 +43,7 @@ func TestNotifyGateErrorBeatsDownloadSwitch(t *testing.T) {
 
 // 只做了专辑匹配、没下载歌词，也算一次有效结果，不该被当成「无事可做」。
 func TestNotifyGateAlbumResolvedCounts(t *testing.T) {
-	n := notify.ConfigFrom(map[string]any{"notify": map[string]any{"on_download": true}}).Notify
+	n := notify.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"notify": map[string]any{"on_download": true}})).Notify
 	if !notify.NotifyGate(n, "done", "download", notify.JobSummary{AlbumResolved: 3}) {
 		t.Fatal("仅专辑匹配成功也应发通知")
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestMutatingAPIRejectsGET(t *testing.T) {
@@ -55,7 +56,7 @@ func TestNotifyAddressAndHeaderSanitizing(t *testing.T) {
 
 func TestNotifyTestSelectsOneChannel(t *testing.T) {
 	cfg := map[string]any{"notify": map[string]any{}}
-	out := notify.SendNotifyTest(notify.ConfigFrom(cfg), "email")
+	out := notify.SendNotifyTest(notify.ConfigFromSnapshot(store.ConfigFromObj(cfg)), "email")
 	if out.Wecom != "" || out.WecomCode != "" {
 		t.Fatalf("email-only test returned wecom result: %#v", out)
 	}
@@ -63,7 +64,7 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 		t.Fatalf("empty email config should report missing fields, got %#v", out)
 	}
 
-	out = notify.SendNotifyTest(notify.ConfigFrom(cfg), "wecom")
+	out = notify.SendNotifyTest(notify.ConfigFromSnapshot(store.ConfigFromObj(cfg)), "wecom")
 	if out.Email != "" || out.EmailCode != "" {
 		t.Fatalf("wecom-only test returned email result: %#v", out)
 	}
@@ -73,7 +74,7 @@ func TestNotifyTestSelectsOneChannel(t *testing.T) {
 
 	// 明确指定通道时不受启用开关影响，方便先测再启用。
 	cfg = map[string]any{"notify": map[string]any{"email_enabled": false, "wecom_enabled": false}}
-	out = notify.SendNotifyTest(notify.ConfigFrom(cfg), "wecom")
+	out = notify.SendNotifyTest(notify.ConfigFromSnapshot(store.ConfigFromObj(cfg)), "wecom")
 	if out.Wecom == "未启用" {
 		t.Fatalf("explicit channel test should ignore the enabled switch: %#v", out)
 	}

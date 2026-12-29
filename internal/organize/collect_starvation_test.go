@@ -36,7 +36,7 @@ func TestCollectDoesNotStarveAfterCueTracks(t *testing.T) {
 		"root":  root,
 	}}
 
-	res, err := Collect(ConfigFrom(cfg), 1)
+	res, err := Collect(configFromMap(cfg), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestCollectCountsBeyondLimit(t *testing.T) {
 		}
 	}
 	cfg := map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}}
-	res, err := Collect(ConfigFrom(cfg), 2)
+	res, err := Collect(configFromMap(cfg), 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestCollectExcludesRootInsideInbox(t *testing.T) {
 		}
 	}
 	cfg := map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}}
-	res, err := Collect(ConfigFrom(cfg), 10)
+	res, err := Collect(configFromMap(cfg), 10)
 	if err != nil {
 		t.Fatal(err)
 	}

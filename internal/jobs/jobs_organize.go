@@ -161,7 +161,7 @@ func (r *organizeRun) abort(msg, code string, params model.NoteParams) {
 // precheck 搬动任何文件之前只检查「待整理目录可读 + 目标根可写」这一次，
 // 失败直接中止并给可执行的授权提示；子目录的写入错误在落位时逐项捕获。
 func (r *organizeRun) precheck() bool {
-	org := organize.ConfigFrom(r.cfg)
+	org := organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg))
 	r.root = org.Root
 	r.inbox = org.Inbox
 	if r.inbox != "" {
@@ -194,7 +194,7 @@ func (r *organizeRun) precheck() bool {
 
 // collect 规划出本次要落位的项；空目录直接完成。
 func (r *organizeRun) collect() bool {
-	res, err := organize.Collect(organize.ConfigFrom(r.cfg), organizeExecuteLimit)
+	res, err := organize.Collect(organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)), organizeExecuteLimit)
 	if err != nil {
 		// 与上面的目录预检一致：把待整理目录结构化带出去，英文界面
 		// 不会只剩「读取失败」而不知道是哪个目录。

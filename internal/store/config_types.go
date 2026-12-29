@@ -102,6 +102,7 @@ type WatchConfig struct {
 
 // OrganizeConfig 是自动整理配置。
 type OrganizeConfig struct {
+	OrganizeSet        bool
 	Inbox              string
 	Root               string
 	Template           string
@@ -111,26 +112,30 @@ type OrganizeConfig struct {
 	DeleteSource       bool
 	AutoIngest         bool
 	AutoIngestDelay    int
+	AutoIngestDelaySet bool
 	VerifyIntegrity    bool
 	VerifyIntegritySet bool
 	FFmpegPath         string
 	FFprobePath        string
 	LedgerBatch        int
 	ReuseAlbumDir      bool
+	ReuseAlbumDirSet   bool
 	Regions            RegionConfig
 }
 
-// OrganizeCategory 是整理分类规则。
+// OrganizeCategory 是整理分类规则（已按领域解析口径裁剪）。
 type OrganizeCategory struct {
 	Dir      string
 	Keywords []string
-	CJK      string
+	CJK      bool
 	Script   string
 }
 
-// RegionConfig 是歌手地区归类配置。
+// RegionConfig 是歌手地区归类配置；EnabledSet 保留“是否显式写 bool”的语义。
 type RegionConfig struct {
+	RegionsSet  bool
 	Enabled     bool
+	EnabledSet  bool
 	Map         map[string]string
 	MapExplicit bool
 	Dirs        map[string]string
@@ -140,12 +145,17 @@ type RegionConfig struct {
 	Split       RegionSplitConfig
 }
 
-// RegionSplitConfig 是地区细分层配置。
+// RegionSplitConfig 是地区细分层配置；ModeSet/EnabledSet 保留旧配置的
+// mode 优先、enabled 兼容语义。
 type RegionSplitConfig struct {
-	Mode   string
-	Male   string
-	Female string
-	Group  string
+	Mode       string
+	ModeSet    bool
+	Enabled    bool
+	EnabledSet bool
+	Male       string
+	MaleSet    bool
+	Female     string
+	Group      string
 }
 
 // NotifyConfig 是通知通道配置；EmailPort 按通知域规则解析（默认 465），
@@ -271,6 +281,7 @@ func parseOrganizeConfig(v interface{}) OrganizeConfig {
 	}
 	verify, verifySet := m["verify_integrity"].(bool)
 	out := OrganizeConfig{
+		OrganizeSet:        len(m) > 0,
 		Inbox:              core.Str(m["inbox"]),
 		Root:               core.Str(m["root"]),
 		Template:           core.Str(m["template"]),
@@ -279,6 +290,7 @@ func parseOrganizeConfig(v interface{}) OrganizeConfig {
 		DeleteSource:       core.Truthy(m["delete_source"]),
 		AutoIngest:         core.Truthy(m["auto_ingest"]),
 		AutoIngestDelay:    int(core.NumOr(m["auto_ingest_delay"], 0)),
+		AutoIngestDelaySet: configNumSet(m["auto_ingest_delay"]),
 		VerifyIntegrity:    verify,
 		VerifyIntegritySet: verifySet,
 		FFmpegPath:         core.Str(m["ffmpeg_path"]),
@@ -288,9 +300,15 @@ func parseOrganizeConfig(v interface{}) OrganizeConfig {
 		Categories:         parseOrganizeCategories(m["categories"]),
 		Regions:            parseRegionConfig(m["regions"]),
 	}
+	if b, ok := m["reuse_album_dir"].(bool); ok {
+		out.ReuseAlbumDirSet = true
+		out.ReuseAlbumDir = b
+	}
 	return out
 }
 
+// parseOrganizeCategories 按 organize.ParseCategoryRules 的口径裁剪分类规则，
+// 避免快照里保留未清洗的 dir/keywords/script 供领域层再次处理。
 func parseOrganizeCategories(v interface{}) []OrganizeCategory {
 	list := core.AsList(v)
 	if len(list) == 0 {
@@ -302,12 +320,26 @@ func parseOrganizeCategories(v interface{}) []OrganizeCategory {
 		if m == nil {
 			continue
 		}
-		out = append(out, OrganizeCategory{
-			Dir:      core.Str(m["dir"]),
-			Keywords: core.ParseStringList(m["keywords"]),
-			CJK:      core.Str(m["cjk"]),
-			Script:   core.Str(m["script"]),
-		})
+		dir := strings.TrimSpace(core.Str(m["dir"]))
+		if dir == "" {
+			continue
+		}
+		var kws []string
+		if k, ok := m["keywords"].([]interface{}); ok {
+			for _, s := range k {
+				if v := strings.TrimSpace(core.Str(s)); v != "" {
+					kws = append(kws, v)
+				}
+			}
+		}
+		cjk, _ := m["cjk"].(bool)
+		script := strings.ToLower(strings.TrimSpace(core.Str(m["script"])))
+		switch script {
+		case "han", "kana", "hangul", "latin":
+		default:
+			script = ""
+		}
+		out = append(out, OrganizeCategory{Dir: dir, Keywords: kws, CJK: cjk, Script: script})
 	}
 	return out
 }
@@ -317,8 +349,11 @@ func parseRegionConfig(v interface{}) RegionConfig {
 	if m == nil {
 		return RegionConfig{}
 	}
+	enabled, enabledSet := m["enabled"].(bool)
 	out := RegionConfig{
-		Enabled:     configBoolOr(m["enabled"], false),
+		RegionsSet:  true,
+		Enabled:     enabled,
+		EnabledSet:  enabledSet,
 		Map:         parseConfigStringMap(m["map"]),
 		MapExplicit: core.Truthy(m["map_explicit"]),
 		Dirs:        parseConfigStringMap(m["dirs"]),
@@ -327,14 +362,29 @@ func parseRegionConfig(v interface{}) RegionConfig {
 		Skip:        core.ParseStringList(m["skip"]),
 	}
 	if split, _ := m["split"].(map[string]any); split != nil {
+		mode, modeSet := split["mode"].(string)
+		en, enSet := split["enabled"].(bool)
+		_, maleSet := split["male"]
 		out.Split = RegionSplitConfig{
-			Mode:   core.Str(split["mode"]),
-			Male:   core.Str(split["male"]),
-			Female: core.Str(split["female"]),
-			Group:  core.Str(split["group"]),
+			Mode:       mode,
+			ModeSet:    modeSet,
+			Enabled:    en,
+			EnabledSet: enSet,
+			Male:       core.Str(split["male"]),
+			MaleSet:    maleSet,
+			Female:     core.Str(split["female"]),
+			Group:      core.Str(split["group"]),
 		}
 	}
 	return out
+}
+
+func configNumSet(v interface{}) bool {
+	switch v.(type) {
+	case float64, float32, int, int32, int64, uint64:
+		return true
+	}
+	return false
 }
 
 func parseNotifyConfig(v interface{}) NotifyConfig {

@@ -505,13 +505,13 @@ func TestRegionsFromConfigBundlesSettings(t *testing.T) {
 }
 
 func TestConfigFromOrganizeSnapshot(t *testing.T) {
-	empty := ConfigFrom(map[string]any{})
+	empty := configFromMap(map[string]any{})
 	if empty.Inbox != "" || empty.Root != "" || empty.Template != DefaultTemplate ||
 		empty.Overwrite != "quality" || !empty.ReuseAlbumDir || !empty.Regions.Enabled {
 		t.Fatalf("空配置默认值错误：%+v", empty)
 	}
 
-	cfg := ConfigFrom(map[string]any{"organize": map[string]any{
+	cfg := configFromMap(map[string]any{"organize": map[string]any{
 		"inbox": " /tmp/inbox ", "root": " /tmp/root ", "template": " {艺人}/{歌名} ",
 		"overwrite": " SKIP ", "reuse_album_dir": false,
 		"regions": map[string]any{"enabled": false, "default": "其它"},

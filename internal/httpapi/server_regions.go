@@ -114,7 +114,7 @@ type regionView struct {
 // 识别错的一条，直接改 data/artist_region.json 里的 code 即可。
 func (s *Server) regions(r *http.Request) (httpkit.Response, error) {
 	cache := organize.LoadRegionCache()
-	v := newRegionView(store.LoadConfig())
+	v := newRegionView(organize.ConfigFromSnapshot(store.LoadConfigSnapshot()))
 	keys := make([]string, 0, len(cache))
 	for k := range cache {
 		keys = append(keys, k)
@@ -136,15 +136,15 @@ func (s *Server) regions(r *http.Request) (httpkit.Response, error) {
 	}}, nil
 }
 
-func newRegionView(cfg map[string]any) *regionView {
+func newRegionView(orgCfg organize.Config) *regionView {
 	v := &regionView{}
-	rc := organize.ConfigFrom(cfg).Regions
+	rc := orgCfg.Regions
 	v.m, v.def, v.enabled = rc.CountryMap, rc.Default, rc.Enabled
 	// 和整理时同一套兜底：识别不出国家码的会进「其它」。
 	if strings.TrimSpace(v.def) == "" {
 		v.def = rc.ImplicitOtherFallback()
 	}
-	root := organize.ConfigFrom(cfg).Root
+	root := orgCfg.Root
 	// 展示的必须和整理时用的是同一套映射：库里叫「中文歌手」就显示中文歌手，
 	// 否则页面上写着「未映射」, got 入库时又分得进去，对不上。
 	if root != "" {

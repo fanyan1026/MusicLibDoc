@@ -217,7 +217,7 @@ func (r *autoIngestRun) prepare() bool {
 	}
 	r.leaseToken = token
 	r.leaseEnforced = true
-	r.delay = organize.ConfigFrom(r.cfg).AutoIngestDelay
+	r.delay = organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)).AutoIngestDelay
 	r.deleteSource = true
 	if v, ok := org["delete_source"].(bool); ok {
 		r.deleteSource = v
@@ -288,7 +288,7 @@ func (r *autoIngestRun) openLedger() bool {
 // collect 在规划阶段就按账本抑制表过滤已处理源。过滤发生在 limit 截断前，
 // 否则 delete_source=false 时前 500 个已入库源会把后面的新文件永久饿死。
 func (r *autoIngestRun) collect() bool {
-	cfg := organize.ConfigFrom(r.cfg)
+	cfg := organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg))
 	reverted, superseded, handled := r.reverted, r.superseded, r.handled
 	cfg.Allowed = func(p string) bool {
 		return !autoIngestWasReverted(p, reverted) &&

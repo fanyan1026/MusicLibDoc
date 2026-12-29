@@ -21,7 +21,7 @@ func TestCollectAllowedFiltersBeforeLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := ConfigFrom(map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}})
+	cfg := configFromMap(map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}})
 	cfg.Allowed = func(p string) bool { return filepath.Base(p) != "a.mp3" }
 
 	res, err := Collect(cfg, 1)
@@ -54,7 +54,7 @@ func TestCollectAllowedScopesCueWarning(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg := ConfigFrom(map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}})
+	cfg := configFromMap(map[string]any{"organize": map[string]any{"inbox": inbox, "root": root}})
 	cfg.Allowed = func(p string) bool { return filepath.Base(p) != "secret.flac" }
 
 	res, err := Collect(cfg, 10)

@@ -4,14 +4,12 @@ package httpapi
 // 只读聚合且按数据版本缓存，供“入库统计”页直接展示，前端不必再拉全量曲目。
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -51,8 +49,8 @@ type libraryStatsResponse struct {
 }
 
 func (s *Server) libraryStats(r *http.Request) (httpkit.Response, error) {
-	cfg := store.LoadConfig()
-	key := libraryStatsCacheKey(cfg)
+	cfg := store.LoadConfigSnapshot()
+	key := libraryStatsCacheKey()
 	libraryStatsCache.mu.Lock()
 	if libraryStatsCache.key == key && libraryStatsCache.out != nil {
 		out := libraryStatsCache.out
@@ -69,14 +67,15 @@ func (s *Server) libraryStats(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: out}, nil
 }
 
-func libraryStatsCacheKey(cfg map[string]any) string {
-	raw, _ := json.Marshal(cfg)
-	return fmt.Sprintf("%d:%s:%d", store.DataVersion(), core.Md5Hex(raw), organize.RegionCacheVersion())
+// libraryStatsCacheKey 由库数据版本、配置快照版本与地区缓存版本组成：
+// 不再为每次统计请求 JSON 序列化整份配置计算摘要。
+func libraryStatsCacheKey() string {
+	return fmt.Sprintf("%d:%d:%d", store.DataVersion(), store.ConfigSnapshotVersion(), organize.RegionCacheVersion())
 }
 
 // regionClassifier 构建「曲目歌手 -> 标准地区类别」的分类函数。
-func regionClassifier(cfg map[string]any) func(artist string) string {
-	rc := organize.ConfigFrom(cfg).Regions
+func regionClassifier(cfg *store.Config) func(artist string) string {
+	rc := organize.ConfigFromSnapshot(cfg).Regions
 	m, def := rc.CountryMap, rc.Default
 	dirToCat := map[string]string{}
 	for cat, dir := range rc.Dirs {
@@ -249,7 +248,7 @@ func (a *trackStatsAcc) result() libraryStatsResponse {
 }
 
 // libraryStatsFromConfig 遍历一次曲目，聚合地区分类与入库统计各维度。
-func libraryStatsFromConfig(cfg map[string]any, repo library.TrackRepository) libraryStatsResponse {
+func libraryStatsFromConfig(cfg *store.Config, repo library.TrackRepository) libraryStatsResponse {
 	classify := regionClassifier(cfg)
 	acc := newTrackStatsAcc()
 	repo.Each(func(t model.Track) { acc.add(t, classify) })

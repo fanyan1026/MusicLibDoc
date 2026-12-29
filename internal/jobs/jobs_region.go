@@ -118,7 +118,7 @@ func (r *regionRun) execute() {
 
 // prepare 读已有分类、地区缓存与细分配置，并从曲目里收集艺人名。
 func (r *regionRun) prepare() {
-	r.regions = organize.ConfigFrom(r.cfg).Regions
+	r.regions = organize.ConfigFromSnapshot(store.ConfigFromObj(r.cfg)).Regions
 	// 细分层（华语/女歌手/…）要用到 MusicBrainz 的 gender/type；
 	// 老缓存里只有国家码，这类记录在开启细分时重查一遍。
 	r.sp, r.mode = r.regions.Split, r.regions.SplitMode
@@ -408,7 +408,7 @@ func (r *regionRun) summarize() {
 
 // organizeRootFromConfig 取整理目标根（复用配置，失败返回空串）。
 func organizeRootFromConfig(cfg map[string]any) string {
-	return organize.ConfigFrom(cfg).Root
+	return organize.ConfigFromSnapshot(store.ConfigFromObj(cfg)).Root
 }
 
 func itoa(n int) string { return core.Str(n) }

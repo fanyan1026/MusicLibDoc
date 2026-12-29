@@ -173,7 +173,7 @@ func TestWecomClientDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, target.URL, http.StatusFound)
 	}))
 	defer redirect.Close()
-	client := notify.WecomHTTPClient(notify.ConfigFrom(map[string]any{"net": map[string]any{"prefer_ipv4": false}}).Net)
+	client := notify.WecomHTTPClient(notify.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"net": map[string]any{"prefer_ipv4": false}})).Net)
 	defer client.CloseIdleConnections()
 	resp, err := client.Get(redirect.URL)
 	if err != nil {
@@ -251,7 +251,7 @@ func TestSMTPDoesNotDowngradeTLSOrAuthentication(t *testing.T) {
 				"email_user": tc.user, "email_pass": "secret",
 				"email_from": "from@example.com", "email_to": "to@example.com",
 			}}
-			err := notify.SendEmail(notify.ConfigFrom(cfg), "subject", "body")
+			err := notify.SendEmail(notify.ConfigFromSnapshot(store.ConfigFromObj(cfg)), "subject", "body")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("缺少 %s 时应明确失败，实际 %v", tc.want, err)
 			}

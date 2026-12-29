@@ -54,7 +54,6 @@
     "internal/model/track_verify.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
     "internal/model/track_verify.go:TrackVerify.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
     "internal/model/track_verify.go:TrackVerifyFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/organize/region_config.go:ConfigFrom": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
     "internal/provider/types.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
     "internal/scan/scan.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
     "internal/store/audit.go:AuditEntry.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",

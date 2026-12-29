@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // RegionConfig 是地区分类层用到的配置快照。
@@ -48,9 +49,8 @@ type Config struct {
 	Allowed func(string) bool
 }
 
-// ConfigFrom 解析原始配置里的 organize 段与地区规则。
-// 这是 organize 包读取原始配置 map 的入口；调用方拿到 Config 后按字段使用。
-func ConfigFrom(cfg map[string]any) Config {
+// configFromMap 仅供测试对照旧的 map 配置口径；生产代码统一使用 ConfigFromSnapshot。
+func configFromMap(cfg map[string]any) Config {
 	org, _ := cfg["organize"].(map[string]any)
 	c := Config{
 		Inbox:         strings.TrimSpace(core.Str(org["inbox"])),
@@ -85,6 +85,188 @@ func ConfigFrom(cfg map[string]any) Config {
 		c.ReuseAlbumDir = b
 	}
 	return c
+}
+
+// ConfigFromSnapshot 从 store 的类型化配置快照构造整理域配置：默认值与
+// 范围钳制仍只在整理域决定，不要求调用方为了整理判断再克隆整份配置 map。
+func ConfigFromSnapshot(cfg *store.Config) Config {
+	if cfg == nil {
+		return configFromMap(map[string]any{})
+	}
+	org := cfg.Organize
+	c := Config{
+		Inbox:         strings.TrimSpace(org.Inbox),
+		Root:          strings.TrimSpace(org.Root),
+		Template:      strings.TrimSpace(org.Template),
+		Overwrite:     strings.ToLower(strings.TrimSpace(org.Overwrite)),
+		ReuseAlbumDir: true,
+		DeleteSource:  org.DeleteSource,
+		AutoIngest:    org.AutoIngest,
+		FFmpegPath:    strings.TrimSpace(org.FFmpegPath),
+		FFprobePath:   strings.TrimSpace(org.FFprobePath),
+	}
+	delaySec := 120
+	if org.AutoIngestDelaySet {
+		delaySec = org.AutoIngestDelay
+	}
+	if delaySec < 30 {
+		delaySec = 30
+	}
+	if delaySec > 3600 {
+		delaySec = 3600
+	}
+	c.AutoIngestDelay = time.Duration(delaySec) * time.Second
+	if org.VerifyIntegritySet {
+		v := org.VerifyIntegrity
+		c.VerifyIntegrity = &v
+	}
+	if c.Overwrite == "" {
+		c.Overwrite = "quality"
+	}
+	if c.Template == "" {
+		c.Template = DefaultTemplate
+	}
+	if org.ReuseAlbumDirSet {
+		c.ReuseAlbumDir = org.ReuseAlbumDir
+	}
+	c.Regions = regionsFromSnapshot(org)
+	return c
+}
+
+func regionsFromSnapshot(org store.OrganizeConfig) RegionConfig {
+	r := org.Regions
+	rc := RegionConfig{
+		Enabled:     true,
+		hasOrganize: org.OrganizeSet,
+	}
+	if r.EnabledSet {
+		rc.Enabled = r.Enabled
+	}
+	if r.RegionsSet {
+		rc.Skip = make([]string, 0, len(r.Skip))
+		for _, s := range r.Skip {
+			if s = strings.TrimSpace(s); s != "" {
+				rc.Skip = append(rc.Skip, s)
+			}
+		}
+	}
+	rc.Dirs = cleanSnapshotDirs(r.Dirs)
+	rc.Manual = snapshotManualRegions(r.Manual, rc.Dirs)
+	rc.CountryMap, rc.Default = snapshotRegionMap(r.Map, r.Default)
+	rc.Split, rc.SplitMode = snapshotRegionSplit(r.Split)
+	if rc.Enabled {
+		rules := make([]CategoryRule, 0, len(org.Categories))
+		for _, c := range org.Categories {
+			rules = append(rules, CategoryRule{Dir: c.Dir, Keywords: c.Keywords, CJK: c.CJK, Script: c.Script})
+		}
+		rules = appendBuiltinCategoryRules(rules)
+		RenameCategoryDirs(rules, rc.Dirs)
+		otherDir := strings.TrimSpace(rc.Dirs["其它"])
+		if otherDir == "" {
+			otherDir = "其它"
+		}
+		for i := range rules {
+			if strings.TrimSpace(rules[i].Dir) == otherDir {
+				rules[i].Other = true
+				break
+			}
+		}
+		rc.Categories = rules
+	}
+	return rc
+}
+
+func cleanSnapshotDirs(src map[string]string) map[string]string {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(src))
+	for k, v := range src {
+		std := strings.TrimSpace(k)
+		dir := strings.TrimSpace(v)
+		if std != "" && dir != "" {
+			out[std] = dir
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func snapshotManualRegions(raw map[string]string, dirs map[string]string) map[string]string {
+	out := map[string]string{}
+	dirToCat := map[string]string{}
+	for c, d := range dirs {
+		if d = strings.TrimSpace(d); d != "" {
+			dirToCat[d] = c
+		}
+	}
+	for k, v := range raw {
+		key := normArtistKey(k)
+		cat := cleanRegionCategory(v)
+		if key == "" || cat == "" {
+			continue
+		}
+		if _, isCat := dirs[cat]; !isCat {
+			if c, ok := dirToCat[cat]; ok {
+				cat = c
+			}
+		}
+		out[key] = cat
+	}
+	return out
+}
+
+func snapshotRegionMap(raw map[string]string, defRaw string) (map[string]string, string) {
+	out := map[string]string{}
+	for k, v := range raw {
+		code := strings.ToUpper(strings.TrimSpace(k))
+		dir := cleanRegionCategory(v)
+		if code != "" && dir != "" {
+			out[code] = dir
+		}
+	}
+	def := cleanRegionCategory(defRaw)
+	if def == "" {
+		if strings.TrimSpace(defRaw) != "" && isArtistPlaceholder(defRaw) {
+			def = "其它"
+		}
+	}
+	return out, def
+}
+
+func snapshotRegionSplit(sp store.RegionSplitConfig) (RegionSplit, string) {
+	mode := SplitAuto
+	if sp.ModeSet {
+		switch strings.ToLower(strings.TrimSpace(sp.Mode)) {
+		case SplitOn:
+			mode = SplitOn
+		case SplitOff:
+			mode = SplitOff
+		}
+	} else if sp.EnabledSet {
+		if !sp.Enabled {
+			mode = SplitOff
+		} else if sp.MaleSet {
+			mode = SplitOn
+		}
+	}
+	name := func(v, def string) string {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+		return def
+	}
+	out := RegionSplit{
+		Male:   name(sp.Male, "男歌手"),
+		Female: name(sp.Female, "女歌手"),
+		Group:  name(sp.Group, "组合"),
+	}
+	if out.Male == "" && out.Female == "" && out.Group == "" {
+		mode = SplitOff
+	}
+	return out, mode
 }
 
 // regionsFromConfig 解析配置中的 organize.regions 与分类规则；外部包通过
