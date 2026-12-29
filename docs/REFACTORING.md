@@ -32,13 +32,12 @@
 
 ## 3. 当前验证基线
 
-以下为 `cad667c` 上实际跑过的检查，后续提交需保持通过：
+以下为 `cad667c` 及后续收尾改动（类型边界收口、`fswalk` 迁移、store 包契约）上实际跑过的检查，后续提交需保持通过：
 
-- `go build ./...`、`go vet ./...`、`staticcheck ./...`、`gofmt -l` 通过
-- `go test -count=1 ./cmd/... ./internal/...` 全部通过（`internal/envkeys` 无测试）
-- `go test -race ./...` 全部通过（包含 `jobruntime`、`filetx`、`fswalk`、`jobs`、`store`、`httpapi`、`provider`、`scan`）
-- Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py`、`check_structure.py`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py` 等
-- 前端 `npm run typecheck` 与 i18n 检查通过，321 个前端测试通过
+- `go build ./...`、`go vet ./...`、`gofmt -l` 通过；`go test -count=1 ./cmd/... ./internal/...` 与 `go test -race -count=1 ./...` 全部通过（`internal/envkeys` 无测试）
+- Windows 本机禁止创建软链，软链相关测试（含新增夹具）按环境跳过；Linux CI 需实际执行并保持通过
+- Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py --strict`、`check_structure.py --strict`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py`、`release_notes.py --check`，以及门禁脚本 fixture 单测 `tools/test_check_typed_boundaries.py`、`tools/test_check_primitive_calls.py`
+- 前端 `npm run typecheck` 与 i18n 检查通过，321 个前端测试通过（本轮未改前端）
 - `govulncheck ./...` 无已知漏洞；`gosec` 的 10 项告警已逐项核对为本项目边界下的误报（未接入门禁）
 
 ## 4. 剩余架构债与明确接受项
@@ -57,20 +56,25 @@
 - `internal/store`、`internal/jobs`、`internal/httpapi` 仍是体量最大的三个包，合计约 3 万行以上。
 - 本轮重点是把规则显式化并收口到原语包，不是拆包。
 - 只有在出现真实变更耦合、测试隔离困难或依赖方向需要收窄时，才按领域拆；不按行数硬拆。
+- `internal/store` 已补 `internal/store/doc.go` 包契约：写清职责、公开入口、文件族、允许依赖、公共不变量与明确不做什么；保持单包，按 `config*`/`repo*`/路径/审计等文件族管理，`config` 不强制拆，`repo`/路径策略仅在出现独立公共接口与独立测试证据时再评估。
+- `internal/jobs` 已有消息消费方 `Task` 接口（`Run(*Job)`）收口调度执行单元；`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知、入库账本和持久化状态共变，无法在不暴露内部状态的前提下抽出自然接口，因此不拆任务族、不预造 `TaskContext`/`Scheduler` 接口。
+- `internal/httpapi` 保持单包，继续按域文件组织并减少 `WriteErrC` 样板，只有出现独立依赖与独立测试节奏的域才评估拆子包。
 
-### 4.3 未走 `fswalk` 的遍历
+### 4.3 遍历
 
-语义和扫描/监听重合、后续可评估迁入 `fswalk` 的位置：
+已迁入 `fswalk` 的遍历：
 
-- `internal/organize/collect.go`（扫待整理目录，跳过隐藏/临时文件与软链）
-- `internal/library/relocate.go`（扫音乐根建索引，跳过软链文件）
+- `internal/organize/collect.go`（扫待整理目录：隐藏项、系统目录、写入事务残留、软链根逻辑前缀与嵌套软链跳过均由 `fswalk` 统一处理）
+- `internal/library/relocate.go`（扫音乐根建索引：软链根逻辑前缀、嵌套软链文件/目录跳过由 `fswalk` 统一处理）
+
+两处均补了 `fswalk` 行为夹具测试，覆盖过滤/递归与软链边界。
 
 保留专用语义、不强制迁移的位置：
 
 - `internal/httpapi/server_cue.go`（限深 3 层、逐目录 ACL、软链不跟随）
 - `cmd/losslessprobe/main.go`（独立诊断 CLI）
 
-门禁规则：`filepath.Walk` / `filepath.WalkDir` 只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中的逐文件例外；每条例外必须带 `owner/reason/review_after`。只有确认需要与扫描/监听相同的软链、隐藏项、排除与目录去重语义时才迁入 `fswalk`。
+门禁规则：`filepath.Walk` / `filepath.WalkDir` 只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中的逐文件例外；每条例外必须带 `owner/reason/review_after`。新增代码若需要与扫描/监听相同的软链、隐藏项、排除与目录去重语义，统一走 `fswalk`。
 
 ### 4.4 未走 `filetx` 的原子改名
 
@@ -98,6 +102,8 @@
 
 正式收官前完成以下事项，并在完成后更新本文状态：
 
+- [x] 第 4.3 节两处遍历已迁 `fswalk`，`primitive_calls_allowlist.json` 中的 walk 例外从 4 条降为 2 条（CUE 与诊断 CLI）
+- [x] `internal/store/doc.go` 包契约已补齐，门禁、全量测试、race 已在本地通过
 - [ ] 将本地提交推送到 `origin/main`，确认远端 CI 通过
 - [ ] 在真实 NAS 上做一轮冒烟验证：
   - 全量扫描与断点续扫

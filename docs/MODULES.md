@@ -56,7 +56,7 @@ internal/<module>/
 - HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
 - 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
 
-大包优先按文件族管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 目前保持单包，`config` 不强制拆；`repo`/路径策略等到出现独立接口和独立测试证据再评估；`jobs` 暂不拆任务族，`httpapi` 保持单包。
+大包优先按文件族管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 目前保持单包，契约与文件族见 `internal/store/doc.go`，`config` 不强制拆；`repo`/路径策略等到出现独立接口和独立测试证据再评估；`jobs` 暂不拆任务族（`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知和入库账本共变，未满足独立拆包条件），`httpapi` 保持单包。
 
 ## 4. 当前模块清单
 
@@ -77,7 +77,7 @@ internal/<module>/
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
 | `avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 外部工具适配 | 不读业务配置 |
 | `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
-| `store` | 配置、曲库文件、会话、审计、缓存与锁 | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi` |
+| `store` | 配置、曲库文件、会话、审计、缓存与锁；包契约见 `internal/store/doc.go` | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi`；按文件族维护，暂不拆子包 |
 | `library` | 曲目仓储与试听路径自愈 | `Tracks`、`TrackRepository`、`MergeTrackSave`、`DefaultRelocator` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `intake` | 入库账本，追踪扫描、整理与撤销来源 | 入库事件记录 | 不依赖扫描/任务层 |
 | `media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面、M4A box | `ReadAudio`、`WriteAudioTagsWithCover`、封面缓存 | 依赖 `core`/`store`/`tagio`；新增格式先登记 `audioCodecs` |
@@ -105,7 +105,7 @@ internal/<module>/
 - `kind=json|config|error`：JSON/配置/错误协议等明确保留的边界，允许长期存在，但必须有 `owner/reason/review_after`。
 门禁输出按 domain 与 boundary 分类统计，目标不是 60 项全部归零，而是 domain 项逐步归零、boundary 项有名字有理由。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
 
-`tools/check_primitive_calls.py` 的硬规则（`os.Rename`、`fsnotify`、`EvalSymlinks`）不开放例外；目录遍历只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中逐文件登记的例外（现有 CUE 限深/ACL 遍历、独立 CLI 保留，`organize/collect`、`library/relocate` 待迁 `fswalk`）；`atomicfs.RenameRetry` 只允许 `internal/filetx/` 与逐文件例外，缓存、端口文件、恢复协议里的既有改名保留。只有覆盖已有用户文件且需要 staging、备份、回滚时才强制走 `filetx`。例外清单每条必须写 `owner/reason/review_after`，无理由不放行；门禁脚本自身有 fixture 测试。
+`tools/check_primitive_calls.py` 的硬规则（`os.Rename`、`fsnotify`、`EvalSymlinks`）不开放例外；目录遍历只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中逐文件登记的例外（`organize/collect`、`library/relocate` 已迁 `fswalk`；保留 CUE 限深/ACL 遍历与独立 CLI 两处例外）；`atomicfs.RenameRetry` 只允许 `internal/filetx/` 与逐文件例外，缓存、端口文件、恢复协议里的既有改名保留。只有覆盖已有用户文件且需要 staging、备份、回滚时才强制走 `filetx`。例外清单每条必须写 `owner/reason/review_after`，无理由不放行；门禁脚本自身有 fixture 测试。
 
 ## 5. 三条全局不变量
 
