@@ -118,7 +118,7 @@ func TestExecKeepsCompletedStatusAfterCancel(t *testing.T) {
 	}
 	// Run 已经把结果写完并落了 done：收尾不能再把已完成的终态覆盖成
 	// cancelled，否则文件已改、任务却不记账，下一轮会重跑。
-	j.Run = func(j *jobs.Job) { j.SetStatus("done") }
+	j.Run = jobs.TaskFunc(func(j *jobs.Job) { j.SetStatus("done") })
 	m.Exec(j)
 	if got := j.GetStatus(); got != "done" {
 		t.Fatalf("任务已完成并落 done 后收尾状态 = %s，应为 done", got)

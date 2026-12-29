@@ -9,7 +9,7 @@
 - `internal/jobruntime` 提供唯一互斥原语：`Slot` 分配带 fencing token 的 `Lease`，释放时必须同时匹配 owner 与 token；过期回收通过 `Revoke`/`ReclaimDue` 使旧 token 失效，迟到持有者不能再操作共享资源。
 - 需要 TTL/排队的共享槽位使用 `NewTimedSlot`；长任务通过 `HeartbeatSet` 续租并在失联时触发回收。状态取值与合法迁移由 `State/CanTransition` 统一定义。
 - `jobs.Job` 只保存任务展示/进度所需状态与本任务持有的 lease 列表；`ReleaseQueuedSlots` 按 token 幂等释放，不能按 owner 字符串误放新持有者。
-- `Queue[T]` 统一待执行队列的有序存储、快照、范围遍历与移除，`jobs.Manager` 负责持锁调度与可运行认领；`WatchdogPolicy` 统一“按 tick 检查活跃任务是否空闲超时”的判定循环，`jobs.Manager` 只提供状态/活跃时间回调与僵尸处理动作；持久化 Job 状态载体与 `Task` 接口仍留在 `jobs` 包按阶段迁移；`jobruntime` 不预建通用调度框架。新增任务族必须复用现有 `Slot/Lease` 与扫描槽位预留流程，不新增独立布尔忙标志。
+- `Queue[T]` 统一待执行队列的有序存储、快照、范围遍历与移除，`jobs.Manager` 负责持锁调度与可运行认领；`WatchdogPolicy` 统一“按 tick 检查活跃任务是否空闲超时”的判定循环，`jobs.Manager` 只提供状态/活跃时间回调与僵尸处理动作；调度执行边界已抽出泛型 `jobruntime.Task[T]`/`TaskFunc[T]`：`jobs.Manager.SubmitTask` 接收任务对象（修复歌词任务已迁移为 `fixRunTask`），`Job.Run` 持有 `Task[*Job]`，旧的 `Submit(Job, func)` 仅作闭包兼容入口；持久化 `Job` 状态载体仍在 `jobs` 包按阶段迁移，`jobruntime` 不预建通用调度框架。新增任务族必须复用现有 `Slot/Lease` 与扫描槽位预留流程，不新增独立布尔忙标志。
 
 ## 约束
 
@@ -20,4 +20,4 @@
 
 正面：取消、超时、重复点击和旧任务迟到收尾都不会误解锁新任务；槽位所有权有可验证凭证。
 
-代价：任务启动需显式处理槽位获取失败与租约失效；后续若迁入队列/Task 接口，必须保持现有 token/fencing 语义不变。
+代价：任务启动需显式处理槽位获取失败与租约失效；任务族向 `Task` 迁移时必须保持现有 token/fencing 语义不变。

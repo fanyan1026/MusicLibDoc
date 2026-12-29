@@ -405,6 +405,11 @@ func (j *Job) transitionLocked(to JobState, reason string) bool {
 	return true
 }
 
+// Task / TaskFunc 是 jobruntime 泛型任务接口在 jobs 包的类型别名，
+// 供任务族与测试直接构造 Job.Run，不改变现有提交入口。
+type Task = jobruntime.Task[*Job]
+type TaskFunc = jobruntime.TaskFunc[*Job]
+
 type Job struct {
 	ID    string
 	Title string
@@ -471,7 +476,7 @@ type Job struct {
 	// ctx / stop 让任务可以中断在途的歌词源 HTTP 请求；stop 在取消或结束时调用。
 	ctx  context.Context
 	stop context.CancelFunc
-	Run  func(j *Job)
+	Run  jobruntime.Task[*Job]
 }
 
 // Context 返回该任务的取消上下文；任务内发起的网络请求据此及时退出。
@@ -486,12 +491,20 @@ func (j *Job) Context() context.Context {
 // 上下文（扫描任务里是启动快照 + 新曲库的整份深拷贝），结束后必须由
 // Manager.finish 调 clearRun 摘掉，否则历史任务表会一直钉住这些大对象。
 func (j *Job) setRun(fn func(j *Job)) {
+	var task jobruntime.Task[*Job]
+	if fn != nil {
+		task = jobruntime.TaskFunc[*Job](fn)
+	}
+	j.setTask(task)
+}
+
+func (j *Job) setTask(task jobruntime.Task[*Job]) {
 	j.mu.Lock()
-	j.Run = fn
+	j.Run = task
 	j.mu.Unlock()
 }
 
-func (j *Job) getRun() func(j *Job) {
+func (j *Job) getRun() jobruntime.Task[*Job] {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.Run

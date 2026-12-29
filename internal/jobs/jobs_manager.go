@@ -174,15 +174,18 @@ func (m *Manager) pruneOrderLocked() {
 	}
 	m.Order = keep
 }
-func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job {
-	return m.submit(j, 0, fn)
-}
+func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job { return m.submit(j, 0, fn) }
+
+// SubmitTask 接受实现 jobruntime.Task 的任务对象；新任务族不再依赖闭包适配器。
+func (m *Manager) SubmitTask(j *Job, task jobruntime.Task[*Job]) *Job { return m.submitTask(j, 0, task) }
 
 // submit 是 Submit 的实现。cap>0 时先在同一把锁里数该类型「运行+排队」的
 // 数量，到上限直接返回 nil、不入队：入队闸门必须与入队同锁，否则并发点击都能
 // 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满。
-func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
-	j.setRun(fn)
+func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job { return m.submitTask(j, cap, jobruntime.TaskFunc[*Job](fn)) }
+
+func (m *Manager) submitTask(j *Job, cap int, task jobruntime.Task[*Job]) *Job {
+	j.setTask(task)
 	m.mu.Lock()
 	m.MaxPar = jobMaxParallel()
 	if cap > 0 && m.activeOfKindLocked(j.Kind) >= cap {
@@ -191,7 +194,7 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 		// 还跟着常驻内存。入队闸门和清理必须在同一把 m.mu 内完成。
 		m.dropNewLocked(j)
 		m.mu.Unlock()
-		j.setRun(nil)
+		j.setTask(nil)
 		if j.stop != nil {
 			j.stop()
 		}
@@ -205,7 +208,7 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 			// 任务在暴露给取消接口后、首次认领前被取消/置终态：不再进入执行器，
 			// 但必须摘掉闭包和任务 ctx，并幂等释放已占槽位，避免常驻内存或泄漏。
 			m.mu.Unlock()
-			j.setRun(nil)
+			j.setTask(nil)
 			if j.stop != nil {
 				j.stop()
 			}
@@ -249,8 +252,8 @@ func (m *Manager) Exec(j *Job) {
 	j.mu.Lock()
 	j.lastBeat = time.Now()
 	j.mu.Unlock()
-	if run := j.getRun(); run != nil {
-		run(j)
+	if task := j.getRun(); task != nil {
+		task.Run(j)
 	}
 }
 
