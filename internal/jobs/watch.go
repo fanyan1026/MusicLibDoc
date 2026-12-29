@@ -157,9 +157,8 @@ func (m *Manager) StartMusicWatcher() {
 // 开启时进入一次 watcher 会话直到配置变化。返回未能立即触发的待扫目录，
 // 交回上层循环保留并重试。
 func watchSessionOnce(m *Manager, carry []string) []string {
-	cfg := store.LoadConfig()
-	w, _ := cfg["watch"].(map[string]any)
-	if w == nil || !core.Truthy(w["enabled"]) {
+	snap := store.LoadConfigSnapshot()
+	if snap == nil || !snap.Watch.Enabled {
 		carry = sortedUniqueDirs(carry)
 		if len(carry) > 0 {
 			if m.startWatchScan(carry) == nil {
@@ -172,6 +171,9 @@ func watchSessionOnce(m *Manager, carry []string) []string {
 		time.Sleep(watchLoopIdle)
 		return nil
 	}
+	// 只有确实要进入 watcher 会话时才复制完整配置给兼容的会话边界。
+	cfg := snap.SnapshotObj()
+	w, _ := cfg["watch"].(map[string]any)
 	debounce := time.Duration(int(core.NumOr(w["debounce_seconds"], float64(watchDebounceDefault/time.Second)))) * time.Second
 	if debounce < watchDebounceMin {
 		debounce = watchDebounceMin

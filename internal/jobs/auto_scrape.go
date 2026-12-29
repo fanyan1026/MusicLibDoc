@@ -37,12 +37,14 @@ func (m *Manager) RunAutoScrapeCycle() {
 	}
 	// 同一轮只取一份配置快照：以前 batch 用扫描前的配置、tag_fix 用扫描后的最新
 	// 配置，同一轮里两套语义。这里统一用这份，改动要等下一轮才生效。
-	cfg := store.LoadConfig()
-	batch := autoScrapeBatchSize(cfg)
+	// 没有候选曲目时直接结束，不克隆完整配置给兼容的任务启动边界。
+	snap := store.LoadConfigSnapshot()
+	batch := autoScrapeBatchSize(snap)
 	candidates, ok := autoScrapeCandidates(batch)
 	if !ok {
 		return
 	}
+	cfg := snap.SnapshotObj()
 	autoJob := m.autoScrapeStart(cfg, candidates)
 	if autoJob == nil {
 		return
@@ -78,9 +80,11 @@ func (m *Manager) autoScrapePhaseScan() bool {
 }
 
 // autoScrapeBatchSize 取本轮批量上限：1..1000，默认 200。
-func autoScrapeBatchSize(cfg map[string]any) int {
-	a, _ := cfg["auto_scrape"].(map[string]any)
-	batch := int(core.NumOr(a["max_batch"], 200))
+func autoScrapeBatchSize(cfg *store.Config) int {
+	batch := 200
+	if cfg != nil {
+		batch = cfg.AutoScrape.MaxBatch
+	}
 	if batch < 1 {
 		batch = 1
 	}

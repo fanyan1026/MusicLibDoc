@@ -62,7 +62,13 @@ func TokenEnabled() bool {
 // 就会整份被读走；与 SMTP 密码一样做成「只写字段」：GET 只回 *_set 布尔，
 // 输入框留空表示保留旧值，只有显式输入新值才覆盖。
 func configForClient(cfg map[string]any) map[string]any {
-	cp := core.CopyObj(cfg)
+	return configForClientInPlace(core.CopyObj(cfg))
+}
+
+// configForClientInPlace 与 configForClient 规则一致，但直接改写调用方
+// 已经拥有的配置副本：/api/config 读/写响应拿到的本来是一次性副本，
+// 不必再做第二次整份深拷贝。
+func configForClientInPlace(cp map[string]any) map[string]any {
 	// 监听端口展示口径见 listenPortView。
 	shownPort, savedPort, restartRequired := listenPortView()
 	cp["listen_port"] = shownPort
@@ -112,7 +118,12 @@ func configForClient(cfg map[string]any) map[string]any {
 // configForViewer 只给只读访客前端启动所需的最小配置，管理员名单、通知、
 // Cookie、代理等设置一律不下发。
 func configForViewer(cfg map[string]any) map[string]any {
-	cp := configForClient(cfg)
+	return configForViewerInPlace(configForClient(cfg))
+}
+
+// configForViewerInPlace 接收已经脱敏且归调用方所有的配置副本，
+// 访客配置投影可以在其上原地裁剪。
+func configForViewerInPlace(cp map[string]any) map[string]any {
 	for _, k := range []string{"gateway_admins", "notify", "cookies", "proxy", "trusted_proxies"} {
 		delete(cp, k)
 	}

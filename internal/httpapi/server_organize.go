@@ -311,12 +311,16 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 			updates[k] = strings.TrimSpace(core.Str(v))
 		}
 	}
-	cfg := store.LoadConfig()
+	cfg := store.LoadConfigSnapshot()
+	inbox := ""
+	if cfg != nil {
+		inbox = strings.TrimSpace(cfg.Organize.Inbox)
+	}
 	if err := manualWriteLeaseError(token); err != nil {
 		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
-		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
+		Src: src, Updates: updates, Inbox: inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
 		Alive:     manualWriteAlive(false, token),
 	})
@@ -333,7 +337,7 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
-func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, repo library.TrackRepository) error {
+func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, repo library.TrackRepository) error {
 	var cur model.Track
 	found := false
 	srcClean := filepath.Clean(src)
@@ -346,7 +350,7 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, r
 		// 账本命中但曲库索引里没有（文件刚移入、还没扫描）：没有可同步的记录。
 		return nil
 	}
-	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfig(cfg))
+	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
 	freshObj := fresh.Obj()
 	reid := recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, []map[string]any{freshObj}), []map[string]any{freshObj})
 	fresh = model.TrackFromObj(freshObj)

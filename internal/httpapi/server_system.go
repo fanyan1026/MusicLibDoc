@@ -155,9 +155,9 @@ func configReadFailedError(r *http.Request) *httpkit.HandlerError {
 func configCurrentResponse(r *http.Request) httpkit.Response {
 	cfg := store.LoadConfig()
 	if GatewayViewer(r) {
-		return httpkit.Response{Body: configForViewer(cfg)}
+		return httpkit.Response{Body: configForViewerInPlace(configForClientInPlace(cfg))}
 	}
-	return httpkit.Response{Body: configForClient(cfg)}
+	return httpkit.Response{Body: configForClientInPlace(cfg)}
 }
 
 func (s *Server) config(r *http.Request) (httpkit.Response, error) {
@@ -191,7 +191,13 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if len(patch) == 0 && !portChanged {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "config_nothing_to_save", "没有可保存的设置", nil)
 	}
-	oldCfg := store.LoadConfig()
+	// 保存前只需记下旧根集合用于「新增宽根」告警，窄读快照即可，
+	// 不必为两条列表深拷贝整份配置。
+	oldRoots := store.Obj{}
+	if snap := store.LoadConfigSnapshot(); snap != nil {
+		oldRoots["music_dirs"] = snap.MusicDirs
+		oldRoots["allowed_symlink_dirs"] = snap.AllowedSymlinkDirs
+	}
 	// 端口先写唯一临时文件预检可写性：目录只读/磁盘满/权限不足时，在配置落盘之前
 	// 就失败，避免「配置已保存、端口文件没更新」的半截状态。配置保存成功后再把
 	// 临时文件原子 rename 提交；配置保存失败则清掉临时文件，不留半截端口。
@@ -202,9 +208,9 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	restartRequired := configRestartRequired()
 	warns = configSaveWarnings(warns, portChanged && portCommitted && restartRequired)
 	warns = portOverrideSaveWarnings(warns, portChanged && portCommitted, portVal)
-	warns = append(warns, newBroadMusicDirWarnings(body, oldCfg)...)
+	warns = append(warns, newBroadMusicDirWarnings(body, oldRoots)...)
 	return httpkit.Response{Body: configSaveResponse{OK: true, RestartRequired: restartRequired, Warnings: warns,
-		Config: configForClient(store.LoadConfig())}}, nil
+		Config: configForClientInPlace(store.LoadConfig())}}, nil
 }
 
 // broadPoolRootTarget 返回路径对应的 fnOS 整池挂载根：支持字面 /volN，

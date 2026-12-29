@@ -82,7 +82,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	if err := media.WriteAudioTags(audio, newTags, nil, false); err != nil {
 		t.Fatalf("写入新标签失败：%v", err)
 	}
-	if err := syncLibraryIndexAfterOrganizeTagsWithRepo(audio, store.LoadConfig(), library.Tracks); err != nil {
+	if err := syncLibraryIndexAfterOrganizeTagsWithRepo(audio, store.LoadConfigSnapshot(), library.Tracks); err != nil {
 		t.Fatalf("同步曲库索引失败：%v", err)
 	}
 
