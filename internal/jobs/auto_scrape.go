@@ -539,16 +539,17 @@ type AutoScrapeSnapshot struct {
 }
 
 func (m *Manager) AutoScrapeSnapshot() AutoScrapeSnapshot {
+	scrape := store.LoadConfigSnapshot().AutoScrape
 	out := AutoScrapeSnapshot{
-		Enabled:     store.ConfigBoolAt("auto_scrape", "enabled"),
-		MaxBatch:    store.ConfigIntOr([]string{"auto_scrape", "max_batch"}, 200),
-		LastRun:     int64(store.ConfigIntAt("auto_scrape", "last_run")),
-		LastStatus:  store.ConfigStringAt("auto_scrape", "last_status"),
-		LastSummary: store.ConfigStringAt("auto_scrape", "last_summary"),
+		Enabled:     scrape.Enabled,
+		MaxBatch:    scrape.MaxBatch,
+		LastRun:     scrape.LastRun,
+		LastStatus:  scrape.LastStatus,
+		LastSummary: scrape.LastSummary,
 		Busy:        AutoScrapeBusy.Load(),
 	}
 	// 逐段摘要：前端优先按 code 本地化，旧配置没有这个字段时回退 last_summary。
 	// 只克隆这一段列表，不深拷贝整份配置；快照会每秒被序列化，不能共享容器。
-	out.LastSummaryParts = store.ConfigListClonedAt("auto_scrape", "last_summary_parts")
+	out.LastSummaryParts = scrape.ClonedLastSummaryParts()
 	return out
 }

@@ -28,7 +28,7 @@
 
 ## 迁移顺序与状态
 
-1. 配置与路径：`RootPolicy` 已统一，旧 `SafeInside*` 仅保留兼容层；带配置快照的入口通过 `RootPolicyForConfig` / `RootPolicyForRoots` 编译策略，批量循环（入库账本、待整理批量改标签、CUE 同目录查找）复用单份策略。配置缓存快照保持不可变，只读热路径通过 `LoadRootPolicy`、`ConfigStringList` 与 `ConfigSnapshotVersion` 读取，不复制整份配置（见 ADR 0002）。
+1. 配置与路径：`RootPolicy` 已统一，旧 `SafeInside*` 仅保留兼容层；带配置快照的入口通过 `RootPolicyForConfig` / `RootPolicyForRoots` 编译策略，批量循环（入库账本、待整理批量改标签、CUE 同目录查找）复用单份策略。配置缓存快照保持不可变，只读热路径统一通过 `LoadConfigSnapshot()`、`LoadRootPolicy` 与 `ConfigSnapshotVersion` 读取，不复制整份配置（见 ADR 0002）。
 2. 遍历与文件事务：`fswalk`、`filetx` 已落地并迁入主要调用点（见 ADR 0003）；扫描跳过原因已改为显式分类字段，不再比较错误字符串。
 3. 任务运行时：槽位、租约、状态迁移表、TTL/排队租约与心跳集合已迁入 `jobruntime`（见 ADR 0005）；队列、`watchdog` 策略与 `WatchdogPolicy`/`Queue[T]` 已迁入；泛型 `Task[T]` 调度边界已接入并迁移多类任务族；持久化 `Job` 状态载体仍在后续阶段。
 4. 媒体与 Provider：`audioCodecs` 注册表与 HTTP 重试/降级已统一（媒体边界见 ADR 0004）；QQ 与网易云平台文件已按检索、专辑、歌词/译文、Cookie 体检与入口配置拆分，单文件保持在结构预算内，已建立 `provider.Client` 统一 HTTP 入口（`NewClient(cfg)` 承载传输、重试、限流与 Cookie 降级），平台适配层统一通过它发请求，包级函数只保留兼容入口；完整 `Codec` 管线按 ADR 0004 不引入更重接口。

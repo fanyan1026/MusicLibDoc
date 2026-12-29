@@ -466,7 +466,7 @@ func configValidateMusicDirs(body RequestBody) error {
 	if !ok {
 		return nil
 	}
-	if verr := store.ValidateMusicDirsUpdate(store.ConfigStringList("music_dirs"), core.ParseStringList(v)); verr != nil {
+	if verr := store.ValidateMusicDirsUpdate(store.LoadConfigSnapshot().MusicDirs, core.ParseStringList(v)); verr != nil {
 		return httpkit.NewHandlerError(400, verr.Code, verr.Message, verr.Params)
 	}
 	return nil

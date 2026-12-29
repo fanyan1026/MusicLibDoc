@@ -1,8 +1,10 @@
 package store
 
-// 类型化配置快照：只读读取配置时不再为单个字段深拷贝整份 map。
-// 配置 schema 的唯一类型化视图在这里；原始 map 仅作为兼容序列化边界保留，
-// 字段值与 LoadConfig() 当前返回的配置保持同源。
+// 类型化只读快照：只读路径不再为单个字段深拷贝整份配置 map。
+// 它是配置 schema 的类型化读取视图，不是领域生效配置的唯一实现：
+// store 只补齐自身 schema 的标量默认值；organize/notify 等领域的默认值与
+// 范围钳制仍由领域 ConfigFrom 负责，调用方不能把这里的原始字段直接当作
+// 领域生效值使用。
 //
 // 约定：
 //   - 调用方只读 Config，不修改其切片/映射字段；
@@ -10,6 +12,7 @@ package store
 //   - 未知配置键由底层原始快照保留，不影响读写往返。
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -52,10 +55,11 @@ type Config struct {
 	raw Obj
 }
 
-// NetConfig 是网络偏好配置。
+// NetConfig 是网络偏好配置；PreferIPv4Set 保留“显式写 bool”的语义。
 type NetConfig struct {
-	PreferIPv4 bool
-	Proxy      string
+	PreferIPv4    bool
+	PreferIPv4Set bool
+	Proxy         string
 }
 
 // LRCLibConfig 是 LRCLib 接口配置。
@@ -77,6 +81,17 @@ type AutoScrapeConfig struct {
 	LastStatus       string
 	LastSummary      string
 	LastSummaryParts []interface{}
+}
+
+// ClonedLastSummaryParts 返回逐段摘要的深拷贝：调用方需要序列化或修改时
+// 不能共享配置快照里的容器。
+func (a AutoScrapeConfig) ClonedLastSummaryParts() []interface{} {
+	if len(a.LastSummaryParts) == 0 {
+		return nil
+	}
+	cp := core.CloneObj(Obj{"items": a.LastSummaryParts})
+	out, _ := cp["items"].([]interface{})
+	return out
 }
 
 // WatchConfig 是目录监听配置。
@@ -133,12 +148,14 @@ type RegionSplitConfig struct {
 	Group  string
 }
 
-// NotifyConfig 是通知通道配置。
+// NotifyConfig 是通知通道配置；EmailPort 按通知域规则解析（默认 465），
+// EmailTLS/NotifySet 保留“是否显式配置”的语义供领域层补默认值。
 type NotifyConfig struct {
 	EmailEnabled bool
 	EmailHost    string
 	EmailPort    int
 	EmailTLS     bool
+	EmailTLSSet  bool
 	EmailUser    string
 	EmailPass    string
 	EmailFrom    string
@@ -149,6 +166,7 @@ type NotifyConfig struct {
 	OnAuto       bool
 	OnError      bool
 	OnIngest     bool
+	NotifySet    bool
 }
 
 // ConfigFromObj 把已合并默认值的配置对象解析为类型化快照。
@@ -165,7 +183,7 @@ func ConfigFromObj(cfg Obj) *Config {
 		Providers:              parseConfigBoolMap(cfg["providers"]),
 		Cookies:                parseConfigStringMap(cfg["cookies"]),
 		ArtistAliases:          core.ParseStringList(cfg["artist_aliases"]),
-		ArtistAliasSeed:        core.Truthy(cfg["artist_alias_seed"]),
+		ArtistAliasSeed:        configBoolOr(cfg["artist_alias_seed"], true),
 		Net:                    parseNetConfig(cfg["net"]),
 		LRCLib:                 parseLRCLibConfig(cfg["lrclib"]),
 		MinMatchScore:          int(core.NumOr(cfg["min_match_score"], 0)),
@@ -201,9 +219,11 @@ func parseNetConfig(v interface{}) NetConfig {
 	if m == nil {
 		return NetConfig{}
 	}
+	prefer, preferSet := m["prefer_ipv4"].(bool)
 	return NetConfig{
-		PreferIPv4: configBoolOr(m["prefer_ipv4"], false),
-		Proxy:      core.Str(m["proxy"]),
+		PreferIPv4:    prefer,
+		PreferIPv4Set: preferSet,
+		Proxy:         core.Str(m["proxy"]),
 	}
 }
 
@@ -217,14 +237,15 @@ func parseLRCLibConfig(v interface{}) LRCLibConfig {
 
 func parseJobsConfig(v interface{}) JobsConfig {
 	m, _ := v.(map[string]any)
-	return JobsConfig{MaxParallel: int(core.NumOr(m["max_parallel"], 0))}
+	// 与默认配置一致：缺失或非数字回退 3；显式写 0 仍保留 0，交给消费方做范围钳制。
+	return JobsConfig{MaxParallel: int(core.NumOr(m["max_parallel"], 3))}
 }
 
 func parseAutoScrapeConfig(v interface{}) AutoScrapeConfig {
 	m, _ := v.(map[string]any)
 	out := AutoScrapeConfig{
 		Enabled:     core.Truthy(m["enabled"]),
-		MaxBatch:    int(core.NumOr(m["max_batch"], 0)),
+		MaxBatch:    int(core.NumOr(m["max_batch"], 200)),
 		LastRun:     int64(core.NumOr(m["last_run"], 0)),
 		LastStatus:  core.Str(m["last_status"]),
 		LastSummary: core.Str(m["last_summary"]),
@@ -319,13 +340,15 @@ func parseRegionConfig(v interface{}) RegionConfig {
 func parseNotifyConfig(v interface{}) NotifyConfig {
 	m, _ := v.(map[string]any)
 	if m == nil {
-		return NotifyConfig{}
+		return NotifyConfig{EmailPort: 465}
 	}
+	tls, tlsSet := m["email_tls"].(bool)
 	return NotifyConfig{
 		EmailEnabled: core.Truthy(m["email_enabled"]),
 		EmailHost:    core.Str(m["email_host"]),
-		EmailPort:    int(core.NumOr(m["email_port"], 0)),
-		EmailTLS:     configBoolOr(m["email_tls"], false),
+		EmailPort:    parseNotifyPort(m["email_port"]),
+		EmailTLS:     tls,
+		EmailTLSSet:  tlsSet,
 		EmailUser:    core.Str(m["email_user"]),
 		EmailPass:    core.Str(m["email_pass"]),
 		EmailFrom:    core.Str(m["email_from"]),
@@ -336,7 +359,28 @@ func parseNotifyConfig(v interface{}) NotifyConfig {
 		OnAuto:       core.Truthy(m["on_auto"]),
 		OnError:      core.Truthy(m["on_error"]),
 		OnIngest:     core.Truthy(m["on_ingest"]),
+		NotifySet:    true,
 	}
+}
+
+// parseNotifyPort 与 notify.portOr 保持同一口径：接受数字或数字字符串，
+// 非法值回退 465，供 notify.ConfigFromSnapshot 直接使用。
+func parseNotifyPort(v interface{}) int {
+	const defaultPort = 465
+	if s := strings.TrimSpace(core.Str(v)); s != "" {
+		if f, err := strconv.ParseFloat(s, 64); err == nil {
+			n := int(f)
+			if core.ValidPort(n) {
+				return n
+			}
+			return defaultPort
+		}
+	}
+	n := int(core.NumOr(v, float64(defaultPort)))
+	if !core.ValidPort(n) {
+		return defaultPort
+	}
+	return n
 }
 
 func configBoolOr(v interface{}, def bool) bool {

@@ -135,7 +135,7 @@ func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 
 // CoverCacheLimitBytes 读配置 cover_cache_max_mb，默认 2 GiB。
 func CoverCacheLimitBytes() int64 {
-	mb := store.ConfigInt("cover_cache_max_mb")
+	mb := store.LoadConfigSnapshot().CoverCacheMaxMB
 	if mb <= 0 {
 		mb = int(media.DefaultCoverCacheBytes >> 20)
 	}

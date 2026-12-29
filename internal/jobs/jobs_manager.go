@@ -58,7 +58,7 @@ func (m *Manager) repo() library.TrackRepository {
 
 // jobMaxParallel 读配置里的 jobs.max_parallel（1~8），与 1.8.38 取值一致。
 func jobMaxParallel() int {
-	n := store.ConfigIntOr([]string{"jobs", "max_parallel"}, 3)
+	n := store.LoadConfigSnapshot().Jobs.MaxParallel
 	if n < 1 {
 		n = 1
 	}
@@ -177,12 +177,16 @@ func (m *Manager) pruneOrderLocked() {
 func (m *Manager) Submit(j *Job, fn func(j *Job)) *Job { return m.submit(j, 0, fn) }
 
 // SubmitTask 接受实现 jobruntime.Task 的任务对象；新任务族不再依赖闭包适配器。
-func (m *Manager) SubmitTask(j *Job, task jobruntime.Task[*Job]) *Job { return m.submitTask(j, 0, task) }
+func (m *Manager) SubmitTask(j *Job, task jobruntime.Task[*Job]) *Job {
+	return m.submitTask(j, 0, task)
+}
 
 // submit 是 Submit 的实现。cap>0 时先在同一把锁里数该类型「运行+排队」的
 // 数量，到上限直接返回 nil、不入队：入队闸门必须与入队同锁，否则并发点击都能
 // 通过「先 ActiveCount 再 Submit」那一步，队列照样堆满。
-func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job { return m.submitTask(j, cap, jobruntime.TaskFunc[*Job](fn)) }
+func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
+	return m.submitTask(j, cap, jobruntime.TaskFunc[*Job](fn))
+}
 
 func (m *Manager) submitTask(j *Job, cap int, task jobruntime.Task[*Job]) *Job {
 	j.setTask(task)

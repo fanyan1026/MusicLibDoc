@@ -17,16 +17,17 @@ import (
 // roots 是实际读成功的根目录，方便前端提示「哪个根不可用」。
 func (s *Service) TopDirs() (names, roots []string) {
 	roots = make([]string, 0, 4)
-	if root := strings.TrimSpace(store.ConfigStringAt("organize", "root")); root != "" {
+	snap := store.LoadConfigSnapshot()
+	if root := strings.TrimSpace(snap.Organize.Root); root != "" {
 		roots = append(roots, root)
 	}
-	for _, d := range store.ConfigStringList("music_dirs") {
+	for _, d := range snap.MusicDirs {
 		if d = strings.TrimSpace(d); d != "" {
 			roots = append(roots, d)
 		}
 	}
 	excl := map[string]bool{}
-	for _, x := range store.ConfigStringList("exclude_dirs") {
+	for _, x := range snap.ExcludeDirs {
 		excl[strings.TrimSpace(x)] = true
 	}
 

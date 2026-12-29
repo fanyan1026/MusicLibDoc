@@ -53,7 +53,7 @@ func TestLoadConfigReturnsIsolatedCopy(t *testing.T) {
 	}
 }
 
-func TestScalarConfigAccessorsFollowCachedSnapshot(t *testing.T) {
+func TestConfigSnapshotFieldsFollowSavedConfig(t *testing.T) {
 	setupConfigDir(t)
 	if err := SaveConfig(Obj{
 		"username":             "alice",
@@ -63,39 +63,39 @@ func TestScalarConfigAccessorsFollowCachedSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !AuthEnabled() || ConfigString("username") != "alice" {
-		t.Fatalf("标量访问器读取缓存失败：auth=%v user=%q", AuthEnabled(), ConfigString("username"))
+	snap := LoadConfigSnapshot()
+	if !AuthEnabled() || snap.Username != "alice" {
+		t.Fatalf("快照读取缓存失败：auth=%v user=%q", AuthEnabled(), snap.Username)
 	}
-	if !ConfigMustChangePassword() {
+	if !ConfigMustChangePassword() || !snap.MustChangePassword {
 		t.Fatal("must_change_password 应为 true")
 	}
 	if err := SaveConfig(Obj{"access_token": "", "must_change_password": false}); err != nil {
 		t.Fatal(err)
 	}
-	if AuthEnabled() || ConfigMustChangePassword() {
-		t.Fatalf("保存后标量访问器未生效：auth=%v must=%v", AuthEnabled(), ConfigMustChangePassword())
-	}
-	if ConfigString("no_such_key") != "" || ConfigBool("no_such_key") {
-		t.Fatal("缺失字段应返回零值")
+	snap = LoadConfigSnapshot()
+	if AuthEnabled() || ConfigMustChangePassword() || snap.MustChangePassword {
+		t.Fatalf("保存后快照未生效：auth=%v must=%v", AuthEnabled(), snap.MustChangePassword)
 	}
 }
 
-func TestConfigStringListUsesCacheAndReturnsCopy(t *testing.T) {
+func TestConfigSnapshotSliceFieldsFollowSavedConfig(t *testing.T) {
 	setupConfigDir(t)
-	if err := SaveConfig(Obj{"gateway_admins": []interface{}{"alice", "bob"}}); err != nil {
+	if err := SaveConfig(Obj{"gateway_admins": []interface{}{"alice", "bob"}, "music_dirs": []interface{}{"/music"}}); err != nil {
 		t.Fatal(err)
 	}
-	got := ConfigStringList("gateway_admins")
-	if len(got) != 2 || got[0] != "alice" || got[1] != "bob" {
+	snap := LoadConfigSnapshot()
+	if got := snap.GatewayAdmins; len(got) != 2 || got[0] != "alice" || got[1] != "bob" {
 		t.Fatalf("读取网关白名单失败：%v", got)
 	}
-	got[0] = "mallory"
-	again := ConfigStringList("gateway_admins")
-	if len(again) != 2 || again[0] != "alice" {
-		t.Fatalf("返回切片污染缓存：%v", again)
+	if got := snap.MusicDirs; len(got) != 1 || got[0] != "/music" {
+		t.Fatalf("读取音乐目录失败：%v", got)
 	}
-	if missing := ConfigStringList("no_such_key"); missing != nil {
-		t.Fatalf("缺失字段应返回 nil：%v", missing)
+	if err := SaveConfig(Obj{"gateway_admins": []interface{}{"carol"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadConfigSnapshot().GatewayAdmins; len(got) != 1 || got[0] != "carol" {
+		t.Fatalf("保存后快照切片未刷新：%v", got)
 	}
 }
 
@@ -271,26 +271,28 @@ func TestLogLevelIsCaseInsensitive(t *testing.T) {
 	closeLogSink()
 }
 
-func TestCfgIntAtReadsNestedPaths(t *testing.T) {
-	cfg := Obj{"cover_cache_max_mb": float64(128), "jobs": map[string]any{"max_parallel": float64(5)}}
-	if got := cfgIntAt(cfg, []string{"jobs", "max_parallel"}); got != 5 {
-		t.Fatalf("nested int = %d, want 5", got)
+func TestConfigSnapshotStoreOwnedDefaults(t *testing.T) {
+	cfg := ConfigFromObj(Obj{})
+	if !cfg.ArtistAliasSeed || cfg.Jobs.MaxParallel != 3 || cfg.AutoScrape.MaxBatch != 200 {
+		t.Fatalf("store 自身默认值错误：seed=%v jobs=%d batch=%d",
+			cfg.ArtistAliasSeed, cfg.Jobs.MaxParallel, cfg.AutoScrape.MaxBatch)
 	}
-	if got := cfgIntAt(cfg, []string{"cover_cache_max_mb"}); got != 128 {
-		t.Fatalf("top int = %d, want 128", got)
+	explicit := ConfigFromObj(Obj{
+		"artist_alias_seed": false,
+		"jobs":              Obj{"max_parallel": float64(0)},
+		"auto_scrape":       Obj{"max_batch": float64(0)},
+	})
+	if explicit.ArtistAliasSeed || explicit.Jobs.MaxParallel != 0 || explicit.AutoScrape.MaxBatch != 0 {
+		t.Fatalf("显式值不应被默认值覆盖：seed=%v jobs=%d batch=%d",
+			explicit.ArtistAliasSeed, explicit.Jobs.MaxParallel, explicit.AutoScrape.MaxBatch)
 	}
-	if got := cfgIntAt(cfg, []string{"missing", "path"}); got != 0 {
-		t.Fatalf("missing path = %d, want 0", got)
-	}
-	zeroCfg := Obj{"jobs": map[string]any{"max_parallel": float64(0)}}
-	if got := cfgIntOr(zeroCfg, []string{"jobs", "max_parallel"}, 3); got != 0 {
-		t.Fatalf("explicit zero = %d, want 0", got)
-	}
-	if got := cfgIntOr(zeroCfg, []string{"jobs", "missing"}, 3); got != 3 {
-		t.Fatalf("missing default = %d, want 3", got)
-	}
-	if got := cfgIntOr(Obj{"jobs": map[string]any{"max_parallel": "5"}}, []string{"jobs", "max_parallel"}, 3); got != 3 {
-		t.Fatalf("non-numeric default = %d, want 3", got)
+	nonNumeric := ConfigFromObj(Obj{
+		"jobs":        Obj{"max_parallel": "5"},
+		"auto_scrape": Obj{"max_batch": "x"},
+	})
+	if nonNumeric.Jobs.MaxParallel != 3 || nonNumeric.AutoScrape.MaxBatch != 200 {
+		t.Fatalf("非数字应回退默认值：jobs=%d batch=%d",
+			nonNumeric.Jobs.MaxParallel, nonNumeric.AutoScrape.MaxBatch)
 	}
 }
 
@@ -313,34 +315,5 @@ func TestConfigFileChangedDetectsExternalEdit(t *testing.T) {
 	}
 	if !ConfigFileChanged() {
 		t.Fatal("外部改写 config.json 后应报告签名变化")
-	}
-}
-
-func TestNestedNarrowAccessors(t *testing.T) {
-	dir := setupConfigDir(t)
-	raw := `{"nested":{"text":"value","on":"true","flag":false,"items":["a",{"k":"v"}]}}`
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(raw), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_ = LoadConfig()
-	if !ConfigBoolAt("nested", "on") || ConfigStringAt("nested", "text") != "value" {
-		t.Fatal("nested scalar accessors mismatch")
-	}
-	if ConfigBoolOr([]string{"nested", "flag"}, true) {
-		t.Fatal("explicit false should override default true")
-	}
-	if !ConfigBoolOr([]string{"nested", "missing"}, true) || !ConfigBoolOr([]string{"nested", "text"}, true) {
-		t.Fatal("missing/non-bool should use default")
-	}
-	got := ConfigListClonedAt("nested", "items")
-	if len(got) != 2 {
-		t.Fatalf("cloned list len = %d, want 2", len(got))
-	}
-	got[1].(map[string]any)["k"] = "changed"
-	if again := ConfigListClonedAt("nested", "items"); again[1].(map[string]any)["k"] != "v" {
-		t.Fatal("cloned list must not share nested maps with cache")
-	}
-	if got := ConfigListClonedAt("nested", "missing"); got != nil {
-		t.Fatal("missing list should be nil")
 	}
 }

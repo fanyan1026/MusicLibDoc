@@ -37,7 +37,7 @@ func GatewayViewer(r *http.Request) bool {
 }
 
 func gatewayAllowlisted(id GatewayIdentity) bool {
-	allow := store.ConfigStringList("gateway_admins")
+	allow := store.LoadConfigSnapshot().GatewayAdmins
 	for _, v := range allow {
 		v = strings.TrimSpace(v)
 		if v == "" {

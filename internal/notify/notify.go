@@ -76,7 +76,7 @@ func SendJobNotification(notice *JobNotice) {
 	if notice == nil {
 		return
 	}
-	cfg := ConfigFrom(store.LoadConfig())
+	cfg := ConfigFromSnapshot(store.LoadConfigSnapshot())
 	if !cfg.hasNotify {
 		return
 	}
@@ -109,7 +109,7 @@ func SendIngestNotification(placed, failed int, firstReason string) {
 	if placed == 0 && failed == 0 {
 		return
 	}
-	cfg := ConfigFrom(store.LoadConfig())
+	cfg := ConfigFromSnapshot(store.LoadConfigSnapshot())
 	if !cfg.hasNotify || !cfg.Notify.OnIngest {
 		return
 	}

@@ -130,7 +130,7 @@ func planRenameLrc(out Obj, track Obj) error {
 
 // planRenameAudio 重命名音频；目标已存在时规划阶段就标冲突（执行侧会中止）。
 func planRenameAudio(out Obj, track Obj) error {
-	if !store.ConfigBool("rename_audio_with_lrc") {
+	if !store.LoadConfigSnapshot().RenameAudioWithLRC {
 		return errors.New("未开启「允许重命名音频文件」")
 	}
 	p := core.Str(track["path"])

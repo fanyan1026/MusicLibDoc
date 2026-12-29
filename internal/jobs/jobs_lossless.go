@@ -148,13 +148,14 @@ func runLossless(j *Job, force bool, limit int) {
 }
 
 func runLosslessScoped(j *Job, force bool, limit int, scope map[string]bool) {
-	ffmpegPath, err := resolveFFmpeg(store.ConfigStringAt("organize", "ffmpeg_path"))
+	org := store.LoadConfigSnapshot().Organize
+	ffmpegPath, err := resolveFFmpeg(org.FFmpegPath)
 	if err != nil {
 		j.LogC("error", err.Error(), "lossless_no_ffmpeg")
 		j.SetStatus("error")
 		return
 	}
-	ffprobePath := resolveFFprobe(ffmpegPath, store.ConfigStringAt("organize", "ffprobe_path"))
+	ffprobePath := resolveFFprobe(ffmpegPath, org.FFprobePath)
 
 	items := collectLosslessItemsScoped(j, force, limit, scope)
 	if items == nil {
@@ -549,11 +550,12 @@ func losslessDetail(v lossless.Verdict) string {
 // 只读接口（频谱、时频谱）复用它，避免出现「检测能跑、点开频谱 503」——
 // 设置页填了完整路径但 PATH 里没有时，两处必须给出同一个答案。
 func ResolveFFmpegPair() (string, string) {
-	ff, err := resolveFFmpeg(store.ConfigStringAt("organize", "ffmpeg_path"))
+	org := store.LoadConfigSnapshot().Organize
+	ff, err := resolveFFmpeg(org.FFmpegPath)
 	if err != nil || ff == "" {
 		return "", ""
 	}
-	return ff, resolveFFprobe(ff, store.ConfigStringAt("organize", "ffprobe_path"))
+	return ff, resolveFFprobe(ff, org.FFprobePath)
 }
 
 // resolveFFprobe 找与 ffmpeg 配套的 ffprobe：先看同目录，再走 PATH/NAS 候选。

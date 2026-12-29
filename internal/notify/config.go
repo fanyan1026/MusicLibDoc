@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // NotifySettings 是通知发送的开关快照：哪些通道启用、哪些任务结束时要通知。
@@ -82,6 +83,48 @@ func ConfigFrom(cfg map[string]any) Config {
 			c.Net.PreferIPv4 = b
 		}
 		c.Net.Proxy = strings.TrimSpace(core.Str(netCfg["proxy"]))
+	}
+	return c
+}
+
+// ConfigFromSnapshot 从类型化配置快照构造通知域配置，默认值与 ConfigFrom
+// 保持同一口径，避免为了发通知再克隆整份配置 map。
+func ConfigFromSnapshot(cfg *store.Config) Config {
+	if cfg == nil {
+		return ConfigFrom(map[string]any{})
+	}
+	n := cfg.Notify
+	port := n.EmailPort
+	if !core.ValidPort(port) {
+		port = 465
+	}
+	c := Config{
+		Notify: NotifySettings{
+			EmailEnabled: n.EmailEnabled,
+			WecomEnabled: n.WeComEnabled,
+			OnDownload:   n.OnDownload,
+			OnAuto:       n.OnAuto,
+			OnError:      n.OnError,
+			OnIngest:     n.OnIngest,
+		},
+		Email: EmailSettings{
+			Host: n.EmailHost,
+			Port: port,
+			User: n.EmailUser,
+			Pass: n.EmailPass,
+			From: n.EmailFrom,
+			To:   SplitNotifyList(n.EmailTo),
+			TLS:  true,
+		},
+		Wecom:     WecomSettings{Webhook: n.WeComWebhook},
+		Net:       NetworkSettings{PreferIPv4: true, Proxy: strings.TrimSpace(cfg.Net.Proxy)},
+		hasNotify: n.NotifySet,
+	}
+	if n.EmailTLSSet {
+		c.Email.TLS = n.EmailTLS
+	}
+	if cfg.Net.PreferIPv4Set {
+		c.Net.PreferIPv4 = cfg.Net.PreferIPv4
 	}
 	return c
 }

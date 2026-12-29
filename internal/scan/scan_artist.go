@@ -163,9 +163,9 @@ func builtinArtistAliases() map[string]string {
 
 func loadArtistAliasMap() map[string]string {
 	m := map[string]string{}
-	// 手工别名优先：用户写过的对照不能被内置清单覆盖；只读取该列表字段，
-	// 不深拷贝整份配置。
-	for _, raw := range store.ConfigStringList("artist_aliases") {
+	snap := store.LoadConfigSnapshot()
+	// 手工别名优先：用户写过的对照不能被内置清单覆盖。
+	for _, raw := range snap.ArtistAliases {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -184,7 +184,7 @@ func loadArtistAliasMap() map[string]string {
 	}
 	// 自动套用内置清单：标签一个写中文、一个写英文时自动归到同一位歌手。
 	// 配置里没有这一项时默认开启；用户显式关掉才跳过。
-	if store.ConfigBoolOr([]string{"artist_alias_seed"}, true) {
+	if snap.ArtistAliasSeed {
 		for k, primary := range builtinArtistAliases() {
 			if _, exists := m[k]; !exists {
 				m[k] = primary
