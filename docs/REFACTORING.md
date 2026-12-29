@@ -1,0 +1,109 @@
+# 重构状态跟踪 · MusicLibDoc 2.3.33
+
+> 性质：本文是重构实施状态的**跟踪文档**，不是新的重构提案；决策记录见 `docs/adr/0001`–`0005`，历史审核报告保留在 `docs/archive/`，不作为当前任务清单。
+>
+> 当前基线：`main` 分支 `cad667c`（2026-12-29）。本文只记录已经落地的事实、剩余项和明确的非目标；状态变化时更新本文。
+
+## 1. 总结论
+
+按“六类核心不变量各有唯一实现点，构建、全量测试、race 与门禁全部通过”的标准，**核心重构已经完成**。
+
+按“零动态 map、所有遍历与 rename 统一、大包拆分、已推送并通过远端 CI、已在真实 NAS 验证”的标准，**尚未全部收尾**：剩余工作主要是交付验证和已知架构债的记录，不需要继续新增抽象层。
+
+| 验收维度 | 状态 |
+|---|---|
+| 核心原语与不变量唯一实现点 | 已完成 |
+| 构建、全量测试、race、静态检查、仓库门禁 | 已通过（当前基线） |
+| 外围统一（动态 map / 大包 / 所有遍历与 rename） | 有意保留部分边界，不追求形式统一 |
+| 远端 CI、真实 NAS 冒烟、发布交付 | 待完成 |
+
+## 2. 已落地的核心不变量
+
+| 类别 | 当前唯一实现点 / 边界 | 已落地状态 |
+|---|---|---|
+| 路径 | `internal/store` 的 `RootPolicy`，经 `RootPolicyForConfig` / `RootPolicyForRoots` / `Config.RootPolicyForRoots` 编译 | 生产代码 `SafeInside*` 调用已清零；读写在策略快照上判定，批量任务复用单份策略；`check_legacy_path_calls.py` 阻止旧入口回流 |
+| 配置 | `store.Config` 类型化快照 + `LoadConfigSnapshot()`；`ConfigFromObj` 统一默认值与钳制；`provider.Runtime`、`scan.Config`、`organize.ConfigFromSnapshot`、`notify.ConfigFromSnapshot` 消费同一快照 | `SnapshotObj` 已删除；`RawView()` 仅用于 `/api/config` 顶层投影且脱敏逐段复制；`WithOrganizeOverride` / `WithNotifyOverride` 只合并目标子树；配置补丁先 `ValidateConfigPatch` 再 `SanitizeConfigPatch` 单一管线；`LoadConfig()` 仅剩写配置、启动鉴权、恢复与缓存回退等边界入口 |
+| 遍历 | `internal/fswalk` + `atomicfs.DirVisitSet` | 扫描、目录监听、`store/dirprobe` 共用；目录身份去重、`DirEntry.Type()` 惰性取信息、显式跳过原因分类 |
+| 文件事务 | `internal/filetx` + `internal/atomicfs` | organize、cue、media、store 的主要提交/覆盖路径统一走 `filetx`；覆盖留底与回滚收口到 `OverwriteTx`；`atomicfs` 独占底层原子写、no-replace/覆盖发布与目录 fsync；`check_primitive_calls.py` 限制 `os.Rename`、`fsnotify`、`filepath.EvalSymlinks` 的散落调用 |
+| 任务运行时 | `internal/jobruntime` + `internal/jobs` | `Slot` / `Lease` / `NewTimedSlot` / `HeartbeatSet` / `State` / `CanTransition` / `WatchdogPolicy` 在 `jobruntime`（仅依赖标准库）；持久化 `jobs.Job`、`jobQueue` 与 `Task` 接口由唯一消费方 `jobs` 持有；`jobs.JobState` 仅为 `jobruntime.State` 别名；旧 `Holds*` 布尔忙标志已清零 |
+| 媒体格式 | `internal/tagio.Caps` + `internal/media` 的 `audioCodecs` 钩子 | 能力表是扩展名/可写字段的唯一事实来源；codec 只登记 `read` / `prepareWrite` / `repairWrite`，通用管线统一 staging、回读校验、`filetx` 发布；不引入更重的通用 `Codec` 接口（见 ADR 0004） |
+| Provider | `provider.Runtime` + `provider.Client` | 运行时从类型化配置快照构造；任务取消上下文、检索预算与诊断通过 `WithContext` / `WithSearchBudget` / `WithDiag` 浅拷贝派生；删除 `__mld_request_ctx` / `_diag` 魔法键与全局注册表；平台文件按检索、专辑、歌词、Cookie 体检等拆分 |
+| HTTP | `internal/httpkit` + 路由元数据表 | 返回值式 `Handle` / `HandlerError`、统一错误响应体、ETag/304 与 `NewCacheKey(namespace, parts...)` 已接入主要接口；`apiRouteTable` 派生 method 分类；曲目级 `trackByIDError` 统一取曲目、路径边界与 ACL；旧 `WriteErrC` 仅剩少量兼容调用 |
+
+## 3. 当前验证基线
+
+以下为 `cad667c` 上实际跑过的检查，后续提交需保持通过：
+
+- `go build ./...`、`go vet ./...`、`staticcheck ./...`、`gofmt -l` 通过
+- `go test -count=1 ./cmd/... ./internal/...` 全部通过（`internal/envkeys` 无测试）
+- `go test -race ./...` 全部通过（包含 `jobruntime`、`filetx`、`fswalk`、`jobs`、`store`、`httpapi`、`provider`、`scan`）
+- Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py`、`check_structure.py`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py` 等
+- 前端 `npm run typecheck` 与 i18n 检查通过，321 个前端测试通过
+- `govulncheck ./...` 无已知漏洞；`gosec` 的 10 项告警已逐项核对为本项目边界下的误报（未接入门禁）
+
+## 4. 剩余架构债与明确接受项
+
+这些是已知现状，不是当前发布阻塞项；没有真实变更驱动时不要为了“清零”扩大改造范围。
+
+### 4.1 动态 map 与类型边界
+
+- `typed-boundary` 门禁基线仍保留 **60 项**；非测试代码仍有约 450 处 `map[string]any`、780 处 `Obj` 引用（粗略统计，含注释与边界定义）。
+- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留。
+- 规则：**不新增跨层未类型化参数**；门禁基线只减不增，确需新增边界时在审阅中明确理由。
+
+### 4.2 大包
+
+- `internal/store`、`internal/jobs`、`internal/httpapi` 仍是体量最大的三个包，合计约 3 万行以上。
+- 本轮重点是把规则显式化并收口到原语包，不是拆包。
+- 只有在出现真实变更耦合、测试隔离困难或依赖方向需要收窄时，才按领域拆；不按行数硬拆。
+
+### 4.3 未走 `fswalk` 的遍历
+
+以下位置仍保留自己的 `filepath.Walk` / `WalkDir`：
+
+- `internal/httpapi/server_cue.go`
+- `internal/library/relocate.go`
+- `internal/organize/collect.go`
+- `cmd/losslessprobe`
+
+只有确认它们需要与扫描/监听相同的软链、隐藏项、排除与目录去重语义时才迁入 `fswalk`；语义不同的局部遍历保留现状。
+
+### 4.4 未走 `filetx` 的原子改名
+
+`fix`、`intake`、`cue`、`jobs`、`media`、`playback`、`storage` 中仍有直接调用 `atomicfs.Rename*` 的路径。
+
+边界约定：只需要原子改名的单步操作可以直接使用 `atomicfs`；任何需要“备份 / 回滚 / 崩溃恢复”的写入必须走 `filetx`。后续新增此类事务不得绕过 `filetx`。
+
+### 4.5 低风险后续项
+
+- `internal/httpapi/server_diag.go` 的 `cookieCheck` 创建 `provider.Runtime` 时未绑定请求上下文，客户端断开不能立即中断后续平台探测；建议改为 `.WithContext(r.Context())`。
+- `internal/fix/fix_audio.go` 的 `ActReplaceLyric` 使用后台上下文，取消任务最多需等当前检索预算（20 秒）结束；低概率体验问题。
+- 生产文件里仍留有仅测试使用的辅助函数（`jobs_integrity.go` 的 `integrityConfigFromOrg`、`organize/region_config.go` 与 `notify/config.go` 的 `configFromMap`），且 `internal/store/config_patch_types_test.go` 文件名与内容不完全对应；属代码整洁问题。
+
+## 5. 明确不做
+
+- 不追求 `Obj` / `map[string]any` 数量归零；只守住“领域内部不再扩散动态 map”的边界。
+- 不为行数拆分 `store` / `jobs` / `httpapi`，不引入通用 Repository、DI、`utils` 或微服务。
+- 不为统一而把所有遍历塞进 `fswalk`、把所有 rename 塞进 `filetx`；以语义是否需要同一套不变量为准。
+- 不新增更重的 `Codec` 接口或任务调度框架；现有注册表与 `jobruntime` 原语够用。
+- 不为了性能或简化删掉路径、事务、ACL 与并发校验；先测量，再优化实现。
+
+## 6. 交付收尾清单
+
+正式收官前完成以下事项，并在完成后更新本文状态：
+
+- [ ] 将本地提交推送到 `origin/main`，确认远端 CI 通过
+- [ ] 在真实 NAS 上做一轮冒烟验证：
+  - 全量扫描与断点续扫
+  - 目录监听触发增量扫描
+  - 自动整理预览与执行（含覆盖写入的留底/回滚）
+  - 配置保存与重启后生效
+  - Cookie 体检与平台检索
+- [ ] 视需要处理第 4.5 节两个上下文绑定项，并补对应回归测试
+- [ ] 完成 NAS 验证后，把本文“交付收尾清单”更新为已完成，并在版本说明中标记本轮重构收官
+
+## 7. 维护规则
+
+- 新原语或边界决策写 ADR；实施状态、剩余项、验证基线更新本文。
+- 历史审核报告保留在 `docs/archive/`，只作追溯，不反向变成长期 TODO。
+- 新增任务或评审先对照第 2 节“唯一实现点”和第 5 节“明确不做”，避免重新长出平行实现或多余抽象。
