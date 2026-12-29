@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -38,12 +39,11 @@ func parseTrackPageQuery(r *http.Request) store.TrackPageQuery {
 	}
 }
 
-func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) tracksPage(r *http.Request) (httpkit.Response, error) {
 	query := parseTrackPageQuery(r)
 	res, err := s.App.TracksPage(GatewayViewer(r), query)
 	if err != nil {
-		writeTracksPageError(w, r, err)
-		return
+		return httpkit.Response{}, tracksPageError(r, err)
 	}
 	tracks := res.Tracks
 	out := tracksPageResponse{
@@ -51,16 +51,22 @@ func (s *Server) handleTracksPage(w http.ResponseWriter, r *http.Request) {
 		Page: res.Page, PageSize: res.PageSize, HasMore: res.HasMore, Skipped: res.Skipped,
 		LosslessCounts: res.LosslessCounts,
 	}
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
-// writeTracksPageError 把曲库分页查询错误写回前端。底层错误可能含 SQLite 文件绝对路径，
-// 只读访客只拿固定文案；完整错误留给服务端日志与管理员响应排查。
-func writeTracksPageError(w http.ResponseWriter, r *http.Request, err error) {
+// tracksPageError 把曲库分页查询错误转成返回值式 handler 错误。底层错误可能含
+// SQLite 文件绝对路径，只读访客只拿固定文案；完整错误留给服务端日志与管理员响应排查。
+func tracksPageError(r *http.Request, err error) *httpkit.HandlerError {
 	if GatewayViewer(r) {
 		store.Logf("WARN", "tracks page query failed: "+err.Error())
-		WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败", viewerDetailParams(nil))
-		return
+		return httpkit.NewHandlerError(500, "tracks_query_failed", "曲目分页查询失败", viewerDetailParams(nil))
 	}
-	WriteErrC(w, 500, "tracks_query_failed", "曲目分页查询失败："+err.Error(), model.NoteParams{"detail": err.Error()})
+	return httpkit.NewHandlerError(500, "tracks_query_failed", "曲目分页查询失败："+err.Error(),
+		model.NoteParams{"detail": err.Error()})
+}
+
+// writeTracksPageError 保留旧写回入口，供包内测试直接验证脱敏口径。
+func writeTracksPageError(w http.ResponseWriter, r *http.Request, err error) {
+	he := tracksPageError(r, err)
+	httpkit.WriteErrC(w, he.Status, he.Code, he.Message, he.Params)
 }

@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -408,15 +409,15 @@ func (s *Server) handleRegionForget(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, regionForgetResponse{OK: true, Left: left})
 }
 
-// handleLibraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
+// libraryTopDirs 列出库根下的第一层文件夹名，候选由服务层算，这里只回写。
 // 只读访客只拿文件夹名：roots 是音乐目录的 NAS 绝对路径，和 /api/config 里
 // 刻意抹掉的 music_dirs 属于同一类信息，不能从这个口子漏出去。
-func (s *Server) handleLibraryTopDirs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) libraryTopDirs(r *http.Request) (httpkit.Response, error) {
 	names, roots := s.App.TopDirs()
 	if GatewayViewer(r) {
 		roots = []string{}
 	}
-	WriteJSON(w, 200, libraryTopDirsResponse{Names: names, Roots: roots})
+	return httpkit.Response{Body: libraryTopDirsResponse{Names: names, Roots: roots}}, nil
 }
 
 // registerRegionRoutes routes: 歌手地区标记与别名建议。

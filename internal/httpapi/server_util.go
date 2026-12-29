@@ -33,18 +33,12 @@ func weakETag(parts ...string) string { return httpkit.WeakETag(parts...) }
 
 func ifNoneMatch(header, etag string) bool { return httpkit.IfNoneMatch(header, etag) }
 
-func contentTag(b []byte) string { return httpkit.ContentTag(b) }
-
 // boolMark 把布尔维度（只读访客与否）编进 ETag，避免两种身份的响应共用标签。
 func boolMark(v bool) string {
 	if v {
 		return "v"
 	}
 	return "u"
-}
-
-func WriteJSONCacheable(w http.ResponseWriter, r *http.Request, code int, v interface{}, etag string) {
-	httpkit.WriteJSONCacheable(w, r, code, v, etag)
 }
 
 // errorResponse 是统一错误响应体；类型与编码规则由 httpkit 统一维护，

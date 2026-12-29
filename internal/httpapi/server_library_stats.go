@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -49,15 +50,14 @@ type libraryStatsResponse struct {
 	Duration    float64        `json:"duration"`
 }
 
-func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
+func (s *Server) libraryStats(r *http.Request) (httpkit.Response, error) {
 	cfg := store.LoadConfig()
 	key := libraryStatsCacheKey(cfg)
 	libraryStatsCache.mu.Lock()
 	if libraryStatsCache.key == key && libraryStatsCache.out != nil {
 		out := libraryStatsCache.out
 		libraryStatsCache.mu.Unlock()
-		WriteJSON(w, 200, out)
-		return
+		return httpkit.Response{Body: out}, nil
 	}
 	libraryStatsCache.mu.Unlock()
 
@@ -66,7 +66,7 @@ func (s *Server) handleLibraryStats(w http.ResponseWriter, r *http.Request) {
 	libraryStatsCache.key = key
 	libraryStatsCache.out = &out
 	libraryStatsCache.mu.Unlock()
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 func libraryStatsCacheKey(cfg map[string]any) string {

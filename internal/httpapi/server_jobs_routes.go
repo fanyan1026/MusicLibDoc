@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
@@ -69,12 +70,11 @@ func viewerJobList(list []model.JobSnapshot) []viewerJobSnapshotView {
 	return out
 }
 
-func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
+func (s *Server) jobOne(r *http.Request) (httpkit.Response, error) {
 	id := r.URL.Query().Get("id")
 	j := s.manager().Get(id)
 	if j == nil {
-		WriteErrC(w, 404, "job_not_found", "任务不存在", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "job_not_found", "任务不存在", nil)
 	}
 	viewer := GatewayViewer(r)
 	// ?after=N 只回 seq > N 的事件：客户端（1 秒轮询）按上次拿到的
@@ -82,21 +82,18 @@ func (s *Server) handleJobOne(w http.ResponseWriter, r *http.Request) {
 	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
 		snap := j.SnapshotAfter(after)
 		if viewer {
-			WriteJSON(w, 200, viewerJobSnapshot(snap))
-			return
+			return httpkit.Response{Body: viewerJobSnapshot(snap)}, nil
 		}
-		WriteJSON(w, 200, snap)
-		return
+		return httpkit.Response{Body: snap}, nil
 	}
 	snap := j.Snapshot()
 	if viewer {
-		WriteJSON(w, 200, viewerJobSnapshot(snap))
-		return
+		return httpkit.Response{Body: viewerJobSnapshot(snap)}, nil
 	}
-	WriteJSON(w, 200, snap)
+	return httpkit.Response{Body: snap}, nil
 }
 
-func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) jobsList(r *http.Request) (httpkit.Response, error) {
 	running, queued := s.manager().List()
 	var runningOut, queuedOut any = running, queued
 	if GatewayViewer(r) {
@@ -106,8 +103,8 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
 	// 否则点下去就是 409。前端低频轮询它，本地任务仍走 1 秒轮询。
-	WriteJSON(w, 200, jobsListResponse{Running: runningOut, Queued: queuedOut,
-		ScanBusy: jobs.ScanSlotHeld()})
+	return httpkit.Response{Body: jobsListResponse{Running: runningOut, Queued: queuedOut,
+		ScanBusy: jobs.ScanSlotHeld()}}, nil
 }
 
 func (s *Server) handleJobRetry(w http.ResponseWriter, r *http.Request) {
@@ -437,8 +434,8 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
 func (s *Server) registerJobRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/job", RequireAuth(s.handleJobOne))
-	mux.HandleFunc("/api/jobs", RequireAuth(s.handleJobs))
+	mux.HandleFunc("/api/job", RequireAuth(httpkit.Handle(s.jobOne)))
+	mux.HandleFunc("/api/jobs", RequireAuth(httpkit.Handle(s.jobsList)))
 	mux.HandleFunc("/api/job/retry", RequireAuth(s.handleJobRetry))
 	mux.HandleFunc("/api/job/resume", RequireAuth(s.handleJobResume))
 	mux.HandleFunc("/api/audit", RequireAuth(s.handleAudit))

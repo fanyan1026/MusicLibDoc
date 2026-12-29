@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 )
 
 const cachePrivateNoCache = "private, no-cache"
@@ -61,11 +63,11 @@ func TestWriteJSONCacheable304(t *testing.T) {
 	raw := weakETag("library", "7", "u")
 	body, _ := encodeJSONBody(map[string]any{"ok": true})
 	// 实际下发的标签 = 调用方维度 + 正文摘要：正文变化后标签必须跟着变。
-	tag := weakETag(raw, contentTag(body))
+	tag := weakETag(raw, httpkit.ContentTag(body))
 
 	// 首次请求：200 + ETag + no-cache
 	w := httptest.NewRecorder()
-	WriteJSONCacheable(w, httptest.NewRequest("GET", "/api/library", nil), 200, map[string]any{"ok": true}, raw)
+	httpkit.WriteJSONCacheable(w, httptest.NewRequest("GET", "/api/library", nil), 200, map[string]any{"ok": true}, raw)
 	res := w.Result()
 	if res.StatusCode != 200 {
 		t.Fatalf("首次请求应为 200，得到 %d", res.StatusCode)
@@ -93,7 +95,7 @@ func TestWriteJSONCacheable304(t *testing.T) {
 	w2 := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/library", nil)
 	req.Header.Set("If-None-Match", tag)
-	WriteJSONCacheable(w2, req, 200, map[string]any{"ok": true}, raw)
+	httpkit.WriteJSONCacheable(w2, req, 200, map[string]any{"ok": true}, raw)
 	res2 := w2.Result()
 	if res2.StatusCode != http.StatusNotModified {
 		t.Fatalf("命中时应返回 304，得到 %d", res2.StatusCode)
@@ -109,14 +111,14 @@ func TestWriteJSONCacheable304(t *testing.T) {
 	w3 := httptest.NewRecorder()
 	req3 := httptest.NewRequest("GET", "/api/library", nil)
 	req3.Header.Set("If-None-Match", `W/"stale"`)
-	WriteJSONCacheable(w3, req3, 200, map[string]any{"ok": true}, raw)
+	httpkit.WriteJSONCacheable(w3, req3, 200, map[string]any{"ok": true}, raw)
 	if w3.Result().StatusCode != 200 {
 		t.Fatalf("标签不匹配应返回 200，得到 %d", w3.Result().StatusCode)
 	}
 
 	// 空标签退化：不带 ETag，避免出现「所有响应同一个空标签」的伪缓存
 	w4 := httptest.NewRecorder()
-	WriteJSONCacheable(w4, httptest.NewRequest("GET", "/x", nil), 200, map[string]any{}, "")
+	httpkit.WriteJSONCacheable(w4, httptest.NewRequest("GET", "/x", nil), 200, map[string]any{}, "")
 	if w4.Result().Header.Get("ETag") != "" {
 		t.Fatal("空标签不应设置 ETag")
 	}
@@ -138,7 +140,7 @@ func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 	var calls int32
 	raw := weakETag("cached-test", "1", "u")
 	first := httptest.NewRecorder()
-	WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw)
+	httpkit.WriteJSONCacheable(first, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw)
 	tag := first.Result().Header.Get("ETag")
 	if tag == "" || atomic.LoadInt32(&calls) != 1 {
 		t.Fatalf("首次请求应编码一次并返回 ETag：tag=%q calls=%d", tag, calls)
@@ -146,7 +148,7 @@ func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 	second := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/cached-test", nil)
 	req.Header.Set("If-None-Match", tag)
-	WriteJSONCacheable(second, req, 200, countingJSON{calls: &calls}, raw)
+	httpkit.WriteJSONCacheable(second, req, 200, countingJSON{calls: &calls}, raw)
 	if second.Result().StatusCode != http.StatusNotModified {
 		t.Fatalf("第二次条件请求应返回 304，得到 %d", second.Result().StatusCode)
 	}
@@ -159,7 +161,7 @@ func TestWriteJSONCacheableSkipsReencodeOn304(t *testing.T) {
 	// 标签维度变化（曲库版本/身份/视图）必须重新编码并产生新标签。
 	third := httptest.NewRecorder()
 	raw2 := weakETag("cached-test", "2", "u")
-	WriteJSONCacheable(third, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw2)
+	httpkit.WriteJSONCacheable(third, httptest.NewRequest("GET", "/api/cached-test", nil), 200, countingJSON{calls: &calls}, raw2)
 	if got := atomic.LoadInt32(&calls); got != 2 {
 		t.Fatalf("标签变化后应重新编码，实际编码 %d 次", got)
 	}

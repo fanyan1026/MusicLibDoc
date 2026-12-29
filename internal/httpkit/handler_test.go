@@ -86,3 +86,25 @@ func TestHandleUnknownErrorFallsBackToInternalError(t *testing.T) {
 		t.Fatalf("响应体=%+v", body)
 	}
 }
+
+func TestHandleWritesCacheableJSONResponse(t *testing.T) {
+	h := Handle(func(r *http.Request) (Response, error) {
+		return Response{Body: map[string]bool{"ok": true}, CacheKey: WeakETag("handler-cache-test", "1")}, nil
+	})
+	first := httptest.NewRecorder()
+	h(first, httptest.NewRequest(http.MethodGet, "/api/test", nil))
+	tag := first.Result().Header.Get("ETag")
+	if first.Code != http.StatusOK || tag == "" {
+		t.Fatalf("首次响应应带 ETag：status=%d tag=%q", first.Code, tag)
+	}
+	if cc := first.Result().Header.Get("Cache-Control"); cc != cachePrivateNoCache {
+		t.Fatalf("Cache-Control=%q", cc)
+	}
+	second := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	req.Header.Set("If-None-Match", tag)
+	h(second, req)
+	if second.Code != http.StatusNotModified || second.Body.Len() != 0 {
+		t.Fatalf("条件命中应返回空正文 304：status=%d body=%q", second.Code, second.Body.String())
+	}
+}

@@ -106,9 +106,3 @@ func (c *staticETagLRU) len() int {
 	defer c.mu.Unlock()
 	return len(c.entries)
 }
-
-// WriteJSONCacheable 用于可重复读取的派生视图（曲库视图、曲目列表）：
-// 带 ETag + private,no-cache，客户端下次带 If-None-Match 就能拿到 304，省掉
-// 整包序列化与传输。no-cache 表示「可以存，但每次使用前必须回来验证」，
-// 与 no-store 不同；private 表示「只准存进单用户缓存（浏览器）」，共享缓存
-// 根本不落盘。

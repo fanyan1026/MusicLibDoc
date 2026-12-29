@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -45,7 +46,7 @@ type trackFlagBatchResponse struct {
 	MessageParams app.FlagBatchParams `json:"message_params"`
 }
 
-func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
+func (s *Server) libraryView(r *http.Request) (httpkit.Response, error) {
 	viewer := GatewayViewer(r)
 	// skeleton=1：剥掉每张专辑的曲目明细，只下发「有哪些专辑」。
 	// 页面首屏只用到专辑本身（名字/歌手/封面/统计），曲目等打开专辑时
@@ -60,37 +61,41 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	// ETag 同时带上投影缓存的 revision 与库数据版本：revision 只在进程内递增，
 	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
 	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。
-	WriteJSONCacheable(w, r, 200, lib, weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), boolMark(skel), boolMark(compact), etagUser(r)))
+	return httpkit.Response{
+		Body: lib,
+		CacheKey: weakETag("library", s.App.LibraryRevision(), strconv.FormatUint(store.DataVersion(), 10),
+			boolMark(viewer), boolMark(skel), boolMark(compact), etagUser(r)),
+	}, nil
 }
 
-func (s *Server) handleLibraryAlbum(w http.ResponseWriter, r *http.Request) {
+func (s *Server) libraryAlbumDetail(r *http.Request) (httpkit.Response, error) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	if id == "" {
-		WriteErrC(w, 400, "missing_id", "缺少 id", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_id", "缺少 id", nil)
 	}
 	al, ok := s.App.Album(id, GatewayViewer(r))
 	if !ok {
-		WriteErrC(w, 404, "album_not_found", "专辑不存在", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found", "专辑不存在", nil)
 	}
-	WriteJSON(w, 200, libraryAlbumResponse{OK: true, Album: al})
+	return httpkit.Response{Body: libraryAlbumResponse{OK: true, Album: al}}, nil
 }
 
-func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
+func (s *Server) tracksList(r *http.Request) (httpkit.Response, error) {
 	viewer := GatewayViewer(r)
 	out := s.App.Tracks(viewer)
-	WriteJSONCacheable(w, r, 200, tracksResponse{Tracks: out}, weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)))
+	return httpkit.Response{
+		Body:     tracksResponse{Tracks: out},
+		CacheKey: weakETag("tracks", strconv.FormatUint(store.DataVersion(), 10), boolMark(viewer), etagUser(r)),
+	}, nil
 }
 
-func (s *Server) handleTrackOne(w http.ResponseWriter, r *http.Request) {
+func (s *Server) trackDetail(r *http.Request) (httpkit.Response, error) {
 	id := r.URL.Query().Get("id")
 	rec, ok := s.App.Track(id, GatewayViewer(r))
 	if !ok {
-		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "track_not_found", "曲目不存在", nil)
 	}
-	WriteJSON(w, 200, trackOneResponse{OK: true, Track: rec})
+	return httpkit.Response{Body: trackOneResponse{OK: true, Track: rec}}, nil
 }
 
 func (s *Server) handleTrackFlag(w http.ResponseWriter, r *http.Request) {
@@ -157,17 +162,17 @@ func (s *Server) handleTrackFlagBatch(w http.ResponseWriter, r *http.Request) {
 
 // registerLibraryRoutes routes: 曲库视图与单曲读取、曲目标记。
 func (s *Server) registerLibraryRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/library", RequireAuth(s.handleLibrary))
+	mux.HandleFunc("/api/library", RequireAuth(httpkit.Handle(s.libraryView)))
 	// 单张专辑：骨架版曲库里没有曲目，前端打开专辑时按 id 补这一张。
 	// 从完整视图里取，不重算，保证和列表里的统计口径一致。
-	mux.HandleFunc("/api/library/album", RequireAuth(s.handleLibraryAlbum))
-	mux.HandleFunc("/api/library/top-dirs", RequireAuth(s.handleLibraryTopDirs))
-	mux.HandleFunc("/api/library/stats", RequireAuth(s.handleLibraryStats))
-	mux.HandleFunc("/api/tracks", RequireAuth(s.handleTracks))
-	mux.HandleFunc("/api/tracks/page", RequireAuth(s.handleTracksPage))
+	mux.HandleFunc("/api/library/album", RequireAuth(httpkit.Handle(s.libraryAlbumDetail)))
+	mux.HandleFunc("/api/library/top-dirs", RequireAuth(httpkit.Handle(s.libraryTopDirs)))
+	mux.HandleFunc("/api/library/stats", RequireAuth(httpkit.Handle(s.libraryStats)))
+	mux.HandleFunc("/api/tracks", RequireAuth(httpkit.Handle(s.tracksList)))
+	mux.HandleFunc("/api/tracks/page", RequireAuth(httpkit.Handle(s.tracksPage)))
 	// 【兼容 / 排查接口】单首曲目记录：旧页面、书签与外部脚本仍按 id 精确查询；
 	// 新版页面走 /api/tracks 与专辑详情。只读访客按 TrackForViewer 裁剪字段。
-	mux.HandleFunc("/api/track", RequireAuth(s.handleTrackOne))
+	mux.HandleFunc("/api/track", RequireAuth(httpkit.Handle(s.trackDetail)))
 	mux.HandleFunc("/api/track/flag", RequireAuth(s.handleTrackFlag))
 	mux.HandleFunc("/api/track/flag-batch", RequireAuth(s.handleTrackFlagBatch))
 }
