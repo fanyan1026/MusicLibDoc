@@ -48,34 +48,22 @@ type lyricsResponse struct {
 	Track       string                `json:"track"`
 }
 
-func (s *Server) handleLyrics(w http.ResponseWriter, r *http.Request) {
-	rec, ok := s.lyricsTrack(w, r)
-	if !ok {
-		return
+func (s *Server) lyrics(r *http.Request) (httpkit.Response, error) {
+	rec, err := s.trackByIDError(r, r.URL.Query().Get("track"), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	doc := lyrics.Read(rec.LrcPath)
 	sum := lyrics.Summarize(doc, rec.Duration)
 	// 可调区间给前端直接画偏移输入框的上下限，避免前端自己算一套口径。
 	rng := sum.OffsetRange
-	WriteJSON(w, 200, lyricsResponse{
+	return httpkit.Response{Body: lyricsResponse{
 		Lines: sum.Lines, Plain: sum.Plain, Encoding: sum.Encoding,
 		Raw: sum.Raw, Bilingual: sum.Bilingual, Meta: sum.Meta,
 		Duration:    sum.Duration,
 		OffsetRange: lyricsOffsetRangeView{MinMS: rng.MinMS, MaxMS: rng.MaxMS, MaxKnown: rng.MaxKnown},
 		Play:        lyricsPlayInfo(rec), Track: rec.Name,
-	})
-}
-
-// lyricsTrack 取出查询参数 track 对应的曲目并校验路径边界与 ACL，
-// 返回 false 表示已回写错误响应。
-func (s *Server) lyricsTrack(w http.ResponseWriter, r *http.Request) (model.Track, bool) {
-	return s.lyricsTrackByID(w, r, r.URL.Query().Get("track"))
-}
-
-// lyricsTrackByID 是歌词相关接口的曲目校验入口：复用统一的
-// 存在性 → 路径边界 → ACL 判定，并保留既有的路径错误文案。
-func (s *Server) lyricsTrackByID(w http.ResponseWriter, r *http.Request, id string) (model.Track, bool) {
-	return s.trackByIDChecked(w, r, id, lyricsPathOutsideMsg)
+	}}, nil
 }
 
 // lyricsPlayInfo 汇总播放端要的采样信息与是否需要转码/修封面。
@@ -176,10 +164,10 @@ type lyricsPreviewResponse struct {
 	LrcInfo lrcInfoView            `json:"lrc_info"`
 }
 
-func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
-	track, ok := s.lyricsTrackByID(w, r, r.URL.Query().Get("track_id"))
-	if !ok {
-		return
+func (s *Server) lrcEdit(r *http.Request) (httpkit.Response, error) {
+	track, err := s.trackByIDError(r, r.URL.Query().Get("track_id"), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	path := track.LrcPath
 	doc := lyrics.Read(path)
@@ -191,7 +179,7 @@ func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	if GatewayViewer(r) {
 		resp.Path = ""
 	}
-	WriteJSON(w, 200, resp)
+	return httpkit.Response{Body: resp}, nil
 }
 
 func (s *Server) lrcSave(r *http.Request) (httpkit.Response, error) {
@@ -343,26 +331,26 @@ func (s *Server) commitLrcOffset(rec, base model.Track, text, target string) err
 	return nil
 }
 
-func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
-	track, ok := s.lyricsTrackByID(w, r, r.URL.Query().Get("track_id"))
-	if !ok {
-		return
+func (s *Server) preview(r *http.Request) (httpkit.Response, error) {
+	track, err := s.trackByIDError(r, r.URL.Query().Get("track_id"), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	doc := lyrics.Read(track.LrcPath)
-	WriteJSON(w, 200, lyricsPreviewResponse{
+	return httpkit.Response{Body: lyricsPreviewResponse{
 		Track:   lyricsPreviewTrackView{Name: track.Name, Title: track.Title},
 		LRC:     doc.Text,
 		LrcInfo: lrcInfoView{Encoding: doc.Encoding, NeedsConvert: doc.NeedsConvert},
-	})
+	}}, nil
 }
 
 // registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。
 func (s *Server) registerLyricRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/candidates", RequireAuth(httpkit.Handle(s.candidates)))
 	mux.HandleFunc("/api/candidates/save", RequireAuth(httpkit.Handle(s.candidatesSave)))
-	mux.HandleFunc("/api/preview", RequireAuth(s.handlePreview))
-	mux.HandleFunc("/api/lrc/edit", RequireAuth(s.handleLrcEdit))
+	mux.HandleFunc("/api/preview", RequireAuth(httpkit.Handle(s.preview)))
+	mux.HandleFunc("/api/lrc/edit", RequireAuth(httpkit.Handle(s.lrcEdit)))
 	mux.HandleFunc("/api/lrc/save", RequireAuth(httpkit.Handle(s.lrcSave)))
 	mux.HandleFunc("/api/lrc/offset", RequireAuth(httpkit.Handle(s.lrcOffset)))
-	mux.HandleFunc("/api/lyrics", RequireAuth(s.handleLyrics))
+	mux.HandleFunc("/api/lyrics", RequireAuth(httpkit.Handle(s.lyrics)))
 }

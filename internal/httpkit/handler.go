@@ -45,16 +45,23 @@ func (e *HandlerError) WithHeader(key, value string) *HandlerError {
 	return e
 }
 
+// ErrAborted 表示客户端已取消请求，handler 无需再写任何响应。
+var ErrAborted = errors.New("httpkit: response aborted")
+
 // HandlerFunc 返回待写出的 JSON 响应或错误，不直接操作 ResponseWriter。
 // 复杂流式响应（音频、静态文件）仍可使用标准 http.HandlerFunc。
 type HandlerFunc func(r *http.Request) (Response, error)
 
 // Handle 把返回值式 handler 包成标准 http.HandlerFunc：成功统一写 JSON，
-// *HandlerError 写统一错误响应并附带其响应头，其余错误按 internal_error 兜底。
+// *HandlerError 写统一错误响应并附带其响应头，ErrAborted 直接结束不写响应，
+// 其余错误按 internal_error 兜底。
 func Handle(h HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := h(r)
 		if err != nil {
+			if errors.Is(err, ErrAborted) {
+				return
+			}
 			WriteHandlerError(w, err)
 			return
 		}

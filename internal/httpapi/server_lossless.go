@@ -108,35 +108,28 @@ func spectrumCachePut(key string, val spectrumResponse) {
 	}
 }
 
-// handleTrackSpectrum 返回单曲某一段的频谱曲线与判定。
+// trackSpectrum 返回单曲某一段的频谱曲线与判定。
 // ?track=<id> 与歌词接口同口径（曲库内 + ACL 校验），?seg=0..2 选采样段。
 // 前端频谱弹窗的「单帧」页签会主动请求这条接口（见 webapp/src/components/spectrum.tsx）。
-func (s *Server) handleTrackSpectrum(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "只支持 GET", nil)
-		return
-	}
-	rec, ok := s.lyricsTrack(w, r)
-	if !ok {
-		return
+func (s *Server) trackSpectrum(r *http.Request) (httpkit.Response, error) {
+	rec, err := s.trackByIDError(r, r.URL.Query().Get("track"), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	path := rec.Path
 	if path == "" {
-		WriteErrC(w, 400, "track_no_path", "曲目没有音频路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "track_no_path", "曲目没有音频路径", nil)
 	}
 	// 与试听/时频谱共用同一套解析：设置优先，设置项不可用时退回 PATH。
 	ffmpegPath, ffprobePath := findFFmpeg(), findFFprobe()
 	if ffmpegPath == "" || ffprobePath == "" {
-		WriteErrC(w, 503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 	}
 	out, err := spectrumServe(rec, path, ffmpegPath, ffprobePath, spectrumSeg(r))
 	if err != nil {
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 // spectrumSeg 解析 ?seg：不传就是 99（中间段），由 lossless 内部夹到有效段号。
@@ -209,6 +202,6 @@ func trackAudioSig(rec model.Track) string {
 
 func (s *Server) registerLosslessRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/lossless", RequireAuth(httpkit.Handle(s.losslessStart)))
-	mux.HandleFunc("/api/track/spectrum", RequireAuth(s.handleTrackSpectrum))
-	mux.HandleFunc("/api/track/fullspectrum", RequireAuth(s.handleTrackFullSpectrum))
+	mux.HandleFunc("/api/track/spectrum", RequireAuth(httpkit.Handle(s.trackSpectrum)))
+	mux.HandleFunc("/api/track/fullspectrum", RequireAuth(httpkit.Handle(s.trackFullSpectrum)))
 }

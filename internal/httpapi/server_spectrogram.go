@@ -15,6 +15,7 @@ import (
 	"net/http"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -28,41 +29,34 @@ const (
 
 var spectroSem = make(chan struct{}, 1)
 
-func (s *Server) handleTrackFullSpectrum(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_only", "只支持 GET", nil)
-		return
-	}
-	rec, ok := s.lyricsTrack(w, r)
-	if !ok {
-		return
+func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
+	rec, err := s.trackByIDError(r, r.URL.Query().Get("track"), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	path := rec.Path
 	if path == "" {
-		WriteErrC(w, 400, "track_no_path", "曲目没有音频路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "track_no_path", "曲目没有音频路径", nil)
 	}
 	// 与试听共用同一套解析（设置优先、不可用时退回 PATH）：
 	// 设置里路径填错时，检测任务会明确报错，频谱不该反过来报「找不到 ffmpeg」。
 	ffmpegPath, ffprobePath := findFFmpeg(), findFFprobe()
 	if ffmpegPath == "" || ffprobePath == "" {
-		WriteErrC(w, 503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 	}
 	out, err := fullSpectrumServe(r.Context(), path, ffmpegPath, ffprobePath)
 	if err != nil {
 		// 用户关掉弹窗/刷新页面时请求会被取消，此时没有人在等结果，不必再回包。
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return
+			return httpkit.Response{}, httpkit.ErrAborted
 		}
-		WriteErrC(w, 422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
 		out.Stored = v
 		out.StoredLevel = core.Str(v["level"])
 	}
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 // fullSpectrumResponse 是全曲频谱接口响应；data 为 base64 编码的时频谱字节。

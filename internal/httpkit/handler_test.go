@@ -87,6 +87,17 @@ func TestHandleUnknownErrorFallsBackToInternalError(t *testing.T) {
 	}
 }
 
+func TestHandleErrAbortedWritesNoResponse(t *testing.T) {
+	h := Handle(func(r *http.Request) (Response, error) {
+		return Response{}, ErrAborted
+	})
+	rec := httptest.NewRecorder()
+	h(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Body.Len() != 0 || rec.Header().Get("Content-Type") != "" {
+		t.Fatalf("abort 不应写响应：header=%v body=%q", rec.Header(), rec.Body.String())
+	}
+}
+
 func TestHandleWritesCacheableJSONResponse(t *testing.T) {
 	h := Handle(func(r *http.Request) (Response, error) {
 		return Response{Body: map[string]bool{"ok": true}, CacheKey: WeakETag("handler-cache-test", "1")}, nil
