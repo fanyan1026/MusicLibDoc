@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
 
@@ -37,7 +38,7 @@ func TestRelocateAllowedRechecksACL(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", "1001")
 
-	if relocateAllowed(r, f, []string{dir}) {
+	if relocateAllowed(r, f, store.NewRootPolicy([]string{dir})) {
 		t.Fatal("自愈后的新路径在 checkUserACL 返回不可读时应被拦截")
 	}
 }
@@ -55,7 +56,7 @@ func TestRelocateAllowedSharedRootFallback(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", "1000")
 
-	if !relocateAllowed(r, f, []string{dir}) {
+	if !relocateAllowed(r, f, store.NewRootPolicy([]string{dir})) {
 		t.Fatal("共享授权目录内、OS 可读的自愈路径应放行")
 	}
 }
@@ -70,7 +71,7 @@ func TestRelocateAllowedRejectsOutsideLibrary(t *testing.T) {
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/audio?track=1", nil)
 	// 本地直连请求在 aclAllows 中放行，确保拦截来自目录边界而不是 ACL。
-	if relocateAllowed(r, f, []string{dir}) {
+	if relocateAllowed(r, f, store.NewRootPolicy([]string{dir})) {
 		t.Fatal("音乐目录之外的重定位结果必须拒绝")
 	}
 }

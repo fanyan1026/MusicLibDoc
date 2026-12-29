@@ -37,8 +37,9 @@ func resolveAudio(baseDir, want string) string {
 	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return ""
 	}
+	policy := store.NewRootPolicy([]string{dir})
 	cand := filepath.Join(dir, rel)
-	if !cueAudioInsideDir(dir, cand) {
+	if !cueAudioInsideDirWithPolicy(dir, cand, policy) {
 		return ""
 	}
 	if st, err := os.Stat(cand); err == nil && !st.IsDir() {
@@ -53,7 +54,7 @@ func resolveAudio(baseDir, want string) string {
 	for _, e := range ents {
 		if !e.IsDir() && strings.EqualFold(e.Name(), base) {
 			p := filepath.Join(dir, e.Name())
-			if cueAudioInsideDir(dir, p) {
+			if cueAudioInsideDirWithPolicy(dir, p, policy) {
 				return p
 			}
 		}
@@ -66,10 +67,16 @@ func resolveAudio(baseDir, want string) string {
 // 末级文件软链同样拒绝（即使目标在目录内），与扫描器跳过文件软链的口径一致。
 // findCover 复用同一套边界校验，避免自动发现的封面成为绕过入口。
 func cueAudioInsideDir(dir, p string) bool {
+	return cueAudioInsideDirWithPolicy(dir, p, store.NewRootPolicy([]string{dir}))
+}
+
+func cueAudioInsideDirWithPolicy(dir, p string, policy *store.RootPolicy) bool {
 	if !withinDir(dir, p) {
 		return false
 	}
-	policy := store.NewRootPolicy([]string{dir})
+	if policy == nil {
+		return false
+	}
 	fi, err := os.Lstat(p)
 	if err != nil {
 		if !store.IsPathAbsentError(err) {
@@ -155,10 +162,11 @@ func buildArgs(src, dst string, t Track, dur float64, cover string, sh *Sheet, t
 // 与音频文件同口径：末级软链一律不认，父路径也不能经软链指向目录外，
 // 避免同目录里的封面软链把库外图片带进 ffmpeg 输入。
 func findCover(dir string) string {
+	policy := store.NewRootPolicy([]string{dir})
 	for _, n := range []string{"cover.jpg", "cover.jpeg", "cover.png",
 		"folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.png"} {
 		p := filepath.Join(dir, n)
-		if !cueAudioInsideDir(dir, p) {
+		if !cueAudioInsideDirWithPolicy(dir, p, policy) {
 			continue
 		}
 		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Size() > 0 {

@@ -76,6 +76,10 @@ func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: cueListResponse{OK: true, Dir: viewerPath(r, dir), Inbox: viewerPath(r, inbox), Items: items}}, nil
 }
 
+func cueRootPolicy(cfg map[string]any) *store.RootPolicy {
+	return store.RootPolicyForRoots(cfg, cueAllowedDirs(cfg))
+}
+
 // cueListDirs 定要扫的目录：dir 参数优先，缺省用待整理目录，并校验在库内。
 func cueListDirs(r *http.Request, cfg map[string]any) (string, string, error) {
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
@@ -86,7 +90,7 @@ func cueListDirs(r *http.Request, cfg map[string]any) (string, string, error) {
 	if dir == "" {
 		return "", "", httpkit.NewHandlerError(400, "cue_inbox_unset", "没有待整理目录：请先在设置里指定，或带上 dir 参数", nil)
 	}
-	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(dir).Allow {
+	if !cueRootPolicy(cfg).CheckLoose(dir).Allow {
 		return "", "", httpkit.NewHandlerError(403, "cue_dir_outside_library", "目录不在音乐目录或待整理目录内", nil)
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 RootPolicy 白名单校验
@@ -409,7 +413,7 @@ func (s *Server) cueSplit(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 或整轨音频路径", nil)
 	}
 	cfg := store.LoadConfig()
-	policy := store.NewRootPolicy(cueAllowedDirs(cfg))
+	policy := cueRootPolicy(cfg)
 	if err := checkCueSourcePaths(policy, cuePath, audio); err != nil {
 		return httpkit.Response{}, err
 	}
@@ -495,7 +499,7 @@ func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "cue_path_missing", "缺少 cue 路径", nil)
 	}
 	cfg := store.LoadConfig()
-	if !store.NewRootPolicy(cueAllowedDirs(cfg)).CheckLoose(cuePath).Allow {
+	if !cueRootPolicy(cfg).CheckLoose(cuePath).Allow {
 		return httpkit.Response{}, httpkit.NewHandlerError(403, "cue_path_outside_library", "路径不在音乐目录或待整理目录内", nil)
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {

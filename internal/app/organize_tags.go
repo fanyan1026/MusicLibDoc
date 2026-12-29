@@ -135,6 +135,7 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 		return fn == nil || fn()
 	}
 	res := OrganizeTagBatchResult{Errors: []string{}, Items: []OrganizeTagBatchErrorItem{}}
+	inboxPolicy := store.NewRootPolicy([]string{strings.TrimSpace(inbox)})
 	clean := make([]string, 0, len(srcs))
 	for _, src := range srcs {
 		if ctx.Err() != nil || !isAlive() {
@@ -142,7 +143,7 @@ func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb 
 			res.Skipped = len(srcs)
 			return res, nil
 		}
-		if fail := organizeTagBatchOne(inbox, src); fail != nil {
+		if fail := organizeTagBatchOneWithPolicy(inbox, src, inboxPolicy); fail != nil {
 			return OrganizeTagBatchResult{}, fail
 		}
 		clean = append(clean, src)
@@ -211,12 +212,24 @@ func organizeTagInInbox(inbox, src string) bool {
 	if strings.TrimSpace(inbox) == "" {
 		return false
 	}
-	return PathWithin(inbox, src) && store.NewRootPolicy([]string{inbox}).CheckStrict(src).Allow
+	return organizeTagInInboxWithPolicy(inbox, src, store.NewRootPolicy([]string{strings.TrimSpace(inbox)}))
+}
+
+func organizeTagInInboxWithPolicy(inbox, src string, policy *store.RootPolicy) bool {
+	if strings.TrimSpace(inbox) == "" || policy == nil {
+		return false
+	}
+	return PathWithin(inbox, src) && policy.CheckStrict(src).Allow
 }
 
 func organizeTagBatchOne(inbox, src string) *TagEditFail {
+	policy := store.NewRootPolicy([]string{strings.TrimSpace(inbox)})
+	return organizeTagBatchOneWithPolicy(inbox, src, policy)
+}
+
+func organizeTagBatchOneWithPolicy(inbox, src string, policy *store.RootPolicy) *TagEditFail {
 	base := filepath.Base(src)
-	if !organizeTagInInbox(inbox, src) {
+	if !organizeTagInInboxWithPolicy(inbox, src, policy) {
 		return &TagEditFail{Code: "batch_outside_unsorted", Msg: "批量改标签只允许待整理目录里的文件：" + base,
 			Params: TagEditFailParams{Name: base}, Status: 400}
 	}
@@ -266,7 +279,8 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditF
 	if inbox == "" && !libTarget {
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
 	}
-	if !libTarget && !organizeTagInInbox(inbox, src) {
+	inboxPolicy := store.NewRootPolicy([]string{strings.TrimSpace(inbox)})
+	if !libTarget && !organizeTagInInboxWithPolicy(inbox, src, inboxPolicy) {
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_path_not_allowed",
 			Msg: "只允许修改「待整理」目录里的文件，或本应用入库过的曲目"}
 	}

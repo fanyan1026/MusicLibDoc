@@ -277,9 +277,10 @@ func diagAudioBasics(r *http.Request, id string, repo library.TrackRepository) m
 	out["name"] = rec.Name
 	out["path"] = path
 	out["lrc_path"] = rec.LrcPath
-	dirs := core.ParseStringList(store.LoadConfig()["music_dirs"])
+	cfg := store.LoadConfig()
+	dirs := core.ParseStringList(cfg["music_dirs"])
 	out["music_dirs"] = dirs
-	out["safe_inside"] = safeInside(path, dirs)
+	out["safe_inside"] = store.RootPolicyForConfig(cfg).CheckLoose(path).Allow
 	out["acl_allows"] = aclAllows(r, path)
 	return out
 }

@@ -19,8 +19,10 @@ func IntakeTagTarget(p string) bool {
 	if clean == "" || clean == "." {
 		return false
 	}
-	roots := intakeLibraryRoots(store.LoadConfig())
-	if !intakeLooseLibraryPath(clean, roots) {
+	cfg := store.LoadConfig()
+	roots := intakeLibraryRoots(cfg)
+	policy := store.RootPolicyForRoots(cfg, roots)
+	if !intakeLooseLibraryPath(clean, policy) {
 		return false
 	}
 	led, err := intake.Default()
@@ -31,7 +33,7 @@ func IntakeTagTarget(p string) bool {
 		if e.Status != intake.StatusPlaced && e.Status != intake.StatusScanned {
 			continue
 		}
-		if !intakeLooseLibraryPath(e.Dst, roots) {
+		if !intakeLooseLibraryPath(e.Dst, policy) {
 			continue
 		}
 		if strings.EqualFold(filepath.Clean(e.Dst), clean) {

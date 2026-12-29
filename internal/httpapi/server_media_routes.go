@@ -34,7 +34,8 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	path := core.Str(rec["path"])
 	conf := store.LoadConfig()
 	dirs := core.ParseStringList(conf["music_dirs"])
-	if !safeInside(path, dirs) {
+	policy := store.RootPolicyForConfig(conf)
+	if !policy.CheckLoose(path).Allow {
 		WriteErrC(w, 403, "track_path_outside_library", "曲目路径不在音乐目录内", nil)
 		return
 	}
@@ -49,7 +50,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		if moved := library.DefaultRelocator.Relocate(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
 			// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
 			// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
-			if !relocateAllowed(r, moved, dirs) {
+			if !relocateAllowed(r, moved, policy) {
 				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
 				return
 			}
@@ -147,7 +148,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 	if trackPath == "" {
 		return albumID, false, false
 	}
-	if dirs := core.ParseStringList(store.LoadConfig()["music_dirs"]); !safeInside(trackPath, dirs) {
+	if !store.LoadRootPolicy().CheckLoose(trackPath).Allow {
 		return albumID, false, false
 	}
 	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。

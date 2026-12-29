@@ -270,6 +270,22 @@ func RootPolicyForConfig(cfg Obj) *RootPolicy {
 	)
 }
 
+// RootPolicyForRoots 用配置快照里的软链白名单和调用方指定的音乐根编译策略。
+// 适用于待整理目录、撤销源目录等“根集合比 music_dirs 更宽或更窄”的入口：
+// 白名单必须跟随同一份 cfg 快照，不能退回全局当前值。cfg 为空时保留旧的
+// 全局白名单兼容语义。
+func RootPolicyForRoots(cfg Obj, musicDirs []string) *RootPolicy {
+	if cfg == nil {
+		return NewRootPolicy(musicDirs)
+	}
+	rawAllowed, ok := cfg["allowed_symlink_dirs"]
+	if !ok {
+		// 测试或旧调用方可能只传了 music_dirs 的局部配置；保持旧的全局白名单语义。
+		return NewRootPolicy(musicDirs)
+	}
+	return NewRootPolicyWithSymlinks(musicDirs, core.ParseStringList(rawAllowed))
+}
+
 // CheckStrict 是 SafeInside 的结构化版本。
 func (p *RootPolicy) CheckStrict(path string) PolicyDecision {
 	return p.Check(path, PolicyModeStrict)

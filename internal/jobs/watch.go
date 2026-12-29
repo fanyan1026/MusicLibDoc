@@ -99,7 +99,7 @@ func isWatchablePathWithPolicy(path string, cfg map[string]any, policy *store.Ro
 	// 配置的音乐根内：扫描会跟进库内指向其它卷的软链专辑目录，监听既然
 	// 也要跟进这些软链，事件路径就可能是「逻辑库内、真实目标在库外」。
 	if policy == nil {
-		policy = store.NewRootPolicy(store.MusicDirs(cfg))
+		policy = store.RootPolicyForRoots(cfg, store.MusicDirs(cfg))
 	}
 	if !policy.CheckLoose(path).Allow {
 		return "", false
@@ -266,7 +266,7 @@ func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) 
 
 func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
 	s := &watchSession{
-		m: m, cfg: cfg, dirs: dirs, policy: store.NewRootPolicy(dirs), debounce: debounce,
+		m: m, cfg: cfg, dirs: dirs, policy: store.RootPolicyForRoots(cfg, dirs), debounce: debounce,
 		watched:  map[string]bool{},
 		excludes: store.ExcludeDirs(cfg),
 		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。

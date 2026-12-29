@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
 
@@ -254,13 +255,14 @@ func findByTrackNo(dir string, no int, title string) (string, bool) {
 	}
 	prefix := fmt.Sprintf("%02d - ", no)
 	title = strings.TrimSpace(safeName(title))
+	policy := store.NewRootPolicy([]string{dir})
 	var matched []string
 	var prefixed []string
 	for _, e := range ents {
 		if e.IsDir() || !isAudioNameExt(filepath.Ext(e.Name())) {
 			continue
 		}
-		if !cueAudioInsideDir(dir, filepath.Join(dir, e.Name())) {
+		if !cueAudioInsideDirWithPolicy(dir, filepath.Join(dir, e.Name()), policy) {
 			continue
 		}
 		name := e.Name()

@@ -28,7 +28,7 @@
 
 ## 迁移顺序与状态
 
-1. 配置与路径：`RootPolicy` 已统一，旧 `SafeInside*` 仅保留兼容层。
+1. 配置与路径：`RootPolicy` 已统一，旧 `SafeInside*` 仅保留兼容层；带配置快照的入口通过 `RootPolicyForConfig` / `RootPolicyForRoots` 编译策略，批量循环（入库账本、待整理批量改标签、CUE 同目录查找）复用单份策略。
 2. 遍历与文件事务：`fswalk`、`filetx` 已落地并迁入主要调用点。
 3. 任务运行时：槽位、租约、状态迁移表、TTL/排队租约与心跳集合已迁入 `jobruntime`；队列、`Job` 状态载体、`watchdog` 与任务 `Task` 接口仍在后续阶段。
 4. 媒体与 Provider：`audioCodecs` 注册表与 HTTP 重试/降级已统一；完整 `Codec` 管线与平台端点拆分按需继续。
