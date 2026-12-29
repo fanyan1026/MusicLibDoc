@@ -9,8 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-// 与 main 包共用的基础类型。
-type Obj = map[string]any
 type Entry = core.Entry
 type pair = core.Pair
 
@@ -24,22 +22,22 @@ var (
 	// 回调而空指针 panic；main 启动时再替换成真实日志。
 	Logf = func(level, msg string) {}
 	// CloneObj 深拷贝曲目记录。
-	CloneObj func(src Obj) Obj
+	CloneObj func(src map[string]any) map[string]any
 	// ManualOf 读取曲目上的人工标记。
-	ManualOf func(rec Obj) Obj
+	ManualOf func(rec map[string]any) map[string]any
 	// ApplyManual 把人工标记重新挂回扫描结果。
-	ApplyManual func(rec Obj, manual, recManual Obj) Obj
+	ApplyManual func(rec map[string]any, manual, recManual map[string]any) map[string]any
 	// ApplyVerdict 把联网核对结论重新挂回 issues。
-	ApplyVerdict func(rec Obj, rules string) bool
+	ApplyVerdict func(rec map[string]any, rules string) bool
 	// ApplyCompare 把歌词比对结论重新挂回 issues。
-	ApplyCompare func(rec Obj, rules string) bool
+	ApplyCompare func(rec map[string]any, rules string) bool
 	// TrackList 读取完整曲目列表（曲库存取仍在 main）。
-	TrackList func() []Obj
+	TrackList func() []map[string]any
 	// TrackListReadOnly 与 TrackList 字段一致，但返回的嵌套容器共享曲库只读数据。
 	// 只给曲库视图构建使用；未注入时回退 TrackList。
-	TrackListReadOnly func() []Obj
+	TrackListReadOnly func() []map[string]any
 	// LoadAlbumMeta 读取专辑规范名表。
-	LoadAlbumMeta func() Obj
+	LoadAlbumMeta func() map[string]any
 )
 
 // scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 Logf。

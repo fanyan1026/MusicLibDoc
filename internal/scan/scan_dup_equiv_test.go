@@ -7,7 +7,7 @@ import (
 )
 
 // naiveSameSong 是判重的参考实现：每对都重新规范化（旧实现写法）。
-func naiveSameSong(a, b Obj) bool {
+func naiveSameSong(a, b map[string]any) bool {
 	ta, tb := asStr(a["title"]), asStr(b["title"])
 	if ta != "" && tb != "" && SameAudioName(ta, tb) {
 		return true
@@ -21,7 +21,7 @@ func asStr(v interface{}) string {
 	return s
 }
 
-func naiveDupHits(tracks []Obj) []DupHit {
+func naiveDupHits(tracks []map[string]any) []DupHit {
 	var out []DupHit
 	for _, t := range tracks {
 		var others []string
@@ -58,9 +58,9 @@ func TestDuplicateLyricsMatchesNaive(t *testing.T) {
 		{"1", "01.flac"},
 		{"", ""},
 	}
-	tracks := make([]Obj, 0, len(names))
+	tracks := make([]map[string]any, 0, len(names))
 	for i, n := range names {
-		tracks = append(tracks, Obj{
+		tracks = append(tracks, map[string]any{
 			"id": string(rune('a' + i)), "title": n.title, "name": n.name,
 			"lrc_path": "x.lrc", "lrc_fp": "same",
 		})

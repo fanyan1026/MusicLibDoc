@@ -11,7 +11,7 @@ import (
 var LibraryCache = store.LibraryCache()
 
 func init() {
-	loadTracks := func() []Obj {
+	loadTracks := func() []map[string]any {
 		if TrackListReadOnly != nil {
 			return TrackListReadOnly()
 		}

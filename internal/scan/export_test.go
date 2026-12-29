@@ -8,7 +8,7 @@ import (
 // 这里的东西是本包测试要碰的私有实现，生产路径不需要导出。
 
 // prevLib 把测试里现拼的整库 map 转成 typed 快照，供 ScanLibraryIn 调用。
-func prevLib(o Obj) *model.Library { return model.LibraryFromObj(o) }
+func prevLib(o map[string]any) *model.Library { return model.LibraryFromObj(o) }
 
 // embeddedCoverPath 只算路径、不写盘。内容寻址：同一张图全库共用一份文件，
 // 换封面自然换哈希，不会再命中旧图。不带目录时不做同专辑复用。

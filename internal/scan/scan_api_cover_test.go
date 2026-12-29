@@ -68,24 +68,24 @@ func TestArtistMainAndFeat(t *testing.T) {
 
 func TestAddIssueDropIssueRoundTrip(t *testing.T) {
 	scanEnv(t)
-	rec := Obj{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"}
+	rec := map[string]any{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"}
 
 	AddIssue(rec, "tag_missing_title", "warn", "标题为空", "补标题", nil)
 	if len(IssueList(rec)) != 1 {
 		t.Fatalf("应有一条 issue：%v", IssueList(rec))
 	}
 	// 同一 code 再加一次是替换而不是堆积：前端按 code 去重渲染。
-	AddIssue(rec, "tag_missing_title", "warn", "标题为空", "补标题", Obj{"x": 1})
+	AddIssue(rec, "tag_missing_title", "warn", "标题为空", "补标题", map[string]any{"x": 1})
 	if n := len(IssueList(rec)); n != 1 {
 		t.Fatalf("同 code 应替换，实际 %d 条", n)
 	}
-	if extra := IssueList(rec)[0]["extra"].(Obj); core.Str(extra["x"]) != "1" {
+	if extra := IssueList(rec)[0]["extra"].(map[string]any); core.Str(extra["x"]) != "1" {
 		t.Fatalf("extra 未保留：%v", extra)
 	}
 
 	DropIssue(rec, "tag_missing_title")
 	// 清空后必须是空切片而不是 nil：nil 会被序列化成 null，前端 length 直接崩。
-	issues, ok := rec["issues"].([]Obj)
+	issues, ok := rec["issues"].([]map[string]any)
 	if !ok {
 		t.Fatalf("issues 类型应为 []Obj，实际 %#v", rec["issues"])
 	}
@@ -120,13 +120,13 @@ func TestLyricSigAndDiff(t *testing.T) {
 }
 
 func TestNormalizeFallbackAlbumNames(t *testing.T) {
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"album": "", "dir": `C:\Music\周杰伦\七里香`, "title": "晴天"},
 		{"album": "已有专辑", "dir": "/music/x/y", "title": "x"},
 	}
 	NormalizeFallbackAlbumNames(tracks)
 	// 空专辑用目录名兜底，而且必须与内部实现一致（避免两份逻辑漂移）。
-	want := make([]Obj, len(tracks))
+	want := make([]map[string]any, len(tracks))
 	for i, tr := range tracks {
 		want[i] = core.CloneObj(tr)
 	}
@@ -202,7 +202,7 @@ func TestScanLibraryWrapperEquivalence(t *testing.T) {
 	writeFile(t, filepath.Join(root, "甲", "乙", "01 - 曲.flac"), "")
 	writeFile(t, filepath.Join(root, "甲", "乙", "01 - 曲.lrc"), "[00:01.00]一句")
 
-	cfg := testScanConfig(Obj{"bi": "zh", "music_dirs": []string{root}})
+	cfg := testScanConfig(map[string]any{"bi": "zh", "music_dirs": []string{root}})
 	plain := ScanLibrary(cfg, nil, true, nil, nil)
 	deferred := ScanLibraryDeferred(cfg, nil, true, nil, nil)
 	if len(plain.Tracks) != len(deferred.Tracks) {

@@ -25,7 +25,7 @@ var embeddedCoverMemo sync.Map
 // 老版本扫描遇到大封面会丢掉 cover_embedded_path，修好代码后不必全库重扫也能显示。
 // 只有「读音频成功且确实没有封面」才写负缓存：临时权限/IO 错误如果也被记成
 // 「没有封面」，权限恢复后只要 mtime 没变就永远不会重试，封面一直不出现。
-func ensureEmbeddedCoverFromAudio(t Obj) string {
+func ensureEmbeddedCoverFromAudio(t map[string]any) string {
 	audioPath := core.Str(t["path"])
 	if audioPath == "" {
 		return ""
@@ -117,7 +117,7 @@ func coverKnownMissing(statKey string) bool {
 
 // saveEmbeddedCoverRef 回写曲库里的 cover_embedded_path/cover_hash，返回 false
 // 表示路径不能交出去（无 id、记录不存在、用户正在换封面、写库失败）。
-func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
+func saveEmbeddedCoverRef(t map[string]any, statKey, coverPath string) bool {
 	dropMemo := func() bool {
 		if statKey != "" {
 			embeddedCoverMemo.Delete(statKey)
@@ -165,7 +165,7 @@ func saveEmbeddedCoverRef(t Obj, statKey, coverPath string) bool {
 // 只有一首曲目且没有 album_artist_tag 时也按单曲处理。必须让封面定位
 // （AlbumCoverLocator）和曲库视图构建走同一口径，否则缺标记的旧库单曲会被
 // 当成合集，FindCover(top=true) 会把歌手照/截图当成封面。
-func isSingleAlbum(first Obj, trackCount int) bool {
+func isSingleAlbum(first map[string]any, trackCount int) bool {
 	if v, _ := first["is_single"].(bool); v {
 		return true
 	}
@@ -199,7 +199,7 @@ func AlbumCoverLocator(albumID string) (dir string, single bool, ok bool) {
 	// 封面接口就会时而放行文件夹里任意图（歌手照/碟面），时而只认内嵌图。
 	// 这里取「曲目键最小」的那首，和视图口径完全一致。
 	counts := map[string]int{}
-	firsts := map[string]Obj{}
+	firsts := map[string]map[string]any{}
 	firstKeys := map[string]string{}
 	coverIndexDBRead(func(lib *model.Library) {
 		for key, tr := range lib.Tracks {
@@ -240,7 +240,7 @@ func CoverEmbeddedForAlbumID(albumID string) string {
 	if albumID == "" {
 		return ""
 	}
-	var full []Obj
+	var full []map[string]any
 	store.DbRead(func(lib *model.Library) {
 		for _, key := range lib.TrackKeys() {
 			tr := lib.Tracks[key]
@@ -255,7 +255,7 @@ func CoverEmbeddedForAlbumID(albumID string) string {
 
 // coverEmbeddedForTracks 先查库里的 cover_embedded_path，缺失时按需读音频；
 // 回写由 ensureEmbeddedCoverFromAudio 自己完成（带 pin），这里不再重复写库。
-func coverEmbeddedForTracks(fullTracks []Obj) string {
+func coverEmbeddedForTracks(fullTracks []map[string]any) string {
 	if len(fullTracks) == 0 {
 		return ""
 	}

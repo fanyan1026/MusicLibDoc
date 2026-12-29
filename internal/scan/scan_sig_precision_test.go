@@ -36,7 +36,7 @@ func TestSignaturesDistinguishNanoMtime(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := LrcSigArr(lrc)
-	old := Obj{"lrc_path": lrc, "sig": []interface{}{0, first}}
+	old := map[string]any{"lrc_path": lrc, "sig": []interface{}{0, first}}
 	if err := os.WriteFile(lrc, []byte("[00:01.00]BBBB"), 0o600); err != nil {
 		t.Fatal(err)
 	}

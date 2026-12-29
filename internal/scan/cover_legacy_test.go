@@ -43,7 +43,7 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tracks := []Obj{{"id": "t1", "cover_embedded": data}}
+	tracks := []map[string]any{{"id": "t1", "cover_embedded": data}}
 	got := CoverFromEmbedded(tracks)
 	if got != path {
 		t.Fatalf("应返回原缓存路径，got %q want %q", got, path)
@@ -77,7 +77,7 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := CoverFromEmbedded([]Obj{{"id": "t2", "cover_embedded": data}}); got != path {
+	if got := CoverFromEmbedded([]map[string]any{{"id": "t2", "cover_embedded": data}}); got != path {
 		t.Fatalf("应返回已存在缓存路径，got %q want %q", got, path)
 	}
 	store.DbRead(func(lib *model.Library) {
@@ -101,10 +101,10 @@ func TestLegacyCoverRefRequiresDBRecord(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := CoverFromEmbedded([]Obj{{"cover_embedded": data}}); got != "" {
+	if got := CoverFromEmbedded([]map[string]any{{"cover_embedded": data}}); got != "" {
 		t.Fatalf("没有 id 时不应返回路径，got %q", got)
 	}
-	if got := CoverFromEmbedded([]Obj{{"id": "not-in-db", "cover_embedded": data}}); got != "" {
+	if got := CoverFromEmbedded([]map[string]any{{"id": "not-in-db", "cover_embedded": data}}); got != "" {
 		t.Fatalf("DB 找不到记录时不应返回路径，got %q", got)
 	}
 }
@@ -166,7 +166,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
 
-	tracks := make([]Obj, 0, 3)
+	tracks := make([]map[string]any, 0, 3)
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		for _, id := range []string{"batch-a", "batch-b", "batch-c"} {
 			data := []byte(id + "-cover")
@@ -178,7 +178,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			ch.SetTrack(id, model.TrackFromObj(map[string]any{"id": id}))
-			tracks = append(tracks, Obj{"id": id, "cover_embedded": data})
+			tracks = append(tracks, map[string]any{"id": id, "cover_embedded": data})
 		}
 	}); err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	batch := newLegacyCoverRefBatch()
 	defer batch.release()
 	for _, track := range tracks {
-		if got := coverFromEmbedded([]Obj{track}, batch); got == "" {
+		if got := coverFromEmbedded([]map[string]any{track}, batch); got == "" {
 			t.Fatalf("旧库封面应进入批量引用：%v", track["id"])
 		}
 	}
@@ -231,7 +231,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 
 	batch := newLegacyCoverRefBatch()
 	defer batch.release()
-	if got := coverFromEmbedded([]Obj{{"id": "m1", "cover_embedded": data}}, batch); got != path {
+	if got := coverFromEmbedded([]map[string]any{{"id": "m1", "cover_embedded": data}}, batch); got != path {
 		t.Fatalf("旧库封面应进入批量引用，got %q", got)
 	}
 
@@ -261,7 +261,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := coverFromEmbedded([]Obj{{"id": "m1", "cover_embedded": data}}, batch2); got != path {
+	if got := coverFromEmbedded([]map[string]any{{"id": "m1", "cover_embedded": data}}, batch2); got != path {
 		t.Fatalf("无引用记录应能补写，got %q", got)
 	}
 	batch2.flush()

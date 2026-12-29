@@ -7,7 +7,7 @@ import (
 // 落盘失败的封面必须从曲目记录里摘掉，否则曲库指向不存在的文件、
 // 封面接口一直 404，GC 还会把它当成有效引用保留。
 func TestDropFailedEmbeddedCovers(t *testing.T) {
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "1", "cover_embedded_path": "/d/covers/obj/aaa.jpg", "cover_hash": "aaa"},
 		{"id": "2", "cover_embedded_path": "/d/covers/obj/bbb.jpg", "cover_hash": "bbb"},
 		{"id": "3"},

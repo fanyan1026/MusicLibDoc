@@ -277,7 +277,7 @@ func legacyMtimePart(v interface{}) (interface{}, bool) {
 // 只有旧基线确实对应当前文件时才改写：oldSig 与 newSig 等价（SameSig 或旧秒级
 // 签名 migration），或者旧基线本来就是 newSig 的旧文本渲染。文件真的变更时
 // 不能把旧基线改写成新签名，否则新版本会被当成已处理跳过。返回是否改写。
-func MigrateAutoBaselines(rec Obj, oldSig, newSig interface{}) bool {
+func MigrateAutoBaselines(rec map[string]any, oldSig, newSig interface{}) bool {
 	if rec == nil {
 		return false
 	}

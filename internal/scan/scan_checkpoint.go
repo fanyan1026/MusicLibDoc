@@ -26,7 +26,7 @@ const (
 )
 
 type resumedScanTrack struct {
-	rec       Obj
+	rec       map[string]any
 	aliasFrom string
 }
 
@@ -70,7 +70,7 @@ func (cp *scanCheckpoint) begin(total int) []store.ScanCheckpointTrack {
 	return rows
 }
 
-func (cp *scanCheckpoint) record(path string, rec Obj, aliasFrom string) {
+func (cp *scanCheckpoint) record(path string, rec map[string]any, aliasFrom string) {
 	if cp == nil || cp.disabled || rec == nil || path == "" {
 		return
 	}
@@ -144,7 +144,7 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 	return len(resumed)
 }
 
-func (c *scanCtx) resumeRecordValid(path string, rec Obj) bool {
+func (c *scanCtx) resumeRecordValid(path string, rec map[string]any) bool {
 	if rec == nil || core.Str(rec["path"]) != path || core.Str(rec["rules"]) != RulesVer {
 		return false
 	}

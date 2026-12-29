@@ -16,7 +16,7 @@ func TestCanonicalRootsUsesConfiguredAlias(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{realRoot, link}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{realRoot, link}})
 	got := CanonicalRoots(cfg, []string{link, realRoot})
 	if len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("同一真实根的多个别名应映射到配置第一个逻辑根 %q，得到 %v", realRoot, got)
@@ -30,7 +30,7 @@ func TestCanonicalRootsCompactsNestedConfiguredRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 故意把子根放在配置前面：父根仍应覆盖子根，不能因为配置顺序漏掉去重。
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{sub, root}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{sub, root}})
 	got := CanonicalRoots(cfg, []string{sub, root})
 	if len(got) != 1 || got[0] != root {
 		t.Fatalf("父根应覆盖子根，得到 %v", got)
@@ -48,7 +48,7 @@ func TestCanonicalRootsResolvesSymlinkedParent(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{realRoot}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{realRoot}})
 	got := CanonicalRoots(cfg, []string{filepath.Join(link, "album")})
 	want := filepath.Join(realRoot, "album")
 	if len(got) != 1 || got[0] != want {
@@ -64,7 +64,7 @@ func TestCanonicalRootsKeepsExcludedConfiguredChild(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := testScanConfig(Obj{
+	cfg := testScanConfig(map[string]any{
 		"music_dirs":   []interface{}{root, sub},
 		"exclude_dirs": []interface{}{"excluded"},
 	})
@@ -85,7 +85,7 @@ func TestCanonicalRootsKeepsFileRootAsBadRoot(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{root, file}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{root, file}})
 	got := CanonicalRoots(cfg, []string{root, file})
 	if len(got) != 2 {
 		t.Fatalf("文件根应保留下来交给坏根预检，得到 %v", got)
@@ -103,7 +103,7 @@ func TestSameFileAliasesIgnoresConfiguredChild(t *testing.T) {
 	if err := os.MkdirAll(child, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := testScanConfig(Obj{
+	cfg := testScanConfig(map[string]any{
 		"music_dirs":   []interface{}{root, child},
 		"exclude_dirs": []interface{}{"skipme"},
 	})
@@ -123,7 +123,7 @@ func TestAliasRootsMapsConfiguredAliasSubpath(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{realRoot, link}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{realRoot, link}})
 	got := AliasRoots(cfg, []string{album})
 	want := map[string]bool{
 		album:                        true,
@@ -147,7 +147,7 @@ func TestAliasRootsSkipsExcludedConfiguredChild(t *testing.T) {
 	if err := os.MkdirAll(child, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cfg := testScanConfig(Obj{
+	cfg := testScanConfig(map[string]any{
 		"music_dirs":   []interface{}{root, child},
 		"exclude_dirs": []interface{}{"skipme"},
 	})

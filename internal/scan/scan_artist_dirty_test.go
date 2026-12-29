@@ -7,7 +7,7 @@ import (
 // 复用曲目（签名未变）也会因为专辑重新归组而换歌手/专辑：
 // 这类变化不在 status/issues 里，必须通过 mark 回调登记，否则不会落盘。
 func TestAssignAlbumArtistsMarksChangedTracks(t *testing.T) {
-	tracks := []Obj{{
+	tracks := []map[string]any{{
 		"id": "t1", "path": "/m/a/01.flac", "album_dir": "/m/a",
 		"album_name": "专辑", "artist": "歌手", "album_artist": "歌手",
 		// 故意写成过期值，模拟别名表/地区规则变动后的旧库状态。
@@ -29,7 +29,7 @@ func TestAssignAlbumArtistsMarksChangedTracks(t *testing.T) {
 
 // 没有回调时（测试/兼容入口）必须照旧完成归组，不能因为 mark 为 nil 就跳过。
 func TestAssignAlbumArtistsWithoutMark(t *testing.T) {
-	tracks := []Obj{{
+	tracks := []map[string]any{{
 		"id": "t1", "path": "/m/a/01.flac", "album_dir": "/m/a",
 		"album_name": "专辑", "artist": "歌手", "album_artist": "歌手",
 	}}

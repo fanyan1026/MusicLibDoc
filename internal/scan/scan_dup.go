@@ -15,8 +15,8 @@ type DupHit struct {
 }
 
 // duplicateLyrics 对整库按歌词指纹分组、再逐组判定是否共用同一份歌词。
-func duplicateLyrics(tracks []Obj) []DupHit {
-	groups := map[string][]Obj{}
+func duplicateLyrics(tracks []map[string]any) []DupHit {
+	groups := map[string][]map[string]any{}
 	for _, t := range tracks {
 		if core.Str(t["lrc_path"]) == "" {
 			continue
@@ -49,14 +49,14 @@ func duplicateLyrics(tracks []Obj) []DupHit {
 
 // dupItem 是分组内一首曲目的判重输入：歌名/文件名只规范化一次。
 type dupItem struct {
-	t     Obj
+	t     map[string]any
 	id    string
 	title audioName
 	name  audioName
 }
 
 // dupHitsForGroup 判定「共用同一份歌词」的一个分组。
-func dupHitsForGroup(items []Obj) []DupHit {
+func dupHitsForGroup(items []map[string]any) []DupHit {
 	its := make([]dupItem, len(items))
 	for i, t := range items {
 		its[i] = dupItemOf(t)
@@ -93,7 +93,7 @@ func sameSongItem(a, b dupItem) bool {
 
 // dupItemOf 把一条曲目记录转成判重输入：歌名/文件名只规范化一次。
 // 热路径（dupHitsForGroup）与测试都走这里，避免每对比较重新规范化。
-func dupItemOf(t Obj) dupItem {
+func dupItemOf(t map[string]any) dupItem {
 	return dupItem{
 		t: t, id: core.Str(t["id"]),
 		title: audioNameOf(core.Str(t["title"])),

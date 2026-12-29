@@ -40,7 +40,7 @@ func CoverHashOfPath(p string) string {
 }
 
 // CoverHashOfTrack 取曲目记录里的封面哈希，兼容只有 cover_embedded_path 的旧库。
-func CoverHashOfTrack(t Obj) string {
+func CoverHashOfTrack(t map[string]any) string {
 	if h := core.Str(t["cover_hash"]); media.IsCoverHash(h) {
 		return h
 	}

@@ -10,7 +10,7 @@ func TestWriterAssemblesFinalResult(t *testing.T) {
 		audio: []string{"/m/a.flac", "/m/b.flac"},
 		lrc:   []string{"/m/a.lrc", "/m/orphan.lrc"},
 	}
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "a", "path": "/m/a.flac", "reused": true, "lrc_path": "/m/a.lrc", "status": "ok"},
 		{"id": "b", "path": "/m/b.flac", "reused": false, "status": "ok"},
 	}
@@ -47,7 +47,7 @@ func TestWriterPreservesStoppedAndBadRoots(t *testing.T) {
 		stopped:  true,
 	}
 	res := newScanWriter(true, false).Write(writerInput{
-		Tracks:    []Obj{{"id": "a", "path": "/m/a.flac", "reused": false}},
+		Tracks:    []map[string]any{{"id": "a", "path": "/m/a.flac", "reused": false}},
 		discovery: dis,
 	})
 	if !res.Stopped {
@@ -65,7 +65,7 @@ func TestWriterReadsStopAfterFinalize(t *testing.T) {
 	wireScanHooks(t)
 	called := false
 	res := newScanWriter(false, false).Write(writerInput{
-		Tracks:    []Obj{{"id": "a", "path": "/m/a.flac", "reused": false}},
+		Tracks:    []map[string]any{{"id": "a", "path": "/m/a.flac", "reused": false}},
 		discovery: discovery{audio: []string{"/m/a.flac"}},
 		ShouldStop: func() bool {
 			called = true

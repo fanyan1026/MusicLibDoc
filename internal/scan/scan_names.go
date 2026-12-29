@@ -146,7 +146,7 @@ func normTrackNo(raw string) string {
 
 // tagText 优先取音频标签原值；记录里已有 tag_* 字段时，
 // 即使标签为空也不再回落到文件名/目录推导出来的显示值。
-func tagText(track Obj, rawKey, legacyKey string) string {
+func tagText(track map[string]any, rawKey, legacyKey string) string {
 	if v, ok := track[rawKey]; ok {
 		return strings.TrimSpace(core.Str(v))
 	}
@@ -155,7 +155,7 @@ func tagText(track Obj, rawKey, legacyKey string) string {
 
 // AudioRenameTarget 按音频元数据生成目标文件名：
 // 音轨号 - 歌名 - 歌手，缺少音轨号时退化为 歌名 - 歌手。
-func AudioRenameTarget(track Obj) string {
+func AudioRenameTarget(track map[string]any) string {
 	path := core.Str(track["path"])
 	if path == "" {
 		return ""

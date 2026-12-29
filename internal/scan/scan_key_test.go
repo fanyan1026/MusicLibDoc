@@ -39,7 +39,7 @@ func TestDuplicateLyricsIgnoresSameSongFormatDiff(t *testing.T) {
 	if err := os.WriteFile(lrcB, []byte(lyric), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "1", "title": "绿洲", "name": "06. S.H.E - 绿洲.flac", "lrc_path": lrcA},
 		{"id": "2", "title": "绿洲", "name": "6 - 绿洲.flac", "lrc_path": lrcB},
 	}
@@ -66,7 +66,7 @@ func TestDuplicateLyricsKeepsRealMismatch(t *testing.T) {
 	if err := os.WriteFile(lrcB, []byte(lyric), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "1", "title": "雨天", "name": "01 孫燕姿 - 雨天.flac", "lrc_path": lrcA},
 		{"id": "2", "title": "第一天", "name": "09 孫燕姿 - 第一天.flac", "lrc_path": lrcB},
 	}

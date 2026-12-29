@@ -33,9 +33,9 @@ func TestCoverHashOfPathThumb(t *testing.T) {
 
 const testCoverIndexHash = "0123456789abcdef"
 
-func coverIndexTestDB() Obj {
-	return Obj{"tracks": Obj{
-		"track": Obj{
+func coverIndexTestDB() map[string]any {
+	return map[string]any{"tracks": map[string]any{
+		"track": map[string]any{
 			"id": "track", "album_id": "album", "album_dir": "/music/album",
 			"cover_hash": testCoverIndexHash,
 		},

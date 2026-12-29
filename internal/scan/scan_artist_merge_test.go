@@ -7,8 +7,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func artistMergeTrack(id, dir, albumName, artist string) Obj {
-	return Obj{
+func artistMergeTrack(id, dir, albumName, artist string) map[string]any {
+	return map[string]any{
 		"id":                id,
 		"album_dir":         dir,
 		"album_name":        albumName,
@@ -22,7 +22,7 @@ func artistMergeTrack(id, dir, albumName, artist string) Obj {
 	}
 }
 
-func albumIDsOf(tracks []Obj) map[string]bool {
+func albumIDsOf(tracks []map[string]any) map[string]bool {
 	out := map[string]bool{}
 	for _, t := range tracks {
 		out[core.Str(t["album_id"])] = true
@@ -34,7 +34,7 @@ func albumIDsOf(tracks []Obj) map[string]bool {
 // 之前归并到同目录的真实专辑名，避免一张专辑被拆成两张卡。
 func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"
-	tracks := []Obj{
+	tracks := []map[string]any{
 		artistMergeTrack("1", dir, "25", "Avril Lavigne"),
 		artistMergeTrack("2", dir, "25", "Avril Lavigne"),
 		artistMergeTrack("3", dir, "25", "Avril Lavigne"),
@@ -55,7 +55,7 @@ func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 // 一个目录里确实放了两张不同专辑时不能合并：两者都是真实名，没有兜底名。
 func TestAssignAlbumArtistsKeepsTwoRealAlbumsInSameDir(t *testing.T) {
 	dir := "C:\\music\\Various\\Compilation"
-	tracks := []Obj{
+	tracks := []map[string]any{
 		artistMergeTrack("1", dir, "Album A", "Artist A"),
 		artistMergeTrack("2", dir, "Album A", "Artist A"),
 		artistMergeTrack("3", dir, "Album B", "Artist B"),
@@ -69,7 +69,7 @@ func TestAssignAlbumArtistsKeepsTwoRealAlbumsInSameDir(t *testing.T) {
 
 // 兜底名归并只在同目录内进行：A 目录的兜底名不会被 B 目录的真实名改写。
 func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
-	tracks := []Obj{
+	tracks := []map[string]any{
 		artistMergeTrack("1", "C:\\music\\A\\25", "25", "Avril Lavigne"),
 		artistMergeTrack("2", "C:\\music\\A\\25", "未分类专辑（25）", "Avril Lavigne"),
 		artistMergeTrack("3", "C:\\music\\B\\Let Go", "Let Go", "Avril Lavigne"),
@@ -96,7 +96,7 @@ func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
 func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 	dir := "C:\\music\\Avril Lavigne\\singles"
 	fb := "未分类专辑（singles）"
-	tracks := []Obj{
+	tracks := []map[string]any{
 		artistMergeTrack("1", dir, fb, "Avril Lavigne"),
 		artistMergeTrack("2", dir, fb, "Avril Lavigne"),
 	}
@@ -112,14 +112,14 @@ func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 }
 
 func TestAlbumDirOfUsesScanFallback(t *testing.T) {
-	if got, want := AlbumDirOf(Obj{"album_dir": "/music/a/../b", "path": "/fallback/song.flac"}), filepath.Clean("/music/a/../b"); got != want {
+	if got, want := AlbumDirOf(map[string]any{"album_dir": "/music/a/../b", "path": "/fallback/song.flac"}), filepath.Clean("/music/a/../b"); got != want {
 		t.Fatalf("album_dir 应 Clean 后优先，得到 %q，期望 %q", got, want)
 	}
 	f := filepath.FromSlash("/music/专辑/song.flac")
-	if got := AlbumDirOf(Obj{"path": f}); got != filepath.Dir(f) {
+	if got := AlbumDirOf(map[string]any{"path": f}); got != filepath.Dir(f) {
 		t.Fatalf("album_dir 为空时应退回曲目目录，得到 %q，期望 %q", got, filepath.Dir(f))
 	}
-	if got := AlbumDirOf(Obj{}); got != "" {
+	if got := AlbumDirOf(map[string]any{}); got != "" {
 		t.Fatalf("没有目录信息时应返回空，得到 %q", got)
 	}
 }
@@ -128,7 +128,7 @@ func TestAlbumDirOfUsesScanFallback(t *testing.T) {
 // 不能因为缺 album_dir 就单独成卡。
 func TestFallbackMergeUsesPathWhenAlbumDirEmpty(t *testing.T) {
 	dir := filepath.FromSlash("/music/Avril Lavigne/2013 - Avril Lavigne")
-	tracks := []Obj{
+	tracks := []map[string]any{
 		artistMergeTrack("1", "", "25", "Avril Lavigne"),
 		artistMergeTrack("2", "", "", "Avril Lavigne"),
 	}

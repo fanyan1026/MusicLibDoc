@@ -23,13 +23,13 @@ func wireScanHooks(t *testing.T) {
 		ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
 	})
 	Logf = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
-	CloneObj = func(src Obj) Obj { return core.CloneObj(src) }
-	ManualOf = func(rec Obj) Obj { return nil }
-	ApplyManual = func(rec Obj, manual, recManual Obj) Obj { return rec }
-	ApplyVerdict = func(rec Obj, rules string) bool { return false }
-	ApplyCompare = func(rec Obj, rules string) bool { return false }
-	TrackList = func() []Obj { return nil }
-	LoadAlbumMeta = func() Obj { return Obj{} }
+	CloneObj = func(src map[string]any) map[string]any { return core.CloneObj(src) }
+	ManualOf = func(rec map[string]any) map[string]any { return nil }
+	ApplyManual = func(rec map[string]any, manual, recManual map[string]any) map[string]any { return rec }
+	ApplyVerdict = func(rec map[string]any, rules string) bool { return false }
+	ApplyCompare = func(rec map[string]any, rules string) bool { return false }
+	TrackList = func() []map[string]any { return nil }
+	LoadAlbumMeta = func() map[string]any { return map[string]any{} }
 }
 
 func writeFile(t *testing.T, path, text string) {
@@ -79,10 +79,10 @@ func TestScanLibraryInTempDir(t *testing.T) {
 }
 
 func TestAudioReadFailedUsesKeyPresence(t *testing.T) {
-	if !AudioReadFailed(Obj{audioReadErrorKey: ""}) {
+	if !AudioReadFailed(map[string]any{audioReadErrorKey: ""}) {
 		t.Fatal("空错误消息也必须算读音频失败，不能按字符串非空判断")
 	}
-	if AudioReadFailed(Obj{}) {
+	if AudioReadFailed(map[string]any{}) {
 		t.Fatal("没有标记的记录不应算失败")
 	}
 }
@@ -94,7 +94,7 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 	if err := os.WriteFile(audio, []byte("not a flac"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := Obj{
+	old := map[string]any{
 		"id":       TrackID(audio),
 		"path":     audio,
 		"title":    "旧标题",
@@ -109,7 +109,7 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 			"code": "ext_format_mismatch", "level": "warn", "detail": "旧扩展名不匹配",
 		}},
 	}
-	prev := Obj{"tracks": Obj{TrackID(audio): old}}
+	prev := map[string]any{"tracks": map[string]any{TrackID(audio): old}}
 	res := ScanLibraryIn(Config{}, prevLib(prev), true, []string{dir}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应只有一条曲目记录，实际 %d", len(res.Tracks))
@@ -164,7 +164,7 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "excluded")
 	writeFile(t, filepath.Join(sub, "01.flac"), "")
-	cfg := testScanConfig(Obj{
+	cfg := testScanConfig(map[string]any{
 		"music_dirs":   []interface{}{root, sub},
 		"exclude_dirs": []interface{}{"excluded"},
 	})
@@ -181,7 +181,7 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 // 并清掉已经不存在的旧封面引用，不能把整条记录当成删除。
 func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	wireScanHooks(t)
-	ApplyVerdict = func(rec Obj, rules string) bool {
+	ApplyVerdict = func(rec map[string]any, rules string) bool {
 		panic("test inspect panic")
 	}
 	dir := t.TempDir()
@@ -189,7 +189,7 @@ func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	if err := os.WriteFile(audio, []byte("not a flac"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := Obj{
+	old := map[string]any{
 		"id":                  TrackID(audio),
 		"path":                audio,
 		"title":               "旧标题",
@@ -198,7 +198,7 @@ func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 		"cover_embedded_path": filepath.Join(dir, "gone.jpg"),
 		"cover_hash":          "deadbeefdeadbeef",
 	}
-	prev := Obj{"tracks": Obj{TrackID(audio): old}}
+	prev := map[string]any{"tracks": map[string]any{TrackID(audio): old}}
 	res := ScanLibraryIn(Config{}, prevLib(prev), true, []string{dir}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("panic 后应保留旧记录，实际 %d 条", len(res.Tracks))
@@ -226,17 +226,17 @@ func TestScanCarriesLegacyAliasRecordState(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := testScanConfig(Obj{"music_dirs": []interface{}{realRoot, link}})
+	cfg := testScanConfig(map[string]any{"music_dirs": []interface{}{realRoot, link}})
 	oldID := TrackID(filepath.Join(link, "01.flac"))
-	old := Obj{
+	old := map[string]any{
 		"id":        oldID,
 		"path":      filepath.Join(link, "01.flac"),
-		"verify":    Obj{"status": "ok"},
+		"verify":    map[string]any{"status": "ok"},
 		"perfect":   true,
 		"edited_at": 123,
 		"auto_try":  2,
 	}
-	prev := Obj{"tracks": Obj{oldID: old}}
+	prev := map[string]any{"tracks": map[string]any{oldID: old}}
 	res := ScanLibraryIn(cfg, prevLib(prev), true, []string{realRoot}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应只有一条记录，实际 %d", len(res.Tracks))
@@ -252,7 +252,7 @@ func TestScanCarriesLegacyAliasRecordState(t *testing.T) {
 	if core.NumOr(got["edited_at"], 0) != 123 || core.NumOr(got["auto_try"], 0) != 2 {
 		t.Fatalf("编辑时间/刮削计数没有迁移：%v / %v", got["edited_at"], got["auto_try"])
 	}
-	if v, _ := got["verify"].(Obj); v == nil || core.Str(v["status"]) != "ok" {
+	if v, _ := got["verify"].(map[string]any); v == nil || core.Str(v["status"]) != "ok" {
 		t.Fatalf("核对结论没有迁移到新记录：%v", got["verify"])
 	}
 	if res.AliasCarried[newID] != oldID {
@@ -293,7 +293,7 @@ func TestEmbeddedCoverMemoRejectsDeletedFile(t *testing.T) {
 	t.Cleanup(CoverExistsClear)
 
 	// 无效音频不会生成新封面，关键是绝不能直接返回 memo 里的已删除路径。
-	if got := ensureEmbeddedCoverFromAudio(Obj{"path": audio}); got == stale {
+	if got := ensureEmbeddedCoverFromAudio(map[string]any{"path": audio}); got == stale {
 		t.Fatal("memo 中的文件已删除时不得继续返回旧路径")
 	}
 	embeddedCoverMemo.Store("memo-key", "memo-value")

@@ -40,7 +40,7 @@ func issueCodes(c *inspectCtx) map[string]int {
 
 func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 	// 平台明确没有译文：分行形态只能提示，不能落成「双语未整理」。
-	c := &inspectCtx{rec: Obj{}, transKnown: true}
+	c := &inspectCtx{rec: map[string]any{}, transKnown: true}
 	c.pushBilingualParts([]pair{{Kind: "gap"}, {Kind: "order"}}, 0)
 	codes := issueCodes(c)
 	if codes["bilingual_unmerged"] != 0 {
@@ -51,7 +51,7 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 	}
 
 	// 有官方译文：仍按强形态处理。
-	c2 := &inspectCtx{rec: Obj{}, transKnown: true, trans: true}
+	c2 := &inspectCtx{rec: map[string]any{}, transKnown: true, trans: true}
 	c2.pushBilingualParts([]pair{{Kind: "gap"}}, 0)
 	codes = issueCodes(c2)
 	if codes["bilingual_unmerged"] != 1 || codes["bilingual_suspect"] != 0 {
@@ -59,7 +59,7 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 	}
 
 	// 来源未知：与「确认没有译文」同档，同样只提示。
-	c3 := &inspectCtx{rec: Obj{}}
+	c3 := &inspectCtx{rec: map[string]any{}}
 	c3.pushBilingualParts([]pair{{Kind: "gap"}, {Kind: "inline"}}, 0)
 	codes = issueCodes(c3)
 	if codes["bilingual_unmerged"] != 0 || codes["bilingual_suspect"] != 1 {
@@ -70,7 +70,7 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 // 来源标记必须沿记录带进带出：全库扫描的三方合并会删掉「旧记录有、新记录没有」的字段。
 func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 	for _, want := range []bool{true, false} {
-		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, Obj{"lrc_trans": want})
+		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, map[string]any{"lrc_trans": want})
 		if got, ok := rec["lrc_trans"].(bool); !ok || got != want {
 			t.Fatalf("lrc_trans 应原样写回记录：want=%v got=%v", want, rec["lrc_trans"])
 		}
@@ -86,7 +86,7 @@ func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 // 歌词签名会变化，旧标记必须失效，否则双语整理会把原词当译文改坏。
 func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 	lrc := []interface{}{128, int64(1700000000), "md5-a"}
-	old := Obj{
+	old := map[string]any{
 		"lrc_trans": true,
 		"sig":       []interface{}{[]interface{}{1, 2, "audio"}, lrc, RulesVer, "auto"},
 	}
@@ -111,14 +111,14 @@ func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 
 func TestTransHintWithoutComparableSignature(t *testing.T) {
 	// 早期库的 sig 可能没有歌词签名，无法判断正文是否变化，保守沿用。
-	old := Obj{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}}
+	old := map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}}
 	if got := transHintOf(old, []interface{}{0, 0, ""}); got == nil {
 		t.Fatal("签名不可判定时应沿用旧标记")
 	}
 	if got := transHintOf(nil, []interface{}{0, 0, ""}); got != nil {
 		t.Fatal("没有旧记录时不应给出提示")
 	}
-	if got := transHintOf(Obj{"sig": []interface{}{}}, []interface{}{0, 0, ""}); got != nil {
+	if got := transHintOf(map[string]any{"sig": []interface{}{}}, []interface{}{0, 0, ""}); got != nil {
 		t.Fatal("旧记录没有 lrc_trans 时不应给出提示")
 	}
 }

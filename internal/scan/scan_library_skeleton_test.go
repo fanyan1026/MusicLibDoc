@@ -8,7 +8,7 @@ import (
 // 骨架构建必须与完整 builder 的专辑/歌手展示字段和统计口径一致，同时
 // skeleton/compact 真正省掉逐曲视图与列表页不用的 id 副本。
 func TestBuildSkeletonLibraryMatchesFullProjection(t *testing.T) {
-	tracks := []Obj{
+	tracks := []map[string]any{
 		{"id": "t1", "title": "晴天", "artist": "周杰伦", "album_artist": "周杰伦", "artist_id": "ar1",
 			"album_id": "al1", "album": "叶惠美", "album_name": "叶惠美", "album_dir": "/music/周杰伦/叶惠美",
 			"path": "/music/周杰伦/叶惠美/01.flac", "track_no": 1, "disc": 1, "status": "ok"},
@@ -21,16 +21,16 @@ func TestBuildSkeletonLibraryMatchesFullProjection(t *testing.T) {
 			"path": "/music/周杰伦/十一月的萧邦/01.flac", "track_no": 1, "disc": 1, "status": "ok"},
 	}
 	orphans := []string{"/music/orphan.lrc"}
-	full := buildLibrary(tracks, orphans, Obj{})
-	skel := buildSkeletonLibrary(tracks, orphans, Obj{}, true)
+	full := buildLibrary(tracks, orphans, map[string]any{})
+	skel := buildSkeletonLibrary(tracks, orphans, map[string]any{}, true)
 
-	fullAlbums, _ := full["albums"].([]Obj)
-	skelAlbums, _ := skel["albums"].([]Obj)
+	fullAlbums, _ := full["albums"].([]map[string]any)
+	skelAlbums, _ := skel["albums"].([]map[string]any)
 	if len(fullAlbums) != len(skelAlbums) || len(skelAlbums) != 2 {
 		t.Fatalf("专辑数不一致：full=%d skel=%d", len(fullAlbums), len(skelAlbums))
 	}
 	for i := range fullAlbums {
-		want := Obj{}
+		want := map[string]any{}
 		for k, v := range fullAlbums[i] {
 			want[k] = v
 		}
@@ -52,12 +52,12 @@ func TestBuildSkeletonLibraryMatchesFullProjection(t *testing.T) {
 		}
 	}
 
-	fullArtists, _ := full["artists"].([]Obj)
-	skelArtists, _ := skel["artists"].([]Obj)
+	fullArtists, _ := full["artists"].([]map[string]any)
+	skelArtists, _ := skel["artists"].([]map[string]any)
 	if len(fullArtists) != len(skelArtists) || len(skelArtists) != 1 {
 		t.Fatalf("歌手数不一致：full=%d skel=%d", len(fullArtists), len(skelArtists))
 	}
-	wantArtist := Obj{}
+	wantArtist := map[string]any{}
 	for k, v := range fullArtists[0] {
 		wantArtist[k] = v
 	}

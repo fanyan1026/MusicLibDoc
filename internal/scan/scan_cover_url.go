@@ -14,10 +14,10 @@ import (
 )
 
 // CoverURL 返回专辑封面 URL。先搜目录独立文件，目录没有时兜底从音频文件内嵌封面读取。
-func CoverURL(albumID, dir string, top bool, tracks []Obj) string {
+func CoverURL(albumID, dir string, top bool, tracks []map[string]any) string {
 	return coverURL(albumID, dir, top, tracks, nil)
 }
-func coverURL(albumID, dir string, top bool, tracks []Obj, refs *legacyCoverRefBatch) string {
+func coverURL(albumID, dir string, top bool, tracks []map[string]any, refs *legacyCoverRefBatch) string {
 	cover := FindCover(dir, top)
 	if cover == "" {
 		cover = coverFromEmbedded(tracks, refs)
@@ -44,10 +44,10 @@ func coverURL(albumID, dir string, top bool, tracks []Obj, refs *legacyCoverRefB
 
 // CoverFromEmbedded 从专辑曲目中取第一首有内嵌封面的 track，落地成缓存并返回路径。
 // 单曲请求立即回写引用；buildLibrary 传入 batch，整份视图只批量写库一次。
-func CoverFromEmbedded(tracks []Obj) string {
+func CoverFromEmbedded(tracks []map[string]any) string {
 	return coverFromEmbedded(tracks, nil)
 }
-func coverFromEmbedded(tracks []Obj, refs *legacyCoverRefBatch) string {
+func coverFromEmbedded(tracks []map[string]any, refs *legacyCoverRefBatch) string {
 	if len(tracks) == 0 {
 		return ""
 	}
@@ -115,7 +115,7 @@ func newLegacyCoverRefBatch() *legacyCoverRefBatch {
 // coverRefWritable 判断这条记录现在还能不能补写内嵌封面引用。视图构建到批量
 // 写库之间用户可能刚手工换过封面：当前记录已经有别的路径/哈希时必须让用户
 // 的选择优先，不能再把旧缓存路径覆盖回去。
-func coverRefWritable(rec Obj, path string) bool {
+func coverRefWritable(rec map[string]any, path string) bool {
 	hash := CoverHashOfPath(path)
 	if cur := core.Str(rec["cover_hash"]); cur != "" && cur != hash {
 		return false
@@ -127,7 +127,7 @@ func coverRefWritable(rec Obj, path string) bool {
 }
 
 // legacyCoverRef 单曲请求立即回写引用，并在写库完成前 pin 住文件。
-func legacyCoverRef(t Obj, path string) bool {
+func legacyCoverRef(t map[string]any, path string) bool {
 	unpin := media.PinCoverPath(path)
 	if unpin == nil {
 		return false
@@ -156,7 +156,7 @@ func legacyCoverRef(t Obj, path string) bool {
 	return err == nil && found
 }
 
-func (b *legacyCoverRefBatch) save(t Obj, path string) bool {
+func (b *legacyCoverRefBatch) save(t map[string]any, path string) bool {
 	if b == nil {
 		return legacyCoverRef(t, path)
 	}

@@ -13,8 +13,8 @@ import (
 //   - feat 专辑：有统一 album_artist_tag，逐首拿 artist_main 会把 feat
 //     曲目按演唱者单独拆出去。
 func TestAlbumGroupInfoMatchesScan(t *testing.T) {
-	mkTrack := func(dir, album, main string) Obj {
-		return Obj{
+	mkTrack := func(dir, album, main string) map[string]any {
+		return map[string]any{
 			"album_dir":   dir,
 			"album":       album,
 			"album_name":  album,
@@ -23,7 +23,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		}
 	}
 	// 组内所有曲目共享同一 album_id / artist_id，并与 AlbumGroupInfo 一致。
-	checkGroup := func(t *testing.T, tracks []Obj, wantAlbumID, wantArtistID string) {
+	checkGroup := func(t *testing.T, tracks []map[string]any, wantAlbumID, wantArtistID string) {
 		t.Helper()
 		albumIDs, artistIDs := map[string]bool{}, map[string]bool{}
 		for _, tr := range tracks {
@@ -56,7 +56,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	}
 
 	t.Run("合辑按群星整组一个id", func(t *testing.T) {
-		tracks := []Obj{
+		tracks := []map[string]any{
 			mkTrack("/m/A", "群星合辑", "歌手甲"),
 			mkTrack("/m/A", "群星合辑", "歌手乙"),
 			mkTrack("/m/A", "群星合辑", "歌手丙"),
@@ -75,7 +75,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	})
 
 	t.Run("feat曲目按album_artist_tag投票不裂卡", func(t *testing.T) {
-		tracks := []Obj{
+		tracks := []map[string]any{
 			mkTrack("/m/B", "1989", "Taylor Swift"),
 			mkTrack("/m/B", "1989", "Taylor Swift feat. Kendrick Lamar"),
 			mkTrack("/m/B", "1989", "Taylor Swift & Max Martin"),
@@ -91,7 +91,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 
 	t.Run("同名组各自独立成id", func(t *testing.T) {
 		// 同目录两首不同歌手的单曲：各成一组，id 不同，互不影响投票。
-		tracks := []Obj{
+		tracks := []map[string]any{
 			mkTrack("/m/C", "单曲一", "歌手甲"),
 			mkTrack("/m/C", "单曲二", "歌手乙"),
 		}

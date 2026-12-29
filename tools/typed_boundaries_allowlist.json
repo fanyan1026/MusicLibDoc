@@ -469,11 +469,137 @@
       "reason": "json 历史接口载荷边界：移除 provider.Obj 别名后显式保留曲目/诊断 map，待后续类型化",
       "review_after": "2027-12-31"
     },
-    "internal/scan/scan.go:Obj": {
-      "kind": "domain",
+    "internal/scan/coverstore.go:CoverHashOfTrack": {
+      "kind": "json",
       "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_artist.go:AlbumArtistOf": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_artist.go:AlbumDirOf": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_artist.go:AlbumGroupInfoOf": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_artist.go:NormalizeFallbackAlbumNames": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_cover_url.go:CoverFromEmbedded": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_cover_url.go:CoverURL": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:AddIssue": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:DropFailedEmbeddedCovers": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:DropIssue": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:GetExtra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:IssueList": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:RecomputeStatus": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect.go:SetIssues": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect_track.go:AudioReadFailed": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect_track.go:ClearAudioReadError": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_inspect_track.go:InspectTrackWithHint": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_library.go:LrcSigArrCached": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_library.go:Progress.Params": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_library.go:ScanResult.Stats": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_names.go:AudioRenameTarget": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/scan/scan_sig_legacy.go:MigrateAutoBaselines": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/扫描结果边界：移除 scan.Obj 别名后显式保留曲目与进度结果 map，待后续类型化",
+      "review_after": "2027-12-31"
     },
     "internal/store/audit.go:AuditEntry.Extra": {
       "kind": "json",

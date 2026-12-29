@@ -7,7 +7,7 @@ import (
 )
 
 func TestAudioRenameTargetUsesMetadata(t *testing.T) {
-	track := Obj{
+	track := map[string]any{
 		"path":       filepath.Join("music", "old.flac"),
 		"tag_track":  "7/12",
 		"tag_title":  "晴天",
@@ -70,7 +70,7 @@ func TestNormTrackNo(t *testing.T) {
 }
 
 func TestSortAlbumTracksNumericTrackNo(t *testing.T) {
-	got := sortAlbumTracks([]Obj{
+	got := sortAlbumTracks([]map[string]any{
 		{"name": "c", "track_no": "1000", "disc": 1},
 		{"name": "a", "track_no": "999", "disc": 1},
 		{"name": "b", "track_no": "010", "disc": 1},

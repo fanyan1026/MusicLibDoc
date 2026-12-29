@@ -8,7 +8,7 @@ import (
 )
 
 func TestScanResultTypedTracksView(t *testing.T) {
-	res := ScanResult{Tracks: model.TracksFromObj([]Obj{
+	res := ScanResult{Tracks: model.TracksFromObj([]map[string]any{
 		{"id": "t1", "title": "晴天", "status": "ok", "custom": "keep"},
 		{"id": "t2", "title": "七里香", "status": "warn"},
 	})}

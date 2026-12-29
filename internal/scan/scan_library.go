@@ -167,7 +167,7 @@ func UnderSkipped(path string, skipped []string) bool {
 
 // legacyTrack 是旧库里按软链别名路径保存的一条记录。
 type legacyTrack struct {
-	rec Obj
+	rec map[string]any
 	id  string
 }
 
@@ -222,7 +222,7 @@ var aliasStateKeys = []string{
 }
 
 // inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。
-func inheritAliasState(rec, legacy Obj) {
+func inheritAliasState(rec, legacy map[string]any) {
 	for _, k := range aliasStateKeys {
 		if _, has := rec[k]; has {
 			continue
@@ -280,7 +280,7 @@ func audioSigWith(path string, memo *statMemo) []interface{} {
 // dropInvalidCoverRef 清掉已经失效的旧封面引用。
 // 全库扫描读音频失败会沿用旧记录，但旧记录里的 cover_embedded_path 可能已经
 // 被用户删掉或变成目录；继续保留会让 /api/cover 永久 404，而不是回退到内嵌封面。
-func dropInvalidCoverRef(rec Obj) {
+func dropInvalidCoverRef(rec map[string]any) {
 	path := core.Str(rec["cover_embedded_path"])
 	if path != "" {
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
@@ -314,11 +314,11 @@ func lrcSigArrWith(path string, memo *statMemo) []interface{} {
 
 // LrcSigArrCached 在歌词路径、大小和 mtime 都未变时复用旧 MD5，避免增量扫描读取全部歌词。
 // mtime 使用纳秒精度，避免同一秒同大小重写被误判为没变。
-func LrcSigArrCached(path string, old Obj) []interface{} {
+func LrcSigArrCached(path string, old map[string]any) []interface{} {
 	return lrcSigArrCachedWith(path, old, nil)
 }
 
-func lrcSigArrCachedWith(path string, old Obj, memo *statMemo) []interface{} {
+func lrcSigArrCachedWith(path string, old map[string]any, memo *statMemo) []interface{} {
 	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
 		return lrcSigArrWith(path, memo)
 	}
@@ -405,7 +405,7 @@ type ScanResult struct {
 	// ChangedIDs 是本次扫描相对旧库需要写回 SQLite 的曲目 ID（未复用 + 收尾变更）。
 	ChangedIDs map[string]bool
 	Orphans    []string
-	Stats      Obj
+	Stats      map[string]any
 	// BadRoots 记录本次不可访问的音乐根目录。只要有任一目录不可用，
 	// 扫描结果就是「残缺」的，调用方绝不能用它整库替换，否则挂载点/存储池
 	// 临时离线时会把对应曲目从曲库里删掉。
@@ -460,7 +460,7 @@ func (r *ScanResult) ReleaseEmbeddedCovers() {
 type Progress struct {
 	Text   string
 	Code   string
-	Params Obj
+	Params map[string]any
 }
 
 // ProgressFunc 报告扫描进度；done/total 用于进度条，Progress 用于文案。

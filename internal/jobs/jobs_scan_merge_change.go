@@ -327,7 +327,7 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 	return next
 }
 
-func objHasIssueCode(rec scan.Obj, code string) bool {
+func objHasIssueCode(rec map[string]any, code string) bool {
 	for _, it := range scan.IssueList(rec) {
 		if core.Str(it["code"]) == code {
 			return true
@@ -336,7 +336,7 @@ func objHasIssueCode(rec scan.Obj, code string) bool {
 	return false
 }
 
-func objHasIssueCodeDetail(rec scan.Obj, code, detail string) bool {
+func objHasIssueCodeDetail(rec map[string]any, code, detail string) bool {
 	for _, it := range scan.IssueList(rec) {
 		if core.Str(it["code"]) == code && core.Str(it["detail"]) == detail {
 			return true

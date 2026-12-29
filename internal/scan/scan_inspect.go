@@ -262,7 +262,7 @@ func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, 
 // DropFailedEmbeddedCovers 清掉落盘失败曲目的封面字段：曲库不能指向
 // 不存在的缓存文件，否则封面接口必然 404，GC 还会把它当成有效引用。
 // 返回被清空的曲目数。
-func DropFailedEmbeddedCovers(tracks []Obj, failedPaths map[string]bool) int {
+func DropFailedEmbeddedCovers(tracks []map[string]any, failedPaths map[string]bool) int {
 	if len(failedPaths) == 0 {
 		return 0
 	}
@@ -297,39 +297,39 @@ func writePlaceholderLrc(target, text string) error {
 	})
 }
 
-func IssueList(rec Obj) []Obj {
+func IssueList(rec map[string]any) []map[string]any {
 	if v, ok := rec["issues"].([]interface{}); ok {
-		out := make([]Obj, 0, len(v))
+		out := make([]map[string]any, 0, len(v))
 		for _, x := range v {
-			if m, ok := x.(Obj); ok {
+			if m, ok := x.(map[string]any); ok {
 				out = append(out, m)
 			}
 		}
 		return out
 	}
-	if v, ok := rec["issues"].([]Obj); ok {
+	if v, ok := rec["issues"].([]map[string]any); ok {
 		return v
 	}
-	return []Obj{}
+	return []map[string]any{}
 }
 
-func SetIssues(rec Obj, issues []Obj) {
+func SetIssues(rec map[string]any, issues []map[string]any) {
 	// nil slice 序列化成 JSON null，前端直接 t.issues.length 会崩。
 	// 统一在这里归一成空数组，所有调用点都受益（含已标记/去重后清空的情况）。
 	if issues == nil {
-		issues = []Obj{}
+		issues = []map[string]any{}
 	}
 	rec["issues"] = issues
 }
 
-func GetExtra(i Obj) Obj {
-	if m, ok := i["extra"].(Obj); ok {
+func GetExtra(i map[string]any) map[string]any {
+	if m, ok := i["extra"].(map[string]any); ok {
 		return m
 	}
-	return Obj{}
+	return map[string]any{}
 }
 
-func RecomputeStatus(rec Obj) Obj {
+func RecomputeStatus(rec map[string]any) map[string]any {
 	renameOn := renameAudioOn()
 	vis := 0
 	hasHigh := false
@@ -394,9 +394,9 @@ func InvalidateRenameAudioCache() {
 	renameAudioCache.mu.Unlock()
 }
 
-func DropIssue(rec Obj, code string) {
+func DropIssue(rec map[string]any, code string) {
 	// 同 dropLyricIssues：nil slice 会序列化成 null 让前端 t.issues.length 崩溃。
-	keep := []Obj{}
+	keep := []map[string]any{}
 	for _, i := range IssueList(rec) {
 		if core.Str(i["code"]) != code {
 			keep = append(keep, i)
@@ -405,16 +405,16 @@ func DropIssue(rec Obj, code string) {
 	SetIssues(rec, keep)
 }
 
-func AddIssue(rec Obj, code, level, detail, fix string, extra Obj) {
+func AddIssue(rec map[string]any, code, level, detail, fix string, extra map[string]any) {
 	DropIssue(rec, code)
 	if extra == nil {
-		extra = Obj{}
+		extra = map[string]any{}
 	}
 	label := issueLabels[code]
 	if label == "" {
 		label = code
 	}
-	SetIssues(rec, append(IssueList(rec), Obj{
+	SetIssues(rec, append(IssueList(rec), map[string]any{
 		"code": code, "label": label, "level": level, "detail": detail, "fix": fix, "extra": extra,
 	}))
 	RecomputeStatus(rec)

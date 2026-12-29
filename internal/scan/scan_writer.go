@@ -12,7 +12,7 @@ import (
 // writerInput 是结果收口阶段的全部输入。Writer 只组装 ScanResult，不写曲库；
 // 真正的批量落盘由任务层拿到结果后执行。
 type writerInput struct {
-	Tracks       []Obj
+	Tracks       []map[string]any
 	Dirty        map[string]bool
 	discovery    discovery
 	UsedLrc      map[string]bool
@@ -59,7 +59,7 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 // finalizeScanTracks 在写库前对整个结果集做一次统一收口，并返回相对旧库
 // 需要落盘的曲目 ID 集合（未复用曲目 + 收尾阶段被改动的复用曲目），供批量
 // 写库直接生成显式变更集。
-func finalizeScanTracks(tracks []Obj, dirtyIn map[string]bool) map[string]bool {
+func finalizeScanTracks(tracks []map[string]any, dirtyIn map[string]bool) map[string]bool {
 	dirty := make(map[string]bool, len(dirtyIn))
 	for id := range dirtyIn {
 		dirty[id] = true
@@ -87,7 +87,7 @@ func finalizeScanTracks(tracks []Obj, dirtyIn map[string]bool) map[string]bool {
 	return dirty
 }
 
-func finalizeState(t Obj) []interface{} {
+func finalizeState(t map[string]any) []interface{} {
 	return []interface{}{
 		core.Str(t["status"]), t["issue_count"], t["issues"], t["manual"],
 		t["instrumental"], t["perfect"], core.Str(t["lrc_path"]), core.Str(t["lrc_fp"]),
@@ -97,7 +97,7 @@ func finalizeState(t Obj) []interface{} {
 // stripEmbeddedCoverFields 清掉 track 里残留的 cover_embedded。旧版把 []byte
 // 直接存进 tracks.json，json roundtrip 后变 base64 string，膨胀 JSON 导致
 // Marshal 峰值内存 8GB+。新版统一用 cover_embedded_path 存文件路径。
-func stripEmbeddedCoverFields(tracks []Obj, dirty map[string]bool) {
+func stripEmbeddedCoverFields(tracks []map[string]any, dirty map[string]bool) {
 	for _, t := range tracks {
 		if _, has := t["cover_embedded"]; has {
 			dirty[core.Str(t["id"])] = true
@@ -107,13 +107,13 @@ func stripEmbeddedCoverFields(tracks []Obj, dirty map[string]bool) {
 }
 
 // pruneDuplicateLrcIssues 去掉上一轮遗留的「歌词共用」提示，本次重新判定。
-func pruneDuplicateLrcIssues(tracks []Obj, dirty map[string]bool) {
+func pruneDuplicateLrcIssues(tracks []map[string]any, dirty map[string]bool) {
 	for _, t := range tracks {
 		orig := IssueList(t)
-		var keep []Obj
+		var keep []map[string]any
 		for _, i := range orig {
 			reason := ""
-			if e, ok := i["extra"].(Obj); ok {
+			if e, ok := i["extra"].(map[string]any); ok {
 				reason = core.Str(e["reason"])
 			}
 			if core.Str(i["code"]) == "lrc_wrong" && reason == "duplicate" {
@@ -130,8 +130,8 @@ func pruneDuplicateLrcIssues(tracks []Obj, dirty map[string]bool) {
 }
 
 // annotateDuplicateLyrics 给共用同一份歌词正文的曲目挂提示。
-func annotateDuplicateLyrics(tracks []Obj, dirty map[string]bool) {
-	byID := map[string]Obj{}
+func annotateDuplicateLyrics(tracks []map[string]any, dirty map[string]bool) {
+	byID := map[string]map[string]any{}
 	for _, t := range tracks {
 		byID[core.Str(t["id"])] = t
 	}
@@ -150,7 +150,7 @@ func annotateDuplicateLyrics(tracks []Obj, dirty map[string]bool) {
 		}
 		AddIssue(t, "lrc_wrong", "medium",
 			"与 "+strings.Join(names, "、")+" 共用同一份歌词正文，可能不是本曲的歌词",
-			"replace_lyric", Obj{"reason": "duplicate"})
+			"replace_lyric", map[string]any{"reason": "duplicate"})
 	}
 }
 
@@ -183,7 +183,7 @@ func hasUnreadableSkipped(skipped []skippedDir) bool {
 }
 
 // scanStats 汇总本次扫描的计数。这些数字直接进前端「扫描完成」摘要。
-func scanStats(tracks []Obj, dis discovery, orphans []string, full bool) Obj {
+func scanStats(tracks []map[string]any, dis discovery, orphans []string, full bool) map[string]any {
 	paired, missing, bad, warn, reused, checked, instN := 0, 0, 0, 0, 0, 0, 0
 	for _, t := range tracks {
 		if core.Str(t["lrc_path"]) != "" {
@@ -209,7 +209,7 @@ func scanStats(tracks []Obj, dis discovery, orphans []string, full bool) Obj {
 			instN++
 		}
 	}
-	return Obj{
+	return map[string]any{
 		"audio": len(dis.audio), "lrc": len(dis.lrc), "paired": paired, "missing": missing,
 		"bad": bad, "warn": warn, "orphan_lrc": len(orphans), "reused": reused,
 		"checked": checked, "instrumental": instN, "removed": 0, "full": full,

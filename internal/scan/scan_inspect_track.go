@@ -58,7 +58,7 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 // InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
 // 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
 // 这份歌词有没有合入平台官方译文，nil 表示未知（手工放进来的歌词、外站歌词都属此列）。
-func InspectTrackWithHint(path, lrcPath string, cfg Config, hint Obj) Obj {
+func InspectTrackWithHint(path, lrcPath string, cfg Config, hint map[string]any) map[string]any {
 	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
 }
 
@@ -67,7 +67,7 @@ func InspectTrackWithHint(path, lrcPath string, cfg Config, hint Obj) Obj {
 const audioReadErrorKey = "_audio_read_error"
 
 // AudioReadFailed 判断本次 InspectTrack 是否读音频失败。
-func AudioReadFailed(rec Obj) bool {
+func AudioReadFailed(rec map[string]any) bool {
 	if rec == nil {
 		return false
 	}
@@ -76,7 +76,7 @@ func AudioReadFailed(rec Obj) bool {
 }
 
 // ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。
-func ClearAudioReadError(rec Obj) {
+func ClearAudioReadError(rec map[string]any) {
 	delete(rec, audioReadErrorKey)
 }
 
@@ -134,11 +134,11 @@ type inspectCtx struct {
 	instHit string
 	instBy  string
 
-	rec    Obj
-	issues []Obj
+	rec    map[string]any
+	issues []map[string]any
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint Obj, memo *statMemo) Obj {
+func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint map[string]any, memo *statMemo) map[string]any {
 	c := &inspectCtx{
 		path:      path,
 		lrcPath:   lrcPath,
@@ -268,7 +268,7 @@ func (c *inspectCtx) attachCover() {
 
 // buildRecord 拼出曲目记录骨架。
 func (c *inspectCtx) buildRecord() {
-	c.rec = Obj{
+	c.rec = map[string]any{
 		"id":                  TrackID(c.path),
 		"path":                c.path,
 		"name":                filepath.Base(c.path),
@@ -314,17 +314,17 @@ func (c *inspectCtx) buildRecord() {
 }
 
 // push 收集一条问题。
-func (c *inspectCtx) push(code, level, detail, fix string, extra Obj) {
+func (c *inspectCtx) push(code, level, detail, fix string, extra map[string]any) {
 	label := issueLabels[code]
 	if label == "" {
 		label = code
 	}
-	c.issues = append(c.issues, Obj{"code": code, "label": label, "level": level,
+	c.issues = append(c.issues, map[string]any{"code": code, "label": label, "level": level,
 		"detail": detail, "fix": fix, "extra": extra})
 }
 
 // pushManual 收集一条需要人工确认的问题（不会自动修）。
-func (c *inspectCtx) pushManual(code, level, detail, fix string, extra Obj) {
+func (c *inspectCtx) pushManual(code, level, detail, fix string, extra map[string]any) {
 	c.push(code, level, detail, fix, extra)
 	c.issues[len(c.issues)-1]["manual"] = true
 }
@@ -381,14 +381,14 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 // checkLyrics 分发歌词相关检查。
 func (c *inspectCtx) checkLyrics() {
 	if c.inst {
-		c.push("instrumental", "low", fmt.Sprintf("纯音乐（%s），无需歌词", core.OrDefault(c.instBy, "名目标注")), "", Obj{"instrumental": true})
+		c.push("instrumental", "low", fmt.Sprintf("纯音乐（%s），无需歌词", core.OrDefault(c.instBy, "名目标注")), "", map[string]any{"instrumental": true})
 	}
 	if c.lrcPath == "" && !c.inst && c.inlineKey == "" {
 		c.push("lyric_missing", "high", "未找到同名 .lrc 歌词文件", "download_lyric", nil)
 	} else if c.lrcPath == "" && !c.inst && c.inlineKey != "" {
 		c.pushManual("inline_only", "info",
 			fmt.Sprintf("音频内嵌有歌词（%s），但没有同名 .lrc（仅提醒，可导出一份 .lrc）", c.inlineKey),
-			"export_inline_lyrics", Obj{"inline_key": c.inlineKey})
+			"export_inline_lyrics", map[string]any{"inline_key": c.inlineKey})
 	}
 	if c.lrcPath != "" {
 		c.checkLrcFile()
@@ -414,11 +414,11 @@ func (c *inspectCtx) checkLrcFile() {
 	c.checkInlineDiff(parsed)
 	if info.NeedsConvert {
 		c.push("encoding_bad", "high", fmt.Sprintf("编码为 %s：%s", info.Encoding, info.Note),
-			"convert_encoding", Obj{"encoding": info.Encoding})
+			"convert_encoding", map[string]any{"encoding": info.Encoding})
 	}
 	if !parsed.HasTimeline {
 		c.push("no_timeline", "high", "歌词没有时间轴，无法滚动同步", "download_lyric",
-			Obj{"fallback_fix": "report"})
+			map[string]any{"fallback_fix": "report"})
 	}
 	// 不再生成 timeline_invalid（「时间轴异常」）提醒：该判定把长尾奏/纯音乐
 	// 结尾的正常留白误报成错位，却放过真正整体错位的场景，方向偏且价值低。
@@ -428,7 +428,7 @@ func (c *inspectCtx) checkLrcFile() {
 	if n, samples := core.CountTraditional(text); n >= 5 {
 		c.push("traditional_text", "low",
 			fmt.Sprintf("歌词正文有 %d 个繁体字（如 %s）", n, strings.Join(samples, "、")),
-			"to_simplified", Obj{"count": n})
+			"to_simplified", map[string]any{"count": n})
 	}
 }
 
@@ -440,7 +440,7 @@ func (c *inspectCtx) checkInlineDiff(parsed core.Parsed) {
 	if a, b, diff, mismatch := lyricDiff(parsed.Entries, c.inlineText); mismatch {
 		c.pushManual("inline_mismatch", "info",
 			fmt.Sprintf("内嵌歌词与外挂 .lrc 不一致（内嵌 %d 行 / 外挂 %d 行，差异约 %d 行，仅提醒）", a, b, diff),
-			"write_inline_lyrics", Obj{"inline_key": c.inlineKey})
+			"write_inline_lyrics", map[string]any{"inline_key": c.inlineKey})
 	}
 }
 
@@ -475,13 +475,13 @@ func (c *inspectCtx) checkLrcTitle(parsed core.Parsed) {
 	}
 	if ti == "" {
 		c.push("lrc_no_title", "low", "歌词抬头没有歌名（[ti:] 缺失或为占位值）", "fix_lrc_meta",
-			Obj{"target_title": c.tagTitle})
+			map[string]any{"target_title": c.tagTitle})
 		return
 	}
 	kTi := core.NormKey(ti)
 	if core.PlaceholderTiRe.MatchString(kTi) && kTi != kTitle {
 		c.push("lrc_no_title", "low", fmt.Sprintf("歌词抬头是曲号占位「%s」，不是歌名", ti),
-			"fix_lrc_meta", Obj{"target_title": c.tagTitle})
+			"fix_lrc_meta", map[string]any{"target_title": c.tagTitle})
 	}
 }
 
@@ -500,12 +500,12 @@ func (c *inspectCtx) checkFilename() {
 	// 「歌词主文件名与音频主文件名」这一条确定性检查。
 	target := audioStem + ".lrc"
 	fix := "rename_lrc"
-	extra := Obj{"expected_name": target}
+	extra := map[string]any{"expected_name": target}
 	detail := fmt.Sprintf("歌词文件名「%s」与音频「%s」不一致", filepath.Base(c.lrcPath), filepath.Base(c.path))
 	targetPath := filepath.Join(filepath.Dir(c.lrcPath), target)
 	if _, err := os.Stat(targetPath); err == nil && !core.AbsEqual(targetPath, c.lrcPath) {
 		fix = "adopt_named_lrc"
-		extra = Obj{"target_lrc": targetPath}
+		extra = map[string]any{"target_lrc": targetPath}
 		detail = fmt.Sprintf("歌词文件名「%s」与音频「%s」不一致；同目录已有同名歌词「%s」，可直接改用",
 			filepath.Base(c.lrcPath), filepath.Base(c.path), target)
 	}

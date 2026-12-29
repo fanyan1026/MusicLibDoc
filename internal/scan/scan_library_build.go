@@ -10,9 +10,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
-func visibleIssues(t Obj) []Obj {
+func visibleIssues(t map[string]any) []map[string]any {
 	renameOn := renameAudioOn()
-	var out []Obj
+	var out []map[string]any
 	for _, i := range IssueList(t) {
 		extra := GetExtra(i)
 		if b, _ := extra["hidden"].(bool); b {
@@ -32,8 +32,8 @@ func visibleIssues(t Obj) []Obj {
 	}
 	return out
 }
-func albumStats(tracks []Obj) Obj {
-	stat := Obj{"tracks": len(tracks), "ok": 0, "bad": 0, "warn": 0, "missing": 0, "no_timeline": 0,
+func albumStats(tracks []map[string]any) map[string]any {
+	stat := map[string]any{"tracks": len(tracks), "ok": 0, "bad": 0, "warn": 0, "missing": 0, "no_timeline": 0,
 		"encoding": 0, "timeline": 0, "filename": 0, "tag": 0, "issues": 0, "instrumental": 0,
 		"verified": 0, "verify_bad": 0, "info": 0}
 	inc := func(k string) {
@@ -52,7 +52,7 @@ func albumStats(tracks []Obj) Obj {
 		if b, _ := t["instrumental"].(bool); b {
 			inc("instrumental")
 		}
-		if v, ok := t["verify"].(Obj); ok && core.Str(v["status"]) != "" {
+		if v, ok := t["verify"].(map[string]any); ok && core.Str(v["status"]) != "" {
 			inc("verified")
 			st := core.Str(v["status"])
 			if st == "wrong" || st == "warn" {
@@ -102,7 +102,7 @@ type albumIdentityKey struct {
 // 部分没有，扫描时 album_id 按「艺人 + 专辑显示名」算就分成两组；但用户已经
 // 给两组选了同一个平台版本（meta.id 相同）。此时按标签再分组没有意义，
 // 直接在这里合并视图，不改音频文件、不改 album_id 的扫描口径。
-func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta Obj) ([]string, map[string][]Obj, map[string][]string) {
+func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]map[string]any, albumMeta map[string]any) ([]string, map[string][]map[string]any, map[string][]string) {
 	groups := map[albumIdentityKey][]string{}
 	var order []albumIdentityKey
 	for _, id := range albumOrder {
@@ -110,7 +110,7 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 		if len(ts) == 0 {
 			continue
 		}
-		m, _ := albumMeta[id].(Obj)
+		m, _ := albumMeta[id].(map[string]any)
 		pid := strings.TrimSpace(core.Str(m["id"]))
 		if pid == "" {
 			continue
@@ -163,7 +163,7 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 		return albumOrder, byAlbum, nil
 	}
 	nextOrder := make([]string, 0, len(albumOrder))
-	nextBy := make(map[string][]Obj, len(byAlbum))
+	nextBy := make(map[string][]map[string]any, len(byAlbum))
 	for _, id := range albumOrder {
 		target := alias[id]
 		if target == "" {
@@ -181,17 +181,17 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]Obj, albumMeta O
 // 专辑卡、曲目行、歌手节点。状态集中的好处是各步骤之间只靠字段传递，
 // 不必把十几个局部变量沿函数体往下带。
 type libraryBuild struct {
-	tracks    []Obj
+	tracks    []map[string]any
 	orphans   []string
-	albumMeta Obj
+	albumMeta map[string]any
 	aliases   map[string]string
 	coverRefs *legacyCoverRefBatch
 	skeleton  bool // 只构建 /api/library 列表页骨架，不为十万首曲目生成 trackView
 	compact   bool // 骨架去掉 track_ids/merged_ids 与艺人 albums/album_ids 副本
 
-	artistsMap Obj
-	albumsMap  Obj
-	byAlbum    map[string][]Obj
+	artistsMap map[string]any
+	albumsMap  map[string]any
+	byAlbum    map[string][]map[string]any
 	albumOrder []string
 	mergedIDs  map[string][]string
 }
@@ -201,18 +201,18 @@ type libraryBuildOptions struct {
 	compact  bool
 }
 
-func buildLibrary(tracks []Obj, orphans []string, albumMeta Obj) Obj {
+func buildLibrary(tracks []map[string]any, orphans []string, albumMeta map[string]any) map[string]any {
 	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{})
 }
 
 // buildSkeletonLibrary 直接构建列表页骨架：完整视图的专辑/歌手字段与统计口径
 // 不变，但跳过每首曲目的 trackView（尤其是 viewTitle 的磁盘兜底与 issue 列表），
 // compact 时也不生成前端列表页不用的 id 副本。十万级库首屏无需构建完整逐曲视图。
-func buildSkeletonLibrary(tracks []Obj, orphans []string, albumMeta Obj, compact bool) Obj {
+func buildSkeletonLibrary(tracks []map[string]any, orphans []string, albumMeta map[string]any, compact bool) map[string]any {
 	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{skeleton: true, compact: compact})
 }
 
-func buildLibraryWithOptions(tracks []Obj, orphans []string, albumMeta Obj, opts libraryBuildOptions) Obj {
+func buildLibraryWithOptions(tracks []map[string]any, orphans []string, albumMeta map[string]any, opts libraryBuildOptions) map[string]any {
 	lb := &libraryBuild{
 		tracks:     tracks,
 		orphans:    orphans,
@@ -221,20 +221,20 @@ func buildLibraryWithOptions(tracks []Obj, orphans []string, albumMeta Obj, opts
 		coverRefs:  newLegacyCoverRefBatch(),
 		skeleton:   opts.skeleton,
 		compact:    opts.compact,
-		artistsMap: Obj{},
-		albumsMap:  Obj{},
-		byAlbum:    map[string][]Obj{},
+		artistsMap: map[string]any{},
+		albumsMap:  map[string]any{},
+		byAlbum:    map[string][]map[string]any{},
 	}
 	defer lb.coverRefs.release()
 	if lb.albumMeta == nil {
-		lb.albumMeta = Obj{}
+		lb.albumMeta = map[string]any{}
 	}
 	lb.groupAlbums()
 	lb.albumOrder, lb.byAlbum, lb.mergedIDs = coalesceAlbumIDs(lb.albumOrder, lb.byAlbum, lb.albumMeta)
 	for _, albumID := range lb.albumOrder {
 		lb.createAlbumCard(albumID)
 	}
-	albums := make([]Obj, 0, len(lb.albumOrder))
+	albums := make([]map[string]any, 0, len(lb.albumOrder))
 	for _, albumID := range lb.albumOrder {
 		albums = append(albums, lb.fillAlbumView(albumID))
 	}
@@ -249,7 +249,7 @@ func buildLibraryWithOptions(tracks []Obj, orphans []string, albumMeta Obj, opts
 	// 整份视图共享一次曲库版本递增，AlbumCoverLocator/Hash 也不会再按专辑
 	// 数量反复失效重建；pin 由上面的 defer 在写库结束后统一释放。
 	lb.coverRefs.flush()
-	return Obj{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
+	return map[string]any{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
 }
 
 // groupAlbums 按 album_id 聚合曲目，并记住首次出现的顺序。
@@ -267,11 +267,11 @@ func (lb *libraryBuild) groupAlbums() {
 }
 
 // metaOf 取专辑的平台元数据，没有就是空对象。
-func (lb *libraryBuild) metaOf(albumID string) Obj {
-	if m, ok := lb.albumMeta[albumID].(Obj); ok {
+func (lb *libraryBuild) metaOf(albumID string) map[string]any {
+	if m, ok := lb.albumMeta[albumID].(map[string]any); ok {
 		return m
 	}
-	return Obj{}
+	return map[string]any{}
 }
 
 // createAlbumCard 建专辑卡骨架并挂到对应歌手节点上。
@@ -281,7 +281,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	name, kind := lb.artistNameFor(albumID)
 	artistID := shortHash(ArtistNormKey(name))
 	if _, ok := lb.artistsMap[artistID]; !ok {
-		lb.artistsMap[artistID] = Obj{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
+		lb.artistsMap[artistID] = map[string]any{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
 	}
 	meta := lb.metaOf(albumID)
 	dir := core.Str(first["album_dir"])
@@ -290,13 +290,13 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 		artistName = core.Str(meta["artist"])
 	}
 	single := isSingleAlbum(first, len(ts))
-	alb := Obj{
+	alb := map[string]any{
 		"id": albumID, "artist": artistName, "artist_id": artistID,
 		"artist_kind": kind, "dir": dir,
 		"single": single,
 	}
 	lb.albumsMap[albumID] = alb
-	a := lb.artistsMap[artistID].(Obj)
+	a := lb.artistsMap[artistID].(map[string]any)
 	a["albums"] = append(a["albums"].([]interface{}), albumID)
 }
 
@@ -336,10 +336,10 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 }
 
 // fillAlbumView 补齐专辑卡的名称、匹配状态、统计与曲目行。
-func (lb *libraryBuild) fillAlbumView(albumID string) Obj {
+func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	ts := lb.byAlbum[albumID]
 	meta := lb.metaOf(albumID)
-	a := lb.albumsMap[albumID].(Obj)
+	a := lb.albumsMap[albumID].(map[string]any)
 	dirName := albumDirName(ts)
 	applied := albumApplied(meta)
 	name, suggest := dirName, ""
@@ -375,7 +375,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) Obj {
 }
 
 // albumDirName 是专辑目录兜底名。
-func albumDirName(ts []Obj) string {
+func albumDirName(ts []map[string]any) string {
 	first := ts[0]
 	dirName := core.Str(first["album_name"])
 	if dirName == "" {
@@ -388,7 +388,7 @@ func albumDirName(ts []Obj) string {
 }
 
 // albumApplied 判断这张卡是否真的匹配到了平台。
-func albumApplied(meta Obj) bool {
+func albumApplied(meta map[string]any) bool {
 	if b, _ := meta["manual"].(bool); b {
 		return true
 	}
@@ -409,7 +409,7 @@ func albumApplied(meta Obj) bool {
 }
 
 // albumState 决定卡片的匹配状态文案。
-func albumState(meta Obj, applied bool) string {
+func albumState(meta map[string]any, applied bool) string {
 	state := core.Str(meta["state"])
 	if state != "" {
 		return state
@@ -424,7 +424,7 @@ func albumState(meta Obj, applied bool) string {
 }
 
 // fillAlbumMetaFields 把平台元数据摊到卡片上（数值一律 0 兜底）。
-func fillAlbumMetaFields(a, meta Obj, dirName string, merged []string) {
+func fillAlbumMetaFields(a, meta map[string]any, dirName string, merged []string) {
 	a["version_diff"] = core.NumOr(meta["version_diff"], 0)
 	// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
 	// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
@@ -450,8 +450,8 @@ func fillAlbumMetaFields(a, meta Obj, dirName string, merged []string) {
 }
 
 // sortAlbumTracks 按碟号、曲号、文件名稳定排序，且不改动原切片。
-func sortAlbumTracks(ts []Obj) []Obj {
-	tr := append([]Obj{}, ts...)
+func sortAlbumTracks(ts []map[string]any) []map[string]any {
+	tr := append([]map[string]any{}, ts...)
 	sort.SliceStable(tr, func(i, j int) bool {
 		di, dj := core.NumOr(tr[i]["disc"], 0), core.NumOr(tr[j]["disc"], 0)
 		if di != dj {
@@ -474,7 +474,7 @@ func sortAlbumTracks(ts []Obj) []Obj {
 }
 
 // discCount 统计专辑里有几种碟号（碟号为空的曲目不计）。
-func discCount(tr []Obj) int {
+func discCount(tr []map[string]any) int {
 	discs := map[float64]bool{}
 	for _, x := range tr {
 		if d := core.NumOr(x["disc"], 0); d != 0 {
@@ -484,7 +484,7 @@ func discCount(tr []Obj) int {
 	return len(discs)
 }
 
-func trackIDs(tr []Obj) []interface{} {
+func trackIDs(tr []map[string]any) []interface{} {
 	ids := make([]interface{}, 0, len(tr))
 	for _, x := range tr {
 		ids = append(ids, core.Str(x["id"]))
@@ -493,16 +493,16 @@ func trackIDs(tr []Obj) []interface{} {
 }
 
 // buildArtists 汇总每张专辑到它的歌手节点，并按名字排序、算歌手统计。
-func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
+func (lb *libraryBuild) buildArtists(albums []map[string]any) []map[string]any {
 	// 先按 artist_id 分桶，避免「每个歌手遍历全部专辑」的 O(专辑 × 歌手) 扫描。
-	byArtist := make(map[string][]Obj, len(lb.artistsMap))
+	byArtist := make(map[string][]map[string]any, len(lb.artistsMap))
 	for _, al := range albums {
 		aid := core.Str(al["artist_id"])
 		byArtist[aid] = append(byArtist[aid], al)
 	}
-	var artists []Obj
+	var artists []map[string]any
 	for _, v := range lb.artistsMap {
-		a := v.(Obj)
+		a := v.(map[string]any)
 		albs := byArtist[core.Str(a["id"])]
 		a["album_count"] = len(albs)
 		cover := ""
@@ -536,15 +536,15 @@ func (lb *libraryBuild) buildArtists(albums []Obj) []Obj {
 }
 
 // artistStats 汇总歌手下的专辑数、曲目数、缺歌词数与被抑制前的问题数。
-func artistStats(albs []Obj) Obj {
+func artistStats(albs []map[string]any) map[string]any {
 	total, missing, issues := 0, 0, 0
 	for _, al := range albs {
-		st, _ := al["stats"].(Obj)
+		st, _ := al["stats"].(map[string]any)
 		total += int(core.NumOr(st["tracks"], 0))
 		missing += int(core.NumOr(st["missing"], 0))
 		issues += int(core.NumOr(st["issues"], 0))
 	}
-	return Obj{"albums": len(albs), "tracks": total, "missing": missing, "issues": issues}
+	return map[string]any{"albums": len(albs), "tracks": total, "missing": missing, "issues": issues}
 }
 
 // orphanViews 把孤儿歌词路径转成展示行，最多列 200 条。
@@ -555,7 +555,7 @@ func orphanViews(orphans []string) []interface{} {
 	}
 	view := make([]interface{}, 0, len(orph))
 	for _, p := range orph {
-		view = append(view, Obj{"path": p, "name": filepath.Base(p)})
+		view = append(view, map[string]any{"path": p, "name": filepath.Base(p)})
 	}
 	return view
 }

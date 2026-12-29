@@ -4,10 +4,10 @@ import (
 	"testing"
 )
 
-func albumTracksForTest(n int, artist string) []Obj {
-	out := make([]Obj, 0, n)
+func albumTracksForTest(n int, artist string) []map[string]any {
+	out := make([]map[string]any, 0, n)
 	for i := 0; i < n; i++ {
-		out = append(out, Obj{
+		out = append(out, map[string]any{
 			"album_dir":   "/music/周杰伦/范特西",
 			"album_name":  "范特西",
 			"artist":      artist,

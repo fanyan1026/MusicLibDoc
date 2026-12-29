@@ -148,15 +148,15 @@ func TestScanSubdirDeniedNeverBlocksAndLogsPath(t *testing.T) {
 	defer func() { Logf = oldLog }()
 
 	// 旧曲库 10 首，其中 3 首在不可访问目录下 → 30%，也不应拦。
-	prevTracks := Obj{}
+	prevTracks := map[string]any{}
 	for i := 0; i < 10; i++ {
 		p := filepath.Join(ok, "old"+string(rune('a'+i))+".flac")
 		if i < 3 {
 			p = filepath.Join(blocked, "gone"+string(rune('a'+i))+".flac")
 		}
-		prevTracks[string(rune('k'+i))] = Obj{"path": p}
+		prevTracks[string(rune('k'+i))] = map[string]any{"path": p}
 	}
-	prev := Obj{"tracks": prevTracks}
+	prev := map[string]any{"tracks": prevTracks}
 
 	oldWalk := WalkFiles
 	WalkFiles = walkWithBlocked(map[string]bool{filepath.Clean(blocked): true})

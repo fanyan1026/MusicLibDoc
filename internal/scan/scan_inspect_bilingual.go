@@ -33,7 +33,7 @@ func (c *inspectCtx) checkBilingual(parsed core.Parsed) {
 	if len(dups) > 0 {
 		c.push("lyric_duplicated", "low",
 			fmt.Sprintf("%d 处歌词重复（同一时间轴出现相同内容）", len(dups)),
-			"merge_bilingual", Obj{"dups": len(dups)})
+			"merge_bilingual", map[string]any{"dups": len(dups)})
 	}
 }
 
@@ -88,7 +88,7 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 		}
 		c.push("bilingual_unmerged", "low",
 			"平台有官方译文，但中英双语未统一："+strings.Join(bits, "；"),
-			"merge_bilingual", Obj{"pairs": gaps + orders, "dups": dups})
+			"merge_bilingual", map[string]any{"pairs": gaps + orders, "dups": dups})
 	}
 	if inlines > 0 || downgraded > 0 {
 		var bits []string
@@ -105,6 +105,6 @@ func (c *inspectCtx) pushBilingualParts(bp []pair, dups int) {
 			bits = append(bits, fmt.Sprintf("%d 处中英分行但%s（多半是原词或注脚）", downgraded, why))
 		}
 		c.push("bilingual_suspect", "low", "疑似双语："+strings.Join(bits, "；"),
-			"merge_bilingual", Obj{"pairs": inlines + downgraded, "dups": dups})
+			"merge_bilingual", map[string]any{"pairs": inlines + downgraded, "dups": dups})
 	}
 }
