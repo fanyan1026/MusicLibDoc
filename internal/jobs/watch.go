@@ -53,7 +53,7 @@ func markWatchFailed(path string, err error) {
 	watchFailed[path] = true
 	watchFailMu.Unlock()
 	if first {
-		Logf("WARN", fmt.Sprintf("Realtime watch cannot subscribe to %s: %v", path, err))
+		Logf("WARN", fmt.Sprintf("Realtime watch cannot subscribe to %s: %v", path, watchSubscribeErr(err)))
 	}
 }
 

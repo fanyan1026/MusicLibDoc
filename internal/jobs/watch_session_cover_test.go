@@ -7,10 +7,12 @@ package jobs
 // watcher 报错时怎么收场」——这几处判错的后果是一次静默漏扫或误删。
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -437,6 +439,18 @@ func TestWatchSessionIncrementalMusicDirs(t *testing.T) {
 	}
 	if !s.onConfigTick(&sig) {
 		t.Fatal("删除包含保留子根的父根时应回退重建会话")
+	}
+}
+
+func TestWatchSubscribeErrHintsInotifyLimit(t *testing.T) {
+	wrapped := fmt.Errorf("add watch: %w", syscall.ENOSPC)
+	got := watchSubscribeErr(wrapped)
+	if !strings.Contains(got.Error(), "inotify") || !errors.Is(got, syscall.ENOSPC) {
+		t.Fatalf("ENOSPC 应保留错误链并附带 inotify 提示：%v", got)
+	}
+	plain := errors.New("permission denied")
+	if got := watchSubscribeErr(plain); got != plain {
+		t.Fatalf("普通错误不应被改写：%v", got)
 	}
 }
 

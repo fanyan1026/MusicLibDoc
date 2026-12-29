@@ -1,11 +1,14 @@
 package jobs
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -407,4 +410,13 @@ func watchDirsContain(dirs []string, dir string) bool {
 		}
 	}
 	return false
+}
+
+// watchSubscribeErr 给 inotify 上限不足这类部署问题补一句可执行的排查提示；
+// 其它订阅错误保持原样交给外层日志。
+func watchSubscribeErr(err error) error {
+	if errors.Is(err, syscall.ENOSPC) {
+		return fmt.Errorf("%w（inotify 监听上限不足，请调大 fs.inotify.max_user_watches）", err)
+	}
+	return err
 }
