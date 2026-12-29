@@ -19,10 +19,10 @@ import (
 type autoRun struct {
 	j        *Job
 	req      AutoRequest
-	cfg      map[string]any
 	cfgSnap  *store.Config
 	rt       *provider.Runtime
 	lyricOpt core.LyricWriteOptions
+	lyricCfg LyricConfig
 
 	full     bool
 	albumIDs []string
@@ -87,7 +87,7 @@ func (a *autoRun) releaseSlots() {
 
 func (a *autoRun) prepare() {
 	a.cfgSnap = store.LoadConfigSnapshot()
-	a.cfg, a.rt = jobConfigFromSnapshot(a.j, a.cfgSnap)
+	a.cfgSnap, a.rt = jobConfigFromSnapshot(a.j, a.cfgSnap)
 	// 自动整理落位的曲目：路径由整理决定，自动流程只补歌词，不写标签、不改名。
 	a.ownedPaths, a.ownedErr = organizeOwnedPaths()
 	if a.ownedErr != nil {
@@ -96,10 +96,10 @@ func (a *autoRun) prepare() {
 		Logf("WARN", "Intake ledger unavailable; skipping all automatic renames: "+a.ownedErr.Error())
 	}
 	a.lyricOpt = core.LyricOptionsFromFields(a.req.Zh, a.req.ZhConvert, a.req.Bi, a.req.FillMeta)
-	a.cfg["bi"] = a.lyricOpt.Bi
 	if a.req.FillMeta == nil {
 		a.lyricOpt.FillMeta = true
 	}
+	a.lyricCfg = LyricConfig{Bi: a.lyricOpt.Bi, WriteInstrumentalLRC: a.cfgSnap.WriteInstrumentalLRC}
 }
 
 func (a *autoRun) inScope(t map[string]any) bool {

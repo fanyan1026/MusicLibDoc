@@ -100,14 +100,14 @@ func (m *Manager) StartAlbumPreview(req AlbumPreviewRequest, title string) *Job 
 
 // verifyRun 是一次歌词核对的执行状态：目标列表、计数与待保存批次。
 type verifyRun struct {
-	j        *Job
-	albumIDs []string
-	ids      []string
-	hadIDs   bool
-	targets  []string
-	cfg      map[string]any
-	rt       *provider.Runtime
-	full     bool
+	j                *Job
+	albumIDs         []string
+	ids              []string
+	hadIDs           bool
+	targets          []string
+	skipInstrumental bool
+	rt               *provider.Runtime
+	full             bool
 
 	good, warn, wrong, unknown int
 	reused, skippedOld         int
@@ -137,8 +137,8 @@ func (r *verifyRun) run() {
 		return
 	}
 	r.j.SetTotal(len(r.targets))
-	cfg, rt := jobConfig(r.j)
-	r.cfg = cfg
+	snap, rt := jobConfig(r.j)
+	r.skipInstrumental = snap.VerifySkipInstrumental
 	r.rt = rt
 	// 核对结论也只批量落盘一次；取消时先保存已经核对完的曲目。
 	defer r.flushPending()
@@ -222,7 +222,7 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	// base 必须在 checkTrack 之前取：识别出的 instrumental 会写回 track，
 	// 先克隆会把这条结论丢掉，三方合并时又按「任务没改这个字段」回退库里的旧值。
 	base := track.Clone()
-	res := checkTrackWithRepo(track, r.cfg, r.rt, 5, 2, 0.3, 0.55, r.j.tracks())
+	res := checkTrackWithRepo(track, r.skipInstrumental, r.rt, 5, 2, 0.3, 0.55, r.j.tracks())
 	if res.Instrumental {
 		track.Instrumental = true
 		if core.Str(track.Extra["instrumental_by"]) == "" {

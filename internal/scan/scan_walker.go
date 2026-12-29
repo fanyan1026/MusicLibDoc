@@ -33,11 +33,11 @@ type rootWalk struct {
 
 // walker 是一次扫描的发现器：配置和取消函数在构造时固定，Discover 可重复调用。
 type walker struct {
-	cfg        Obj
+	cfg        Config
 	shouldStop func() bool
 }
 
-func newWalker(cfg Obj, shouldStop func() bool) walker {
+func newWalker(cfg Config, shouldStop func() bool) walker {
 	return walker{cfg: cfg, shouldStop: shouldStop}
 }
 
@@ -47,8 +47,8 @@ func (w walker) Discover(roots []string) discovery {
 	// 找到的封面路径和 mtime 预热回缓存，扫描结束不再整表清空，首屏直接复用。
 	CoverClear()
 	roots = CanonicalRoots(w.cfg, roots)
-	skipHidden, _ := w.cfg["skip_hidden"].(bool)
-	excludes := store.ExcludeDirs(w.cfg)
+	skipHidden := w.cfg.SkipHidden
+	excludes := w.cfg.excludeSet()
 	d := discovery{roots: roots}
 	seenRealRoots := map[string]bool{}
 	for _, root := range roots {

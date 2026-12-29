@@ -482,6 +482,47 @@ func (c *Config) SnapshotObj() Obj {
 	return core.CloneObj(c.raw)
 }
 
+// WithOrganizeOverride 返回应用了整理段请求级覆盖的副本。
+// typed-boundary: 请求级整理表单 JSON 覆盖与类型化配置段的合并边界
+func (c *Config) WithOrganizeOverride(patch map[string]any) *Config {
+	return c.cloneWithSectionOverride("organize", patch, func(out *Config, merged map[string]any) {
+		out.Organize = parseOrganizeConfig(merged)
+	})
+}
+
+// WithNotifyOverride 返回应用了通知段请求级覆盖的副本。
+// typed-boundary: 请求级通知表单 JSON 覆盖与类型化配置段的合并边界
+func (c *Config) WithNotifyOverride(patch map[string]any) *Config {
+	return c.cloneWithSectionOverride("notify", patch, func(out *Config, merged map[string]any) {
+		out.Notify = parseNotifyConfig(merged)
+	})
+}
+
+// cloneWithSectionOverride 只复制并合并目标配置子树，不深拷贝整份配置
+// （providers/cookies/曲库目录等保持不变）；覆盖结果仍走同一份 schema 解析。
+func (c *Config) cloneWithSectionOverride(section string, patch map[string]any, apply func(*Config, map[string]any)) *Config {
+	if len(patch) == 0 {
+		if c == nil {
+			return ConfigFromObj(nil)
+		}
+		return c
+	}
+	if c == nil {
+		c = ConfigFromObj(nil)
+	}
+	out := *c
+	rawSection, _ := c.raw[section].(map[string]any)
+	merged := MergeObj(core.CloneObj(rawSection), patch)
+	apply(&out, merged)
+	raw := make(Obj, len(c.raw)+1)
+	for k, v := range c.raw {
+		raw[k] = v
+	}
+	raw[section] = merged
+	out.raw = raw
+	return &out
+}
+
 // MusicRoots 返回去掉空白项后的曲库根目录副本，语义与 store.MusicDirs 一致。
 func (c *Config) MusicRoots() []string {
 	if c == nil || len(c.MusicDirs) == 0 {

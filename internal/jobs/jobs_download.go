@@ -26,9 +26,9 @@ type downloadRun struct {
 	dryRun       bool
 	lyricOpt     core.LyricWriteOptions
 
-	cfg     map[string]any
-	rt      *provider.Runtime
-	targets []string
+	lyricCfg LyricConfig
+	rt       *provider.Runtime
+	targets  []string
 
 	downloaded      []downloadDoneItem
 	skipped, failed []jobIssueItem
@@ -87,9 +87,8 @@ func (d *downloadRun) Run(j *Job) {
 	if !d.prepare() {
 		return
 	}
-	cfg, rt := jobConfig(j)
-	cfg["bi"] = d.lyricOpt.Bi
-	d.cfg = cfg
+	snap, rt := jobConfig(j)
+	d.lyricCfg = LyricConfig{Bi: d.lyricOpt.Bi, WriteInstrumentalLRC: snap.WriteInstrumentalLRC}
 	d.rt = rt
 	if !d.run() {
 		return
@@ -255,7 +254,7 @@ func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Tra
 		rec["lrc_trans"] = pr.Trans
 		rec["lrc_path"] = path
 		rec["lrc_name"] = filepath.Base(path)
-		freshTrack := RecheckTrack(model.TrackFromObj(rec), path, lyricConfigFromLegacy(d.cfg))
+		freshTrack := RecheckTrack(model.TrackFromObj(rec), path, d.lyricCfg)
 		freshTrack = ApplyLyricReview(freshTrack, pr)
 		d.pendingFresh = append(d.pendingFresh, freshTrack)
 		d.pendingBase = append(d.pendingBase, base)

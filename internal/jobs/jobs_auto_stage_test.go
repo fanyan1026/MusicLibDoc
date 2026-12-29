@@ -9,11 +9,12 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestFixStageSkipsWhenLocalFixOff(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}, doLocalFix: false}
+	a := &autoRun{req: AutoRequest{}, cfgSnap: store.ConfigFromObj(nil), doLocalFix: false}
 	if !a.fixStage() {
 		t.Fatalf("关掉本地修复时应直接进入后续阶段（返回 true）")
 	}
@@ -22,7 +23,7 @@ func TestFixStageSkipsWhenLocalFixOff(t *testing.T) {
 func TestFixSourceDryRunUsesScopedSnapshot(t *testing.T) {
 	useTempStore(t)
 	a := &autoRun{
-		req: AutoRequest{IDs: []string{"t1", "t3"}}, cfg: map[string]any{}, dryRun: true,
+		req: AutoRequest{IDs: []string{"t1", "t3"}}, cfgSnap: store.ConfigFromObj(nil), dryRun: true,
 		scoped: true, trackIDs: []string{"t1", "t3"},
 		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 	}
@@ -37,7 +38,7 @@ func TestFixSourceDryRunUsesScopedSnapshot(t *testing.T) {
 
 func TestFixTargetsSkipsTracksWithoutActions(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}}
+	a := &autoRun{req: AutoRequest{}, cfgSnap: store.ConfigFromObj(nil)}
 	if targets := a.fixTargets([]model.Track{{ID: "t1"}, {ID: "t2"}}); len(targets) != 0 {
 		t.Fatalf("没有可修复动作时不该产出目标：%v", targets)
 	}
@@ -45,7 +46,7 @@ func TestFixTargetsSkipsTracksWithoutActions(t *testing.T) {
 
 func TestFlushFixEmptyBatchIsNoop(t *testing.T) {
 	useTempStore(t)
-	a := &autoRun{req: AutoRequest{}, cfg: map[string]any{}}
+	a := &autoRun{req: AutoRequest{}, cfgSnap: store.ConfigFromObj(nil)}
 	a.flushFix(&fixBatch{})
 	if a.fixed != 0 || a.saveFailed != 0 {
 		t.Fatalf("空批次不该改计数：fixed=%d saveFailed=%d", a.fixed, a.saveFailed)
@@ -56,7 +57,7 @@ func TestCancelKeepsCompletedCounts(t *testing.T) {
 	useTempStore(t)
 	j := newJobC("自动刮削（3 首）", "auto", "auto_scrape_job", map[string]any{"n": 3})
 	a := &autoRun{
-		req: AutoRequest{}, cfg: map[string]any{}, j: j,
+		req: AutoRequest{}, cfgSnap: store.ConfigFromObj(nil), j: j,
 		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 		got:    2, fixed: 1,
 	}
@@ -130,7 +131,7 @@ func TestFinishWritesSummaryAndDoneStage(t *testing.T) {
 	useTempStore(t)
 	j := newJobC("自动刮削（2 首）", "auto", "auto_scrape_job", map[string]any{"n": 2})
 	a := &autoRun{
-		j: j, req: AutoRequest{}, cfg: map[string]any{},
+		j: j, req: AutoRequest{}, cfgSnap: store.ConfigFromObj(nil),
 		scoped: true, trackIDs: []string{"t1", "t2"},
 		source: []model.Track{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}},
 		got:    1, axisGot: 1, saveFailed: 1,

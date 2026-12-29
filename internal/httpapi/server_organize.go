@@ -39,16 +39,7 @@ func organizeConfigFromBody(cfg *store.Config, body RequestBody) organize.Config
 	if !ok || len(po) == 0 {
 		return organize.ConfigFromSnapshot(cfg)
 	}
-	base := map[string]any{}
-	if cfg != nil {
-		if cur, ok := cfg.SnapshotObj()["organize"].(map[string]any); ok {
-			for k, v := range cur {
-				base[k] = v
-			}
-		}
-	}
-	merged := store.MergeObj(base, po)
-	return organize.ConfigFromSnapshot(store.ConfigFromObj(map[string]any{"organize": merged}))
+	return organize.ConfigFromSnapshot(cfg.WithOrganizeOverride(po))
 }
 
 type organizePreviewResponse struct {

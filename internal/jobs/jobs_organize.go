@@ -128,21 +128,9 @@ func (r *organizeRun) execute() {
 }
 
 // configSnapshot 返回本次整理使用的配置快照。无请求级覆盖时直接复用全局
-// 类型化快照；只有带 JSON 覆盖参数时才在克隆后的 map 上合并，不污染全局配置。
+// 类型化快照；只有带 JSON 覆盖参数时才对 organize 子树做合并，不污染全局配置。
 func (r *organizeRun) configSnapshot() *store.Config {
-	base := store.LoadConfigSnapshot()
-	if len(r.override) == 0 {
-		return base
-	}
-	cfg := base.SnapshotObj()
-	orgBase := model.NoteParams{}
-	if cur, ok := cfg["organize"].(map[string]any); ok {
-		for k, v := range cur {
-			orgBase[k] = v
-		}
-	}
-	cfg["organize"] = store.MergeObj(orgBase, r.override)
-	return store.ConfigFromObj(cfg)
+	return store.LoadConfigSnapshot().WithOrganizeOverride(r.override)
 }
 
 // abort 写一条可本地化的失败结论；属于「还没搬动任何文件」的预检中止。

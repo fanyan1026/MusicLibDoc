@@ -24,7 +24,7 @@ type scanRoot struct {
 //
 // 根路径本身是软链、或父目录是软链时，都先解析到真实路径再比较包含关系。
 // 解析失败的根保留原路径，交给后续 os.Stat 预检按坏根处理，不在这里吞掉。
-func CanonicalRoots(cfg Obj, roots []string) []string {
+func CanonicalRoots(cfg Config, roots []string) []string {
 	configured := configuredScanRoots(cfg)
 	entries := make([]scanRoot, 0, len(roots))
 	seen := map[string]bool{}
@@ -82,8 +82,8 @@ func CanonicalRoots(cfg Obj, roots []string) []string {
 	return out
 }
 
-func configuredScanRoots(cfg Obj) []scanRoot {
-	dirs := store.MusicDirs(cfg)
+func configuredScanRoots(cfg Config) []scanRoot {
+	dirs := cfg.MusicDirs
 	out := make([]scanRoot, 0, len(dirs))
 	for _, dir := range dirs {
 		clean := filepath.Clean(dir)
@@ -107,7 +107,7 @@ func configuredScanRoots(cfg Obj) []scanRoot {
 // 只扩展配置里的 music_dirs，不把任意未配置路径加入删除范围。对扫描根的
 // 祖先配置根，映射到与原扫描根相同的相对子路径（例如 /link/album），而不是
 // 整个 /link；对扫描根下的配置子根，只有父扫描实际会遍历到它时才加入。
-func AliasRoots(cfg Obj, roots []string) []string {
+func AliasRoots(cfg Config, roots []string) []string {
 	configured := configuredScanRoots(cfg)
 	out := make([]string, 0, len(roots)*2)
 	seen := map[string]bool{}
@@ -154,7 +154,7 @@ func AliasRoots(cfg Obj, roots []string) []string {
 // scanCoversChild 判断以 parent 为根遍历时是否会实际进入 child。
 // 与 scan_library.go 的 iterFiles 保持同一口径：隐藏目录无条件 SkipDir，
 // exclude_dirs 按目录名 SkipDir。
-func scanCoversChild(cfg Obj, parent, child string) bool {
+func scanCoversChild(cfg Config, parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	if err != nil || rel == ".." ||
 		strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
@@ -163,7 +163,7 @@ func scanCoversChild(cfg Obj, parent, child string) bool {
 	if rel == "." {
 		return true
 	}
-	excludes := store.ExcludeDirs(cfg)
+	excludes := cfg.excludeSet()
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "" {
 			continue
@@ -181,7 +181,7 @@ func scanCoversChild(cfg Obj, parent, child string) bool {
 //
 // 被 exclude_dirs/隐藏目录排除后单独配置的子根不是别名（指向的是别的文件），
 // 不在这里返回。
-func sameFileAliases(cfg Obj, root string) []string {
+func sameFileAliases(cfg Config, root string) []string {
 	clean := filepath.Clean(root)
 	real, err := store.ResolveWalkRoot(clean)
 	if err != nil || real == "" {

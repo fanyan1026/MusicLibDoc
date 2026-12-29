@@ -13,7 +13,7 @@ import (
 // trackAnalyzer 是单曲分析阶段。它只持有解析一首歌需要的只读输入和一个
 // 标脏回调，不持有断点、进度或池状态。
 type trackAnalyzer struct {
-	cfg       Obj
+	cfg       Config
 	full      bool
 	prev      map[string]model.Track
 	legacy    map[string]legacyTrack
@@ -27,7 +27,7 @@ type trackAnalyzer struct {
 	logf func(level, msg string)
 }
 
-func newTrackAnalyzer(cfg Obj, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
+func newTrackAnalyzer(cfg Config, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
 	pair map[string]string, covers *embeddedCoverSession, budget *memBudget, markDirty func(string), memo *statMemo) *trackAnalyzer {
 	return &trackAnalyzer{
 		cfg: cfg, full: full, prev: prev, legacy: legacy, pair: pair,

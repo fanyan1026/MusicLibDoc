@@ -126,7 +126,7 @@ func TestCollectRootRejectsSymlinkToFilesystemRoot(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(link) })
 
-	w := newWalker(nil, nil)
+	w := newWalker(Config{}, nil)
 	rw := w.collectRoot(link, []string{link}, true, nil, map[string]bool{})
 	if !rw.bad {
 		t.Fatal("指向文件系统根的音乐根必须按坏根处理")

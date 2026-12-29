@@ -18,7 +18,7 @@ func TestScanLibraryDeferredResumesFromCheckpoint(t *testing.T) {
 	for i := 0; i < total; i++ {
 		writeFile(t, filepath.Join(root, "歌手", "专辑", fmt.Sprintf("%02d.flac", i+1)), "")
 	}
-	cfg := Obj{"bi": "zh", "music_dirs": []string{root}, "scan_workers": float64(1)}
+	cfg := testScanConfig(Obj{"bi": "zh", "music_dirs": []string{root}, "scan_workers": float64(1)})
 
 	var stop atomic.Bool
 	res1 := ScanLibraryDeferred(cfg, nil, true, func(done, _ int, _ Progress) {
@@ -58,14 +58,14 @@ func TestScanCheckpointFingerprintChangeStartsFresh(t *testing.T) {
 	for i := 0; i < total; i++ {
 		writeFile(t, filepath.Join(root, fmt.Sprintf("%02d.flac", i+1)), "")
 	}
-	cfg1 := Obj{"bi": "zh", "music_dirs": []string{root}, "scan_workers": float64(1)}
+	cfg1 := testScanConfig(Obj{"bi": "zh", "music_dirs": []string{root}, "scan_workers": float64(1)})
 	var stop atomic.Bool
 	_ = ScanLibraryDeferred(cfg1, nil, true, func(done, _ int, _ Progress) {
 		if done >= 1 {
 			stop.Store(true)
 		}
 	}, stop.Load)
-	cfg2 := Obj{"bi": "zh-Hans", "music_dirs": []string{root}, "scan_workers": float64(1)}
+	cfg2 := testScanConfig(Obj{"bi": "zh-Hans", "music_dirs": []string{root}, "scan_workers": float64(1)})
 	sawResume := false
 	res := ScanLibraryDeferred(cfg2, nil, true, func(done, n int, p Progress) {
 		if done > 0 && done < n && strings.Contains(p.Text, "继续上次扫描") {

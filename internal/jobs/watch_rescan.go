@@ -212,15 +212,7 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	if !AutoScrapeBusy.CompareAndSwap(false, true) {
 		return
 	}
-	// 只有真正要启动自动刮削任务时才克隆完整配置：StartAuto 的请求边界
-	// 仍接收兼容配置 map，关闭自动刮削时无需深拷贝整份配置。
-	cfg := snap.SnapshotObj()
-	a, _ := cfg["auto_scrape"].(map[string]any)
-	if a == nil {
-		AutoScrapeBusy.Store(false)
-		return
-	}
-	go runWatchAutoScrape(m, cfg, a, tmap)
+	go runWatchAutoScrape(m, snap, tmap)
 }
 
 func collectWatchAutoIDs(tmap []model.Track) []string {
@@ -338,17 +330,14 @@ func mergeJobSummary(dst, src *notify.JobSummary) {
 	}
 }
 
-func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap []model.Track) {
+func runWatchAutoScrape(m *Manager, snap *store.Config, tmap []model.Track) {
 	defer AutoScrapeBusy.Store(false)
 	defer store.RecoverLog("自动刮削", nil)
 	ids := collectWatchAutoIDs(tmap)
 	if len(ids) == 0 {
 		return
 	}
-	batch := int(core.NumOr(a["max_batch"], 200))
-	if batch < 1 {
-		batch = 1
-	}
+	batch := autoScrapeBatchSize(snap)
 	notice := newWatchAutoNotice(m, len(ids))
 	defer notice.send()
 	for start := 0; start < len(ids); start += batch {
@@ -356,18 +345,18 @@ func runWatchAutoScrape(m *Manager, cfg map[string]any, a map[string]any, tmap [
 		if end > len(ids) {
 			end = len(ids)
 		}
-		if !runWatchAutoBatch(m, cfg, ids[start:end], notice) {
+		if !runWatchAutoBatch(m, snap, ids[start:end], notice) {
 			return
 		}
 	}
 }
 
-func runWatchAutoBatch(m *Manager, cfg map[string]any, part []string, notice *watchAutoNotice) bool {
+func runWatchAutoBatch(m *Manager, snap *store.Config, part []string, notice *watchAutoNotice) bool {
 	title := fmt.Sprintf("自动刮削（实时监控 %d 首）", len(part))
 	autoJob := m.StartAuto(AutoRequest{
 		IDs: part, Download: boolRef(true), LocalFix: boolRef(true),
 		AlbumMatch: boolRef(true), Instrumental: boolRef(true),
-		TagFix: boolRef(store.CfgBool(cfg, "tag_write")), FillMeta: boolRef(true),
+		TagFix: boolRef(snap.TagWrite), FillMeta: boolRef(true),
 		Title: title, TitleCode: "watch_auto_scrape_job",
 		TitleParams: autoTitleParams(model.NoteParams{"n": len(part)}), SuppressNotify: true,
 	}, title)

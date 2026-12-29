@@ -100,7 +100,7 @@ func TestScanCancelDoesNotDeadlock(t *testing.T) {
 	var stop int32
 	done := make(chan scan.ScanResult, 1)
 	go func() {
-		done <- scan.ScanLibrary(map[string]any{"music_dirs": []interface{}{dir}}, nil, true,
+		done <- scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}}, nil, true,
 			func(int, int, scan.Progress) { atomic.StoreInt32(&stop, 1) },
 			func() bool { return atomic.LoadInt32(&stop) == 1 })
 	}()
@@ -262,7 +262,7 @@ func TestScanWalkErrorMarksRootBadAndDropsPartialFiles(t *testing.T) {
 	}
 	defer func() { scan.WalkFiles = oldWalk }()
 
-	res := scan.ScanLibrary(map[string]any{"music_dirs": []interface{}{root}}, nil, true, nil, nil)
+	res := scan.ScanLibrary(scan.Config{MusicDirs: []string{root}}, nil, true, nil, nil)
 	if len(res.BadRoots) != 1 || res.BadRoots[0] != root {
 		t.Fatalf("Walk 错误应标记 BadRoots，实际 %v", res.BadRoots)
 	}
@@ -296,7 +296,7 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 	old["issue_count"] = 1
 	prev := map[string]any{"tracks": map[string]any{scan.TrackID(audio): old}}
 
-	res := scan.ScanLibrary(map[string]any{"music_dirs": []interface{}{dir}}, model.LibraryFromObj(prev), false, nil, nil)
+	res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}}, model.LibraryFromObj(prev), false, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
@@ -323,7 +323,7 @@ func TestScanSignatureIncludesBilingualMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			old := reusableScanTrack(audio, lrc, "std")
 			prev := map[string]any{"tracks": map[string]any{scan.TrackID(audio): old}}
-			res := scan.ScanLibrary(map[string]any{"music_dirs": []interface{}{dir}, "bi": tc.scanBi}, model.LibraryFromObj(prev), false, nil, nil)
+			res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}, BiMode: tc.scanBi}, model.LibraryFromObj(prev), false, nil, nil)
 			if len(res.Tracks) != 1 {
 				t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 			}

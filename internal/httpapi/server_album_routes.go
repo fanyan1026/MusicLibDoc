@@ -88,16 +88,16 @@ func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
 	snap := store.LoadConfigSnapshot()
-	cfg := snap.SnapshotObj()
 	lyricOpt := core.LyricOptionsFromReq(body)
-	cfg["bi"] = lyricOpt.Bi
+	lyricCfg := lyricRuntimeConfigSnapshot(snap)
+	lyricCfg.Bi = lyricOpt.Bi
 	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(snap), choice)
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 	}
 	// 单曲写入走统一任务入口（带同类队列上限）。文件层已有路径锁，写回走
 	// CommitLyrics 三方合并；这里不再占扫描槽位，避免用户扫库期间无法换歌词。
-	j := s.manager().StartLyricSave(id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricRuntimeConfig(cfg), lyricOpt)
+	j := s.manager().StartLyricSave(id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricCfg, lyricOpt)
 	if j == nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "歌词写入排队过多，请稍后再试", nil)
 	}

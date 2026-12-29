@@ -286,7 +286,7 @@ func TestTagWritableIncludesM4A(t *testing.T) {
 	if err := os.WriteFile(p, moov, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rec := scan.InspectTrackWithHint(p, "", map[string]any{}, nil)
+	rec := scan.InspectTrackWithHint(p, "", scan.Config{}, nil)
 	if b, _ := rec["tag_writable"].(bool); !b {
 		t.Fatalf("M4A 应可写标签，tag_writable=%v", rec["tag_writable"])
 	}

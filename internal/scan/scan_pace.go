@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"golang.org/x/time/rate"
@@ -54,11 +53,11 @@ func pacePlanOf(name string) pacePlan {
 
 // scanPaceOf 取本次扫描的节流档位：环境变量优先，其次配置文件。
 // 这样临时试验不用改配置，容器里也能用 -e 直接压住。
-func scanPaceOf(cfg Obj) string {
+func scanPaceOf(cfg Config) string {
 	if v := strings.TrimSpace(os.Getenv(envkeys.MusicLibScanPace)); v != "" {
 		return v
 	}
-	return strings.TrimSpace(core.CfgStr(cfg, "scan_pace"))
+	return strings.TrimSpace(cfg.Pace)
 }
 
 // paceGovernor 是整次扫描共享的节流器：所有 worker 抢同一个令牌桶，
@@ -130,13 +129,13 @@ func watchScanStop(ctx context.Context, cancel context.CancelFunc, shouldStop fu
 // StartScanPriority 在整次扫描任务期间把进程优先级调低，返回恢复函数。
 // 范围要盖住扫描之后的收尾判重与整库写库：那几段都是一次性的重活，跑在
 // 正常 nice 上照样会和 NAS 上的下载、转码抢 CPU。降多少由档位决定，全速档不动。
-func StartScanPriority(cfg Obj) func() {
+func StartScanPriority(cfg Config) func() {
 	return lowerScanPriority(pacePlanOf(scanPaceOf(cfg)).nice)
 }
 
 // startScanPool 建节流器和能被打断的 ctx。返回的清理函数只取消 ctx，
 // 进程优先级的恢复由 StartScanPriority 那一层负责。
-func startScanPool(cfg Obj, shouldStop func() bool) (*paceGovernor, context.Context, func()) {
+func startScanPool(cfg Config, shouldStop func() bool) (*paceGovernor, context.Context, func()) {
 	pace := newPaceGovernor(scanPaceOf(cfg))
 	ctx, cancel := context.WithCancel(context.Background())
 	if shouldStop != nil {

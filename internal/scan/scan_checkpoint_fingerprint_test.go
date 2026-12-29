@@ -8,8 +8,8 @@ import (
 )
 
 func TestScanCheckpointFingerprintStableForSameConfig(t *testing.T) {
-	a := newScanCheckpoint(Obj{"scan_workers": 4, "lyric": Obj{"enabled": true}}, true, []string{"/music"})
-	b := newScanCheckpoint(Obj{"scan_workers": 4, "lyric": Obj{"enabled": true}}, true, []string{"/music"})
+	a := newScanCheckpoint(Config{Workers: 4, Pace: "balanced", SkipHidden: true}, true, []string{"/music"})
+	b := newScanCheckpoint(Config{Workers: 4, Pace: "balanced", SkipHidden: true}, true, []string{"/music"})
 	if a.disabled || b.disabled {
 		t.Fatal("断点不应被禁用")
 	}
@@ -19,14 +19,15 @@ func TestScanCheckpointFingerprintStableForSameConfig(t *testing.T) {
 }
 
 func TestScanCheckpointFingerprintTracksRealConfig(t *testing.T) {
-	a := newScanCheckpoint(Obj{"scan_workers": 4}, true, []string{"/music"})
+	a := newScanCheckpoint(Config{Workers: 4, Pace: "balanced", SkipHidden: true}, true, []string{"/music"})
 	cases := []struct {
 		name string
 		cp   *scanCheckpoint
 	}{
-		{"配置变化", newScanCheckpoint(Obj{"scan_workers": 8}, true, []string{"/music"})},
-		{"模式变化", newScanCheckpoint(Obj{"scan_workers": 4}, false, []string{"/music"})},
-		{"根目录变化", newScanCheckpoint(Obj{"scan_workers": 4}, true, []string{"/music2"})},
+		{"配置变化", newScanCheckpoint(Config{Workers: 8, Pace: "balanced", SkipHidden: true}, true, []string{"/music"})},
+		{"写法变化", newScanCheckpoint(Config{Workers: 4, Pace: "gentle", SkipHidden: true}, true, []string{"/music"})},
+		{"模式变化", newScanCheckpoint(Config{Workers: 4, Pace: "balanced", SkipHidden: true}, false, []string{"/music"})},
+		{"根目录变化", newScanCheckpoint(Config{Workers: 4, Pace: "balanced", SkipHidden: true}, true, []string{"/music2"})},
 	}
 	for _, c := range cases {
 		if c.cp.fingerprint == a.fingerprint {

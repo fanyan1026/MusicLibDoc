@@ -70,13 +70,13 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 // 来源标记必须沿记录带进带出：全库扫描的三方合并会删掉「旧记录有、新记录没有」的字段。
 func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 	for _, want := range []bool{true, false} {
-		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Obj{}, Obj{"lrc_trans": want})
+		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, Obj{"lrc_trans": want})
 		if got, ok := rec["lrc_trans"].(bool); !ok || got != want {
 			t.Fatalf("lrc_trans 应原样写回记录：want=%v got=%v", want, rec["lrc_trans"])
 		}
 	}
 	// 没有提示时不写这个字段，避免把「未知」伪装成「明确没有译文」。
-	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Obj{}, nil)
+	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, nil)
 	if _, ok := rec["lrc_trans"]; ok {
 		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec["lrc_trans"])
 	}

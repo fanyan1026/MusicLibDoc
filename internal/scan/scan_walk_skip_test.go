@@ -107,7 +107,7 @@ func TestScanSubdirDeniedDoesNotBlockWholeLibrary(t *testing.T) {
 	WalkFiles = walkWithBlocked(map[string]bool{filepath.Clean(blocked): true})
 	defer func() { WalkFiles = oldWalk }()
 
-	res := ScanLibraryIn(Obj{}, nil, true, []string{root}, nil, nil)
+	res := ScanLibraryIn(Config{}, nil, true, []string{root}, nil, nil)
 	if len(res.BadRoots) != 0 {
 		t.Fatalf("单个子目录不可读不应判 BadRoots: %v", res.BadRoots)
 	}
@@ -162,7 +162,7 @@ func TestScanSubdirDeniedNeverBlocksAndLogsPath(t *testing.T) {
 	WalkFiles = walkWithBlocked(map[string]bool{filepath.Clean(blocked): true})
 	defer func() { WalkFiles = oldWalk }()
 
-	res := ScanLibraryIn(Obj{}, prevLib(prev), true, []string{root}, nil, nil)
+	res := ScanLibraryIn(Config{}, prevLib(prev), true, []string{root}, nil, nil)
 	if len(res.BadRoots) != 0 {
 		t.Fatalf("子目录不可访问不应判 BadRoots 拦截（即使涉及旧曲库 30%%）: %v", res.BadRoots)
 	}

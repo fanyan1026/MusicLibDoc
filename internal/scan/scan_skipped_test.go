@@ -52,7 +52,7 @@ func TestScanSymlinkRootFindsFiles(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := Obj{}
+	cfg := Config{}
 	res := ScanLibraryIn(cfg, nil, true, []string{link}, nil, nil)
 	if len(res.BadRoots) != 0 {
 		t.Fatalf("软链根不应被判为不可访问：%v", res.BadRoots)

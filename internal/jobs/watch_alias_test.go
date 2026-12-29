@@ -91,7 +91,7 @@ func TestWatchRemovalRootsCoverLegacyAliasSubpath(t *testing.T) {
 	}
 	cfg := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	roots := normalizeWatchRoots(cfg, []string{filepath.Join(link, "album")})
-	removal := watchRemovalRoots(scan.AliasRoots(cfg, roots), nil)
+	removal := watchRemovalRoots(scan.AliasRoots(testScanConfig(cfg), roots), nil)
 	legacy := filepath.Join(link, "album", "01.flac")
 	if !inAnyRoot(legacy, removal) {
 		t.Fatalf("旧别名路径 %q 应进入删除范围，当前范围 %v", legacy, removal)

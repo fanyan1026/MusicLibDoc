@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -39,10 +38,10 @@ func (a *autoRun) scanStage() bool {
 	j := a.j
 	j.SetStage("扫描", "正在扫描曲库…")
 	a.scanStarted = time.Now().Unix()
-	scanCfg := core.CloneObj(a.cfg)
-	scanCfg["bi"] = a.lyricOpt.Bi
+	scanCfg := scan.ConfigFromSnapshot(a.cfgSnap)
+	scanCfg.BiMode = a.lyricOpt.Bi
 	if a.dryRun {
-		scanCfg["write_instrumental_lrc"] = false
+		scanCfg.WriteInstrumentalLRC = false
 	}
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
@@ -79,7 +78,7 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 	}
 	return false
 }
-func (a *autoRun) commitScan(scanCfg map[string]any, res scan.ScanResult) bool {
+func (a *autoRun) commitScan(scanCfg scan.Config, res scan.ScanResult) bool {
 	j := a.j
 	a.source = append([]model.Track(nil), res.Tracks...)
 	next := append([]model.Track(nil), res.Tracks...)
@@ -144,7 +143,7 @@ func (a *autoRun) blockEmptyScan(res scan.ScanResult, prevCount int, emptyRoots 
 	return true
 }
 
-func (a *autoRun) preserveRecords(scanCfg map[string]any, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
+func (a *autoRun) preserveRecords(scanCfg scan.Config, prevTracks, next []model.Track, res scan.ScanResult, emptyRoots []string) []model.Track {
 	j := a.j
 	if len(res.SkippedDirs) > 0 {
 		skippedProtect := append(append([]string{}, res.SkippedDirs...), scan.AliasRoots(scanCfg, res.SkippedDirs)...)

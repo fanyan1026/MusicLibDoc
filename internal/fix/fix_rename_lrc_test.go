@@ -96,7 +96,7 @@ func TestInspectTrackSuggestsAdoptWhenNamedLrcExists(t *testing.T) {
 	}
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	rec := scan.InspectTrackWithHint(audio, cur, map[string]any{}, nil)
+	rec := scan.InspectTrackWithHint(audio, cur, scan.Config{}, nil)
 	found := false
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
@@ -121,7 +121,7 @@ func TestInspectTrackIgnoresStemCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	lrc := writeTestLRC(t, dir, "song.lrc")
-	rec := scan.InspectTrackWithHint(audio, lrc, map[string]any{}, nil)
+	rec := scan.InspectTrackWithHint(audio, lrc, scan.Config{}, nil)
 	for _, i := range scan.IssueList(rec) {
 		if core.Str(i["code"]) == "filename_mismatch" {
 			t.Fatalf("只差大小写不应报文件名不一致：%s", core.Str(i["detail"]))

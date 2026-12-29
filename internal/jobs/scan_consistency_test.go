@@ -46,7 +46,7 @@ func TestSuspiciousEmptyRoots(t *testing.T) {
 	}
 	scanned := []map[string]any{{"path": "/music/ok/new.flac"}}
 	roots := []string{"/music/ok", "/music/lost", "/music/empty", "/music/bad", "/music/sibling"}
-	got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), []string{"/music/bad"})
+	got := suspiciousEmptyRoots(testScanConfig(map[string]any{}), roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), []string{"/music/bad"})
 	if len(got) != 1 || got[0] != "/music/lost" {
 		t.Fatalf("可疑空根=%v，应只有 /music/lost", got)
 	}
@@ -66,7 +66,7 @@ func TestSuspiciousEmptyRootsWithAliasRecords(t *testing.T) {
 	}
 	cfg := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
 	prev := map[string]any{"old": map[string]any{"path": filepath.Join(link, "01.flac")}}
-	got := suspiciousEmptyRoots(cfg, []string{realRoot}, tracksFromObjIndex(prev), nil, nil)
+	got := suspiciousEmptyRoots(testScanConfig(cfg), []string{realRoot}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名旧记录应识别空根 %q，得到 %v", realRoot, got)
 	}
@@ -86,11 +86,11 @@ func TestCanonicalTopRootsKeepsNestedAndMapsAlias(t *testing.T) {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
 	cfgAlias := map[string]any{"music_dirs": []interface{}{realRoot, link}, "exclude_dirs": []interface{}{}}
-	if got := canonicalTopRoots(cfgAlias, []string{link}); len(got) != 1 || got[0] != realRoot {
+	if got := canonicalTopRoots(testScanConfig(cfgAlias), []string{link}); len(got) != 1 || got[0] != realRoot {
 		t.Fatalf("别名根应映射到主根 %q，得到 %v", realRoot, got)
 	}
 	cfgNested := map[string]any{"music_dirs": []interface{}{realRoot, child}, "exclude_dirs": []interface{}{}}
-	if got := canonicalTopRoots(cfgNested, []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
+	if got := canonicalTopRoots(testScanConfig(cfgNested), []string{realRoot, child}); len(got) != 2 || got[0] != realRoot || got[1] != child {
 		t.Fatalf("普通嵌套子根应保留，得到 %v", got)
 	}
 }
@@ -108,7 +108,7 @@ func TestEmptyScanNotMaskedByPreservedRecords(t *testing.T) {
 	}
 	roots := []string{"/music/a", "/music/b"}
 	scanned := []map[string]any{} // 两个根都可读，但一首都没扫到
-	emptyRoots := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
+	emptyRoots := suspiciousEmptyRoots(testScanConfig(map[string]any{}), roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(emptyRoots) != 2 {
 		t.Fatalf("两个根都应为可疑空根，实际 %v", emptyRoots)
 	}

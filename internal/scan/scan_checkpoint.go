@@ -37,16 +37,16 @@ type scanCheckpoint struct {
 	disabled    bool
 }
 
-func newScanCheckpoint(cfg Obj, full bool, roots []string) *scanCheckpoint {
+func newScanCheckpoint(cfg Config, full bool, roots []string) *scanCheckpoint {
 	rs := append([]string{}, roots...)
 	sort.Strings(rs)
-	payload, err := json.Marshal(Obj{
-		"v":     scanCheckpointVersion,
-		"full":  full,
-		"rules": RulesVer,
-		"roots": rs,
-		"cfg":   cfg,
-	})
+	payload, err := json.Marshal(struct {
+		V     int      `json:"v"`
+		Full  bool     `json:"full"`
+		Rules string   `json:"rules"`
+		Roots []string `json:"roots"`
+		Cfg   Config   `json:"cfg"`
+	}{scanCheckpointVersion, full, RulesVer, rs, cfg})
 	if err != nil {
 		// 指纹算不出来时不能猜：宁可禁用断点（这轮从头扫、不写断点），
 		// 也不要拿一个错误指纹去复用上一次的解析结果。
@@ -102,7 +102,7 @@ func (cp *scanCheckpoint) flushNow() {
 }
 
 // setupCheckpoint 初始化断点并恢复可复用曲目；恢复数量同步给进度回调。
-func (c *scanCtx) setupCheckpoint(cfg Obj, full bool, roots, audio []string, total int, progress ProgressFunc) {
+func (c *scanCtx) setupCheckpoint(cfg Config, full bool, roots, audio []string, total int, progress ProgressFunc) {
 	c.cp = newScanCheckpoint(cfg, full, roots)
 	if n := c.attachResumeCheckpoint(c.cp, audio, total); n > 0 && progress != nil {
 		progress(n, total, Progress{Text: fmt.Sprintf("继续上次扫描：已恢复 %d / %d 首", n, total)})

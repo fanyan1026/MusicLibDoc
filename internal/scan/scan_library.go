@@ -177,7 +177,7 @@ type legacyTrack struct {
 //
 // 只认「配置里的软链别名 + 相同相对子路径」：别名在扫描时解析到同一个真实目录，
 // 映射前后的路径指向同一个文件，所以不需要再逐首比对文件。
-func legacyAliasTracks(cfg Obj, roots []string, prevTracks map[string]model.Track) map[string]legacyTrack {
+func legacyAliasTracks(cfg Config, roots []string, prevTracks map[string]model.Track) map[string]legacyTrack {
 	var out map[string]legacyTrack
 	for _, root := range roots {
 		for _, alias := range sameFileAliases(cfg, root) {
@@ -390,12 +390,12 @@ func normalizeSigNumbers(v interface{}) interface{} {
 // TrackSig 是曲目签名的唯一构造入口。扫描阶段和单曲复检必须用同一套元素，
 // 否则 SameSig 因元素个数不同永远返回 false：复检过的曲目下次扫描会失去
 // reused 快路径，auto_try_sig 也会被误判为文件已变更而重置重试次数。
-func TrackSig(path string, lrcSig []interface{}, cfg Obj) []interface{} {
+func TrackSig(path string, lrcSig []interface{}, cfg Config) []interface{} {
 	return trackSigWith(path, lrcSig, cfg, nil)
 }
 
-func trackSigWith(path string, lrcSig []interface{}, cfg Obj, memo *statMemo) []interface{} {
-	return []interface{}{audioSigWith(path, memo), lrcSig, RulesVer, core.NormalizeBiMode(core.Str(cfg["bi"]))}
+func trackSigWith(path string, lrcSig []interface{}, cfg Config, memo *statMemo) []interface{} {
+	return []interface{}{audioSigWith(path, memo), lrcSig, RulesVer, cfg.biMode()}
 }
 
 type ScanResult struct {
@@ -469,11 +469,11 @@ type ProgressFunc func(done, total int, p Progress)
 // ScanLibraryDeferred 供任务层使用：封面暂存与 pin 随结果返回，确认提交后再 flush。
 // 该入口启用扫描断点续扫（仅全库任务，局部 watch 扫描不使用断点）。
 // 可选的 logf 由任务执行器注入，让扫描内告警带上任务 ID；省略时回退包级 Logf。
-func ScanLibraryDeferred(cfg Obj, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
-	return scanLibraryIn(cfg, prev, full, store.MusicDirs(cfg), progress, shouldStop, true, true, pickScanLogf(logf))
+func ScanLibraryDeferred(cfg Config, prev *model.Library, full bool, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
+	return scanLibraryIn(cfg, prev, full, cfg.MusicDirs, progress, shouldStop, true, true, pickScanLogf(logf))
 }
 
 // ScanLibraryInDeferred 是局部扫描的延迟封面提交版本。
-func ScanLibraryInDeferred(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
+func ScanLibraryInDeferred(cfg Config, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, logf ...func(level, msg string)) ScanResult {
 	return scanLibraryIn(cfg, prev, full, roots, progress, shouldStop, true, false, pickScanLogf(logf))
 }

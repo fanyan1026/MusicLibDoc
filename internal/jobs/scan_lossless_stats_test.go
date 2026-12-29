@@ -112,7 +112,7 @@ func TestAutoCommitScanCarriesLosslessAliasAndStats(t *testing.T) {
 		Stats:        map[string]any{"paired": 0, "missing": 0, "bad": 0, "warn": 0, "instrumental": 0, "audio": 1, "full": true},
 		AliasCarried: map[string]string{newID: oldID},
 	}
-	if !a.commitScan(store.LoadConfig(), res) {
+	if !a.commitScan(scan.ConfigFromSnapshot(store.LoadConfigSnapshot()), res) {
 		t.Fatalf("dry-run 自动扫描提交不应被拦下：logs=%v", j.Logs)
 	}
 	got, ok := a.snap.Tracks[newID]
@@ -261,7 +261,7 @@ func TestVerifySaveFailureMarksJobError(t *testing.T) {
 	j := manager.NewJob("核对歌词", "verify")
 	j.SetStatus("running")
 	r := &verifyRun{
-		j: j, cfg: map[string]any{},
+		j:           j,
 		pending:     []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
 		pendingBase: []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
 	}
@@ -278,7 +278,7 @@ func TestVerifySaveFailureMarksJobError(t *testing.T) {
 	j2.SetStatus("running")
 	j2.RequestCancel()
 	r2 := &verifyRun{
-		j: j2, cfg: map[string]any{}, hadIDs: true, ids: []string{"t1"},
+		j: j2, hadIDs: true, ids: []string{"t1"},
 		pending:     []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
 		pendingBase: []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
 	}

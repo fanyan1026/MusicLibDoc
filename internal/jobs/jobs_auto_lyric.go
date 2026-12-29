@@ -230,7 +230,7 @@ func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base m
 	rec["lrc_trans"] = pr.Trans
 	rec["lrc_path"] = lrcPath
 	rec["lrc_name"] = filepath.Base(lrcPath)
-	freshTrack := RecheckTrack(model.TrackFromObj(rec), lrcPath, lyricConfigFromLegacy(a.cfg))
+	freshTrack := RecheckTrack(model.TrackFromObj(rec), lrcPath, a.lyricCfg)
 	freshTrack = ApplyLyricReview(freshTrack, pr)
 	b.pending = append(b.pending, freshTrack)
 	b.pendingBase = append(b.pendingBase, base)

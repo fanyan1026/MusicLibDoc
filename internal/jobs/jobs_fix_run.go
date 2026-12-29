@@ -28,8 +28,8 @@ type fixRun struct {
 	overwrite    bool
 	force        bool
 
-	cfg     map[string]any
-	targets []string
+	lyricCfg LyricConfig
+	targets  []string
 
 	applied         []jobDoneItem
 	skipped, failed []jobIssueItem
@@ -93,9 +93,8 @@ func (r *fixRun) Run(j *Job) {
 	if !r.prepare() {
 		return
 	}
-	cfg, _ := jobConfig(j)
-	cfg["bi"] = r.lyricOpt.Bi
-	r.cfg = cfg
+	snap, _ := jobConfig(j)
+	r.lyricCfg = LyricConfig{Bi: r.lyricOpt.Bi, WriteInstrumentalLRC: snap.WriteInstrumentalLRC}
 	if !r.run() {
 		return
 	}
@@ -388,7 +387,7 @@ func (r *fixRun) commitItem(rec map[string]any, base model.Track, row jobDoneIte
 		r.j.EmitItem(EventDone, model.NoteParams(row.toParams()))
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(r.cfg)).Obj()
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), r.lyricCfg).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	r.pendingFresh = append(r.pendingFresh, model.TrackFromObj(fresh))
 	r.pendingBase = append(r.pendingBase, base)

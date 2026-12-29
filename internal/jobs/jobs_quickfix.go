@@ -71,8 +71,7 @@ func localTimelineMissing(t model.Track) bool {
 	return true
 }
 
-func hasLocalActions(t model.Track, cfg map[string]any) bool {
-	renameOn, _ := cfg["rename_audio_with_lrc"].(bool)
+func hasLocalActions(t model.Track, renameOn bool) bool {
 	for _, is := range t.Issues {
 		if is.Fix == "" || is.Fix == "download_lyric" {
 			continue

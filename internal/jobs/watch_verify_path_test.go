@@ -540,12 +540,12 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	}
 
 	// 纯音乐标记：默认跳过核对并说明原因。
-	out := checkTrackWithRepo(model.Track{ID: "i1", Name: "inst", Instrumental: true}, map[string]any{}, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
+	out := checkTrackWithRepo(model.Track{ID: "i1", Name: "inst", Instrumental: true}, true, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" || !out.Instrumental {
 		t.Fatalf("纯音乐应跳过核对：%#v", out)
 	}
 	// 关掉该开关后要真的去核对（这里本地歌词不足 3 句 → 无法核对）。
-	out = checkTrackWithRepo(model.Track{ID: "i1", Instrumental: true}, map[string]any{"verify_skip_instrumental": false}, testRuntime(map[string]any{"verify_skip_instrumental": false}), 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(model.Track{ID: "i1", Instrumental: true}, false, testRuntime(map[string]any{"verify_skip_instrumental": false}), 5, 2, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" || out.Instrumental {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}
@@ -558,7 +558,7 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	short.LrcPath = shortLrc
-	out = checkTrackWithRepo(short, map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}, testRuntime(map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}), 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(short, true, testRuntime(map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}), 5, 2, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" || !containsStr(out.Detail, "平台没有找到") {
 		t.Fatalf("不足 3 句应进入联网核对并明确报平台未找到：%#v", out)
 	}
@@ -573,14 +573,14 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	placeholder.LrcPath = phLrc
-	out = checkTrackWithRepo(placeholder, map[string]any{}, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(placeholder, true, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
 	if !out.Instrumental {
 		t.Fatalf("占位歌词应判为纯音乐：%#v", out)
 	}
 
 	// 有本地歌词但所有平台都关掉：必须明确「平台没找到」，不能给 ok。
 	cfg := map[string]any{"providers": map[string]any{"netease": false, "qq": false}, "lrclib": map[string]any{"enabled": false}}
-	out = checkTrackWithRepo(recTrack, cfg, testRuntime(cfg), 0, 0, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(recTrack, true, testRuntime(cfg), 0, 0, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" {
 		t.Fatalf("没有平台候选时应 unknown：%#v", out)
 	}

@@ -202,7 +202,7 @@ func TestScanLibraryWrapperEquivalence(t *testing.T) {
 	writeFile(t, filepath.Join(root, "甲", "乙", "01 - 曲.flac"), "")
 	writeFile(t, filepath.Join(root, "甲", "乙", "01 - 曲.lrc"), "[00:01.00]一句")
 
-	cfg := Obj{"bi": "zh", "music_dirs": []string{root}}
+	cfg := testScanConfig(Obj{"bi": "zh", "music_dirs": []string{root}})
 	plain := ScanLibrary(cfg, nil, true, nil, nil)
 	deferred := ScanLibraryDeferred(cfg, nil, true, nil, nil)
 	if len(plain.Tracks) != len(deferred.Tracks) {

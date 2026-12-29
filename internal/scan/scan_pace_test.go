@@ -91,7 +91,7 @@ func TestPaceWaitReturnsOnCancel(t *testing.T) {
 }
 
 func TestScanPaceOfEnvOverridesConfig(t *testing.T) {
-	cfg := Obj{"scan_pace": PaceGentle}
+	cfg := Config{Pace: PaceGentle}
 	if got := scanPaceOf(cfg); got != PaceGentle {
 		t.Fatalf("应读到配置里的档位，实际 %q", got)
 	}

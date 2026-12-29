@@ -12,10 +12,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func autoRunFor(cfg map[string]any, opt core.LyricWriteOptions, tagFix bool) *autoRun {
-	return &autoRun{cfg: cfg, lyricOpt: opt, doTagFix: tagFix}
+	return &autoRun{cfgSnap: store.ConfigFromObj(cfg), lyricOpt: opt, doTagFix: tagFix}
 }
 
 func TestAutoActsSkipsDownloadManualAndDuplicates(t *testing.T) {

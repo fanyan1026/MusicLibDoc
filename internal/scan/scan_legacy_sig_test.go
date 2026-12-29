@@ -68,7 +68,7 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	if err := os.Chtimes(lrc, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	cfg := Obj{"bi": "std"}
+	cfg := testScanConfig(Obj{"bi": "std"})
 	lrcSig := LrcSigArr(lrc)
 	curSig := TrackSig(audio, lrcSig, cfg)
 	oldSig := []interface{}{
@@ -282,7 +282,7 @@ func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
 	old := Obj{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
 		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"}
 	dirty := map[string]bool{}
-	c := &trackAnalyzer{cfg: Obj{"bi": "std"}, markDirty: func(id string) { dirty[id] = true }}
+	c := &trackAnalyzer{cfg: Config{BiMode: "std"}, markDirty: func(id string) { dirty[id] = true }}
 	rec := c.reuseOldTrack(scanJob{path: path}, old, mem)
 	if rec == nil {
 		t.Fatal("同名新签名应复用旧记录")

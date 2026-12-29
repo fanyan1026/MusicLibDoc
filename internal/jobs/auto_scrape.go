@@ -44,8 +44,7 @@ func (m *Manager) RunAutoScrapeCycle() {
 	if !ok {
 		return
 	}
-	cfg := snap.SnapshotObj()
-	autoJob := m.autoScrapeStart(cfg, candidates)
+	autoJob := m.autoScrapeStart(snap, candidates)
 	if autoJob == nil {
 		return
 	}
@@ -119,13 +118,13 @@ func autoScrapeCandidates(batch int) ([]string, bool) {
 }
 
 // autoScrapeStart 起全自动整理任务；已有同域任务时返回 nil 并落状态。
-func (m *Manager) autoScrapeStart(cfg map[string]any, candidates []string) *Job {
+func (m *Manager) autoScrapeStart(snap *store.Config, candidates []string) *Job {
 	title := fmt.Sprintf("自动刮削（%d 首）", len(candidates))
 	j := m.StartAuto(AutoRequest{
 		IDs: candidates, Download: boolRef(true), LocalFix: boolRef(true),
 		AlbumMatch: boolRef(true), Instrumental: boolRef(true),
 		// tag_fix 尊重全局设置 tag_write（默认 false）。用户在设置页开了就自动写 tag。
-		TagFix:   boolRef(store.CfgBool(cfg, "tag_write")),
+		TagFix:   boolRef(snap.TagWrite),
 		FillMeta: boolRef(true), Title: title,
 		TitleCode: "auto_scrape_job", TitleParams: autoTitleParams(model.NoteParams{"n": len(candidates)}),
 	}, title)

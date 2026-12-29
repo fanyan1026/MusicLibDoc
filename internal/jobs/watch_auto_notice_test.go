@@ -83,7 +83,7 @@ func TestWatchAutoBatchSuppressesPerJobNotify(t *testing.T) {
 	got := make(chan *notify.JobNotice, 4)
 	Default.notifyJob = func(n *notify.JobNotice) { got <- n }
 	notice := newWatchAutoNotice(Default, 1)
-	if runWatchAutoBatch(Default, store.LoadConfig(), []string{"不在曲库"}, notice) {
+	if runWatchAutoBatch(Default, store.ConfigFromObj(store.LoadConfig()), []string{"不在曲库"}, notice) {
 		t.Fatal("选中曲目不存在应失败")
 	}
 	Default.mu.Lock()
@@ -229,7 +229,7 @@ func TestWatchAutoStartFailureNotifiesAndUpdatesState(t *testing.T) {
 	}
 	t.Cleanup(func() { busyLease.Release() })
 	first := newWatchAutoNotice(m, 2)
-	if runWatchAutoBatch(m, store.LoadConfig(), []string{"t1", "t2"}, first) {
+	if runWatchAutoBatch(m, store.ConfigFromObj(store.LoadConfig()), []string{"t1", "t2"}, first) {
 		t.Fatal("AutoJobBusy 被占用时首批启动应失败")
 	}
 	first.send()
@@ -250,7 +250,7 @@ func TestWatchAutoStartFailureNotifiesAndUpdatesState(t *testing.T) {
 	// 后续批次启动失败：保留已成功批次，整条汇总标记 error。
 	later := newWatchAutoNotice(m, 3)
 	later.record(model.JobSnapshot{Status: "done", Summary: model.NoteParams{"downloaded": 1}}, "done")
-	if runWatchAutoBatch(m, store.LoadConfig(), []string{"t3"}, later) {
+	if runWatchAutoBatch(m, store.ConfigFromObj(store.LoadConfig()), []string{"t3"}, later) {
 		t.Fatal("AutoJobBusy 被占用时后续批次启动应失败")
 	}
 	later.send()

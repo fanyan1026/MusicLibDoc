@@ -22,7 +22,7 @@ func emptyScanBlocked(found, previous int) bool {
 // canonicalTopRoots 把配置根整理成空根保护使用的候选路径：普通嵌套子根
 // 保留自己的路径，便于发现「某个子根变空」；软链别名映射到主根，避免拿
 // 别名路径和本次扫描结果比较时永远判空。
-func canonicalTopRoots(cfg map[string]any, roots []string) []string {
+func canonicalTopRoots(cfg scan.Config, roots []string) []string {
 	out := make([]string, 0, len(roots))
 	seen := map[string]bool{}
 	add := func(p string) {

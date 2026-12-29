@@ -20,13 +20,6 @@ func (r *lyricCaptureRepo) SaveTracks(recs, bases []model.Track) error {
 	return nil
 }
 
-func TestLyricConfigToObj(t *testing.T) {
-	got := lyricConfigToObj(LyricConfig{Bi: "zh", WriteInstrumentalLRC: true})
-	if got["bi"] != "zh" || got["write_instrumental_lrc"] != true {
-		t.Fatalf("歌词配置映射不对：%v", got)
-	}
-}
-
 func TestCommitLyricsUsesInjectedRepo(t *testing.T) {
 	tempLibrary(t)
 	dir := t.TempDir()

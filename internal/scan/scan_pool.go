@@ -11,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -195,8 +194,8 @@ func (p *scanPool) Incomplete() bool {
 
 // scanWorkerCount 决定并发数。复用本次扫描已经读进来的 cfg，别为拿 worker
 // 数再整份读一次配置。
-func scanWorkerCount(cfg Obj) int {
-	workers := core.CfgInt(cfg, "scan_workers")
+func scanWorkerCount(cfg Config) int {
+	workers := cfg.Workers
 	if workers <= 0 {
 		workers = 4
 	}

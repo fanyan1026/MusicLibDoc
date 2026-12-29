@@ -343,9 +343,9 @@ type VerifyResult struct {
 	Instrumental bool    `json:"instrumental,omitempty"`
 }
 
-func checkTrackWithRepo(rec model.Track, cfg map[string]any, rt *provider.Runtime, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
+func checkTrackWithRepo(rec model.Track, skipInstrumental bool, rt *provider.Runtime, limitPer, topN int, low, mid float64, repo library.TrackRepository) VerifyResult {
 	local, readErr := readVerifyBody(rec, repo)
-	if out, ok := verifyLocalPrecheck(rec, cfg, local, readErr); ok {
+	if out, ok := verifyLocalPrecheck(rec, skipInstrumental, local, readErr); ok {
 		return out
 	}
 	return verifyRemote(rec, rt, local, limitPer, topN, low, mid)
@@ -354,11 +354,7 @@ func checkTrackWithRepo(rec model.Track, cfg map[string]any, rt *provider.Runtim
 // verifyLocalPrecheck 只拦截不进入联网核对的本地情况：纯音乐、读取失败、
 // 本地没有有效歌词。只要还有至少 1 句有效歌词就继续核对（不足 3 句走片段
 // 包含率并在结果里注明样本较少，不再直接判“无法核对”）。
-func verifyLocalPrecheck(rec model.Track, cfg map[string]any, local string, readErr error) (VerifyResult, bool) {
-	skipInstr := true
-	if v, ok := cfg["verify_skip_instrumental"].(bool); ok {
-		skipInstr = v
-	}
+func verifyLocalPrecheck(rec model.Track, skipInstr bool, local string, readErr error) (VerifyResult, bool) {
 	if rec.Instrumental && skipInstr {
 		out := verifyBase(rec.ID, rec.Name, "unknown",
 			"未核对：纯音乐（按曲目标记跳过；若为误标，可在设置里关闭「核对时跳过纯音乐」）", 0, "")

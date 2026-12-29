@@ -54,6 +54,12 @@ func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (map[st
 	return rec, core.CopyObj(rec), store.LoadConfig()
 }
 
+func testLyricConfig(cfg map[string]any) jobs.LyricConfig {
+	c := lyricRuntimeConfigSnapshot(store.ConfigFromObj(cfg))
+	c.Bi = core.Str(cfg["bi"])
+	return c
+}
+
 func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -71,7 +77,7 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 			j := jobs.Default.NewJob("写入歌词", "save")
 			j.SetTotal(1)
 			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
-			jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base), hit, false, lyricRuntimeConfig(cfg), core.LyricWriteOptions{})
+			jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base), hit, false, testLyricConfig(cfg), core.LyricWriteOptions{})
 
 			got := httpTestTrackObj(tid)
 			if got == nil {
@@ -93,7 +99,7 @@ func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
 	jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base),
-		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, lyricRuntimeConfig(cfg), core.LyricWriteOptions{})
+		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, testLyricConfig(cfg), core.LyricWriteOptions{})
 
 	if v, ok := httpTestTrackObj(tid)["lrc_trans"].(bool); !ok || !v {
 		t.Fatalf("预检不该改曲库里的来源标记：%v", httpTestTrackObj(tid)["lrc_trans"])
@@ -107,7 +113,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, lyricRuntimeConfig(cfg))
+	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, testLyricConfig(cfg))
 
 	got := httpTestTrackObj(tid)
 	if got == nil {
@@ -146,7 +152,7 @@ func TestApplyNoTimelineLyricWriteFailureFailsJob(t *testing.T) {
 	}
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, lyricRuntimeConfig(cfg))
+	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, testLyricConfig(cfg))
 
 	if j.GetStatus() != "error" {
 		t.Fatalf("占位歌词写入失败时任务应以 error 结束，实际 %q", j.GetStatus())

@@ -225,12 +225,6 @@ func (s *Server) lrcSave(r *http.Request) (httpkit.Response, error) {
 		Lines: lines, Bytes: len([]byte(text)), Path: target}}, nil
 }
 
-// lyricRuntimeConfig 从完整配置中抽出歌词复检/落库所需的两项。
-func lyricRuntimeConfig(cfg map[string]any) jobs.LyricConfig {
-	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
-	return jobs.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
-}
-
 // lyricRuntimeConfigSnapshot 是只读落库路径的窄读取：不携带请求级 bi 覆盖，
 // 直接取类型化快照字段，避免为一次歌词复检深拷贝整份配置。
 func lyricRuntimeConfigSnapshot(cfg *store.Config) jobs.LyricConfig {

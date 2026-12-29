@@ -407,8 +407,9 @@ func (s *Server) notifyTest(r *http.Request) (httpkit.Response, error) {
 	snap := store.LoadConfigSnapshot()
 	if raw, ok := body["notify"].(map[string]any); ok && len(raw) > 0 {
 		patch := store.SanitizeConfigPatch(map[string]any{"notify": raw})
-		merged := store.MergeObj(snap.SnapshotObj(), patch)
-		snap = store.ConfigFromObj(merged)
+		if po, ok := patch["notify"].(map[string]any); ok && len(po) > 0 {
+			snap = snap.WithNotifyOverride(po)
+		}
 	}
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
 	return httpkit.Response{Body: notify.SendNotifyTest(notify.ConfigFromSnapshot(snap), core.Str(body["channel"]))}, nil

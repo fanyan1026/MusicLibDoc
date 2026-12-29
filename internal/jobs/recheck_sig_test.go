@@ -31,7 +31,7 @@ func TestRecheckTrackSigMatchesScanSig(t *testing.T) {
 		if !ok || len(got) != 4 {
 			t.Fatalf("bi=%q 复检 sig 应为 4 元素，实际 %v (%T)", bi, fresh["sig"], fresh["sig"])
 		}
-		want := scan.TrackSig(path, scan.LrcSigArr(lrc), map[string]any{"bi": bi})
+		want := scan.TrackSig(path, scan.LrcSigArr(lrc), scan.Config{BiMode: bi})
 		if !scan.SameSig(got, want) {
 			t.Fatalf("bi=%q 复检 sig 与扫描 sig 不一致：got=%v want=%v", bi, got, want)
 		}

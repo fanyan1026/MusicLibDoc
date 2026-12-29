@@ -36,7 +36,7 @@ func (a *autoRun) fixSource() []model.Track {
 func (a *autoRun) fixTargets(src []model.Track) []string {
 	var targets []string
 	for _, t := range src {
-		if a.inScopeTrack(t) && hasLocalActions(t, a.cfg) {
+		if a.inScopeTrack(t) && hasLocalActions(t, a.cfgSnap.RenameAudioWithLRC) {
 			targets = append(targets, t.ID)
 		}
 	}
@@ -113,7 +113,7 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 		a.fixed++
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), a.lyricCfg).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	b.pending = append(b.pending, model.TrackFromObj(fresh))
 	b.pendingBase = append(b.pendingBase, base)
@@ -148,8 +148,7 @@ func (a *autoRun) actionAllowed(track model.Track, f string) bool {
 	}
 	switch f {
 	case "rename_audio":
-		on, _ := a.cfg["rename_audio_with_lrc"].(bool)
-		return on
+		return a.cfgSnap.RenameAudioWithLRC
 	case "fix_tags":
 		return a.doTagFix
 	case "to_simplified":
@@ -272,7 +271,7 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 		a.formatted++
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), lyricConfigFromLegacy(a.cfg)).Obj()
+	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), a.lyricCfg).Obj()
 	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
 	b.pending = append(b.pending, model.TrackFromObj(fresh))
 	b.pendingBase = append(b.pendingBase, base)

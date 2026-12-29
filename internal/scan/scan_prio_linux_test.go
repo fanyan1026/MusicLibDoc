@@ -54,7 +54,7 @@ func TestStartScanPriorityRestores(t *testing.T) {
 	}
 	t.Setenv("MUSICLIB_SCAN_PACE", PaceGentle)
 	before := threadNices(t)
-	restore := StartScanPriority(Obj{})
+	restore := StartScanPriority(Config{})
 	lowered := threadNices(t)
 	restore()
 	back := threadNices(t)
@@ -75,11 +75,11 @@ func TestStartScanPriorityRestores(t *testing.T) {
 // 内层结束不能把外层的降权提前恢复，否则外层剩下的扫描全程在正常优先级上跑。
 func TestNestedPriorityKeepsOuterLevel(t *testing.T) {
 	t.Setenv("MUSICLIB_SCAN_PACE", PaceGentle)
-	outer := StartScanPriority(Obj{})
+	outer := StartScanPriority(Config{})
 	defer outer()
 	lowered := threadNices(t)
 
-	inner := StartScanPriority(Obj{})
+	inner := StartScanPriority(Config{})
 	inner()
 	for _, v := range threadNices(t) {
 		if v != lowered[0] {

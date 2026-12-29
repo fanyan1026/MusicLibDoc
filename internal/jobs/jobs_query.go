@@ -165,19 +165,12 @@ func keepOldCoverOnFlushFailure(fresh map[string]any, rec model.Track) {
 	delete(fresh, "cover_hash")
 }
 
-// lyricConfigFromLegacy 从整份曲库配置 map 提取复检所需子集；仅任务内部旧配置
-// 入口使用，对外边界统一收 LyricConfig。
-func lyricConfigFromLegacy(cfg map[string]any) LyricConfig {
-	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
-	return LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
-}
-
 // RecheckTrack 在单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track {
 	src := rec.Obj()
 	path := core.Str(src["path"])
-	scanCfg := lyricConfigToObj(cfg)
+	scanCfg := scan.Config{BiMode: cfg.Bi, WriteInstrumentalLRC: cfg.WriteInstrumentalLRC}
 	hint := model.NoteParams{}
 	if v, ok := src["lrc_trans"].(bool); ok {
 		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它

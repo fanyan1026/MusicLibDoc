@@ -51,7 +51,7 @@ func TestScanLibraryInTempDir(t *testing.T) {
 	writeFile(t, filepath.Join(album, "02 - 七里香.flac"), "")
 	writeFile(t, filepath.Join(root, "孤儿.lrc"), "[00:01.00]无人认领")
 
-	res := ScanLibraryIn(Obj{"bi": "zh"}, nil, true, []string{root}, nil, nil)
+	res := ScanLibraryIn(Config{}, nil, true, []string{root}, nil, nil)
 	if len(res.Tracks) != 2 {
 		t.Fatalf("曲目数=%d，应为 2；stats=%v", len(res.Tracks), res.Stats)
 	}
@@ -110,7 +110,7 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		}},
 	}
 	prev := Obj{"tracks": Obj{TrackID(audio): old}}
-	res := ScanLibraryIn(Obj{}, prevLib(prev), true, []string{dir}, nil, nil)
+	res := ScanLibraryIn(Config{}, prevLib(prev), true, []string{dir}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应只有一条曲目记录，实际 %d", len(res.Tracks))
 	}
@@ -148,7 +148,7 @@ func TestScanLibraryDedupesNestedRoots(t *testing.T) {
 
 	// 配置里父根和子根都出现时，只应扫描父根一次；否则同一文件会被
 	// 产生两条同 ID/同路径的记录，统计与删除范围都会翻倍。
-	res := ScanLibraryIn(Obj{}, nil, true, []string{sub, root}, nil, nil)
+	res := ScanLibraryIn(Config{}, nil, true, []string{sub, root}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("嵌套根应只产生一条记录，实际 %d；stats=%v", len(res.Tracks), res.Stats)
 	}
@@ -164,10 +164,10 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 	root := t.TempDir()
 	sub := filepath.Join(root, "excluded")
 	writeFile(t, filepath.Join(sub, "01.flac"), "")
-	cfg := Obj{
+	cfg := testScanConfig(Obj{
 		"music_dirs":   []interface{}{root, sub},
 		"exclude_dirs": []interface{}{"excluded"},
-	}
+	})
 	res := ScanLibraryIn(cfg, nil, true, []string{root, sub}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("显式排除子根应仍被扫描，实际 %d 首；bad=%v", len(res.Tracks), res.BadRoots)
@@ -199,7 +199,7 @@ func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 		"cover_hash":          "deadbeefdeadbeef",
 	}
 	prev := Obj{"tracks": Obj{TrackID(audio): old}}
-	res := ScanLibraryIn(Obj{}, prevLib(prev), true, []string{dir}, nil, nil)
+	res := ScanLibraryIn(Config{}, prevLib(prev), true, []string{dir}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("panic 后应保留旧记录，实际 %d 条", len(res.Tracks))
 	}
@@ -226,7 +226,7 @@ func TestScanCarriesLegacyAliasRecordState(t *testing.T) {
 	if err := os.Symlink(realRoot, link); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	cfg := Obj{"music_dirs": []interface{}{realRoot, link}}
+	cfg := testScanConfig(Obj{"music_dirs": []interface{}{realRoot, link}})
 	oldID := TrackID(filepath.Join(link, "01.flac"))
 	old := Obj{
 		"id":        oldID,
@@ -270,7 +270,7 @@ func TestScanLibraryDedupesSymlinkAliasRoot(t *testing.T) {
 	if err := os.Symlink(realRoot, logical); err != nil {
 		t.Skipf("当前系统不允许创建软链: %v", err)
 	}
-	res := ScanLibraryIn(Obj{}, nil, true, []string{realRoot, logical}, nil, nil)
+	res := ScanLibraryIn(Config{}, nil, true, []string{realRoot, logical}, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("同一真实根经直接路径和软链别名扫描应只产生一条记录，实际 %d", len(res.Tracks))
 	}
@@ -308,7 +308,7 @@ func TestScanLibraryInBadRootAndCancel(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.flac"), "")
 	missing := filepath.Join(root, "not-exist")
-	res := ScanLibraryIn(Obj{}, nil, true, []string{missing, root}, nil, nil)
+	res := ScanLibraryIn(Config{}, nil, true, []string{missing, root}, nil, nil)
 	if len(res.BadRoots) != 1 || res.BadRoots[0] != missing {
 		t.Fatalf("坏根=%v", res.BadRoots)
 	}
@@ -316,7 +316,7 @@ func TestScanLibraryInBadRootAndCancel(t *testing.T) {
 		t.Fatalf("坏根不应阻止其它目录扫描: %d", len(res.Tracks))
 	}
 
-	res = ScanLibraryIn(Obj{}, nil, true, []string{root}, nil, func() bool { return true })
+	res = ScanLibraryIn(Config{}, nil, true, []string{root}, nil, func() bool { return true })
 	if !res.Stopped || len(res.Tracks) != 0 {
 		t.Fatalf("应停止且无结果: stopped=%v tracks=%d", res.Stopped, len(res.Tracks))
 	}

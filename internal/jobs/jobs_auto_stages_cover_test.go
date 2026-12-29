@@ -283,7 +283,7 @@ func TestAutoRunStagesStopOnCancel(t *testing.T) {
 	for _, c := range cases {
 		j := newJobC("全自动", "auto", "", nil)
 		a := newAutoRun(j, AutoRequest{})
-		a.cfg = store.LoadConfig()
+		a.cfgSnap = store.ConfigFromObj(store.LoadConfig())
 		c.prepare(a)
 		j.Status = "running"
 		if !j.RequestCancel() {
@@ -353,7 +353,7 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 	}
 
 	a := newAutoRun(newJobC("全自动", "auto", "", nil), AutoRequest{})
-	a.cfg = store.LoadConfig()
+	a.cfgSnap = store.ConfigFromObj(store.LoadConfig())
 	a.source = library.Tracks.ListTracks()
 	got := a.collectDownloads()
 	want := map[string]bool{"nolrc": true, "axis": true}
@@ -402,12 +402,14 @@ func TestAutoRunDownloadCollectAndSkips(t *testing.T) {
 // 自动修复的动作白名单：开关、简繁/中英选项、整理落位护栏都不能被绕过。
 func TestAutoRunFixActionAllowed(t *testing.T) {
 	rec := model.Track{ID: "x", Path: filepath.Join("vol", "music", "a.flac")}
-	a := &autoRun{j: newJobC("全自动", "auto", "", nil), cfg: map[string]any{}}
+	a := &autoRun{j: newJobC("全自动", "auto", "", nil), cfgSnap: store.ConfigFromObj(nil)}
 
 	if a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("没打开 rename_audio_with_lrc 时不得自动改名")
 	}
-	a.cfg["rename_audio_with_lrc"] = true
+	renameCfg := store.ConfigFromObj(store.LoadConfig())
+	renameCfg.RenameAudioWithLRC = true
+	a.cfgSnap = renameCfg
 	if !a.actionAllowed(rec, "rename_audio") {
 		t.Fatal("打开开关后应允许自动改名")
 	}
@@ -481,7 +483,7 @@ func TestAutoRunInstrumentalPlaceholderGuards(t *testing.T) {
 	}
 
 	a := newAutoRun(newJobC("全自动", "auto", "", nil), AutoRequest{})
-	a.cfg = store.LoadConfig()
+	a.cfgSnap = store.ConfigFromObj(store.LoadConfig())
 	a.source = []model.Track{
 		{ID: "nopath", Instrumental: true},
 		{ID: "cleared", Instrumental: true},

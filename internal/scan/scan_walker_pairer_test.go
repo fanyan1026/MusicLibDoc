@@ -23,7 +23,7 @@ func TestWalkerSplitsAudioAndLrc(t *testing.T) {
 	writeWalkTestFile(t, filepath.Join(root, "sub", "b.mp3"))
 	writeWalkTestFile(t, filepath.Join(root, "cover.jpg"))
 
-	dis := newWalker(Obj{}, nil).Discover([]string{root})
+	dis := newWalker(Config{}, nil).Discover([]string{root})
 	if len(dis.badRoots) != 0 || dis.stopped {
 		t.Fatalf("正常根不应有坏根或停止：bad=%v stopped=%v", dis.badRoots, dis.stopped)
 	}
@@ -37,14 +37,14 @@ func TestWalkerSplitsAudioAndLrc(t *testing.T) {
 
 func TestWalkerMarksMissingRootAndHonorsCancel(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	dis := newWalker(Obj{}, nil).Discover([]string{missing})
+	dis := newWalker(Config{}, nil).Discover([]string{missing})
 	if len(dis.badRoots) != 1 || dis.badRoots[0] != missing {
 		t.Fatalf("不存在的根应进 BadRoots：%v", dis.badRoots)
 	}
 
 	root := t.TempDir()
 	writeWalkTestFile(t, filepath.Join(root, "a.flac"))
-	stopped := newWalker(Obj{}, func() bool { return true }).Discover([]string{root})
+	stopped := newWalker(Config{}, func() bool { return true }).Discover([]string{root})
 	if !stopped.stopped {
 		t.Fatal("取消后应标记 stopped，不能把半份结果当完整扫描")
 	}

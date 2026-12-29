@@ -379,7 +379,7 @@ func recomputeScanStats(stats map[string]any, tracks []model.Track) {
 // suspiciousEmptyRoots 是别名感知的可疑空根判定：「上次有曲目、本次却是 0 首」
 // 的根必须被点名保留，避免存储池掉线被当成用户删除了全部文件。旧库可能把同一
 // 真实目录记在软链路径下，统计上次曲目时要展开别名；本次扫描结果按规范主根统计。
-func suspiciousEmptyRoots(cfg map[string]any, roots []string, prev, scanned []model.Track, badRoots []string) []string {
+func suspiciousEmptyRoots(cfg scan.Config, roots []string, prev, scanned []model.Track, badRoots []string) []string {
 	candidates := watchRemovalRoots(roots, badRoots)
 	if len(candidates) == 0 || len(prev) == 0 {
 		return nil

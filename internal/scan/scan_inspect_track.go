@@ -58,7 +58,7 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 // InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
 // 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
 // 这份歌词有没有合入平台官方译文，nil 表示未知（手工放进来的歌词、外站歌词都属此列）。
-func InspectTrackWithHint(path, lrcPath string, cfg, hint Obj) Obj {
+func InspectTrackWithHint(path, lrcPath string, cfg Config, hint Obj) Obj {
 	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
 }
 
@@ -85,7 +85,6 @@ func ClearAudioReadError(rec Obj) {
 type inspectCtx struct {
 	path    string
 	lrcPath string
-	cfg     Obj
 	covers  *embeddedCoverSession
 	// statMemo 是本次扫描独占的 stat 缓存；单曲复检等扫描外路径为 nil 时直查。
 	statMemo *statMemo
@@ -139,16 +138,14 @@ type inspectCtx struct {
 	issues []Obj
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Obj, covers *embeddedCoverSession, hint Obj, memo *statMemo) Obj {
-	writeInst, _ := cfg["write_instrumental_lrc"].(bool)
+func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint Obj, memo *statMemo) Obj {
 	c := &inspectCtx{
 		path:      path,
 		lrcPath:   lrcPath,
-		cfg:       cfg,
 		covers:    covers,
 		statMemo:  memo,
-		biMode:    core.NormalizeBiMode(core.Str(cfg["bi"])),
-		writeInst: writeInst,
+		biMode:    cfg.biMode(),
+		writeInst: cfg.WriteInstrumentalLRC,
 	}
 	if v, ok := hint["lrc_trans"].(bool); ok {
 		c.transKnown, c.trans = true, v

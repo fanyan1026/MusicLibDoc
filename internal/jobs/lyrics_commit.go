@@ -16,10 +16,6 @@ import (
 // LyricConfig 保留 jobs 包的导出名；实际类型在 model，便于 albummeta 回调共用。
 type LyricConfig = model.LyricConfig
 
-func lyricConfigToObj(c LyricConfig) map[string]any {
-	return model.NoteParams{"bi": c.Bi, "write_instrumental_lrc": c.WriteInstrumentalLRC}
-}
-
 // LyricCommit 是一次歌词写入后的落库参数。
 type LyricCommit struct {
 	Track  model.Track

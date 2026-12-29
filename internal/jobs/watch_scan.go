@@ -24,7 +24,7 @@ import (
 type watchRun struct {
 	j          *Job
 	dirs       []string
-	cfg        map[string]any
+	cfg        scan.Config
 	cfgSnap    *store.Config
 	snap       *model.Library
 	prevTracks []model.Track
@@ -76,13 +76,12 @@ func (r *watchRun) Run(j *Job) {
 // execute 取配置 → 归一化变化目录 → 扫描 → 三道保护 → 写库 → 收尾。
 func (r *watchRun) execute(releaseSlot func()) {
 	cfgSnap := store.LoadConfigSnapshot()
-	cfg, _ := jobConfigFromSnapshot(r.j, cfgSnap)
+	r.cfgSnap = cfgSnap
+	r.cfg = scan.ConfigFromSnapshot(cfgSnap)
 	// 和手动扫描用同一档降权：增量扫描是后台触发的，更该把 CPU 让给下载与
 	// 转码。降权要盖住收尾判重与写库，所以整段 defer。
-	restorePrio := scan.StartScanPriority(cfg)
+	restorePrio := scan.StartScanPriority(r.cfg)
 	defer restorePrio()
-	r.cfg = cfg
-	r.cfgSnap = cfgSnap
 	if !r.prepare() {
 		return
 	}
@@ -103,7 +102,7 @@ func (r *watchRun) execute(releaseSlot func()) {
 func (r *watchRun) prepare() bool {
 	r.snap = dbScanSnapshot()
 	r.prevTracks = r.snap.TrackList()
-	r.roots = normalizeWatchRootsWithConfig(r.cfgSnap, r.cfg, r.dirs)
+	r.roots = normalizeWatchRootsWithConfig(r.cfgSnap, r.dirs)
 	if len(r.roots) == 0 {
 		r.j.LogC("warn", "没有需要扫描的变化目录", "watch_no_changes")
 		r.j.SetStatus("done")
@@ -183,7 +182,7 @@ func (r *watchRun) coveredTopRoots() []string {
 // 保护的候选路径。别名根的字面路径不在主根范围内，用规范主根做覆盖判断；
 // 普通嵌套子根仍保留自己的路径，避免把「某个子根变空」误判成整个父根变空、
 // 或反过来漏掉子根的空根保护。
-func topRootCandidate(cfg map[string]any, topRoot string, roots []string) (string, bool) {
+func topRootCandidate(cfg scan.Config, topRoot string, roots []string) (string, bool) {
 	if underSkippedPath(topRoot, roots) {
 		return topRoot, true
 	}
@@ -338,10 +337,11 @@ func mergeWatchOrphansSkip(current, scanned, scannedRoots, skipped []string) []s
 	return out
 }
 
-func normalizeWatchRootsWithConfig(snap *store.Config, rawCfg map[string]any, dirs []string) []string {
+func normalizeWatchRootsWithConfig(snap *store.Config, dirs []string) []string {
 	if snap == nil {
-		snap = store.ConfigFromObj(rawCfg)
+		return nil
 	}
+	rawCfg := scan.ConfigFromSnapshot(snap)
 	configured := snap.MusicRoots()
 	if len(dirs) == 0 {
 		return scan.CanonicalRoots(rawCfg, configured)

@@ -214,14 +214,14 @@ func TestSuspiciousEmptyRootsDetection(t *testing.T) {
 	}
 	scanned := []map[string]any{{"path": filepath.Join("vol", "music2", "c.flac")}}
 
-	got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
+	got := suspiciousEmptyRoots(testScanConfig(map[string]any{}), roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), nil)
 	if len(got) != 1 || got[0] != roots[0] {
 		t.Fatalf("应只点名变空的第一个根，实际 %v", got)
 	}
-	if got := suspiciousEmptyRoots(map[string]any{}, roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), roots); len(got) != 0 {
+	if got := suspiciousEmptyRoots(testScanConfig(map[string]any{}), roots, tracksFromObjIndex(prev), tracksFromObjList(scanned), roots); len(got) != 0 {
 		t.Fatalf("坏根已被排除时不该再判可疑：%v", got)
 	}
-	if got := suspiciousEmptyRoots(map[string]any{}, roots, nil, tracksFromObjList(scanned), nil); len(got) != 0 {
+	if got := suspiciousEmptyRoots(testScanConfig(map[string]any{}), roots, nil, tracksFromObjList(scanned), nil); len(got) != 0 {
 		t.Fatalf("上次也是空库时无可疑：%v", got)
 	}
 }
@@ -234,29 +234,29 @@ func TestSuspiciousEmptyRootsWithAliases(t *testing.T) {
 	cfg := map[string]any{"music_dirs": []interface{}{alias}}
 	prev := map[string]any{"1": map[string]any{"path": filepath.Join(alias, "a.flac")}}
 	// 本次扫描结果为空 → 该根可疑。
-	got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prev), nil, nil)
+	got := suspiciousEmptyRoots(testScanConfig(cfg), []string{root}, tracksFromObjIndex(prev), nil, nil)
 	if len(got) != 0 {
 		// scan.AliasRoots 默认不认这个别名时，按主根统计不到上次曲目，也就不可疑。
 		t.Logf("别名根未命中同名曲目：%v", got)
 	}
 	prevMain := map[string]any{"1": map[string]any{"path": filepath.Join(root, "a.flac")}}
-	if got := suspiciousEmptyRoots(cfg, []string{root}, tracksFromObjIndex(prevMain), nil, nil); len(got) != 1 || got[0] != root {
+	if got := suspiciousEmptyRoots(testScanConfig(cfg), []string{root}, tracksFromObjIndex(prevMain), nil, nil); len(got) != 1 || got[0] != root {
 		t.Fatalf("主根上次有曲目、本次为空应点名，实际 %v", got)
 	}
-	if got := suspiciousEmptyRoots(cfg, nil, tracksFromObjIndex(prevMain), nil, nil); len(got) != 0 {
+	if got := suspiciousEmptyRoots(testScanConfig(cfg), nil, tracksFromObjIndex(prevMain), nil, nil); len(got) != 0 {
 		t.Fatalf("没有候选根时应返回 nil，实际 %v", got)
 	}
 }
 
 func TestCanonicalTopRootsAndPreserveSkipped(t *testing.T) {
 	roots := []string{filepath.Join("vol", "music"), filepath.Join("vol", "music"), ""}
-	got := canonicalTopRoots(map[string]any{}, roots)
+	got := canonicalTopRoots(testScanConfig(map[string]any{}), roots)
 	// 重复根只保留一条；空串经 filepath.Clean 变成 "."（当前目录），
 	// 由调用方的「可写/存在」预检挡住，这里只保证不会重复。
 	if len(got) != 2 || got[0] != filepath.Join("vol", "music") || got[1] != "." {
 		t.Fatalf("应去重，实际 %v", got)
 	}
-	if one := canonicalTopRoots(map[string]any{}, roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
+	if one := canonicalTopRoots(testScanConfig(map[string]any{}), roots[:1]); len(one) != 1 || one[0] != filepath.Join("vol", "music") {
 		t.Fatalf("单个根应原样返回：%v", one)
 	}
 	if !underSkippedPath(filepath.Join("vol", "skip", "a.flac"), []string{filepath.Join("vol", "skip")}) {
