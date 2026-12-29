@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -23,21 +24,21 @@ import (
 //
 // 目标在库内、扩展名不变、源存在且可读这些硬约束仍然由服务端再审一遍，
 // 前端改路径不能绕过。
-func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	token, ok := s.beginManualWrite(w, r)
-	if !ok {
-		return
+	token, err := s.beginManualWriteError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	defer jobs.ReleaseScanSlot("manual-write", token)
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "delete_source", "overwrite") {
-		return
+	if err := boolFieldsError(body, "delete_source", "overwrite"); err != nil {
+		return httpkit.Response{}, err
 	}
 	deleteSource := storedOrganizeDeleteSource()
 	if v, ok := body["delete_source"].(bool); ok {
@@ -45,8 +46,8 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 	}
 	overwrite, _ := body["overwrite"].(bool)
 	cmdCfg, integrityCfg := organizeOneConfigFromStore(store.LoadConfig())
-	if !manualWriteLeaseOK(w, token) {
-		return
+	if err := manualWriteLeaseError(token); err != nil {
+		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeOne(app.OrganizeOneCommand{
 		Src: strings.TrimSpace(core.Str(body["src"])), Dst: strings.TrimSpace(core.Str(body["dst"])),
@@ -63,12 +64,14 @@ func (s *Server) handleOrganizeOne(w http.ResponseWriter, r *http.Request) {
 		Alive:         manualWriteAlive(false, token),
 	})
 	if fail != nil {
-		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
-		return
+		status := fail.Status
+		if status <= 0 {
+			status = http.StatusInternalServerError
+		}
+		return httpkit.Response{}, httpkit.NewHandlerError(status, fail.Code, fail.Msg, fail.Params)
 	}
 	invalidateOrganizePreview()
-	resp := buildOrganizeOneResponse(*res)
-	WriteJSON(w, 200, resp)
+	return httpkit.Response{Body: buildOrganizeOneResponse(*res)}, nil
 }
 
 // buildOrganizeOneResponse 统一映射结果字段；告警可能在非 placed 分支产生

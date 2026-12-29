@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -72,7 +73,7 @@ func TestIntakeRecentArchivesConfirmedAfterRetention(t *testing.T) {
 	req.Header.Set("X-Trim-Isadmin", "1")
 	req = req.WithContext(context.WithValue(req.Context(), gatewayCtxKey{}, true))
 	rec := httptest.NewRecorder()
-	NewServer().handleIntakeMark(rec, req)
+	httpkit.Handle(NewServer().intakeMark).ServeHTTP(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "已归档") {
 		t.Fatalf("归档记录应返回明确的 409：%d %s", rec.Code, rec.Body.String())
 	}

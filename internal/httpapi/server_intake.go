@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -122,100 +123,101 @@ func (s *Server) handleIntakeRecent(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleIntakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
-func (s *Server) handleIntakeRevert(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// intakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
+func (s *Server) intakeRevert(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	token, ok := s.beginManualWrite(w, r)
-	if !ok {
-		return
+	token, err := s.beginManualWriteError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	defer jobs.ReleaseScanSlot("manual-write", token)
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	confirm, _ := body["confirm"].(bool)
-	if !manualWriteLeaseOK(w, token) {
-		return
+	if err := manualWriteLeaseError(token); err != nil {
+		return httpkit.Response{}, err
 	}
 	res, fail := app.RevertIntakeWithLease(id, confirm, manualWriteAlive(false, token))
 	if fail != nil {
-		writeIntakeError(w, fail)
-		return
+		return httpkit.Response{}, intakeHandlerError(fail)
 	}
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
 	invalidateOrganizePreview()
-	WriteJSON(w, 200, intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
-		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)})
+	return httpkit.Response{Body: intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
+		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)}}, nil
 }
 
-func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
+func intakeHandlerError(fail *app.IntakeError) *httpkit.HandlerError {
 	status := fail.Status
 	if status == 0 {
 		status = 500
 	}
-	WriteErrC(w, status, fail.Code, fail.Msg, fail.Params)
+	return httpkit.NewHandlerError(status, fail.Code, fail.Msg, fail.Params)
 }
 
-// handleIntakeForget 把一条永远撤销不了的入库记录结案（忽略）。
-func (s *Server) handleIntakeForget(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func writeIntakeError(w http.ResponseWriter, fail *app.IntakeError) {
+	httpkit.WriteHandlerError(w, intakeHandlerError(fail))
+}
+
+// intakeForget 把一条永远撤销不了的入库记录结案（忽略）。
+func (s *Server) intakeForget(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	if fail := app.ForgetIntake(strings.TrimSpace(core.Str(body["id"]))); fail != nil {
-		writeIntakeError(w, fail)
-		return
+		return httpkit.Response{}, intakeHandlerError(fail)
 	}
-	WriteJSON(w, 200, intakeForgetResponse{OK: true, Status: intake.StatusIgnored})
+	return httpkit.Response{Body: intakeForgetResponse{OK: true, Status: intake.StatusIgnored}}, nil
 }
 
-// handleIntakeMark 人工确认一条自动入库记录（或撤销确认）。
-func (s *Server) handleIntakeMark(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// intakeMark 人工确认一条自动入库记录（或撤销确认）。
+func (s *Server) intakeMark(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	review := strings.TrimSpace(core.Str(body["review"]))
 	if fail := app.MarkIntake(strings.TrimSpace(core.Str(body["id"])), review); fail != nil {
-		writeIntakeError(w, fail)
-		return
+		return httpkit.Response{}, intakeHandlerError(fail)
 	}
-	WriteJSON(w, 200, intakeMarkResponse{OK: true, Review: review})
+	return httpkit.Response{Body: intakeMarkResponse{OK: true, Review: review}}, nil
 }
 
-// handleIntakeMove 在「最近入库」里把一首已经进库的曲目挪到新路径。
+// intakeMove 在「最近入库」里把一首已经进库的曲目挪到新路径。
 //
 // 存在意义：自动整理算出来的路径不对（缺标签、地区判错）时，删掉路径体检之后
 // 用户唯一的补救手段是「撤销—改标签—重新整理」，整条重来代价太大。这里允许
 // 就地改一次目标路径：音频与同名歌词一起移动，账本跟着改，源位置不动（撤销仍然有效）。
 // 只接受账本里记录过的、还没结案的曲目，目标是音乐库内且不覆盖任何已有文件。
-func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func (s *Server) intakeMove(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	token, ok := s.beginManualWrite(w, r)
-	if !ok {
-		return
+	token, err := s.beginManualWriteError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	defer jobs.ReleaseScanSlot("manual-write", token)
-	id, dst, ok := intakeMoveArgs(w, r)
-	if !ok {
-		return
+	id, dst, err := intakeMoveArgsError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !manualWriteLeaseOK(w, token) {
-		return
+	if err := manualWriteLeaseError(token); err != nil {
+		return httpkit.Response{}, err
 	}
 	res, fail := app.MoveIntake(id, dst, manualWriteAlive(false, token))
 	if fail != nil {
@@ -224,18 +226,16 @@ func (s *Server) handleIntakeMove(w http.ResponseWriter, r *http.Request) {
 		if res.OldDst != "" && res.Dst != "" {
 			syncIntakeMoveIndex(res)
 		}
-		writeIntakeError(w, fail)
-		return
+		return httpkit.Response{}, intakeHandlerError(fail)
 	}
 	if !res.Placed {
-		WriteJSON(w, 200, intakeMovePendingResponse{OutcomeReply: res.Outcome, Dst: viewerPath(r, res.OldDst)})
-		return
+		return httpkit.Response{Body: intakeMovePendingResponse{OutcomeReply: res.Outcome, Dst: viewerPath(r, res.OldDst)}}, nil
 	}
 	// 账本已经指向新路径：先忘掉旧路径索引，再登记需要补扫的目录。
 	// 旧文件被保留时不能再扫旧目录（否则会把残留旧文件重新登记成重复曲目）；
 	// 同目录改名时新目录补扫仍会看到旧文件，只能靠前端警告提示手动删除。
 	syncIntakeMoveIndex(res)
-	WriteJSON(w, 200, intakeMovePlacedReply(res, viewerPath(r, res.Dst)))
+	return httpkit.Response{Body: intakeMovePlacedReply(res, viewerPath(r, res.Dst))}, nil
 }
 
 // syncIntakeMoveIndex 在音频已经落位后同步曲库索引：先删除旧路径的曲目记录，
@@ -303,19 +303,18 @@ type intakeMovePlacedResponse struct {
 	OldSourceKept bool   `json:"old_source_kept,omitempty"`
 }
 
-// intakeMoveArgs 读请求体里的记录 id 与新路径。
-func intakeMoveArgs(w http.ResponseWriter, r *http.Request) (string, string, bool) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return "", "", false
+// intakeMoveArgsError 读请求体里的记录 id 与新路径，错误直接交给返回值式 handler。
+func intakeMoveArgsError(r *http.Request) (string, string, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return "", "", err
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	dst := strings.TrimSpace(core.Str(body["dst"]))
 	if id == "" || dst == "" {
-		WriteErrC(w, 400, "intake_move_fields_missing", "缺少记录 id 或新路径", nil)
-		return "", "", false
+		return "", "", httpkit.NewHandlerError(400, "intake_move_fields_missing", "缺少记录 id 或新路径", nil)
 	}
-	return id, dst, true
+	return id, dst, nil
 }
 
 // repathedSidecars 保留给同包路径单测；实现已移到 app。
@@ -325,8 +324,8 @@ func repathedSidecars(old []string, oldDst string, placed []string) []string {
 
 func (s *Server) registerIntakeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/intake/recent", RequireAuth(s.handleIntakeRecent))
-	mux.HandleFunc("/api/intake/revert", RequireAuth(s.handleIntakeRevert))
-	mux.HandleFunc("/api/intake/forget", RequireAuth(s.handleIntakeForget))
-	mux.HandleFunc("/api/intake/mark", RequireAuth(s.handleIntakeMark))
-	mux.HandleFunc("/api/intake/move", RequireAuth(s.handleIntakeMove))
+	mux.HandleFunc("/api/intake/revert", RequireAuth(httpkit.Handle(s.intakeRevert)))
+	mux.HandleFunc("/api/intake/forget", RequireAuth(httpkit.Handle(s.intakeForget)))
+	mux.HandleFunc("/api/intake/mark", RequireAuth(httpkit.Handle(s.intakeMark)))
+	mux.HandleFunc("/api/intake/move", RequireAuth(httpkit.Handle(s.intakeMove)))
 }

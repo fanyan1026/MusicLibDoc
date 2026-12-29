@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -250,17 +251,17 @@ func storedOrganizeDeleteSource() bool {
 	return organize.ConfigFrom(store.LoadConfig()).DeleteSource
 }
 
-// handleOrganizeRun 真正执行一次整理（任务化，可看进度）。
-func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// organizeRun 真正执行一次整理（任务化，可看进度）。
+func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "delete_source") {
-		return
+	if err := boolFieldsError(body, "delete_source"); err != nil {
+		return httpkit.Response{}, err
 	}
 	// 请求没带 delete_source 时沿用已保存的整理开关；以前默认 true 会绕过用户
 	// 设置的「整理成功后保留源文件」。只有显式传了布尔值才覆盖。
@@ -281,11 +282,10 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 	invalidateOrganizePreview()
 	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
-		WriteErrC(w, 409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
 	}
 	// 直接回一份任务快照：前端拿到就能开始跟随进度，不用再猜 id 去列表里找。
-	WriteJSON(w, 200, organizeRunResponse{OK: true, Job: job.Snapshot(), DeleteSource: deleteSource})
+	return httpkit.Response{Body: organizeRunResponse{OK: true, Job: job.Snapshot(), DeleteSource: deleteSource}}, nil
 }
 
 // handleOrganizeTags 修改单个文件的文本标签。
@@ -295,30 +295,37 @@ func (s *Server) handleOrganizeRun(w http.ResponseWriter, r *http.Request) {
 // rejectOrganizeBusy 在整理任务执行期间挡住改标签：整理会移动/改名文件，
 // 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
 func (s *Server) rejectOrganizeBusy(w http.ResponseWriter) bool {
-	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
-		WriteErrC(w, http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再试", nil)
+	if err := s.organizeBusyError(); err != nil {
+		httpkit.WriteHandlerError(w, err)
 		return true
 	}
 	return false
 }
 
-func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+// organizeBusyError 是「整理/全自动任务进行中」判定的返回值式内核。
+func (s *Server) organizeBusyError() *httpkit.HandlerError {
+	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
+		return httpkit.NewHandlerError(http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再试", nil)
 	}
-	token, ok := s.beginManualWrite(w, r)
-	if !ok {
-		return
+	return nil
+}
+
+func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
+	}
+	token, err := s.beginManualWriteError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	defer jobs.ReleaseScanSlot("manual-write", token)
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	src := strings.TrimSpace(core.Str(body["src"]))
 	if src == "" {
-		WriteErrC(w, 400, "missing_src_path", "缺少文件路径", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_src_path", "缺少文件路径", nil)
 	}
 	updates := map[string]string{}
 	for _, k := range []string{"title", "artist", "album", "album_artist", "year", "track", "disc", "genre"} {
@@ -327,8 +334,8 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cfg := store.LoadConfig()
-	if !manualWriteLeaseOK(w, token) {
-		return
+	if err := manualWriteLeaseError(token); err != nil {
+		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: organize.ConfigFrom(cfg).Inbox,
@@ -336,14 +343,13 @@ func (s *Server) handleOrganizeTags(w http.ResponseWriter, r *http.Request) {
 		Alive:     manualWriteAlive(false, token),
 	})
 	if fail != nil {
-		WriteErrC(w, fail.Status, fail.Code, fail.Msg, fail.Params)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
 	invalidateOrganizePreview()
-	WriteJSON(w, 200, organizeTagsResponse{
+	return httpkit.Response{Body: organizeTagsResponse{
 		OK: !res.Partial, Src: viewerPath(r, src), InLibrary: res.InLibrary,
 		Written: res.Written, Partial: res.Partial, Aborted: res.Aborted,
-	})
+	}}, nil
 }
 
 // syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
@@ -377,23 +383,22 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg map[string]any, r
 
 const maxOrganizeTagBatch = app.MaxOrganizeTagBatch
 
-func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request) {
-	if !RequireWrite(w, r) {
-		return
+func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
+	if err := requireWriteError(r); err != nil {
+		return httpkit.Response{}, err
 	}
-	token, ok := s.beginManualWrite(w, r)
-	if !ok {
-		return
+	token, err := s.beginManualWriteError(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	defer jobs.ReleaseScanSlot("manual-write", token)
-	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
-	if !ok {
-		return
+	body, err := readBodyLimit(r, MaxCoverBodyBytes)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	inbox, srcs, fail := app.OrganizeTagBatchList(body["srcs"])
 	if fail != nil {
-		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
 	tb, fail := app.OrganizeTagBatchFrom(app.OrganizeTagBatchInput{
 		Artist: core.Str(body["artist"]), AlbumArtist: core.Str(body["album_artist"]),
@@ -402,22 +407,20 @@ func (s *Server) handleOrganizeTagsBatch(w http.ResponseWriter, r *http.Request)
 		CoverData: core.Str(body["cover_data"]),
 	})
 	if fail != nil {
-		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	if !manualWriteLeaseOK(w, token) {
-		return
+	if err := manualWriteLeaseError(token); err != nil {
+		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, manualWriteAlive(false, token))
 	if fail != nil {
-		WriteErrC(w, statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
 	invalidateOrganizePreview()
-	WriteJSON(w, 200, organizeTagsBatchResponse{
+	return httpkit.Response{Body: organizeTagsBatchResponse{
 		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
 		Skipped: res.Skipped, Errors: res.Errors, ErrorItems: res.Items,
-	})
+	}}, nil
 }
 
 func statusOfTagFail(fail *app.TagEditFail) int {
@@ -442,9 +445,9 @@ func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/organize/preview", RequireAuth(s.handleOrganizePreview))
 	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；
 	// 账本只读，撤销是唯一的写操作。
-	mux.HandleFunc("/api/organize/run", RequireAuth(s.handleOrganizeRun))
-	mux.HandleFunc("/api/organize/one", RequireAuth(s.handleOrganizeOne))
-	mux.HandleFunc("/api/organize/tags", RequireAuth(s.handleOrganizeTags))
-	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(s.handleOrganizeTagsBatch))
+	mux.HandleFunc("/api/organize/run", RequireAuth(httpkit.Handle(s.organizeRun)))
+	mux.HandleFunc("/api/organize/one", RequireAuth(httpkit.Handle(s.organizeOne)))
+	mux.HandleFunc("/api/organize/tags", RequireAuth(httpkit.Handle(s.organizeTags)))
+	mux.HandleFunc("/api/organize/tags/batch", RequireAuth(httpkit.Handle(s.organizeTagsBatch)))
 	mux.HandleFunc("/api/organize/style", RequireAuth(s.handleOrganizeStyle))
 }
