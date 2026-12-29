@@ -8,6 +8,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -55,13 +56,13 @@ type tagEditResponse struct {
 	Skipped int    `json:"skipped,omitempty"`
 }
 
-// writeTagEditPartial 在标签已写盘但租约失效、索引未保存时返回显式部分完成。
-func writeTagEditPartial(w http.ResponseWriter, dir string, res app.TagEditResult) {
-	WriteJSON(w, 200, tagEditResponse{
+// tagEditPartialResponse 在标签已写盘但租约失效、索引未保存时返回显式部分完成。
+func tagEditPartialResponse(dir string, res app.TagEditResult) httpkit.Response {
+	return httpkit.Response{Body: tagEditResponse{
 		OK: false, Partial: true, Aborted: "manual_write_lease_expired",
 		Dir: dir, Count: res.Total, Changed: res.Changed, Failed: res.Failed,
 		ErrorItems: res.FailedItems, Skipped: res.Skipped,
-	})
+	}}
 }
 
 type albumTagPreviewAlbum struct {
@@ -92,33 +93,35 @@ type albumTagPreviewResponse struct {
 	Tracks  []albumTagPreviewTrack `json:"tracks"`
 }
 
-func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 	// 可能携带封面 data URL（12MB 原图 base64 后约 16MB），放宽请求体限额。
-	body, ok := ReadBodyOrRejectLimit(w, r, MaxCoverBodyBytes)
-	if !ok {
-		return
+	body, err := readBodyLimit(r, MaxCoverBodyBytes)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run", "has_cover") {
-		return
+	if err := boolFieldsError(body, "dry_run", "has_cover"); err != nil {
+		return httpkit.Response{}, err
 	}
-	req, ok := decodeTagEdit(w, body)
-	if !ok {
-		return
+	req, err := decodeTagEdit(body)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	var token uint64
 	if !req.dryRun {
-		token, ok = s.beginManualWrite(w, r)
-		if !ok {
-			return
+		token, err = s.beginManualWriteError(r)
+		if err != nil {
+			return httpkit.Response{}, err
 		}
 		defer jobs.ReleaseScanSlot("manual-write", token)
 	}
-	targets, ok := selectTagEditTargetsOrFail(w, req, s.repo())
-	if !ok {
-		return
+	targets, err := selectTagEditTargetsOrErr(req, s.repo())
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !req.dryRun && !manualWriteLeaseOK(w, token) {
-		return
+	if !req.dryRun {
+		if err := manualWriteLeaseError(token); err != nil {
+			return httpkit.Response{}, err
+		}
 	}
 	res := app.ApplyTagEdits(targets, toAppTagEdit(req), manualWriteAlive(req.dryRun, token))
 	defer res.ReleasePins()
@@ -130,8 +133,7 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	recs := res.Recs
 	var reid map[string]map[string]bool
 	if !req.dryRun && (res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token)) {
-		writeTagEditPartial(w, req.dir, res)
-		return
+		return tagEditPartialResponse(req.dir, res), nil
 	}
 	if res.TagsChanged {
 		recsObj := model.TracksToObj(recs)
@@ -140,21 +142,19 @@ func (s *Server) handleTracksTagsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if !req.dryRun && len(recs) > 0 {
 		if err := s.repo().SaveTracks(recs, res.Bases); err != nil {
-			WriteErrC(w, 500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
 		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, recs)
 	}
-	WriteJSON(w, 200, tagEditResponse{OK: len(res.Failed) == 0, Dir: req.dir, Count: res.Total,
-		Changed: res.Changed, Failed: res.Failed, ErrorItems: res.FailedItems, DryRun: req.dryRun})
+	return httpkit.Response{Body: tagEditResponse{OK: len(res.Failed) == 0, Dir: req.dir, Count: res.Total,
+		Changed: res.Changed, Failed: res.Failed, ErrorItems: res.FailedItems, DryRun: req.dryRun}}, nil
 }
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
-// 校验失败时已写出响应并返回 false。
-func decodeTagEdit(w http.ResponseWriter, body RequestBody) (tagEditReq, bool) {
-	// dry_run 的类型已在 handler 入口由 requireBoolFields 严格校验，这里只取布尔值。
+func decodeTagEdit(body RequestBody) (tagEditReq, error) {
+	// dry_run 的类型已在 handler 入口由 boolFieldsError 严格校验，这里只取布尔值。
 	dryRun, _ := body["dry_run"].(bool)
 	req := tagEditReq{
 		dir:         strings.TrimSpace(core.Str(body["dir"])),
@@ -166,60 +166,63 @@ func decodeTagEdit(w http.ResponseWriter, body RequestBody) (tagEditReq, bool) {
 		dryRun:      dryRun,
 	}
 	if req.dir == "" {
-		WriteErrC(w, 400, "missing_dir_path", "缺少目录路径", nil)
-		return req, false
+		return req, httpkit.NewHandlerError(400, "missing_dir_path", "缺少目录路径", nil)
 	}
 	// items 是逐首的标题/曲序覆盖：[{id, title, track}]。刮削预览每首建议不同，
 	// 不能用一个公共 title/track 套整张。
-	perTrack, ok := decodeTagPerTrack(w, body)
-	if !ok {
-		return req, false
+	perTrack, err := decodeTagPerTrack(body)
+	if err != nil {
+		return req, err
 	}
 	req.perTrack = perTrack
-	cover, ok := decodeCoverData(w, body)
-	if !ok {
-		return req, false
+	cover, err := decodeCoverData(body)
+	if err != nil {
+		return req, err
 	}
 	req.cover = cover
 	if raw, has := body["ids"]; has {
 		ids := core.ParseStringList(raw)
 		if len(ids) == 0 {
-			WriteErrC(w, 400, "no_tracks_selected", "未选择曲目", nil)
-			return req, false
+			return req, httpkit.NewHandlerError(400, "no_tracks_selected", "未选择曲目", nil)
 		}
 		req.idSet = make(map[string]bool, len(ids))
 		for _, id := range ids {
 			req.idSet[id] = true
 		}
 	}
+	if err := validateTagEditFields(body, &req); err != nil {
+		return req, err
+	}
+	return req, nil
+}
+
+// validateTagEditFields 校验封面意图与各文本字段长度，语义与旧 WriteErrC 一致。
+func validateTagEditFields(body RequestBody, req *tagEditReq) error {
 	// 预检只需要「会改封面」这个事实：前端不带 12MB 图的 base64（省请求体和解码），
 	// 用 has_cover 表达意图；实写时仍然必须有真实字节，绝不允许只凭意图写空封面。
 	req.coverIntent = tagEditCoverIntent(body, req.cover, req.dryRun)
 	if req.albumName == "" && req.albumArtist == "" && req.artist == "" && req.title == "" && req.track == "" &&
 		len(req.perTrack) == 0 && !req.coverIntent {
-		WriteErrC(w, 400, "album_meta_empty", "专辑名、专辑艺人、演唱者、标题、曲序、封面至少提供一个", nil)
-		return req, false
+		return httpkit.NewHandlerError(400, "album_meta_empty", "专辑名、专辑艺人、演唱者、标题、曲序、封面至少提供一个", nil)
 	}
 	if len(req.albumName) > 200 || len(req.albumArtist) > 200 || len(req.artist) > 200 {
-		WriteErrC(w, 400, "album_meta_too_long", "专辑名/专辑艺人/演唱者过长", nil)
-		return req, false
+		return httpkit.NewHandlerError(400, "album_meta_too_long", "专辑名/专辑艺人/演唱者过长", nil)
 	}
 	if len(req.title) > 300 || len(req.track) > 32 {
-		WriteErrC(w, 400, "album_meta_too_long", "标题/曲序过长", nil)
-		return req, false
+		return httpkit.NewHandlerError(400, "album_meta_too_long", "标题/曲序过长", nil)
 	}
-	return req, true
+	return nil
 }
 
-// decodeTagPerTrack 解析 items 逐首覆盖（id → 标题/曲序）；超长时写出 400 并返回 false。
-func decodeTagPerTrack(w http.ResponseWriter, body RequestBody) (map[string]tagTrackEdit, bool) {
+// decodeTagPerTrack 解析 items 逐首覆盖（id → 标题/曲序）；超长时返回 400 错误。
+func decodeTagPerTrack(body RequestBody) (map[string]tagTrackEdit, error) {
 	raw, has := body["items"]
 	if !has {
-		return nil, true
+		return nil, nil
 	}
 	arr, ok := raw.([]interface{})
 	if !ok {
-		return nil, true
+		return nil, nil
 	}
 	perTrack := make(map[string]tagTrackEdit, len(arr))
 	for _, it := range arr {
@@ -236,31 +239,28 @@ func decodeTagPerTrack(w http.ResponseWriter, body RequestBody) (map[string]tagT
 			track: strings.TrimSpace(core.Str(o["track"])),
 		}
 		if len(ov.title) > 300 || len(ov.track) > 32 {
-			WriteErrC(w, 400, "album_meta_too_long", "标题/曲序过长", nil)
-			return nil, false
+			return nil, httpkit.NewHandlerError(400, "album_meta_too_long", "标题/曲序过长", nil)
 		}
 		if ov.title != "" || ov.track != "" {
 			perTrack[id] = ov
 		}
 	}
-	return perTrack, true
+	return perTrack, nil
 }
 
 // decodeCoverData 解码请求体里的可选统一封面；空串表示不改封面。
-func decodeCoverData(w http.ResponseWriter, body RequestBody) ([]byte, bool) {
+func decodeCoverData(body RequestBody) ([]byte, error) {
 	b, fail := decodeCoverRaw(core.Str(body["cover_data"]))
 	if fail != nil {
-		WriteErrC(w, 400, fail.code, fail.msg, fail.params)
-		return nil, false
+		return nil, httpkit.NewHandlerError(400, fail.code, fail.msg, fail.params)
 	}
-	return b, true
+	return b, nil
 }
 
-func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	albumID := r.URL.Query().Get("album_id")
 	if albumID == "" {
-		WriteErrC(w, 400, "missing_album_id", "缺少 album_id", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
 	var tracks []model.Track
 	s.repo().Each(func(t model.Track) {
@@ -269,8 +269,7 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if len(tracks) == 0 {
-		WriteErrC(w, 404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}
 	metas := albummeta.LoadAlbumMeta()
 	meta := map[string]any{}
@@ -305,18 +304,18 @@ func (s *Server) handleAlbumTagPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, item)
 	}
-	WriteJSON(w, 200, albumTagPreviewResponse{
+	return httpkit.Response{Body: albumTagPreviewResponse{
 		OK: true, AlbumID: albumID, Matched: kind != "no_songs", Kind: kind,
 		Album: albumTagPreviewAlbum{Name: name, Artist: artist,
 			Year: core.NumOr(meta["year"], 0), Source: core.Str(meta["source"]),
 			ID: core.Str(meta["id"])},
 		Tracks: views,
-	})
+	}}, nil
 }
 
 // registerAlbumEditRoutes routes: 专辑与曲目的标签/封面写入（含预检）。
 func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/album/meta/edit", RequireAuth(s.handleAlbumMetaEdit))
+	mux.HandleFunc("/api/album/meta/edit", RequireAuth(httpkit.Handle(s.albumMetaEdit)))
 	// 目录视图专属：按勾选曲目批量写 album / album_artist 标签，可选统一替换内嵌封面。
 	// 与 album/meta/edit 的区别是按 album_dir 取曲目，不走 album_id 归并，
 	// 因此同名多版本/被并到一张卡的专辑也能按各自文件夹分别写。
@@ -324,12 +323,12 @@ func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
 	// 防止伪造 id 越过目录边界写别的文件夹；不给 ids 才兼容旧调用按整目录写。
 	// 批量改标签时是否「要动封面」：实写必须拿到真实字节；预检允许只传意图位。
 	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
-	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(s.handleTracksTagsEdit))
-	mux.HandleFunc("/api/album/tag/preview", RequireAuth(s.handleAlbumTagPreview))
+	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(httpkit.Handle(s.tracksTagsEdit)))
+	mux.HandleFunc("/api/album/tag/preview", RequireAuth(httpkit.Handle(s.albumTagPreview)))
 }
 
-// selectTagEditTargetsOrFail 只认曲库里真实存在的目录，杜绝传任意路径写盘。
-func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo library.TrackRepository) ([]model.Track, bool) {
+// selectTagEditTargetsOrErr 只认曲库里真实存在的目录，杜绝传任意路径写盘。
+func selectTagEditTargetsOrErr(req tagEditReq, repo library.TrackRepository) ([]model.Track, error) {
 	dirNorm := filepath.Clean(req.dir)
 	var targets []model.Track
 	repo.Each(func(t model.Track) {
@@ -338,14 +337,12 @@ func selectTagEditTargetsOrFail(w http.ResponseWriter, req tagEditReq, repo libr
 		}
 	})
 	if len(targets) > 0 {
-		return targets, true
+		return targets, nil
 	}
 	if req.idSet != nil {
-		WriteErrC(w, 404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
-	} else {
-		WriteErrC(w, 404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
+		return nil, httpkit.NewHandlerError(404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
 	}
-	return nil, false
+	return nil, httpkit.NewHandlerError(404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
 }
 
 func toAppTagEdit(req tagEditReq) app.TagEditRequest {
