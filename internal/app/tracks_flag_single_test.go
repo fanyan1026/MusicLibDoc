@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 )
 
 func writeSingleTrackFixture(t *testing.T, id string, withLrc bool) map[string]any {
@@ -64,8 +63,8 @@ func TestFlagTrackRejectsFlagsNeedingLyrics(t *testing.T) {
 			t.Fatalf("%s 无歌词应被拒绝，实际 ok=%v code=%q err=%v", flag, ok, code, err)
 		}
 	}
-	if manual := fix.ManualOf(appTrackObj("t-nolrc")); manual["notbilingual"] == true || manual["perfect"] == true {
-		t.Fatalf("被拒绝的标记不该落进曲库：%v", manual)
+	if manual := appManual(t, "t-nolrc"); manual.NotBilingual || manual.Perfect {
+		t.Fatalf("被拒绝的标记不该落进曲库：%+v", manual)
 	}
 }
 
@@ -76,17 +75,17 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, true); !ok || err != nil {
 		t.Fatalf("预检应成功，实际 ok=%v err=%v", ok, err)
 	}
-	if manual := fix.ManualOf(appTrackObj("t-dry")); manual["notbilingual"] == true {
-		t.Fatalf("预检不该落盘：%v", manual)
+	if manual := appManual(t, "t-dry"); manual.NotBilingual {
+		t.Fatalf("预检不该落盘：%+v", manual)
 	}
 
 	// 真跑：这次必须落到磁盘，重新从库里读出来的记录能看到标记与指纹。
 	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, false); !ok || err != nil {
 		t.Fatalf("真跑应成功，实际 ok=%v err=%v", ok, err)
 	}
-	manual := fix.ManualOf(appTrackObj("t-dry"))
-	if manual["notbilingual"] != true || manual["notbilingual_sig"] == "" {
-		t.Fatalf("标记没落盘或缺歌词指纹：%v", manual)
+	manual := appManual(t, "t-dry")
+	if !manual.NotBilingual || manual.NotBilingualSig == "" {
+		t.Fatalf("标记没落盘或缺歌词指纹：%+v", manual)
 	}
 }
 
@@ -104,11 +103,11 @@ func TestFlagTrackClearRemovesManualMarks(t *testing.T) {
 			t.Fatalf("取消 %s 应成功，实际 ok=%v err=%v", flag, ok, err)
 		}
 	}
-	manual := fix.ManualOf(appTrackObj("t-flagclear"))
-	if manual["perfect"] == true || manual["notbilingual"] == true {
-		t.Fatalf("取消标记没落盘：%v", manual)
+	manual := appManual(t, "t-flagclear")
+	if manual.Perfect || manual.NotBilingual {
+		t.Fatalf("取消标记没落盘：%+v", manual)
 	}
-	if manual["instrumental"] != true {
-		t.Fatalf("取消 perfect/notbilingual 不该连带清掉 instrumental：%v", manual)
+	if !manual.Instrumental {
+		t.Fatalf("取消 perfect/notbilingual 不该连带清掉 instrumental：%+v", manual)
 	}
 }

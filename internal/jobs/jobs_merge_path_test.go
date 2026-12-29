@@ -14,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -414,7 +413,7 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 		"status": "warn", "issues": issues,
 	}
 	// 模拟扫描：旧 manual.perfect/notbilingual 的歌词指纹已经对不上，ApplyManual 会删掉标记。
-	fix.ApplyManual(nextRec, map[string]any{
+	nextRec = jobsTestScanApplyManual(nextRec, map[string]any{
 		"perfect": true, "perfect_sig": "stale-sig",
 		"notbilingual": true, "notbilingual_sig": "stale-sig",
 	}, nil)

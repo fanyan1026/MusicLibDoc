@@ -2,7 +2,6 @@ package fix_test
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"os"
@@ -44,13 +43,13 @@ func TestFlagSurvivesRescan(t *testing.T) {
 				},
 				"status": "bad",
 			}
-			if ok, _, msg, _ := fix.SetFlag(rec, flag, true, false); !ok {
+			if ok, _, msg, _ := testSetFlag(rec, flag, true, false); !ok {
 				t.Fatalf("标记 %s 失败：%s", flag, msg)
 			}
 			if len(scan.IssueList(rec)) != 0 {
 				t.Fatalf("标记 %s 后应无提示，实际 %+v", flag, scan.IssueList(rec))
 			}
-			manual := fix.ManualOf(rec)
+			manual := testManualOf(rec)
 
 			// 重新扫描：scan.InspectTrack 重算（fresh 会重新生成 issues），再 applyManual 恢复标记。
 			// 用一个会重新报 lyric_missing 的 fresh 记录模拟扫描重算的结果。
@@ -62,14 +61,14 @@ func TestFlagSurvivesRescan(t *testing.T) {
 				},
 				"status": "bad",
 			}
-			out := fix.ApplyManual(fresh, manual, nil)
+			out := testApplyManual(fresh, manual, nil)
 
 			// 模拟扫描末尾的离线判重：在 applyManual 之后才 scan.AddIssue（这正是
 			// scan.ScanLibrary 里 scan.DuplicateLyrics 做的事），提示会重新冒出来。
 			scan.AddIssue(out, "lrc_wrong", "medium", "与别的曲目歌词重复", "replace_lyric", map[string]any{"reason": "duplicate"})
 
 			// 写库前统一再压一次标记（ScanLibrary 新增的收尾过滤）。
-			out = fix.ApplyManual(out, fix.ManualOf(out), nil)
+			out = testApplyManual(out, testManualOf(out), nil)
 
 			// 标记必须仍在。
 			if flag == "perfect" && out["perfect"] != true {
@@ -102,11 +101,11 @@ func TestApplyManualExpiredFlagClearsTimestampAndUnlocks(t *testing.T) {
 				"manual": map[string]any{name: true, name + "_sig": "stale", name + "_at": int64(123)},
 				"issues": []map[string]any{},
 			}
-			fix.ApplyManual(rec, fix.ManualOf(rec), nil)
-			if fix.LyricLocked(rec) {
+			testApplyManual(rec, testManualOf(rec), nil)
+			if testLyricLocked(rec) {
 				t.Fatal("标记签名失效后不应继续锁定歌词")
 			}
-			if _, ok := fix.ManualOf(rec)[name+"_at"]; ok {
+			if _, ok := testManualOf(rec)[name+"_at"]; ok {
 				t.Fatalf("失效标记的时间戳 %s_at 未清除", name)
 			}
 		})

@@ -2,7 +2,6 @@ package fix_test
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -47,7 +46,7 @@ func TestActRenameLrcAdoptsExistingTarget(t *testing.T) {
 		"artist":   "一支榴莲",
 	}
 	issue := map[string]any{"extra": map[string]any{"expected_name": "14 - 707 (伴奏).lrc"}}
-	msg, err := fix.ActRenameLrc(track, issue, false)
+	msg, err := testActRenameLrc(track, issue, false)
 	if err != nil {
 		t.Fatalf("目标已存在时应改用而不是报错：%v", err)
 	}
@@ -72,7 +71,7 @@ func TestActRenameLrcAdoptDryRunDoesNotMutate(t *testing.T) {
 	target := writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
 	track := map[string]any{"path": filepath.Join(dir, "14 - 707 (伴奏).flac"), "lrc_path": cur, "lrc_name": "伴奏.lrc"}
 	issue := map[string]any{"extra": map[string]any{"expected_name": "14 - 707 (伴奏).lrc"}}
-	if _, err := fix.ActRenameLrc(track, issue, true); err != nil {
+	if _, err := testActRenameLrc(track, issue, true); err != nil {
 		t.Fatalf("预检不应报错：%v", err)
 	}
 	if got := core.Str(track["lrc_path"]); got != cur {
@@ -237,14 +236,14 @@ func TestAdoptRejectsNonRegularTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := map[string]any{"id": "t1", "path": filepath.Join(dir, "Song.flac"), "lrc_path": cur}
-	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
+	if _, err := testPlanRenameMap(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
 		t.Fatalf("rename_lrc 规划应拒绝目录目标，实际 %v", err)
 	}
-	if _, err := fix.PlanRenameAction(track, "adopt_named_lrc",
+	if _, err := testPlanRenameMap(track, "adopt_named_lrc",
 		map[string]any{"extra": map[string]any{"target_lrc": dest}}); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
 		t.Fatalf("adopt_named_lrc 规划应拒绝目录目标，实际 %v", err)
 	}
-	if _, err := fix.ActAdoptNamedLrc(track,
+	if _, err := testActAdoptNamedLrc(track,
 		map[string]any{"extra": map[string]any{"target_lrc": dest}}, false); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
 		t.Fatalf("执行侧应拒绝目录目标，实际 %v", err)
 	}
@@ -256,10 +255,10 @@ func TestAdoptRejectsNonRegularTarget(t *testing.T) {
 	if err := os.Symlink(real, dest); err != nil {
 		t.Skipf("当前环境无法创建软链：%v", err)
 	}
-	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil {
+	if _, err := testPlanRenameMap(track, "rename_lrc", map[string]any{}); err == nil {
 		t.Fatal("rename_lrc 规划应拒绝软链目标")
 	}
-	if _, err := fix.ActAdoptNamedLrc(track,
+	if _, err := testActAdoptNamedLrc(track,
 		map[string]any{"extra": map[string]any{"target_lrc": dest}}, false); err == nil {
 		t.Fatal("执行侧应拒绝软链目标")
 	}
@@ -279,18 +278,18 @@ func TestAdoptRejectsLrcOwnedByAnotherTrack(t *testing.T) {
 	}
 	track := map[string]any{"id": "t1", "path": filepath.Join(dir, "Song.flac"), "lrc_path": cur}
 	issue := map[string]any{"extra": map[string]any{"target_lrc": dest}}
-	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+	if _, err := testPlanRenameMap(track, "rename_lrc", map[string]any{}); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
 		t.Fatalf("rename_lrc 规划应拒绝已被占用的目标，实际 %v", err)
 	}
-	if _, err := fix.PlanRenameAction(track, "adopt_named_lrc", issue); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+	if _, err := testPlanRenameMap(track, "adopt_named_lrc", issue); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
 		t.Fatalf("adopt_named_lrc 规划应拒绝已被占用的目标，实际 %v", err)
 	}
-	if _, err := fix.ActAdoptNamedLrc(track, issue, false); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
+	if _, err := testActAdoptNamedLrc(track, issue, false); err == nil || !strings.Contains(err.Error(), "已被其他曲目使用") {
 		t.Fatalf("执行侧应拒绝已被占用的目标，实际 %v", err)
 	}
 	// 目标就是本曲目自己的歌词时不算被占用。
 	track["id"] = "other"
-	if _, err := fix.PlanRenameAction(track, "rename_lrc", map[string]any{}); err != nil {
+	if _, err := testPlanRenameMap(track, "rename_lrc", map[string]any{}); err != nil {
 		t.Fatalf("目标就是本曲目自己的歌词时不应拒绝：%v", err)
 	}
 }

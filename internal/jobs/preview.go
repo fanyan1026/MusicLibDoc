@@ -398,7 +398,7 @@ func (pv *trackPreview) scanLocal() {
 		pv.item.Status = "existing"
 		pv.local = PreviewLocalLyric(pv.track, pv.repo)
 	}
-	pv.locked = fix.LyricLocked(pv.track.Obj())
+	pv.locked = fix.LyricLocked(&pv.track)
 	if pv.hasLrc {
 		// 传真实时长：覆盖率/时间轴判定直接决定 closeEnough 与 upgradeAxis。
 		pv.localQ = core.AnalyzeLyric(pv.local, pv.track.Obj(), pv.track.Duration)

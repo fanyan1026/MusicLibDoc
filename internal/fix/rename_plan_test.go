@@ -13,7 +13,7 @@ import (
 // 要和 ActRenameLrc / ActRenameAudio 真正 rename 出来的路径一致。
 
 func planRename(track map[string]any, issue map[string]any) (map[string]any, error) {
-	return PlanRenameAction(track, core.Str(issue["fix"]), issue)
+	return testPlanRenameMap(track, core.Str(issue["fix"]), issue)
 }
 
 func TestPlanRenameLrcPlan(t *testing.T) {
@@ -38,7 +38,7 @@ func TestPlanRenameLrcPlan(t *testing.T) {
 		t.Fatalf("目标名 %v, want %v", pl["new_path"], want)
 	}
 	// 与执行结果对齐。
-	if _, err := ActRenameLrc(track, issue, false); err != nil {
+	if _, err := testActRenameLrc(track, issue, false); err != nil {
 		t.Fatal(err)
 	}
 	if track["lrc_path"] != want {

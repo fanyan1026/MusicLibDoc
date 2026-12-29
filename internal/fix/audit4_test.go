@@ -33,7 +33,7 @@ func TestActAdoptLrcPicksOrphanFromDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := map[string]any{"path": audio, "title": "晴天"}
-	msg, err := ActAdoptLrc(track, map[string]any{}, false)
+	msg, err := testActAdoptLrc(track, map[string]any{}, false)
 	if err != nil {
 		t.Fatalf("应从孤立歌词里自动配对: %v msg=%s", err, msg)
 	}
@@ -70,7 +70,7 @@ func TestActRenameAudioRecomputesTrackID(t *testing.T) {
 	}
 	track := map[string]any{"id": "old-id", "path": old, "name": filepath.Base(old),
 		"tag_title": "晴天", "tag_artist": "周杰伦", "tag_album": "七里香", "tag_track": "03"}
-	if _, err := ActRenameAudio(track, map[string]any{}, false); err != nil {
+	if _, err := testActRenameAudio(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	dest := track["path"].(string)

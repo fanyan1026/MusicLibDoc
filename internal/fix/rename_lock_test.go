@@ -60,7 +60,7 @@ func TestActRenameAudioHoldsAudioAndLyricLocks(t *testing.T) {
 		"id": "t1", "path": audio, "lrc_path": oldLrc, "lrc_name": "旧名字.lrc",
 		"tag_track": "3", "tag_title": "晴天", "tag_artist": "周杰伦",
 	}
-	if _, err := ActRenameAudio(track, map[string]any{}, false); err != nil {
+	if _, err := testActRenameAudio(track, map[string]any{}, false); err != nil {
 		t.Fatalf("改名失败：%v", err)
 	}
 	if _, err := os.Stat(newAudio); err != nil {

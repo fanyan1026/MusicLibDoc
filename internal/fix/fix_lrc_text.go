@@ -8,29 +8,33 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // lrcPathOK 校验音频与歌词都落在当前 music_dirs 内。
 // 其它歌词接口都先过 TrackLrcPathOK，只有这几个「改整份歌词文本」的动作原先没有：
 // 用户改了音乐目录但还没重扫时，会把已经不属于本应用管理的目录整份改写。
-func lrcPathOK(track map[string]any) bool {
-	policy := store.LoadRootPolicy()
-	// 音频路径为空时只校验歌词（单测与「只补歌词」的调用方可能只带 lrc_path）。
-	if ap := core.Str(track["path"]); ap != "" && !policy.CheckLoose(ap).Allow {
+func lrcPathOK(track *model.Track) bool {
+	if track == nil {
 		return false
 	}
-	if lp := core.Str(track["lrc_path"]); lp != "" && !policy.CheckLoose(lp).Allow {
+	policy := store.LoadRootPolicy()
+	// 音频路径为空时只校验歌词（单测与「只补歌词」的调用方可能只带 lrc_path）。
+	if ap := track.Path; ap != "" && !policy.CheckLoose(ap).Allow {
+		return false
+	}
+	if lp := track.LrcPath; lp != "" && !policy.CheckLoose(lp).Allow {
 		return false
 	}
 	return true
 }
 
-func ActConvertEncoding(track map[string]any, issue map[string]any, dryRun bool, logf ...LogFunc) (string, error) {
+func ActConvertEncoding(track *model.Track, issue model.Issue, dryRun bool, logf ...LogFunc) (string, error) {
 	if !lrcPathOK(track) {
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
-	p := core.Str(track["lrc_path"])
+	p := track.LrcPath
 	if !dryRun {
 		// 读-改-写全程持有同一路径锁；只在写回瞬间加锁会让两个并发修复
 		// 各读旧内容后后写覆盖先写。
@@ -65,11 +69,11 @@ func ActConvertEncoding(track map[string]any, issue map[string]any, dryRun bool,
 	}
 	return fmt.Sprintf("编码 %s → UTF-8，%d 行", enc, len(strings.Split(strings.TrimSpace(text), "\n"))), nil
 }
-func ActRepairTimeline(track map[string]any, issue map[string]any, dryRun bool, logf ...LogFunc) (string, error) {
+func ActRepairTimeline(track *model.Track, issue model.Issue, dryRun bool, logf ...LogFunc) (string, error) {
 	if !lrcPathOK(track) {
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
-	p := core.Str(track["lrc_path"])
+	p := track.LrcPath
 	if !dryRun {
 		unlock := store.LockPath(p)
 		defer unlock()
@@ -83,7 +87,7 @@ func ActRepairTimeline(track map[string]any, issue map[string]any, dryRun bool, 
 		return "", errors.New("没有时间轴，无法清理，建议重新下载")
 	}
 	before := len(parsed.Entries) + len(parsed.Untimed)
-	out := core.CleanTimeline(parsed, core.NumOr(track["duration"], 0))
+	out := core.CleanTimeline(parsed, core.NumOr(track.Duration, 0))
 	afterParsed := core.ParseText(out)
 	after := len(afterParsed.Entries) + len(afterParsed.Untimed)
 	// 清理必须防止「一清到底」：duration 偏小（旧库记录或其它格式时长异常）
@@ -104,11 +108,11 @@ func ActRepairTimeline(track map[string]any, issue map[string]any, dryRun bool, 
 	}
 	return fmt.Sprintf("时间轴清理：%d → %d 行", before, after), nil
 }
-func ActMergeBilingual(track map[string]any, issue map[string]any, dryRun bool, mode string, logf ...LogFunc) (string, error) {
+func ActMergeBilingual(track *model.Track, issue model.Issue, dryRun bool, mode string, logf ...LogFunc) (string, error) {
 	if !lrcPathOK(track) {
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
-	p := core.Str(track["lrc_path"])
+	p := track.LrcPath
 	if !dryRun {
 		unlock := store.LockPath(p)
 		defer unlock()
@@ -144,11 +148,11 @@ func ActMergeBilingual(track map[string]any, issue map[string]any, dryRun bool, 
 	}
 	return msg, nil
 }
-func ActZhConvert(track map[string]any, dryRun bool, toTrad bool, logf ...LogFunc) (string, error) {
+func ActZhConvert(track *model.Track, dryRun bool, toTrad bool, logf ...LogFunc) (string, error) {
 	if !lrcPathOK(track) {
 		return "", errors.New("歌词路径不在当前音乐目录内，已拒绝改写")
 	}
-	p := core.Str(track["lrc_path"])
+	p := track.LrcPath
 	if !dryRun {
 		unlock := store.LockPath(p)
 		defer unlock()

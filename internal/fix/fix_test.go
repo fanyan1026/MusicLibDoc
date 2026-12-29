@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestLrcNewline(t *testing.T) {
@@ -51,20 +53,20 @@ func TestInlineCapable(t *testing.T) {
 }
 
 func TestManualOfAndLyricLocked(t *testing.T) {
-	if ManualOf(nil) != nil {
+	if testManualOf(nil) != nil {
 		t.Fatal("nil 记录的 manual 应为 nil")
 	}
 	rec := map[string]any{"manual": map[string]any{"instrumental": true}}
-	if !LyricLocked(rec) {
+	if !testLyricLocked(rec) {
 		t.Fatal("人工标记纯音乐应锁定歌词")
 	}
-	if LyricLocked(map[string]any{"perfect": true}) != true {
+	if testLyricLocked(map[string]any{"perfect": true}) != true {
 		t.Fatal("perfect 应锁定歌词")
 	}
-	if LyricLocked(map[string]any{}) {
+	if testLyricLocked(map[string]any{}) {
 		t.Fatal("普通记录不应锁定歌词")
 	}
-	if LyricLocked(nil) {
+	if testLyricLocked(nil) {
 		t.Fatal("nil 记录不应锁定歌词")
 	}
 }
@@ -130,19 +132,10 @@ func TestIsPlaceholderLrc(t *testing.T) {
 }
 
 func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
-	rec := map[string]any{
-		"issues": []map[string]any{
-			{"code": "lyric_missing"},
-			{"code": "tag_mismatch"},
-		},
-	}
-	dropLyricIssues(rec, false)
-	issues, ok := rec["issues"].([]map[string]any)
-	if !ok {
-		t.Fatalf("issues 类型不对：%T", rec["issues"])
-	}
-	if issues == nil || len(issues) != 0 {
-		t.Fatalf("应保留空切片而不是 nil：%#v", issues)
+	track := model.Track{Issues: []model.Issue{{Code: "lyric_missing"}, {Code: "tag_mismatch"}}}
+	dropLyricIssues(&track, false)
+	if track.Issues == nil || len(track.Issues) != 0 {
+		t.Fatalf("应保留空切片而不是 nil：%#v", track.Issues)
 	}
 }
 
@@ -151,13 +144,13 @@ func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
 func TestSetFlagSuccessCodes(t *testing.T) {
 	dir := t.TempDir()
 	rec := map[string]any{"path": filepath.Join(dir, "a.flac")}
-	if ok, code, msg, _ := SetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
+	if ok, code, msg, _ := testSetFlag(rec, "instrumental", true, true); !ok || code != "flag_instrumental_dry_create" {
 		t.Fatalf("纯音乐预检码不对: ok=%v code=%q msg=%s", ok, code, msg)
 	}
-	if _, code, _, _ := SetFlag(rec, "instrumental", false, true); code != "flag_instrumental_cleared" {
+	if _, code, _, _ := testSetFlag(rec, "instrumental", false, true); code != "flag_instrumental_cleared" {
 		t.Fatalf("取消纯音乐码不对: %q", code)
 	}
-	if _, code, _, _ := SetFlag(rec, "perfect", false, true); code != "flag_perfect_cleared" {
+	if _, code, _, _ := testSetFlag(rec, "perfect", false, true); code != "flag_perfect_cleared" {
 		t.Fatalf("取消已处理码不对: %q", code)
 	}
 }

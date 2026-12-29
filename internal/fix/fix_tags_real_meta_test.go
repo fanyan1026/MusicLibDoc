@@ -1,7 +1,6 @@
 package fix_test
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"os"
@@ -48,7 +47,7 @@ func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	} {
 		// expected 是旧版塞进来的文件夹名，必须被忽略。
 		issue := map[string]any{"extra": map[string]any{"field": tc.field, "expected": "文件夹名干扰项"}}
-		msg, err := fix.ActFixTags(track, issue, true)
+		msg, err := testActFixTags(track, issue, true)
 		if err != nil {
 			t.Fatalf("预检 field=%s 失败：%v", tc.field, err)
 		}
@@ -67,7 +66,7 @@ func TestFixTagsRefusesWithoutPlatformMeta(t *testing.T) {
 	issue := map[string]any{"extra": map[string]any{"field": "artist", "expected": "文件夹名歌手"}}
 	track := map[string]any{"album_id": "never-scraped", "tag_writable": true, "name": "x.flac"}
 
-	if _, err := fix.ActFixTags(track, issue, true); err == nil {
+	if _, err := testActFixTags(track, issue, true); err == nil {
 		t.Fatal("没有平台真实标签时修复应返回错误提示先刮削")
 	}
 }
@@ -93,7 +92,7 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 
 	track := map[string]any{"album_id": aid, "tag_writable": true, "name": "song.mp3", "path": p}
 	issue := map[string]any{"extra": map[string]any{"field": "artist"}}
-	if _, err := fix.ActFixTags(track, issue, false); err != nil {
+	if _, err := testActFixTags(track, issue, false); err != nil {
 		t.Fatal(err)
 	}
 	info, err := media.ReadMP3(p)

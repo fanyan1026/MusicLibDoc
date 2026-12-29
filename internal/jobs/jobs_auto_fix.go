@@ -9,7 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 type fixBatch struct {
@@ -95,13 +94,13 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 	}
 	name := track.Name
 	base := track.Clone()
-	rec := track.Obj()
+	work := track
 	j.Tick(60+i*10/core.MaxInt(1, total), name)
 	acts := a.autoActs(track)
 	if len(acts) == 0 {
 		return
 	}
-	details := a.runActs(rec, acts)
+	details := a.runActs(&work, acts)
 	if len(details) == 0 {
 		return
 	}
@@ -113,9 +112,11 @@ func (a *autoRun) fixOne(i, total int, id string, b *fixBatch) {
 		a.fixed++
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), a.lyricCfg).Obj()
-	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	b.pending = append(b.pending, model.TrackFromObj(fresh))
+	fresh := RecheckTrack(work, work.LrcPath, a.lyricCfg)
+	if manual := fix.ManualOf(&work); manual != nil {
+		fix.ApplyManual(&fresh, manual, nil)
+	}
+	b.pending = append(b.pending, fresh)
 	b.pendingBase = append(b.pendingBase, base)
 }
 
@@ -161,23 +162,23 @@ func (a *autoRun) actionAllowed(track model.Track, f string) bool {
 	}
 	return true
 }
-func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
+func (a *autoRun) runActs(track *model.Track, acts []string) []string {
 	j := a.j
-	name := core.Str(rec["name"])
+	name := track.Name
 	details := []string{}
 	for _, act := range acts {
 		label, ok := fix.ActionLabels[act]
 		if !ok {
 			continue
 		}
-		var issue map[string]any
-		for _, is := range scan.IssueList(rec) {
-			if core.Str(is["fix"]) == act {
-				issue = is
+		issue := model.Issue{}
+		for _, is := range track.Issues {
+			if is.Fix == act {
+				issue = is.Clone()
 				break
 			}
 		}
-		msg, err := fix.RunActionWithOptions(rec, act, issue, a.dryRun, a.lyricOpt, a.j.Logf)
+		msg, err := fix.RunActionWithOptions(track, act, issue, a.dryRun, a.lyricOpt, a.j.Logf)
 		if err != nil {
 			// 「本来就是目标状态」不是问题：与全自动路径（ErrNoChange 不计
 			// applied 也不刷 warn）保持一致，避免日志噪音看着像出错。
@@ -186,7 +187,7 @@ func (a *autoRun) runActs(rec map[string]any, acts []string) []string {
 			}
 			j.LogP("warn", fmt.Sprintf("%s · %s：%s", name, label, err.Error()),
 				"auto_fix_item_warn", model.NoteParams{"name": name, "action": label, "action_code": act, "detail": err.Error()})
-			j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": name, "action": act,
+			j.EmitItem(EventFailed, model.NoteParams{"id": track.ID, "name": name, "action": act,
 				"reason_code": "auto_fix_item_warn", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 			continue
 		}
@@ -240,18 +241,18 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 	if !ok || track.LrcPath == "" || track.Instrumental {
 		return
 	}
-	rec := track.Obj()
-	if fix.LyricLocked(rec) {
+	work := track
+	if fix.LyricLocked(&work) {
 		return
 	}
 	name := track.Name
 	base := track.Clone()
 	a.j.Tick(70+i*10/core.MaxInt(1, total), name)
-	changed, err := finalizeLocalLyric(track, a.lyricOpt, a.dryRun, a.j.Logf)
+	changed, err := finalizeLocalLyric(work, a.lyricOpt, a.dryRun, a.j.Logf)
 	if err != nil {
 		a.j.LogP("warn", name+" · 统一格式："+err.Error(),
 			"format_item_error", model.NoteParams{"name": name, "detail": err.Error()})
-		a.j.EmitItem(EventFailed, model.NoteParams{"id": core.Str(rec["id"]), "name": name,
+		a.j.EmitItem(EventFailed, model.NoteParams{"id": track.ID, "name": name,
 			"reason_code": "format_item_error", "reason": err.Error(), "reason_params": core.DetailParams(err)})
 		return
 	}
@@ -266,14 +267,16 @@ func (a *autoRun) formatOne(i, total int, t model.Track, b *fmtBatch) {
 	}
 	a.j.LogP("info", name+"：已按简繁/中英/抬头设置统一"+suffix,
 		doneCode, model.NoteParams{"name": name})
-	a.j.EmitItem(EventDone, model.NoteParams{"id": core.Str(rec["id"]), "name": name, "reason_code": doneCode})
+	a.j.EmitItem(EventDone, model.NoteParams{"id": track.ID, "name": name, "reason_code": doneCode})
 	if a.dryRun {
 		a.formatted++
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), a.lyricCfg).Obj()
-	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	b.pending = append(b.pending, model.TrackFromObj(fresh))
+	fresh := RecheckTrack(work, work.LrcPath, a.lyricCfg)
+	if manual := fix.ManualOf(&work); manual != nil {
+		fix.ApplyManual(&fresh, manual, nil)
+	}
+	b.pending = append(b.pending, fresh)
 	b.pendingBase = append(b.pendingBase, base)
 }
 

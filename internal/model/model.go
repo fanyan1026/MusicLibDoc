@@ -163,3 +163,21 @@ func (t *Track) SetExtra(key string, value any) {
 	}
 	t.Extra[key] = value
 }
+
+// DeleteExtra 删除未类型化字段，同时清掉首次转换时保留的 raw 旧键，
+// 避免 Obj() 把已撤销的标记或备注又从 raw 里带出来。
+func (t *Track) DeleteExtra(key string) {
+	delete(t.Extra, key)
+	if t.raw != nil {
+		delete(t.raw, key)
+	}
+}
+
+// Clone 深拷贝问题记录及其扩展字段，调用方修改副本不会污染曲库中的共享 issue。
+func (is Issue) Clone() Issue {
+	c := is
+	if is.Extra != nil {
+		c.Extra = CloneValue(is.Extra).(map[string]any)
+	}
+	return c
+}

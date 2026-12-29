@@ -44,7 +44,7 @@ func TestActAdoptLrcMovesOrphan(t *testing.T) {
 	}
 	track := map[string]any{"path": audio}
 	issue := map[string]any{"extra": map[string]any{"guess_lrc": guess}}
-	msg, err := ActAdoptLrc(track, issue, false)
+	msg, err := testActAdoptLrc(track, issue, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestActRenameLrcFollowsAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := map[string]any{"path": audio, "lrc_path": old, "title": "晴天", "artist": "周杰伦"}
-	if _, err := ActRenameLrc(track, map[string]any{}, false); err != nil {
+	if _, err := testActRenameLrc(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(dir, "14 - 707 (伴奏).lrc")
@@ -121,7 +121,7 @@ func TestActRenameAudioUsesTagTrack(t *testing.T) {
 		"artist":     "兜底歌手",
 		"track_no":   "09",
 	}
-	if _, err := ActRenameAudio(track, map[string]any{}, false); err != nil {
+	if _, err := testActRenameAudio(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(dir, "003 - 晴天 - 周杰伦.flac")
@@ -144,7 +144,7 @@ func TestActFixLrcMetaRewritesHead(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := map[string]any{"lrc_path": lrc, "title": "晴天", "artist": "周杰伦", "album": "七里香"}
-	if _, err := ActFixLrcMeta(track, map[string]any{}, false); err != nil {
+	if _, err := testActFixLrcMeta(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(lrc)
@@ -170,7 +170,7 @@ func TestActFixLrcMetaHandlesCROnlyLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := map[string]any{"lrc_path": lrc, "tag_title": "晴天", "tag_artist": "周杰伦", "tag_album": "七里香"}
-	if _, err := ActFixLrcMeta(track, map[string]any{}, false); err != nil {
+	if _, err := testActFixLrcMeta(track, map[string]any{}, false); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(lrc)
@@ -207,7 +207,7 @@ func TestActFixLrcMetaNoopWhenMatchesTags(t *testing.T) {
 		"tag_artist": "周杰伦",
 		"tag_album":  "七里香",
 	}
-	msg, err := ActFixLrcMeta(track, map[string]any{}, false)
+	msg, err := testActFixLrcMeta(track, map[string]any{}, false)
 	if !errors.Is(err, ErrNoChange) {
 		t.Fatalf("应返回 ErrNoChange 由调用方计入 skipped，实际 err=%v msg=%s", err, msg)
 	}
@@ -236,7 +236,7 @@ func TestActFixLrcMetaPreservesHeadWhenTagEmpty(t *testing.T) {
 		"title":     "文件名兜底",
 	}
 	// 原抬头已存在且标签为空 → 保持原样、无需改动，返回 ErrNoChange 计入 skipped。
-	msg, err := ActFixLrcMeta(track, map[string]any{}, false)
+	msg, err := testActFixLrcMeta(track, map[string]any{}, false)
 	if !errors.Is(err, ErrNoChange) {
 		t.Fatalf("应返回 ErrNoChange，实际 err=%v msg=%s", err, msg)
 	}
@@ -270,7 +270,7 @@ func TestActFixLrcMetaNoHeadGuessWhenTagEmpty(t *testing.T) {
 		"tag_title": "", "tag_artist": "", "tag_album": "",
 		"title": "文件名歌名", "artist": "目录歌手", "album": "目录专辑",
 	}
-	msg, err := ActFixLrcMeta(track, map[string]any{}, false)
+	msg, err := testActFixLrcMeta(track, map[string]any{}, false)
 	if !errors.Is(err, ErrNoChange) {
 		t.Fatalf("无标签且无抬头时应返回 ErrNoChange 计入 skipped，实际 err=%v msg=%s", err, msg)
 	}

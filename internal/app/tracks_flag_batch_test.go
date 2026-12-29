@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 )
 
 func TestFlagTracksClearReallyClears(t *testing.T) {
@@ -37,18 +35,19 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, true); err != nil {
 		t.Fatalf("预检报错：%v", err)
 	}
-	if manual := fix.ManualOf(appTrackObj("t-clear")); manual["perfect"] != true {
-		t.Fatalf("预检不该动磁盘：%v", manual)
+	if manual := appManual(t, "t-clear"); !manual.Perfect {
+		t.Fatalf("预检不该动磁盘：%+v", manual)
 	}
 
 	// 二、真跑：三种人工标记必须真的从落盘记录里消失。
 	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, false); err != nil {
 		t.Fatalf("批量取消标记报错：%v", err)
 	}
-	manual := fix.ManualOf(appTrackObj("t-clear"))
+	manual := appManual(t, "t-clear")
 	for _, k := range []string{"instrumental", "perfect", "notbilingual"} {
-		if manual[k] == true {
-			t.Fatalf("批量取消标记没落盘，%s 仍是 true：%v", k, manual)
+		bad := map[string]bool{"instrumental": manual.Instrumental, "perfect": manual.Perfect, "notbilingual": manual.NotBilingual}[k]
+		if bad {
+			t.Fatalf("批量取消标记没落盘，%s 仍是 true：%+v", k, manual)
 		}
 	}
 }

@@ -65,8 +65,7 @@ func (a *autoRun) writePlaceholder(t model.Track, pending, pendingBase *[]model.
 		return
 	}
 	base := track.Clone()
-	rec := track.Obj()
-	p := fix.WritePlaceholder(rec, a.j.Logf)
+	p := fix.WritePlaceholder(&track, a.j.Logf)
 	if p == "" {
 		j.LogP("warn", track.Name+"：纯音乐占位歌词写入失败（目录可能无写权限）",
 			"inst_write_failed", model.NoteParams{"name": track.Name})
@@ -74,9 +73,9 @@ func (a *autoRun) writePlaceholder(t model.Track, pending, pendingBase *[]model.
 			"reason_code": "inst_write_failed", "reason": "纯音乐占位歌词写入失败（目录可能无写权限）"})
 		return
 	}
-	rec["lrc_path"] = p
-	rec["lrc_name"] = core.LrcNameOf(p)
-	*pending = append(*pending, model.TrackFromObj(rec))
+	track.LrcPath = p
+	track.LrcName = core.LrcNameOf(p)
+	*pending = append(*pending, track)
 	*pendingBase = append(*pendingBase, base)
 	j.LogP("info", track.Name+"：已写纯音乐占位歌词",
 		"inst_written", model.NoteParams{"name": track.Name})
@@ -129,7 +128,7 @@ func (a *autoRun) collectDownloads() []string {
 			downloads = append(downloads, t.ID)
 			continue
 		}
-		if !fix.LyricLocked(t.Obj()) && localTimelineMissing(t) {
+		if !fix.LyricLocked(&t) && localTimelineMissing(t) {
 			downloads = append(downloads, t.ID)
 		}
 	}
@@ -162,8 +161,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	if track.Instrumental {
 		return
 	}
-	rec := track.Obj()
-	if fix.LyricLocked(rec) {
+	if fix.LyricLocked(&track) {
 		return
 	}
 	if track.LrcPath != "" && !localTimelineMissing(track) {
@@ -172,7 +170,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 	name := track.Name
 	base := track.Clone()
 	j.Tick(30+i*30/core.MaxInt(1, total), name)
-	pr := match.ChooseForTrack(rec, a.rt, j.Logf)
+	pr := match.ChooseForTrack(track.Obj(), a.rt, j.Logf)
 	if pr != nil && pr.Err != nil {
 		j.LogP("warn", name+"：平台取词失败（网络/风控），本次跳过，可重试："+pr.Err.Error(),
 			"auto_lyrics_platform_failed", model.NoteParams{"name": name, "detail": pr.Err.Error()})
@@ -212,8 +210,7 @@ func (a *autoRun) downloadOne(i, total int, id string, b *lyricBatch) {
 func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base model.Track, b *lyricBatch, hadLrc bool) {
 	j := a.j
 	name := track.Name
-	rec := track.Obj()
-	_, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, false, a.lyricOpt, a.j.Logf)
+	_, lines, err := fix.SaveLyricWithOptions(&track, pr.Text, false, a.lyricOpt, a.j.Logf)
 	if err != nil {
 		a.downloadFailed++
 		j.LogP("warn", fmt.Sprintf("%s：%s", name, err.Error()),
@@ -223,14 +220,14 @@ func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base m
 			"reason_params": core.DetailParams(err)})
 		return
 	}
-	lrcPath := core.Str(rec["lrc_path"])
+	lrcPath := track.LrcPath
 	if lrcPath == "" {
 		lrcPath = strings.TrimSuffix(track.Path, filepath.Ext(track.Path)) + ".lrc"
 	}
-	rec["lrc_trans"] = pr.Trans
-	rec["lrc_path"] = lrcPath
-	rec["lrc_name"] = filepath.Base(lrcPath)
-	freshTrack := RecheckTrack(model.TrackFromObj(rec), lrcPath, a.lyricCfg)
+	track.SetExtra("lrc_trans", pr.Trans)
+	track.LrcPath = lrcPath
+	track.LrcName = filepath.Base(lrcPath)
+	freshTrack := RecheckTrack(track, lrcPath, a.lyricCfg)
 	freshTrack = ApplyLyricReview(freshTrack, pr)
 	b.pending = append(b.pending, freshTrack)
 	b.pendingBase = append(b.pendingBase, base)

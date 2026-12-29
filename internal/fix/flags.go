@@ -13,33 +13,32 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func ManualOf(rec map[string]any) map[string]any {
+func ManualOf(rec *model.Track) *Manual {
 	if rec == nil {
 		return nil
 	}
-	if m, ok := rec["manual"].(map[string]any); ok {
-		return m
+	m, ok := rec.Extra["manual"].(map[string]any)
+	if !ok {
+		return nil
 	}
-	return nil
+	return manualFromMap(m)
 }
 
 // LyricLocked 表示歌词已人工确认/手动标记，默认不允许下载任务覆盖。
-func LyricLocked(rec map[string]any) bool {
+func LyricLocked(rec *model.Track) bool {
 	if rec == nil {
 		return false
 	}
-	if b, _ := rec["perfect"].(bool); b {
+	if rec.Perfect {
 		return true
 	}
-	manual := ManualOf(rec)
-	for _, name := range []string{"instrumental", "notbilingual", "perfect"} {
-		if b, _ := manual[name].(bool); b {
-			return true
-		}
+	if manual := ManualOf(rec); manual != nil {
+		return manual.Instrumental || manual.NotBilingual || manual.Perfect
 	}
 	return false
 }
@@ -139,25 +138,6 @@ var lyricCodes = map[string]bool{
 	"lrc_no_title": true, "traditional_text": true,
 }
 
-func dropLyricIssues(rec map[string]any, keepInstrumental bool) {
-	// 必须初始化为空切片而非 nil：nil slice 经 JSON 序列化成 null，
-	// 前端 patchLocalTrack 用 Object.assign 覆盖后 t.issues 变 null，
-	// renderDetail 里 t.issues.length 会抛「Cannot read properties of null」。
-	keep := []map[string]any{}
-	for _, i := range scan.IssueList(rec) {
-		code := core.Str(i["code"])
-		if lyricCodes[code] {
-			continue
-		}
-		if code == "instrumental" && !keepInstrumental {
-			continue
-		}
-		keep = append(keep, i)
-	}
-	scan.SetIssues(rec, keep)
-	scan.RecomputeStatus(rec)
-}
-
 // IsPlaceholderLrc 判断一份 .lrc 是否已经是「纯音乐，请欣赏」占位歌词。
 // 用两个特征串一起判断，降低误把真实歌词当占位的概率。
 func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
@@ -181,10 +161,10 @@ func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
 // 半截占位歌词被识别，也避免两处并发写同一 .lrc 时 last-wins。
 // placeholderTarget 计算占位歌词路径：曲目已登记了另一份歌词（如改用同名规范
 // 歌词）时，覆盖模式原地改写该路径；非覆盖模式只在旧路径已有普通文件时沿用。
-func placeholderTarget(rec map[string]any, path string, overwrite bool) string {
+func placeholderTarget(rec *model.Track, path string, overwrite bool) string {
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	target := filepath.Join(filepath.Dir(path), core.SafeFilename(base)+".lrc")
-	lp := strings.TrimSpace(core.Str(rec["lrc_path"]))
+	lp := strings.TrimSpace(rec.LrcPath)
 	if lp == "" || requireMusicPath(path, lp) != nil {
 		return target
 	}
@@ -205,8 +185,11 @@ func placeholderTarget(rec map[string]any, path string, overwrite bool) string {
 	return target
 }
 
-func writePlaceholderEx(rec map[string]any, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
-	path := core.Str(rec["path"])
+func writePlaceholderEx(rec *model.Track, overwrite, dryRun bool, logf ...LogFunc) (string, bool, bool) {
+	if rec == nil {
+		return "", false, false
+	}
+	path := rec.Path
 	if path == "" {
 		return "", false, false
 	}
@@ -221,8 +204,11 @@ func writePlaceholderEx(rec map[string]any, overwrite, dryRun bool, logf ...LogF
 	unlock := store.LockPath(target)
 	defer unlock()
 
-	title := core.OrDefault(core.Str(rec["title"]), base)
-	text := fmt.Sprintf(scan.InstrumentalLrc, title, core.Str(rec["artist"]), core.Str(rec["album"]))
+	title := core.OrDefault(rec.Title, base)
+	if title == "" {
+		title = base
+	}
+	text := fmt.Sprintf(scan.InstrumentalLrc, title, rec.Artist, rec.Album)
 
 	if _, err := os.Stat(target); err == nil {
 		// 目标已存在：已是占位歌词则幂等跳过；不允许覆盖则跳过。
@@ -251,7 +237,7 @@ func writePlaceholderEx(rec map[string]any, overwrite, dryRun bool, logf ...LogF
 
 // WritePlaceholder 仅在没有占位歌词时新建，不覆盖已有歌词。
 // 保留给「扫描恢复标记 / 批量自动写占位」调用，避免它们误覆盖用户歌词。
-func WritePlaceholder(rec map[string]any, logf ...LogFunc) string {
+func WritePlaceholder(rec *model.Track, logf ...LogFunc) string {
 	p, _, _ := writePlaceholderEx(rec, false, false, logf...)
 	return p
 }
@@ -267,7 +253,7 @@ func (p FlagParams) Empty() bool { return p.Name == "" }
 // SetFlag 返回 (是否成功, 消息码, 中文消息, 消息参数)。
 // 参数由本函数按 code 提供，调用点不要自己猜占位符：以后新增 {path}
 // 这类占位符时改这里就能同步，不会在别的 handler 里漏传。
-func SetFlag(rec map[string]any, name string, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
+func SetFlag(rec *model.Track, name string, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	// 先判标记名再用 rec：flags_at 一旦写进去，调用方拿到 false 时内存里的
 	// 记录已经被改脏（落盘被跳过），后续读到的 flags_at 会和磁盘不一致。
 	switch name {
@@ -275,26 +261,31 @@ func SetFlag(rec map[string]any, name string, on bool, dryRun bool, logf ...LogF
 	default:
 		return false, "flag_unknown", "未知标记：" + name, FlagParams{Name: name}
 	}
+	if rec == nil {
+		return false, "flag_unknown", "未知标记：" + name, FlagParams{Name: name}
+	}
+	work := rec
 	if dryRun {
 		// 预检只改副本：三个分支都会写 flags_at / manual / issues / status，
 		// 只在副本上改，前端拿到的预览值才不会污染内存里的曲目记录（否则要等
 		// 下次扫描/刷新才回退，接口回显「已处理」而磁盘上没有）。
-		rec = core.CloneObj(rec)
+		cp := rec.Clone()
+		work = &cp
 	}
-	// 手工标记先拷一份，各分支改完写回 rec["manual"]，避免漏写或多写。
-	manual := map[string]any{}
-	for k, v := range ManualOf(rec) {
-		manual[k] = v
+	manual := &Manual{}
+	if cur := ManualOf(work); cur != nil {
+		cp := *cur
+		manual = &cp
 	}
 	switch name {
 	case "instrumental":
 		// 只有纯音乐分支要动磁盘（把误挂的歌词改成占位），所以 dryRun 还得往下传；
 		// 另外两个分支只改 rec/manual/issues，已经被上面的副本兜住，不必再传。
-		return setInstrumentalFlag(rec, manual, on, dryRun, logf...)
+		return setInstrumentalFlag(work, manual, on, dryRun, logf...)
 	case "notbilingual":
-		return setNotBilingualFlag(rec, manual, on, logf...)
+		return setNotBilingualFlag(work, manual, on, logf...)
 	case "perfect":
-		return setPerfectFlag(rec, manual, on, logf...)
+		return setPerfectFlag(work, manual, on, logf...)
 	}
 	// 上面的 switch 已经确认过 name，这里只是让编译器看到所有路径都有返回。
 	return false, "flag_unknown", "未知标记：" + name, FlagParams{Name: name}
@@ -303,7 +294,7 @@ func SetFlag(rec map[string]any, name string, on bool, dryRun bool, logf ...LogF
 // setInstrumentalFlag 处理纯音乐标记。人工标记纯音乐时即使已有歌词也要确保是
 // 占位歌词：纯音乐常被错误刮削挂上一份带歌词的 .lrc，这里纠偏成占位歌词。
 // dryRun 只预检，不能改 rec 的歌词字段，否则前端会把没真正落盘的路径显示成已替换。
-func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
+func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
 		p, replaced, ok := writePlaceholderEx(rec, true, dryRun, logf...)
 		if !ok || p == "" {
@@ -312,17 +303,17 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 			// 读到的「已标记纯音乐」会和磁盘上缺占位歌词的现状不一致。
 			return false, "flag_instrumental_placeholder_failed", "标记纯音乐失败：占位歌词写入失败（目录可能没有写权限）", FlagParams{}
 		}
-		rec["flags_at"] = time.Now().Unix()
-		manual["instrumental"] = true
-		manual["instrumental_at"] = time.Now().Unix()
-		rec["manual"] = manual
-		rec["instrumental"] = true
-		rec["instrumental_by"] = "手动标记"
+		stampFlagsAt(rec)
+		manual.Instrumental = true
+		manual.InstrumentalAt = time.Now().Unix()
+		manual.writeTo(rec)
+		rec.Instrumental = true
+		rec.SetExtra("instrumental_by", "手动标记")
 		if !dryRun {
-			rec["lrc_path"] = p
-			rec["lrc_name"] = core.LrcNameOf(p)
+			rec.LrcPath = p
+			rec.LrcName = core.LrcNameOf(p)
 			if replaced {
-				rec["edited_at"] = time.Now().Unix()
+				stampEdited(rec)
 			}
 		}
 		dropLyricIssues(rec, true)
@@ -337,19 +328,19 @@ func setInstrumentalFlag(rec map[string]any, manual map[string]any, on bool, dry
 		}
 		return true, "flag_instrumental_set", "已标记纯音乐，并已确保有占位歌词", FlagParams{}
 	}
-	rec["flags_at"] = time.Now().Unix()
-	delete(manual, "instrumental")
-	delete(manual, "instrumental_at")
-	rec["manual"] = manual
-	rec["instrumental"] = false
-	rec["instrumental_by"] = ""
+	stampFlagsAt(rec)
+	manual.clearInstrumental()
+	manual.writeTo(rec)
+	rec.Instrumental = false
+	rec.SetExtra("instrumental", false)
+	rec.SetExtra("instrumental_by", "")
 	return true, "flag_instrumental_cleared", "已取消纯音乐标记", FlagParams{}
 }
 
 // setNotBilingualFlag 处理「非双语」标记：记下歌词文件指纹，文件变了下次扫描重新判定。
-func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
+func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
-		p := core.Str(rec["lrc_path"])
+		p := rec.LrcPath
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记非双语", FlagParams{}
 		}
@@ -358,32 +349,29 @@ func setNotBilingualFlag(rec map[string]any, manual map[string]any, on bool, log
 			logFileSigError(p, err, logf...)
 			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记非双语", FlagParams{}
 		}
-		rec["flags_at"] = time.Now().Unix()
-		manual["notbilingual"] = true
-		manual["notbilingual_sig"] = sig
-		manual["notbilingual_at"] = time.Now().Unix()
-		rec["manual"] = manual
-		rec["notbilingual"] = true
-		delete(rec, "notbilingual_note")
-		scan.DropIssue(rec, "bilingual_unmerged")
-		scan.DropIssue(rec, "bilingual_suspect")
-		scan.RecomputeStatus(rec)
+		stampFlagsAt(rec)
+		manual.NotBilingual = true
+		manual.NotBilingualSig = sig
+		manual.NotBilingualAt = time.Now().Unix()
+		manual.writeTo(rec)
+		rec.SetExtra("notbilingual", true)
+		rec.DeleteExtra("notbilingual_note")
+		dropIssue(rec, "bilingual_unmerged")
+		dropIssue(rec, "bilingual_suspect")
 		return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理", FlagParams{}
 	}
-	rec["flags_at"] = time.Now().Unix()
-	delete(manual, "notbilingual")
-	delete(manual, "notbilingual_sig")
-	delete(manual, "notbilingual_at")
-	rec["manual"] = manual
-	rec["notbilingual"] = false
-	delete(rec, "notbilingual_note")
+	stampFlagsAt(rec)
+	manual.clearNotBilingual()
+	manual.writeTo(rec)
+	rec.SetExtra("notbilingual", false)
+	rec.DeleteExtra("notbilingual_note")
 	return true, "flag_notbilingual_cleared", "已取消「非双语」标记，下次扫描会重新判定", FlagParams{}
 }
 
 // setPerfectFlag 处理「已处理」标记：清空问题列表，库没变化时后续跳过处理。
-func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
+func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) (bool, string, string, FlagParams) {
 	if on {
-		p := core.Str(rec["lrc_path"])
+		p := rec.LrcPath
 		if p == "" {
 			return false, "flag_lyrics_missing", "这首歌还没有歌词文件，不能标记为已处理", FlagParams{}
 		}
@@ -392,98 +380,92 @@ func setPerfectFlag(rec map[string]any, manual map[string]any, on bool, logf ...
 			logFileSigError(p, err, logf...)
 			return false, "flag_lyrics_unreadable", "歌词文件无法读取，不能标记为已处理", FlagParams{}
 		}
-		rec["flags_at"] = time.Now().Unix()
-		manual["perfect"] = true
-		manual["perfect_sig"] = sig
-		manual["perfect_at"] = time.Now().Unix()
-		rec["manual"] = manual
-		rec["perfect"] = true
-		delete(rec, "perfect_note")
-		scan.SetIssues(rec, []map[string]any{})
-		scan.RecomputeStatus(rec)
+		stampFlagsAt(rec)
+		manual.Perfect = true
+		manual.PerfectSig = sig
+		manual.PerfectAt = time.Now().Unix()
+		manual.writeTo(rec)
+		rec.Perfect = true
+		rec.DeleteExtra("perfect_note")
+		setIssuesEmpty(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
 	}
-	rec["flags_at"] = time.Now().Unix()
-	delete(manual, "perfect")
-	delete(manual, "perfect_sig")
-	delete(manual, "perfect_at")
-	rec["manual"] = manual
-	rec["perfect"] = false
-	delete(rec, "perfect_note")
+	stampFlagsAt(rec)
+	manual.clearPerfect()
+	manual.writeTo(rec)
+	rec.Perfect = false
+	rec.SetExtra("perfect", false)
+	rec.DeleteExtra("perfect_note")
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
-func ApplyManual(rec map[string]any, manual, recManual map[string]any) map[string]any {
+func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
+	if rec == nil {
+		return nil
+	}
 	if manual == nil {
 		manual = recManual
 	}
-	if len(manual) == 0 {
+	if manual == nil || manual.empty() {
 		return rec
 	}
-	m := map[string]any{}
-	for k, v := range manual {
-		m[k] = v
-	}
-	rec["manual"] = m
-	if b, _ := m["instrumental"].(bool); b {
-		rec["instrumental"] = true
-		rec["instrumental_by"] = "手动标记"
+	m := *manual
+	if m.Instrumental {
+		rec.Instrumental = true
+		rec.SetExtra("instrumental", true)
+		rec.SetExtra("instrumental_by", "手动标记")
 		dropLyricIssues(rec, true)
-		if core.Str(rec["lrc_path"]) == "" {
+		if rec.LrcPath == "" {
 			if p := WritePlaceholder(rec); p != "" {
-				rec["lrc_path"] = p
+				rec.LrcPath = p
 			}
 		}
 	}
-	if b, _ := m["notbilingual"].(bool); b {
-		cur := FileSig(core.Str(rec["lrc_path"]))
-		if cur != "" && cur == core.Str(m["notbilingual_sig"]) {
-			rec["notbilingual"] = true
-			delete(rec, "notbilingual_note")
-			scan.DropIssue(rec, "bilingual_unmerged")
-			scan.DropIssue(rec, "bilingual_suspect")
-			scan.RecomputeStatus(rec)
+	if m.NotBilingual {
+		cur := FileSig(rec.LrcPath)
+		if cur != "" && cur == m.NotBilingualSig {
+			rec.SetExtra("notbilingual", true)
+			rec.DeleteExtra("notbilingual_note")
+			dropIssue(rec, "bilingual_unmerged")
+			dropIssue(rec, "bilingual_suspect")
 		} else {
-			rec["notbilingual"] = false
-			rec["notbilingual_note"] = "歌词文件已变更，「非双语」标记自动失效"
-			delete(m, "notbilingual")
-			delete(m, "notbilingual_sig")
-			delete(m, "notbilingual_at")
+			rec.SetExtra("notbilingual", false)
+			rec.SetExtra("notbilingual_note", "歌词文件已变更，「非双语」标记自动失效")
+			m.clearNotBilingual()
 		}
 	}
-	if b, _ := m["perfect"].(bool); b {
-		cur := FileSig(core.Str(rec["lrc_path"]))
-		if cur != "" && cur == core.Str(m["perfect_sig"]) {
-			rec["perfect"] = true
-			delete(rec, "perfect_note")
-			scan.SetIssues(rec, []map[string]any{})
-			scan.RecomputeStatus(rec)
+	if m.Perfect {
+		cur := FileSig(rec.LrcPath)
+		if cur != "" && cur == m.PerfectSig {
+			rec.Perfect = true
+			rec.DeleteExtra("perfect_note")
+			setIssuesEmpty(rec)
 		} else {
-			rec["perfect"] = false
-			rec["perfect_note"] = "歌词文件已变更，已处理标记自动失效"
-			delete(m, "perfect")
-			delete(m, "perfect_sig")
-			delete(m, "perfect_at")
+			rec.Perfect = false
+			rec.SetExtra("perfect", false)
+			rec.SetExtra("perfect_note", "歌词文件已变更，已处理标记自动失效")
+			m.clearPerfect()
 		}
 	}
+	m.writeTo(rec)
 	return rec
 }
 
 // ApplyVerdict 把库里存的联网核对结论重新挂回 issues（歌词改过/规则变了就作废）。
-func ApplyVerdict(rec map[string]any, rules string) bool {
-	v, _ := rec["verify"].(map[string]any)
-	if v == nil || core.Str(v["status"]) == "" {
+func ApplyVerdict(rec *model.Track, rules string) bool {
+	if rec == nil || rec.Verify == nil || rec.Verify.Status == "" {
 		return false
 	}
-	if rules != "" && core.Str(v["rules"]) != rules {
+	v := rec.Verify
+	if rules != "" && v.Rules != rules {
 		return false
 	}
-	cur := FileSig(core.Str(rec["lrc_path"]))
-	if cur == "" || !scan.SameSig(v["sig"], cur) {
+	cur := FileSig(rec.LrcPath)
+	if cur == "" || !scan.SameSig(v.Sig, cur) {
 		return false
 	}
-	scan.DropIssue(rec, "lrc_wrong")
-	status := core.Str(v["status"])
+	dropIssue(rec, "lrc_wrong")
+	status := v.Status
 	if status != "wrong" && status != "warn" {
 		return false
 	}
@@ -491,28 +473,31 @@ func ApplyVerdict(rec map[string]any, rules string) bool {
 	if status == "wrong" {
 		level = "high"
 	}
-	detail := core.OrDefault(core.Str(v["detail"]), "与平台歌词内容对不上")
-	scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-		map[string]any{"reason": "content", "sim": core.NumOr(v["sim"], 0), "source": core.Str(v["source"])})
+	detail := core.OrDefault(v.Detail, "与平台歌词内容对不上")
+	addIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
+		map[string]any{"reason": "content", "sim": v.Sim, "source": v.Source})
 	return true
 }
 
 // ApplyCompare 把「已有歌词比对」的存疑结论重新挂回。
-func ApplyCompare(rec map[string]any, rules string) bool {
-	c, _ := rec["compare"].(map[string]any)
+func ApplyCompare(rec *model.Track, rules string) bool {
+	if rec == nil {
+		return false
+	}
+	c := extraMap(rec, "compare")
 	if c == nil || core.Str(c["verdict"]) == "" {
 		return false
 	}
-	cur := FileSig(core.Str(rec["lrc_path"]))
+	cur := FileSig(rec.LrcPath)
 	if cur == "" || !scan.SameSig(c["sig"], cur) {
 		return false
 	}
-	scan.DropIssue(rec, "lrc_axis_doubt")
+	dropIssue(rec, "lrc_axis_doubt")
 	if core.Str(c["verdict"]) != "doubt" {
 		return false
 	}
 	detail := core.OrDefault(core.Str(c["detail"]), "本地与平台时间轴不一致，需试听确认")
-	scan.AddIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
+	addIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
 		map[string]any{"reason": "axis_doubt", "cov": core.NumOr(c["cov"], 0), "source": core.Str(c["source"]), "at": core.NumOr(c["at"], 0)})
 	return true
 }

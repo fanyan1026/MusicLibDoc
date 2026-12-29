@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
@@ -18,8 +17,8 @@ import (
 // 这些回调在 cmd 装配层注入；测试迁到包内后需要自己接上同一套实现。
 func init() {
 	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = fix.ApplyManual
-	albummeta.ManualOf = fix.ManualOf
+	albummeta.ApplyManual = testApplyManual
+	albummeta.ManualOf = testManualOf
 	albummeta.SaveTrackBatch = func(recs, bases []map[string]any) error {
 		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
 	}
@@ -56,7 +55,7 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 	track := map[string]any{"id": "t1", "album_id": aid, "name": "song.mp3", "path": p,
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
 		"instrumental": true, "manual": map[string]any{"instrumental": true}}
-	if !fix.LyricLocked(track) {
+	if !testLyricLocked(track) {
 		t.Fatal("前置条件：该曲目应处于歌词锁定状态")
 	}
 

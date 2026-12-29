@@ -44,8 +44,8 @@ func (t lyricSaveTask) Run(j *Job) {
 
 // ApplyLyricSave 是一次「写入歌词」任务的完整步骤体。
 func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidate, dryRun bool, cfg LyricConfig, lyricOpt core.LyricWriteOptions) {
-	raw := rec.Obj()
-	path, lines, err := fix.SaveLyricWithOptions(raw, hit.Text, dryRun, lyricOpt, j.Logf)
+	work := rec
+	path, lines, err := fix.SaveLyricWithOptions(&work, hit.Text, dryRun, lyricOpt, j.Logf)
 	if err != nil {
 		// 候选只有说明文字、没有时间轴时，不报任务失败，
 		// 按纯音乐处理（标记 + 写占位歌词），避免用户点「使用这份歌词」只看到失败。
@@ -63,7 +63,7 @@ func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidat
 		// 有没有合入平台官方译文」。沿用上一份歌词的结论，会把换进来的原词当成
 		// 「有官方译文」的强证据，一键整理就会按译文格式改写原词。
 		trans := hit.Trans
-		if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(raw), Base: base, Path: path, Config: cfg, SetTrans: &trans, Repo: j.tracks()}); err != nil {
+		if _, err := CommitLyrics(LyricCommit{Track: work, Base: base, Path: path, Config: cfg, SetTrans: &trans, Repo: j.tracks()}); err != nil {
 			j.LogP("error", "歌词文件已写入，但曲库保存失败："+err.Error(), "lrc_db_save_failed", model.NoteParams{"detail": err.Error()})
 			j.SetSummary(model.NoteParams{"error": "歌词文件已写入，但曲库保存失败"})
 			j.SetStatus("error")
@@ -80,8 +80,8 @@ func ApplyLyricSave(j *Job, id string, rec, base model.Track, hit *core.Candidat
 // ApplyNoTimelineLyric 处理「候选只有说明文字」：按纯音乐标记 + 写占位歌词。
 // 阶段/日志/结果都带稳定 code，中文 msg 只作旧客户端兜底。
 func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool, cfg LyricConfig) {
-	raw := rec.Obj()
-	ok, code, msg, params := fix.SetFlag(raw, "instrumental", true, dryRun, j.Logf)
+	work := rec
+	ok, code, msg, params := fix.SetFlag(&work, "instrumental", true, dryRun, j.Logf)
 	if !ok {
 		// 占位歌词写不进去（目录无写权限/文件被占用）必须按失败收尾：
 		// 不清 lrc_trans、不落库，否则曲库记录会显示「已标记纯音乐并清理歌词问题」，
@@ -96,7 +96,7 @@ func ApplyNoTimelineLyric(j *Job, id string, rec, base model.Track, dryRun bool,
 	if !dryRun {
 		// 换成占位歌词后，原来的「有官方译文」不再成立：来源标记跟着清掉，
 		// 否则下次扫描会拿它当依据，把占位歌词误报成双语未整理。
-		if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(raw), Base: base, Config: cfg, ClearTrans: true, Repo: j.tracks()}); err != nil {
+		if _, err := CommitLyrics(LyricCommit{Track: work, Base: base, Config: cfg, ClearTrans: true, Repo: j.tracks()}); err != nil {
 			j.LogP("error", "占位歌词已写入，但曲库保存失败："+err.Error(), "lrc_placeholder_db_save_failed", model.NoteParams{"detail": err.Error()})
 			j.SetSummary(model.NoteParams{"error": "占位歌词已写入，但曲库保存失败"})
 			j.SetStatus("error")

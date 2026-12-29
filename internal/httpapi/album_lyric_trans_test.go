@@ -122,8 +122,9 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	if _, ok := got["lrc_trans"]; ok {
 		t.Fatalf("占位歌词不该继续带来源标记：%v", got["lrc_trans"])
 	}
-	if manual := fix.ManualOf(got); manual["instrumental"] != true {
-		t.Fatalf("应已标记纯音乐：%v", manual)
+	track := model.TrackFromObj(got)
+	if manual := fix.ManualOf(&track); manual == nil || !manual.Instrumental {
+		t.Fatalf("应已标记纯音乐：%+v", manual)
 	}
 }
 
@@ -164,8 +165,9 @@ func TestApplyNoTimelineLyricWriteFailureFailsJob(t *testing.T) {
 	if v, ok := got["lrc_trans"].(bool); !ok || !v {
 		t.Fatalf("失败时不该清除 lrc_trans：%v", got["lrc_trans"])
 	}
-	if manual := fix.ManualOf(got); manual["instrumental"] == true {
-		t.Fatalf("失败时不该落库纯音乐标记：%v", manual)
+	track := model.TrackFromObj(got)
+	if manual := fix.ManualOf(&track); manual != nil && manual.Instrumental {
+		t.Fatalf("失败时不该落库纯音乐标记：%+v", manual)
 	}
 	if p := core.Str(got["lrc_path"]); p != "" {
 		t.Fatalf("失败时不该写入 lrc_path：%q", p)

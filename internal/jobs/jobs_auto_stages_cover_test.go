@@ -464,7 +464,7 @@ func TestAutoRunFixActionAllowed(t *testing.T) {
 	if len(acts) != 1 || acts[0] != "to_simplified" {
 		t.Fatalf("自动动作挑选结果=%v", acts)
 	}
-	if got := a.runActs(rec.Obj(), []string{"不存在的动作"}); len(got) != 0 {
+	if got := a.runActs(&rec, []string{"不存在的动作"}); len(got) != 0 {
 		t.Fatalf("未知动作应被忽略：%v", got)
 	}
 }

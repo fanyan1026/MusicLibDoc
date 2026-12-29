@@ -35,10 +35,10 @@ func init() {
 	scan.Logf = store.Logf
 	fix.Logf = store.Logf
 	scan.CloneObj = core.CloneObj
-	scan.ManualOf = fix.ManualOf
-	scan.ApplyManual = fix.ApplyManual
-	scan.ApplyVerdict = fix.ApplyVerdict
-	scan.ApplyCompare = fix.ApplyCompare
+	scan.ManualOf = scanManualOf
+	scan.ApplyManual = scanApplyManual
+	scan.ApplyVerdict = scanApplyVerdict
+	scan.ApplyCompare = scanApplyCompare
 	// trackList 一次遍历把类型化曲目转成视图对象，避免 ListTracks 深拷贝后再
 	// TracksToObj 二次复制；scan 另有只读浅层版本供 /api/library 视图构建。
 	trackList := trackListObjList
@@ -63,12 +63,103 @@ func init() {
 		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
 	}
 	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = fix.ApplyManual
-	albummeta.ManualOf = fix.ManualOf
+	albummeta.ApplyManual = scanApplyManual
+	albummeta.ManualOf = scanManualOf
 	albummeta.Logf = store.Logf
 
 	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
 	provider.ArtistNormKey = scan.ArtistNormKey
+}
+
+// scanManualOf / scanApplyManual 等是 scan、albummeta 尚未类型化前的装配层适配：
+// 两侧仍以 raw map 交接，fix 已改用 model.Track 与 fix.Manual。adapter 就地
+// 覆盖 raw map，保持 scan 调用方忽略返回值的原地修改语义；scan 迁移后删除。
+func scanManualOf(rec map[string]any) map[string]any {
+	if rec == nil {
+		return nil
+	}
+	parsed := model.TrackFromObj(rec)
+	return manualToRaw(fix.ManualOf(&parsed))
+}
+
+func manualFromRaw(src map[string]any) *fix.Manual {
+	if src == nil {
+		return nil
+	}
+	parsed := model.TrackFromObj(map[string]any{"manual": src})
+	return fix.ManualOf(&parsed)
+}
+
+func manualToRaw(m *fix.Manual) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := map[string]any{}
+	if m.Instrumental {
+		out["instrumental"] = true
+		if m.InstrumentalAt != 0 {
+			out["instrumental_at"] = m.InstrumentalAt
+		}
+	}
+	if m.NotBilingual {
+		out["notbilingual"] = true
+		if m.NotBilingualSig != "" {
+			out["notbilingual_sig"] = m.NotBilingualSig
+		}
+		if m.NotBilingualAt != 0 {
+			out["notbilingual_at"] = m.NotBilingualAt
+		}
+	}
+	if m.Perfect {
+		out["perfect"] = true
+		if m.PerfectSig != "" {
+			out["perfect_sig"] = m.PerfectSig
+		}
+		if m.PerfectAt != 0 {
+			out["perfect_at"] = m.PerfectAt
+		}
+	}
+	return out
+}
+
+// overwriteRaw 把 typed 结果写回调用方持有的 raw map，兼容原地修改约定。
+func overwriteRaw(dst, src map[string]any) {
+	for k := range dst {
+		delete(dst, k)
+	}
+	for k, v := range src {
+		dst[k] = v
+	}
+}
+
+func scanApplyManual(rec map[string]any, manual, recManual map[string]any) map[string]any {
+	if rec == nil {
+		return nil
+	}
+	track := model.TrackFromObj(rec)
+	fix.ApplyManual(&track, manualFromRaw(manual), manualFromRaw(recManual))
+	overwriteRaw(rec, track.Obj())
+	return rec
+}
+
+func scanApplyVerdict(rec map[string]any, rules string) bool {
+	if rec == nil {
+		return false
+	}
+	track := model.TrackFromObj(rec)
+	changed := fix.ApplyVerdict(&track, rules)
+	overwriteRaw(rec, track.Obj())
+	return changed
+}
+
+func scanApplyCompare(rec map[string]any, rules string) bool {
+	if rec == nil {
+		return false
+	}
+	track := model.TrackFromObj(rec)
+	changed := fix.ApplyCompare(&track, rules)
+	overwriteRaw(rec, track.Obj())
+	return changed
 }
 
 // albumSongsMeta 把平台专辑详情转成曲目表对象列表；没有详情时返回 nil。

@@ -56,10 +56,11 @@ func TestFixAllowsSymlinkAlbumAndGuardsInline(t *testing.T) {
 	}
 
 	track := map[string]any{"id": "t1", "path": audio, "lrc_path": lrc}
-	if !lrcPathOK(track) {
+	tr := testTrackOf(track)
+	if !lrcPathOK(&tr) {
 		t.Fatal("库内软链专辑里的音频与歌词应通过路径校验")
 	}
-	if _, _, err := SaveLyricWithOptions(track, "[00:01.00]新歌词\n", false, core.LyricWriteOptions{}); err != nil {
+	if _, _, err := testSaveLyricWithOptions(track, "[00:01.00]新歌词\n", false, core.LyricWriteOptions{}); err != nil {
 		t.Fatalf("库内软链专辑应允许保存歌词：%v", err)
 	}
 	if raw, err := os.ReadFile(lrc); err != nil || !strings.Contains(string(raw), "新歌词") {
@@ -75,7 +76,7 @@ func TestFixAllowsSymlinkAlbumAndGuardsInline(t *testing.T) {
 		"id": "t1", "name": filepath.Base(audio), "path": audio, "lrc_path": lrc,
 		"tag_title": "新名", "tag_artist": "歌手",
 	}
-	pl, err := PlanRenameAction(planTrack, "rename_audio", map[string]any{})
+	pl, err := testPlanRenameMap(planTrack, "rename_audio", map[string]any{})
 	if err != nil {
 		t.Fatalf("库内软链专辑应允许规划改名：%v", err)
 	}
@@ -98,13 +99,13 @@ func TestFixAllowsSymlinkAlbumAndGuardsInline(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("[00:01.00]库外\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ActWriteInline(map[string]any{"path": outsideAudio, "lrc_path": outsideLrc}, map[string]any{"overwrite": true}, true); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
+	if _, err := testActWriteInline(map[string]any{"path": outsideAudio, "lrc_path": outsideLrc}, map[string]any{"overwrite": true}, true); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
 		t.Fatalf("库外路径写内嵌应被拒绝：%v", err)
 	}
-	if _, err := ActExportInline(map[string]any{"path": outsideAudio}, map[string]any{}, true); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
+	if _, err := testActExportInline(map[string]any{"path": outsideAudio}, map[string]any{}, true); err == nil || !strings.Contains(err.Error(), "不在音乐目录内") {
 		t.Fatalf("库外路径导出内嵌应被拒绝：%v", err)
 	}
-	if _, _, err := SaveLyricWithOptions(map[string]any{"path": outsideAudio, "lrc_path": outsideLrc}, "[00:01.00]库外\n", false, core.LyricWriteOptions{}); err == nil {
+	if _, _, err := testSaveLyricWithOptions(map[string]any{"path": outsideAudio, "lrc_path": outsideLrc}, "[00:01.00]库外\n", false, core.LyricWriteOptions{}); err == nil {
 		t.Fatal("库外歌词保存应被拒绝")
 	}
 }

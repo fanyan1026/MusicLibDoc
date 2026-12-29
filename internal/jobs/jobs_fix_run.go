@@ -240,7 +240,8 @@ func (r *fixRun) runItem(i int, id string) {
 	}
 	base := track.Clone()
 	r.j.Tick(i+1, track.Name)
-	rec, details := r.applyActions(track, id)
+	work := track
+	details := r.applyActions(&work, id)
 	if len(details) == 0 {
 		return
 	}
@@ -248,13 +249,12 @@ func (r *fixRun) runItem(i int, id string) {
 	r.j.LogP("info", track.Name+"："+detailText,
 		"fix_item_done", model.NoteParams{"name": track.Name, "details": detailText})
 	row := jobDoneItem{ID: id, Name: track.Name, Details: detailText}
-	r.commitItem(rec, base, row)
+	r.commitItem(work, base, row)
 }
 
-// applyActions 执行这首曲目要跑的全部动作，返回修改后的记录与成功动作的说明文字。
-func (r *fixRun) applyActions(track model.Track, id string) (map[string]any, []string) {
-	rec := track.Obj()
-	acts := r.chooseActions(track, id)
+// applyActions 执行这首曲目要跑的全部动作，返回成功动作的说明文字。
+func (r *fixRun) applyActions(track *model.Track, id string) []string {
+	acts := r.chooseActions(*track, id)
 	for _, a := range r.forceActions {
 		if !core.Contains(acts, a) {
 			acts = append(acts, a)
@@ -266,13 +266,13 @@ func (r *fixRun) applyActions(track model.Track, id string) (map[string]any, []s
 		if done[a] != "" {
 			continue
 		}
-		msg, state := r.runOneAction(track, rec, id, a)
+		msg, state := r.runOneAction(track, id, a)
 		done[a] = state
 		if msg != "" {
 			details = append(details, msg)
 		}
 	}
-	return rec, details
+	return details
 }
 
 // chooseActions 决定这首曲目跑哪些动作。
@@ -333,14 +333,17 @@ func (r *fixRun) autoActions(track model.Track) []string {
 
 // runOneAction 跑单个动作，返回（说明文字，ok/skip/fail）。失败时按预检/正式
 // 分别进 skipped 或 failed。
-func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, a string) (string, string) {
-	isReq := issueForAction(track, a)
+func (r *fixRun) runOneAction(track *model.Track, id string, a string) (string, string) {
+	isReq := issueForAction(*track, a)
 	if r.overwrite {
-		isReq["overwrite"] = true
+		if isReq.Extra == nil {
+			isReq.Extra = map[string]any{}
+		}
+		isReq.Extra["overwrite"] = true
 	}
 	name := track.Name
 	label := fix.ActionLabels[a]
-	msg, err := fix.RunActionWithOptions(rec, a, isReq, r.dryRun, r.lyricOpt, r.j.Logf)
+	msg, err := fix.RunActionWithOptions(track, a, isReq, r.dryRun, r.lyricOpt, r.j.Logf)
 	if errors.Is(err, fix.ErrNoChange) {
 		// 动作检查后确认本来就是目标状态，没有写入任何东西。
 		// 必须计入 skipped 而非 applied，否则「已处理 N 首」会虚报。
@@ -367,19 +370,19 @@ func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, 
 	return msg, "ok"
 }
 
-// issueForAction 取触发该动作的问题对象副本。返回新建的顶层 map，写入
+// issueForAction 取触发该动作的问题对象副本。返回深拷贝，写入
 // overwrite 不会污染内存曲库的共享 issue 记录。
-func issueForAction(track model.Track, a string) model.NoteParams {
+func issueForAction(track model.Track, a string) model.Issue {
 	for _, is := range track.Issues {
 		if is.Fix == a {
-			return is.NoteParams()
+			return is.Clone()
 		}
 	}
-	return model.NoteParams{}
+	return model.Issue{}
 }
 
 // commitItem 把本次动作结果并入批次；正式模式还要按新状态复检曲目。
-func (r *fixRun) commitItem(rec map[string]any, base model.Track, row jobDoneItem) {
+func (r *fixRun) commitItem(work model.Track, base model.Track, row jobDoneItem) {
 	if r.dryRun {
 		r.applied = append(r.applied, row)
 		// 预检没有落盘批次，事件必须当场发；正式模式在 flushPending 成功后才发，
@@ -387,9 +390,11 @@ func (r *fixRun) commitItem(rec map[string]any, base model.Track, row jobDoneIte
 		r.j.EmitItem(EventDone, model.NoteParams(row.toParams()))
 		return
 	}
-	fresh := RecheckTrack(model.TrackFromObj(rec), core.Str(rec["lrc_path"]), r.lyricCfg).Obj()
-	fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
-	r.pendingFresh = append(r.pendingFresh, model.TrackFromObj(fresh))
+	fresh := RecheckTrack(work, work.LrcPath, r.lyricCfg)
+	if manual := fix.ManualOf(&work); manual != nil {
+		fix.ApplyManual(&fresh, manual, nil)
+	}
+	r.pendingFresh = append(r.pendingFresh, fresh)
 	r.pendingBase = append(r.pendingBase, base)
 	r.pendingApplied = append(r.pendingApplied, row)
 }

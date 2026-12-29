@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -39,30 +38,32 @@ type LyricCommit struct {
 // CommitLyrics 在歌词文件已经写成功后统一收口。
 // 返回的新记录已 Recheck；SaveTracks 内部会重置曲库缓存。
 func CommitLyrics(cmd LyricCommit) (model.Track, error) {
-	rec := cmd.Track.Obj()
+	work := cmd.Track
 	path := cmd.Path
 	if path == "" {
-		path = core.Str(rec["lrc_path"])
+		path = work.LrcPath
 	}
 	if path != "" {
-		rec["lrc_path"] = path
-		rec["lrc_name"] = filepath.Base(path)
+		work.LrcPath = path
+		work.LrcName = filepath.Base(path)
 	}
 	if cmd.EditedAt {
-		rec["edited_at"] = time.Now().Unix()
+		work.SetExtra("edited_at", time.Now().Unix())
 	}
 	if cmd.SetTrans != nil {
-		rec["lrc_trans"] = *cmd.SetTrans
+		work.SetExtra("lrc_trans", *cmd.SetTrans)
 	}
 	if cmd.ClearTrans {
-		delete(rec, "lrc_trans")
+		work.DeleteExtra("lrc_trans")
 	}
 
-	fresh := RecheckTrack(model.TrackFromObj(rec), path, cmd.Config).Obj()
+	fresh := RecheckTrack(work, path, cmd.Config)
 	if cmd.ApplyManual {
-		fix.ApplyManual(fresh, fix.ManualOf(rec), nil)
+		if manual := fix.ManualOf(&work); manual != nil {
+			fix.ApplyManual(&fresh, manual, nil)
+		}
 	}
-	freshTrack := model.TrackFromObj(fresh)
+	freshTrack := fresh
 	repo := cmd.Repo
 	if repo == nil {
 		repo = library.Tracks

@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestFoldLRCOffsetWritesIntoTimestamps(t *testing.T) {
@@ -137,7 +138,7 @@ func TestEffectiveLyricTextReplacesTimelineOnlySync(t *testing.T) {
 }
 
 func TestSaveLyricRejectsTimelineWithoutEffectiveText(t *testing.T) {
-	_, _, err := fix.SaveLyricWithOptions(map[string]any{}, "[00:01.00]\n[00:02.00]   \n", false, core.LyricWriteOptions{})
+	_, _, err := fix.SaveLyricWithOptions(&model.Track{}, "[00:01.00]\n[00:02.00]   \n", false, core.LyricWriteOptions{})
 	if err == nil || !strings.Contains(err.Error(), "有效歌词正文") {
 		t.Fatalf("纯时间戳歌词应被拒绝写入：%v", err)
 	}

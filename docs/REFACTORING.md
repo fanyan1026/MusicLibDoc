@@ -8,7 +8,7 @@
 
 按“六类核心不变量各有唯一实现点，构建、全量测试、race 与门禁全部通过”的标准，**核心原语收口已经完成**。
 
-按“领域层公开面不再收发 raw map”的标准，**领域类型化尚未完成**：此前显示 `domain 0` 是分类口径错误（72 项理由为“待后续类型化”的函数被归入了 `json`），现已按语义重新如实登记为 **domain 63 项 + JSON 载荷 9 项**。
+按“领域层公开面不再收发 raw map”的标准，**领域类型化尚未完成**：此前显示 `domain 0` 是分类口径错误（72 项理由为“待后续类型化”的函数被归入了 `json`），随后按语义重新如实登记；本轮完成 `internal/fix` 的 23 项迁移后，门禁基线为 **domain 40 项 + boundary 59 项**。
 
 按“零动态 map、所有遍历与 rename 统一、大包拆分、已推送并通过远端 CI、已在真实 NAS 验证”的标准，**尚未全部收尾**：剩余工作包括领域类型化迁移、交付验证和已知架构债记录，不需要继续新增抽象层。
 
@@ -16,7 +16,7 @@
 |---|---|
 | 核心原语与不变量唯一实现点 | 已完成 |
 | 构建、全量测试、race、静态检查、仓库门禁 | 已通过（当前基线） |
-| 领域类型化（typed-boundary） | 未完成：剩余 63 项 domain 债务（fix 23 / match 8 / scan 20 / albummeta 6 / provider 6） |
+| 领域类型化（typed-boundary） | 未完成：剩余 40 项 domain 债务（match 8 / scan 20 / albummeta 6 / provider 6；`fix` 23 项已完成） |
 | 外围统一（大包 / 所有遍历与 rename） | 有意保留部分边界，不追求形式统一 |
 | 远端 CI、真实 NAS 冒烟、发布交付 | 待完成 |
 
@@ -39,7 +39,7 @@
 
 - `go build ./...`、`go vet ./...`、`gofmt -l` 通过；`go test -count=1 ./cmd/... ./internal/...` 与 `go test -race -count=1 ./...` 全部通过（`internal/envkeys` 无测试）
 - Windows 本机禁止创建软链，软链相关测试（含新增夹具）按环境跳过；Linux CI 需实际执行并保持通过
-- Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py --strict`（domain 63 / boundary 59）、`check_structure.py --strict`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py`、`release_notes.py --check`，以及门禁脚本 fixture 单测 `tools/test_check_typed_boundaries.py`、`tools/test_check_primitive_calls.py`
+- Python 门禁通过：`check_module_deps.py`、`check_typed_boundaries.py --strict`（domain 40 / boundary 59）、`check_structure.py --strict`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py`、`release_notes.py --check`，以及门禁脚本 fixture 单测 `tools/test_check_typed_boundaries.py`、`tools/test_check_primitive_calls.py`
 - 前端 `npm test`（50 个测试文件、321 个用例）、`npm run typecheck` 与 i18n 检查通过（本轮未改前端）
 - `govulncheck ./...` 无已知漏洞；`gosec` 的 10 项告警已逐项核对为本项目边界下的误报（未接入门禁）
 
@@ -49,11 +49,12 @@
 
 ### 4.1 动态 map 与类型边界
 
-- `typed-boundary` 门禁基线 **122 项**：`domain` **63 项**，`boundary` 59 项（`json` 47、`config` 3、`error` 9）。5 个包级 `Obj` 别名（`scan`/`match`/`fix`/`albummeta`/`provider`）已移除，`model` 的旧记录 map 转换已集中到 `internal/model/codec.go`（仅作 `tracks.json`/SQLite/旧接口 codec 边界）；但这两项是“形式收口”，不代表领域函数已完成类型化。
-- `domain` 63 项分布：`fix` 23、`match` 8、`scan` 20、`albummeta` 6、`provider` 6。大多直接接收/返回曲目、问题、专辑、匹配记录的 raw map（例如 `fix.RunActionWithOptions`、`fix.ActReplaceLyric`、`match.PickLyric`、`match.ChooseForTrack`、`scan.InspectTrackWithHint`、`scan.IssueList`、`albummeta.TrackSlotMap`、`provider.SearchAll`），不是 JSON 协议边界，而是待迁移的领域类型化债务。
+- `typed-boundary` 门禁基线 **99 项**：`domain` **40 项**，`boundary` 59 项（`json` 47、`config` 3、`error` 9）。5 个包级 `Obj` 别名（`scan`/`match`/`fix`/`albummeta`/`provider`）已移除，`model` 的旧记录 map 转换已集中到 `internal/model/codec.go`（仅作 `tracks.json`/SQLite/旧接口 codec 边界）；`fix` 的 23 项领域接口已完成类型化，`domain` 项只减不增。
+- 本轮已完成 `fix` 包的 23 项：导出接口统一改为 `*model.Track` / `model.Issue` / typed `Manual` / `RenamePlanResult`（如 `SetFlag`、`ApplyManual`、`PlanRenameAction`、`RunActionWithOptions`、`ActReplaceLyric`），`app`/`jobs` 生产调用方已同步迁到 typed 曲目模型。`scan`/`albummeta` 钩子仍是 raw map 签名，装配层暂留适配器，`fix` 内对 `scan`/`core`/`match` 未迁接口的桥接也将在对应包迁移后删除。
+- 剩余 `domain` 40 项分布：`match` 8、`scan` 20、`albummeta` 6、`provider` 6。它们直接接收/返回曲目、问题、专辑、匹配记录的 raw map（例如 `match.PickLyric`、`match.ChooseForTrack`、`scan.InspectTrackWithHint`、`scan.IssueList`、`albummeta.TrackSlotMap`、`provider.SearchAll`），不是 JSON 协议边界，而是待迁移的领域类型化债务。
 - 原 72 项“待后续类型化”中，仅 9 项确认属于前端/HTTP/i18n 载荷而保留 `json`：`albummeta.AlbumVersionsForAPI`、`albummeta.CandidatesPayload`、`albummeta.TrackMatchCandidates`、`provider.ListSources`、`provider.DiagItems`、`provider.DiagSnapshotAndClear`、`provider.CookieHealth.Params`、`scan.Progress.Params`、`scan.ScanResult.Stats`；这些条目的 `reason` 已改为具体协议边界，不再使用“待后续类型化”措辞。
 - 规则：**不新增跨层未类型化参数**；`domain` 项只减不增，`json`/`config`/`error` 边界必须有具体理由，且 `check_typed_boundaries.py` 会拒绝在非 `domain` 条目上使用“待类型化/待迁移”措辞；确需新增边界时写明理由并标注或登记完整元数据。
-- 迁移顺序：先迁调用面最大的 `fix` → `match` → `scan`，再处理 `provider` 检索签名与 `albummeta` 专辑记录流；`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj` 继续只作为显式 codec 边界，不追求把真实 JSON/配置/错误协议边界清零。
+- 迁移顺序：`fix` 已完成，下一步迁调用面较大的 `match` → `scan`，再处理 `provider` 检索签名与 `albummeta` 专辑记录流；`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj` 继续只作为显式 codec 边界，不追求把真实 JSON/配置/错误协议边界清零。
 
 ### 4.2 大包
 

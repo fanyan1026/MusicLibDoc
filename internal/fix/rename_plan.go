@@ -35,10 +35,13 @@ const (
 // PlanRenameAction 计算某个改名动作的目标路径。
 // 返回值字段：id/name/kind/action/old_path/new_path/old_lrc/new_lrc/
 // move_lrc/adopt_lrc/adopt_path/status/reason。
-func PlanRenameAction(track map[string]any, action string, issue map[string]any) (map[string]any, error) {
-	out := map[string]any{
-		"id": core.Str(track["id"]), "name": core.Str(track["name"]),
-		"action": action, "status": RenamePlan,
+func PlanRenameAction(track *model.Track, action string, issue model.Issue) (*RenamePlanResult, error) {
+	if track == nil {
+		return nil, errors.New("缺少曲目记录，无法计算重命名目标")
+	}
+	out := &RenamePlanResult{
+		ID: track.ID, Name: track.Name,
+		Action: action, Status: RenamePlan,
 	}
 	var err error
 	switch action {
@@ -58,22 +61,22 @@ func PlanRenameAction(track map[string]any, action string, issue map[string]any)
 }
 
 // planAdoptNamedLrc 扫描已确认同目录存在规范歌词：不改名任何文件，只把曲目指过去。
-func planAdoptNamedLrc(out map[string]any, track, issue map[string]any) error {
-	target := core.Str(scan.GetExtra(issue)["target_lrc"])
+func planAdoptNamedLrc(out *RenamePlanResult, track *model.Track, issue model.Issue) error {
+	target := issueExtraString(issue, "target_lrc", "")
 	if target == "" {
 		return errors.New("没有找到可改用的规范歌词")
 	}
-	if err := adoptableLrcError(target, core.Str(track["id"]), "规范歌词已不存在："); err != nil {
+	if err := adoptableLrcError(target, track.ID, "规范歌词已不存在："); err != nil {
 		return err
 	}
 	if err := requireMusicPath(target); err != nil {
 		return err
 	}
-	out["kind"] = RenameKindAdopt
-	out["old_path"] = core.Str(track["lrc_path"])
-	out["new_path"] = core.Str(track["lrc_path"])
-	out["adopt_path"] = target
-	out["reason"] = "同目录已有同名歌词，将直接改用（原歌词保留）"
+	out.Kind = RenameKindAdopt
+	out.OldPath = track.LrcPath
+	out.NewPath = track.LrcPath
+	out.AdoptPath = target
+	out.Reason = "同目录已有同名歌词，将直接改用（原歌词保留）"
 	return nil
 }
 
@@ -95,20 +98,20 @@ func adoptableLrcError(target, selfID, missing string) error {
 }
 
 // planRenameLrc 歌词只跟随音频主文件名，不按标签生成目标名。
-func planRenameLrc(out map[string]any, track map[string]any) error {
-	p := core.Str(track["lrc_path"])
-	audio := core.Str(track["path"])
+func planRenameLrc(out *RenamePlanResult, track *model.Track) error {
+	p := track.LrcPath
+	audio := track.Path
 	if p == "" || audio == "" {
 		return errors.New("缺少音频或歌词路径，无法计算目标文件名")
 	}
 	expected := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio)) + ".lrc"
 	dest := filepath.Join(filepath.Dir(p), expected)
-	out["kind"] = RenameKindLrc
-	out["old_path"] = p
-	out["new_path"] = dest
+	out.Kind = RenameKindLrc
+	out.OldPath = p
+	out.NewPath = dest
 	if core.AbsEqual(dest, p) {
-		out["status"] = RenameSkip
-		out["reason"] = "文件名已符合规范"
+		out.Status = RenameSkip
+		out.Reason = "文件名已符合规范"
 		return nil
 	}
 	if err := requireMusicPath(p, audio, dest); err != nil {
@@ -117,68 +120,68 @@ func planRenameLrc(out map[string]any, track map[string]any) error {
 	if _, err := os.Lstat(dest); err == nil {
 		// 与执行侧一致：目标已存在时改用，不新建也不覆盖；但目录/软链或已被
 		// 其他曲目占用的 .lrc 不能直接登记。
-		if err := adoptableLrcError(dest, core.Str(track["id"]), "目标歌词已不存在："); err != nil {
+		if err := adoptableLrcError(dest, track.ID, "目标歌词已不存在："); err != nil {
 			return err
 		}
-		out["kind"] = RenameKindAdopt
-		out["new_path"] = p
-		out["adopt_path"] = dest
-		out["reason"] = "同目录已有同名歌词，将直接改用（原歌词保留）"
+		out.Kind = RenameKindAdopt
+		out.NewPath = p
+		out.AdoptPath = dest
+		out.Reason = "同目录已有同名歌词，将直接改用（原歌词保留）"
 	}
 	return nil
 }
 
 // planRenameAudio 重命名音频；目标已存在时规划阶段就标冲突（执行侧会中止）。
-func planRenameAudio(out map[string]any, track map[string]any) error {
+func planRenameAudio(out *RenamePlanResult, track *model.Track) error {
 	if !store.LoadConfigSnapshot().RenameAudioWithLRC {
 		return errors.New("未开启「允许重命名音频文件」")
 	}
-	p := core.Str(track["path"])
+	p := track.Path
 	policy := store.LoadRootPolicy()
 	if !policy.CheckLoose(p).Allow {
 		return errors.New("音频路径不在音乐目录内，已拒绝重命名")
 	}
-	expected := scan.AudioRenameTarget(track)
+	expected := scan.AudioRenameTarget(track.Obj())
 	if expected == "" {
 		return errors.New("缺少音频标题标签，无法生成目标文件名")
 	}
 	dest := filepath.Join(filepath.Dir(p), expected)
-	out["kind"] = RenameKindAudio
-	out["old_path"] = p
-	out["new_path"] = dest
+	out.Kind = RenameKindAudio
+	out.OldPath = p
+	out.NewPath = dest
 	if core.AbsEqual(dest, p) {
-		out["status"] = RenameSkip
-		out["reason"] = "无需重命名"
+		out.Status = RenameSkip
+		out.Reason = "无需重命名"
 		return nil
 	}
 	if _, err := os.Stat(dest); err == nil {
-		out["status"] = RenameConflict
-		out["reason"] = "目标音频已存在：" + expected
+		out.Status = RenameConflict
+		out.Reason = "目标音频已存在：" + expected
 		return nil
 	}
 	return planAudioLyric(out, track, p, policy, expected)
 }
 
 // planAudioLyric 算随音频改名的歌词：优先用曲目记录的 .lrc，没有就找同名旧歌词。
-func planAudioLyric(out map[string]any, track map[string]any, audio string, policy *store.RootPolicy, expected string) error {
+func planAudioLyric(out *RenamePlanResult, track *model.Track, audio string, policy *store.RootPolicy, expected string) error {
 	oldStem := strings.TrimSuffix(filepath.Base(audio), filepath.Ext(audio))
 	newStem := strings.TrimSuffix(expected, filepath.Ext(expected))
-	curLrc := core.Str(track["lrc_path"])
+	curLrc := track.LrcPath
 	if curLrc == "" {
 		if candidate := filepath.Join(filepath.Dir(audio), oldStem+".lrc"); fileExists(candidate) {
 			curLrc = candidate
 		}
 	}
 	newLrc := filepath.Join(filepath.Dir(audio), newStem+".lrc")
-	out["old_lrc"] = curLrc
-	out["new_lrc"] = newLrc
+	out.OldLrc = curLrc
+	out.NewLrc = newLrc
 	if curLrc != "" && !policy.CheckLoose(curLrc).Allow {
 		return errors.New("歌词路径不在音乐目录内，已拒绝重命名")
 	}
 	moveLrc, adoptLrc := false, false
 	if curLrc != "" && !core.AbsEqual(curLrc, newLrc) {
 		if _, err := os.Lstat(newLrc); err == nil {
-			if err := adoptableLrcError(newLrc, core.Str(track["id"]), "目标歌词已不存在："); err != nil {
+			if err := adoptableLrcError(newLrc, track.ID, "目标歌词已不存在："); err != nil {
 				return err
 			}
 			adoptLrc = true
@@ -186,8 +189,8 @@ func planAudioLyric(out map[string]any, track map[string]any, audio string, poli
 			moveLrc = true
 		}
 	}
-	out["move_lrc"] = moveLrc
-	out["adopt_lrc"] = adoptLrc
+	out.MoveLrc = moveLrc
+	out.AdoptLrc = adoptLrc
 	return nil
 }
 func fileExists(p string) bool {

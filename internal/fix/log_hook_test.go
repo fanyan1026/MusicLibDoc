@@ -45,7 +45,7 @@ func TestSetFlagLogsUnreadableLyricReason(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.lrc")
 	rec := map[string]any{"lrc_path": missing}
 	var got []string
-	ok, code, _, _ := fix.SetFlag(rec, "perfect", true, false, func(level, msg string) {
+	ok, code, _, _ := testSetFlag(rec, "perfect", true, false, func(level, msg string) {
 		got = append(got, level+":"+msg)
 	})
 	if ok || code != "flag_lyrics_unreadable" {

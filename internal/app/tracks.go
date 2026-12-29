@@ -10,11 +10,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // ErrUnsupportedFlag 表示标记名不在允许的几种之内。
@@ -55,24 +53,26 @@ func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec model.Track,
 	if !found {
 		return model.Track{}, "", "", fix.FlagParams{}, false, ErrTrackNotFound
 	}
-	raw := track.Obj()
+	work := track.Clone()
 	// 带读取基线落盘：标记只改 flags/manual 相关字段，后台任务在这期间
 	// 写入的 lrc_path、标签、核对结论不能被整条记录覆盖。
-	ok, code, msg, params = fix.SetFlag(raw, flag, val, dryRun)
+	ok, code, msg, params = fix.SetFlag(&work, flag, val, dryRun)
 	if !ok {
 		return model.Track{}, code, msg, params, false, nil
 	}
 	// 历史脏数据：旧版本可能把清空的 issues 存成 JSON null，这里无论取消还是
 	// 标记都归一成 []，既修复库里的脏数据，也保证返回前端的记录不会让
 	// t.issues.length 抛「Cannot read properties of null」。
-	scan.SetIssues(raw, scan.IssueList(raw))
+	if work.Issues == nil {
+		work.Issues = []model.Issue{}
+	}
 	if !dryRun {
-		if err := s.repo().SaveTracks([]model.Track{model.TrackFromObj(raw)}, []model.Track{track}); err != nil {
+		if err := s.repo().SaveTracks([]model.Track{work}, []model.Track{track}); err != nil {
 			return model.Track{}, "", "", fix.FlagParams{}, false, err
 		}
 		s.InvalidateLibrary()
 	}
-	return model.TrackFromObj(raw), code, msg, params, true, nil
+	return work, code, msg, params, true, nil
 }
 
 // FlagTracks 批量改标记。flag 必须是 instrumental/perfect/notbilingual/clear
@@ -106,30 +106,26 @@ func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val
 			skipped = append(skipped, FlagSkipped{ID: id, Reason: "曲目不存在（可能还没扫描）", ReasonCode: "track_not_found"})
 			continue
 		}
-		rec := baseTrack.Obj()
+		work := baseTrack.Clone()
 		if flag == "clear" {
 			// 与 1.8.38 批量「取消标记」一致：三种人工标记一起撤销
 			for _, n := range []string{"instrumental", "perfect", "notbilingual"} {
 				// dryRun 必须原样传下去，不能写死 true：SetFlag 在 dryRun 时会先把
 				// rec 换成副本，撤销只落在被丢弃的副本上——批量「取消标记」会一路
 				// 返回成功，落盘却还是原来那三条已标记记录。
-				fix.SetFlag(rec, n, false, dryRun)
+				fix.SetFlag(&work, n, false, dryRun)
 			}
-			scan.SetIssues(rec, scan.IssueList(rec)) // 归一历史 null issues
-			updated = append(updated, model.TrackFromObj(rec))
-			updatedBases = append(updatedBases, baseTrack)
-			tracks = append(tracks, rec)
+		} else if ok, code, msg, params := fix.SetFlag(&work, flag, val, dryRun); !ok {
+			skipped = append(skipped, FlagSkipped{ID: id, Name: baseTrack.Name, Reason: msg, ReasonCode: code,
+				ReasonParams: &params})
 			continue
 		}
-		if ok, code, msg, params := fix.SetFlag(rec, flag, val, dryRun); ok {
-			scan.SetIssues(rec, scan.IssueList(rec)) // 同单曲入口：归一历史 null issues
-			updated = append(updated, model.TrackFromObj(rec))
-			updatedBases = append(updatedBases, baseTrack)
-			tracks = append(tracks, rec)
-		} else {
-			skipped = append(skipped, FlagSkipped{ID: id, Name: core.Str(rec["name"]), Reason: msg, ReasonCode: code,
-				ReasonParams: &params})
+		if work.Issues == nil {
+			work.Issues = []model.Issue{}
 		}
+		updated = append(updated, work)
+		updatedBases = append(updatedBases, baseTrack)
+		tracks = append(tracks, work.Obj())
 	}
 	return tracks, skipped, updated, updatedBases
 }

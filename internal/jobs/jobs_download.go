@@ -212,7 +212,7 @@ func (d *downloadRun) keepExistingLyric(track model.Track, id string) bool {
 		d.skip(jobIssueItem{ID: id, Reason: "已有歌词，未勾选覆盖", ReasonCode: "lyrics_exists_no_overwrite"})
 		return true
 	}
-	if fix.LyricLocked(track.Obj()) && !d.forceManual {
+	if fix.LyricLocked(&track) && !d.forceManual {
 		d.skip(jobIssueItem{ID: id, Reason: "已人工确认或标记，默认保留", ReasonCode: "lyrics_manual_keep"})
 		return true
 	}
@@ -222,8 +222,7 @@ func (d *downloadRun) keepExistingLyric(track model.Track, id string) bool {
 // fetchAndWrite 取候选歌词并写入，正式模式回填曲目并进待落盘批次。
 func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Track) {
 	name := track.Name
-	rec := track.Obj()
-	pr := match.ChooseForTrack(rec, d.rt, d.j.Logf)
+	pr := match.ChooseForTrack(track.Obj(), d.rt, d.j.Logf)
 	if pr != nil && pr.Err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: "平台取词失败（网络/风控），可重试：" + pr.Err.Error(),
 			ReasonCode: "platform_lyrics_failed", ReasonParams: core.DetailParams(pr.Err)})
@@ -237,7 +236,7 @@ func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Tra
 			"lyrics_no_candidate", model.NoteParams{"name": name})
 		return
 	}
-	path, lines, err := fix.SaveLyricWithOptions(rec, pr.Text, d.dryRun, d.lyricOpt, d.j.Logf)
+	path, lines, err := fix.SaveLyricWithOptions(&track, pr.Text, d.dryRun, d.lyricOpt, d.j.Logf)
 	if err != nil {
 		d.fail(jobIssueItem{ID: id, Reason: err.Error(), ReasonParams: core.DetailParams(err)})
 		d.j.LogP("error", name+"："+err.Error(),
@@ -251,10 +250,10 @@ func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Tra
 		Score: pr.Score, Lines: lines, Path: path}
 	if !d.dryRun {
 		// 平台官方译文合入的歌词，来源标记写进曲目记录：后续「双语」判定优先信它。
-		rec["lrc_trans"] = pr.Trans
-		rec["lrc_path"] = path
-		rec["lrc_name"] = filepath.Base(path)
-		freshTrack := RecheckTrack(model.TrackFromObj(rec), path, d.lyricCfg)
+		track.SetExtra("lrc_trans", pr.Trans)
+		track.LrcPath = path
+		track.LrcName = filepath.Base(path)
+		freshTrack := RecheckTrack(track, path, d.lyricCfg)
 		freshTrack = ApplyLyricReview(freshTrack, pr)
 		d.pendingFresh = append(d.pendingFresh, freshTrack)
 		d.pendingBase = append(d.pendingBase, base)

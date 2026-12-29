@@ -193,8 +193,9 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
 		keepOldCoverOnFlushFailure(out, rec)
 		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-		fix.ApplyVerdict(out, scan.RulesVer)
-		return model.TrackFromObj(out)
+		restored := model.TrackFromObj(out)
+		fix.ApplyVerdict(&restored, scan.RulesVer)
+		return restored
 	}
 	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
 	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
@@ -217,8 +218,9 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
 	fresh["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-	fix.ApplyVerdict(fresh, scan.RulesVer)
-	return model.TrackFromObj(fresh)
+	restored := model.TrackFromObj(fresh)
+	fix.ApplyVerdict(&restored, scan.RulesVer)
+	return restored
 }
 
 // lyricReviewParams 是低覆盖直取提示的结构化参数，JSON 键保持旧协议。

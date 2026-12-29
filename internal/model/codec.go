@@ -205,7 +205,8 @@ func (t Track) obj(deep bool) map[string]any {
 		o["perfect"] = true
 	}
 	putTrackVerifyObj(o, t.Verify)
-	if len(t.Issues) > 0 {
+	if t.Issues != nil {
+		// 非 nil 空切片必须输出 []：清空问题后前端会按数组读取，不能留 null 或丢字段。
 		o["issues"] = trackIssuesToAny(t.Issues)
 	}
 	return o

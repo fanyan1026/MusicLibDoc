@@ -184,10 +184,7 @@ var PathMoved func(oldPath, newPath string)
 // Sidecars 路径；与 PathMoved 分开是因为侧车改名可能独立发生或需要回滚。
 var SidecarMoved func(oldPath, newPath string)
 
-func RunActionWithOptions(track map[string]any, action string, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
-	if issue == nil {
-		issue = map[string]any{}
-	}
+func RunActionWithOptions(track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	msg, err := runAction(track, action, issue, dryRun, opt, logf...)
 	// 预检模式下，动作返回的文案可能仍写成"已同步/已改名"，让用户误以为文件已改动。
 	// 统一标注未写入；已经自带"预检"字样的动作不重复加。ErrNoChange 原样透传，
@@ -198,7 +195,7 @@ func RunActionWithOptions(track map[string]any, action string, issue map[string]
 	return msg, err
 }
 
-func runAction(track map[string]any, action string, issue map[string]any, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
+func runAction(track *model.Track, action string, issue model.Issue, dryRun bool, opt core.LyricWriteOptions, logf ...LogFunc) (string, error) {
 	switch action {
 	case "convert_encoding":
 		return ActConvertEncoding(track, issue, dryRun, logf...)

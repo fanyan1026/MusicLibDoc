@@ -7,16 +7,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func ActAdoptLrc(track map[string]any, issue map[string]any, dryRun bool, logf ...LogFunc) (string, error) {
-	guess := core.Str(scan.GetExtra(issue)["guess_lrc"])
+func ActAdoptLrc(track *model.Track, issue model.Issue, dryRun bool, logf ...LogFunc) (string, error) {
+	if track == nil {
+		return "", errors.New("缺少曲目记录，无法配对歌词")
+	}
+	guess := issueExtraString(issue, "guess_lrc", "")
 	// 扫描把孤立歌词存进 db["orphans"]，从不写成曲目 issue，所以这里必须自己
 	// 找回候选，否则「配对歌词」这个动作会一直失败。
 	if guess == "" {
@@ -28,7 +29,7 @@ func ActAdoptLrc(track map[string]any, issue map[string]any, dryRun bool, logf .
 	if _, err := os.Stat(guess); err != nil {
 		return "", errors.New("疑似歌词文件已不存在：" + filepath.Base(guess))
 	}
-	audioStem := strings.TrimSuffix(core.Str(track["path"]), filepath.Ext(core.Str(track["path"])))
+	audioStem := strings.TrimSuffix(track.Path, filepath.Ext(track.Path))
 	dest := audioStem + ".lrc"
 	if err := requireMusicPath(guess, dest); err != nil {
 		return "", err
@@ -57,16 +58,19 @@ func ActAdoptLrc(track map[string]any, issue map[string]any, dryRun bool, logf .
 	if err := removeOrphanLrc(guess); err != nil {
 		pickLogf(logf)("WARN", "清理孤立歌词记录失败（文件已配对："+filepath.Base(dest)+"）："+err.Error())
 	}
-	track["lrc_path"] = dest
-	track["lrc_name"] = filepath.Base(dest)
-	track["edited_at"] = time.Now().Unix()
+	track.LrcPath = dest
+	track.LrcName = filepath.Base(dest)
+	stampEdited(track)
 	return fmt.Sprintf("歌词改名 → %s（由 %s 配对）", filepath.Base(dest), filepath.Base(guess)), nil
 }
 
 // findOrphanLrcForTrack 在 db["orphans"]（扫描发现的孤立歌词）里挑一首候选：
 // 只认同目录，且文件名（去扩展名）与音频同名或互相包含。
-func findOrphanLrcForTrack(track map[string]any) string {
-	audioPath := core.Str(track["path"])
+func findOrphanLrcForTrack(track *model.Track) string {
+	if track == nil {
+		return ""
+	}
+	audioPath := track.Path
 	if audioPath == "" {
 		return ""
 	}
@@ -78,7 +82,7 @@ func findOrphanLrcForTrack(track map[string]any) string {
 	// 音频文件名常带「NN - 」前缀，孤立歌词常常只有歌名；把标签标题也当作
 	// 比对基准，否则「01 - 晴天.lrc」永远配不上「周杰伦 - 晴天.flac」。
 	stems := []string{stem}
-	if tt := core.NormKey(core.Str(track["title"])); tt != "" && tt != stem {
+	if tt := core.NormKey(track.Title); tt != "" && tt != stem {
 		stems = append(stems, tt)
 	}
 	best, bestScore := "", 0
@@ -170,22 +174,22 @@ func addOrphanLrc(p string) error {
 		ch.SetMeta("orphans", next)
 	})
 }
-func ActRenameLrc(track map[string]any, issue map[string]any, dryRun bool) (string, error) {
+func ActRenameLrc(track *model.Track, issue model.Issue, dryRun bool) (string, error) {
 	// 目标路径统一由 PlanRenameAction 计算，保证规划与执行只此一套逻辑。
 	pl, err := PlanRenameAction(track, "rename_lrc", issue)
 	if err != nil {
 		return "", err
 	}
-	p := core.Str(pl["old_path"])
-	dest := core.Str(pl["new_path"])
+	p := pl.OldPath
+	dest := pl.NewPath
 	expected := filepath.Base(dest)
-	if core.Str(pl["status"]) == RenameSkip {
+	if pl.Status == RenameSkip {
 		return "", ErrNoChange
 	}
-	if core.Str(pl["kind"]) == RenameKindAdopt {
+	if pl.Kind == RenameKindAdopt {
 		// 目标文件已存在时不再直接报错：同目录里可能已经有按规范命名的
 		// 歌词（另一个版本/之前刮削留下的），直接改用即可，原文件保留不删除。
-		return ActAdoptNamedLrc(track, map[string]any{"extra": map[string]any{"target_lrc": core.Str(pl["adopt_path"])}}, dryRun)
+		return ActAdoptNamedLrc(track, model.Issue{Extra: map[string]any{"extra": map[string]any{"target_lrc": pl.AdoptPath}}}, dryRun)
 	}
 	if !dryRun {
 		// 旧/新歌词路径一起按序加锁：避免改名途中另一路保存刚写到旧路径或新路径。
@@ -200,21 +204,24 @@ func ActRenameLrc(track map[string]any, issue map[string]any, dryRun bool) (stri
 		if SidecarMoved != nil {
 			SidecarMoved(p, dest)
 		}
-		track["lrc_path"] = dest
-		track["lrc_name"] = filepath.Base(dest)
-		track["edited_at"] = time.Now().Unix()
+		track.LrcPath = dest
+		track.LrcName = filepath.Base(dest)
+		stampEdited(track)
 	}
 	return fmt.Sprintf("歌词改名 → %s（由 %s 改名）", expected, filepath.Base(p)), nil
 }
 
 // ActAdoptNamedLrc 把曲目指向同目录里已存在的规范命名歌词，不移动、不覆盖任何文件。
 // 用于“文件名不符”但目标 .lrc 已经存在的情况：此时再做 os.Rename 只会撞名失败。
-func ActAdoptNamedLrc(track map[string]any, issue map[string]any, dryRun bool) (string, error) {
-	target := core.Str(scan.GetExtra(issue)["target_lrc"])
+func ActAdoptNamedLrc(track *model.Track, issue model.Issue, dryRun bool) (string, error) {
+	if track == nil {
+		return "", errors.New("缺少曲目记录，无法改用歌词")
+	}
+	target := issueExtraString(issue, "target_lrc", "")
 	if target == "" {
 		return "", errors.New("没有找到可改用的规范歌词")
 	}
-	if err := adoptableLrcError(target, core.Str(track["id"]), "规范歌词已不存在："); err != nil {
+	if err := adoptableLrcError(target, track.ID, "规范歌词已不存在："); err != nil {
 		return "", err
 	}
 	if err := requireMusicPath(target); err != nil {
@@ -223,27 +230,38 @@ func ActAdoptNamedLrc(track map[string]any, issue map[string]any, dryRun bool) (
 	if !dryRun {
 		// 旧歌词不再被本曲目引用：登记为孤立歌词，页面统计与「歌词待配对」
 		// 列表在下次扫描前就保持一致（扫描后会按实际磁盘重算）。
-		if old := core.Str(track["lrc_path"]); old != "" && !core.AbsEqual(old, target) {
+		if old := track.LrcPath; old != "" && !core.AbsEqual(old, target) {
 			if err := addOrphanLrc(old); err != nil {
 				return "", err
 			}
 		}
-		track["lrc_path"] = target
-		track["lrc_name"] = filepath.Base(target)
-		track["edited_at"] = time.Now().Unix()
+		track.LrcPath = target
+		track.LrcName = filepath.Base(target)
+		stampEdited(track)
 	}
 	return fmt.Sprintf("改用同名歌词「%s」（原文件保留）", filepath.Base(target)), nil
 }
-func lrcMetaValue(track map[string]any, rawKey, fallbackKey string) string {
+func lrcMetaValue(track *model.Track, rawKey, fallbackKey string) string {
 	// 新扫描记录会带 tag_* 原始音频标签；显式存在但为空时不再回落到
 	// 文件名/目录兜底值，避免把文件名当元数据写进 LRC 抬头。
-	if v, ok := track[rawKey]; ok {
+	if v, ok := extraValue(track, rawKey); ok {
 		return strings.TrimSpace(core.Str(v))
 	}
-	return strings.TrimSpace(core.Str(track[fallbackKey]))
+	switch fallbackKey {
+	case "title":
+		return strings.TrimSpace(track.Title)
+	case "artist":
+		return strings.TrimSpace(track.Artist)
+	case "album":
+		return strings.TrimSpace(track.Album)
+	}
+	return ""
 }
-func ActFixLrcMeta(track map[string]any, issue map[string]any, dryRun bool, logf ...LogFunc) (string, error) {
-	p := core.Str(track["lrc_path"])
+func ActFixLrcMeta(track *model.Track, issue model.Issue, dryRun bool, logf ...LogFunc) (string, error) {
+	if track == nil {
+		return "", errors.New("缺少曲目记录，无法修正歌词抬头")
+	}
+	p := track.LrcPath
 	// lrc_path 可能被历史数据写坏；改写前必须确认目标仍在音乐目录内，
 	// 否则这里会去改写音乐目录外的任意文本文件（同类动作与终处理已有此校验）。
 	if err := requireMusicPath(p); err != nil {
