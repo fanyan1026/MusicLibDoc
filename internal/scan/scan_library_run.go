@@ -26,7 +26,7 @@ func logSkippedWalkDirs(skipped []skippedDir, logf func(level, msg string)) {
 	logf("WARN", fmt.Sprintf("Scan skipped %d subdirectories/files (records under skipped paths are preserved): ", len(skipped)))
 	for _, sk := range skipped {
 		switch {
-		case sk.err == errSymlinkDirUnauthorized.Error():
+		case sk.unauthorized:
 			logf("WARN", "  unauthorized symlink directory skipped (target not in music dirs or allowed_symlink_dirs): "+sk.path)
 		case sk.benign:
 			logf("WARN", "  skipped by design: "+sk.path+"："+sk.err)

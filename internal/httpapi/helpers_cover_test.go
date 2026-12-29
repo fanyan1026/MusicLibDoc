@@ -1,8 +1,7 @@
 package httpapi
 
 // 一批「看起来无关紧要、错了就出事的」小工具：
-// 审计明细落库、路径越界判断、CUE 解析错误包装。safeInside 判错就是任意
-// 路径读写。
+// 审计明细落库、路径越界判断（统一走 store.RootPolicy）、CUE 解析错误包装。
 
 import (
 	"context"
@@ -31,12 +30,13 @@ func TestCheckUpdateReturnsProjectInfo(t *testing.T) {
 		t.Fatalf("更新提示应指向飞牛应用中心：%q", got.Message)
 	}
 }
-func TestSafeInsideDelegate(t *testing.T) {
+func TestRootPolicyCheckLoose(t *testing.T) {
 	dir := t.TempDir()
-	if !safeInside(filepath.Join(dir, "a", "b.mp3"), []string{dir}) {
+	policy := store.NewRootPolicy([]string{dir})
+	if !policy.CheckLoose(filepath.Join(dir, "a", "b.mp3")).Allow {
 		t.Fatal("目录内路径应放行")
 	}
-	if safeInside(filepath.Join(dir, "..", "evil.mp3"), []string{dir}) {
+	if policy.CheckLoose(filepath.Join(dir, "..", "evil.mp3")).Allow {
 		t.Fatal("越界路径必须拦住")
 	}
 }

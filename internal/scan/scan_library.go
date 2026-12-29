@@ -46,6 +46,9 @@ type skippedDir struct {
 	// benign 表示设计上主动排除、不算读取失败的跳过（如文件软链不入库、
 	// 重复目录别名只扫一次）；这类跳过不把 ScanResult 判成不完整。
 	benign bool
+	// unauthorized 标记由软链白名单拒绝的目录；日志分类直接读这个字段，
+	// 不再比较错误字符串。
+	unauthorized bool
 }
 
 func iterFiles(root string, skipHidden bool, excludes map[string]bool, stop func() bool) ([]string, []skippedDir, error) {
@@ -126,7 +129,7 @@ func unauthorizedDirSkip(p string, policy *store.RootPolicy) (skippedDir, bool) 
 	if !isDirLinkPath(p) || policy.CheckLoose(p).Allow {
 		return skippedDir{}, false
 	}
-	return skippedDir{path: p, err: errSymlinkDirUnauthorized.Error(), benign: true}, true
+	return skippedDir{path: p, err: errSymlinkDirUnauthorized.Error(), benign: true, unauthorized: true}, true
 }
 
 // 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件不参与扫描，
