@@ -100,16 +100,19 @@ func (m *Manager) StartOrganize(deleteSource bool, title string, override json.R
 		attachScanLease(j, scanLease, scanMeta)
 	})
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override)}
-	return m.Submit(j, func(j *Job) {
-		var slotReleased atomic.Bool
-		releaseSlot := func() {
-			if slotReleased.CompareAndSwap(false, true) {
-				j.ReleaseQueuedSlots()
-			}
+	return m.SubmitTask(j, r)
+}
+
+// Run 实现 jobruntime.Task：幂等释放槽位后执行整理。
+func (r *organizeRun) Run(j *Job) {
+	var slotReleased atomic.Bool
+	releaseSlot := func() {
+		if slotReleased.CompareAndSwap(false, true) {
+			j.ReleaseQueuedSlots()
 		}
-		defer releaseSlot()
-		r.execute()
-	})
+	}
+	defer releaseSlot()
+	r.execute()
 }
 
 // execute 预检 → 收集 → 取账本 → 逐项落位。

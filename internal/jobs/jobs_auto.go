@@ -67,7 +67,7 @@ func newAutoRun(j *Job, req AutoRequest) *autoRun {
 		dryRun:         req.DryRun,
 		doDownload:     boolOptionValue(req.Download, true),
 		doLocalFix:     boolOptionValue(req.LocalFix, true),
-		doTagFix:       boolOptionValue(req.TagFix, store.CfgBool(store.LoadConfig(), "tag_write")),
+		doTagFix:       boolOptionValue(req.TagFix, store.ConfigBool("tag_write")),
 		doAlbumMatch:   boolOptionValue(req.AlbumMatch, true),
 		doInstrumental: boolOptionValue(req.Instrumental, true),
 	}

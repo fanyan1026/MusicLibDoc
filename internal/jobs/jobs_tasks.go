@@ -32,16 +32,22 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	})
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
-	return m.Submit(j, func(j *Job) {
-		a := newAutoRun(j, req)
-		defer a.releaseSlots()
-		a.prepare()
-		defer a.closeConfig()
-		if !a.runPipeline() {
-			return
-		}
-		a.finish()
-	})
+	return m.SubmitTask(j, autoTask{req: req})
+}
+
+// autoTask 是全自动任务族对 jobruntime.Task 的实现：Run 在任务真正开始时
+// 才用任务快照构造 autoRun，避免排队期间提前持有运行状态。
+type autoTask struct{ req AutoRequest }
+
+func (t autoTask) Run(j *Job) {
+	a := newAutoRun(j, t.req)
+	defer a.releaseSlots()
+	a.prepare()
+	defer a.closeConfig()
+	if !a.runPipeline() {
+		return
+	}
+	a.finish()
 }
 
 func (a *autoRun) runPipeline() bool {

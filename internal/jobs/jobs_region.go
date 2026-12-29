@@ -82,17 +82,16 @@ func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
 		j.addSlotLease(lease)
 	})
 	r := &regionRun{j: j, force: opts.Force}
-	out := m.Submit(j, func(j *Job) {
-		// 不在闭包里提前释放槽位：正常结束由 finish 的 ReleaseQueuedSlots 统一释放，
-		// 按 token 校验确保迟到收尾不会清掉新任务的槽位。
-		r.execute()
-	})
+	out := m.SubmitTask(j, r)
 	if out == nil {
 		// 提交失败（队列满）时按本次 token 幂等兜底释放，不会误清后来者。
 		lease.Release()
 	}
 	return out
 }
+
+// Run 实现 jobruntime.Task：不提前释放槽位，正常结束由 finish 统一释放。
+func (r *regionRun) Run(*Job) { r.execute() }
 
 // execute 准备输入 → 选出待查艺人 → 逐个查询 → 落盘 → 汇总。
 func (r *regionRun) execute() {

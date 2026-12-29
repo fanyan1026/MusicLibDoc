@@ -68,28 +68,31 @@ func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 		dryRun:       req.DryRun,
 		lyricOpt:     core.LyricOptionsFromFields(req.Zh, req.ZhConvert, req.Bi, req.FillMeta),
 	}
-	return m.Submit(j, func(j *Job) {
-		// 与扫描槽位同理：排队任务被取消时 RequestCancel 会释放一次，
-		// 这里用幂等释放，避免重复清理把后来任务刚抢到的槽位清掉。
-		var slotReleased atomic.Bool
-		releaseSlot := func() {
-			if slotReleased.CompareAndSwap(false, true) {
-				j.ReleaseQueuedSlots()
-			}
+	return m.SubmitTask(j, d)
+}
+
+// Run 实现 jobruntime.Task：幂等释放槽位后执行歌词下载任务。
+func (d *downloadRun) Run(j *Job) {
+	// 与扫描槽位同理：排队任务被取消时 RequestCancel 会释放一次，
+	// 这里用幂等释放，避免重复清理把后来任务刚抢到的槽位清掉。
+	var slotReleased atomic.Bool
+	releaseSlot := func() {
+		if slotReleased.CompareAndSwap(false, true) {
+			j.ReleaseQueuedSlots()
 		}
-		defer releaseSlot()
-		if !d.prepare() {
-			return
-		}
-		cfg, doneCfg := jobConfig(j)
-		defer doneCfg()
-		cfg["bi"] = d.lyricOpt.Bi
-		d.cfg = cfg
-		if !d.run() {
-			return
-		}
-		d.finish()
-	})
+	}
+	defer releaseSlot()
+	if !d.prepare() {
+		return
+	}
+	cfg, doneCfg := jobConfig(j)
+	defer doneCfg()
+	cfg["bi"] = d.lyricOpt.Bi
+	d.cfg = cfg
+	if !d.run() {
+		return
+	}
+	d.finish()
 }
 
 // prepare 解析下载范围；返回 false 表示已写失败状态、应直接结束。

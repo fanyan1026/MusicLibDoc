@@ -139,19 +139,20 @@ func (m *Manager) startScan(full, force, forceRecovery bool, title string, bi st
 		j.Request = RequestParams{"full": full, "force": force, "force_recovery": forceRecovery, "bi": bi}
 	})
 	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi, started: time.Now().Unix()}
-	return m.Submit(j, func(j *Job) {
-		// 槽位释放必须幂等：完成时为了让自动刮削立刻接上会提前释放一次，
-		// defer 还会再执行；若无条件 Store(false)，旧任务会把刚被新扫描
-		// 抢到的槽位再次清掉，导致第三个扫描并发进入。
-		var slotReleased atomic.Bool
-		releaseSlot := func() {
-			if slotReleased.CompareAndSwap(false, true) {
-				j.ReleaseQueuedSlots()
-			}
+	return m.SubmitTask(j, r)
+}
+
+// Run 实现 jobruntime.Task：槽位释放必须幂等，完成时为了让自动刮削
+// 立刻接上会提前释放一次，defer 还会再执行。
+func (r *scanRun) Run(j *Job) {
+	var slotReleased atomic.Bool
+	releaseSlot := func() {
+		if slotReleased.CompareAndSwap(false, true) {
+			j.ReleaseQueuedSlots()
 		}
-		defer releaseSlot()
-		r.execute(releaseSlot)
-	})
+	}
+	defer releaseSlot()
+	r.execute(releaseSlot)
 }
 
 // execute 推进一次扫描：准备 → 扫描 → 三道保护 → 合并旧记录 → 写库 → 收尾。

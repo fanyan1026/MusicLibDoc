@@ -75,16 +75,12 @@ func (m *Manager) StartFix(req FixRequest, title string) *Job {
 		overwrite:    req.Overwrite,
 		force:        req.Force,
 	}
-	return m.SubmitTask(j, fixRunTask{r: r})
+	return m.SubmitTask(j, r)
 }
 
-// fixRunTask 是修复歌词任务对 jobruntime.Task 的实现：调度器只调用 Run，
-// 槽位释放、配置读取与收尾仍保持在任务内，闭包不再是任务族唯一形态。
-type fixRunTask struct {
-	r *fixRun
-}
-
-func (t fixRunTask) Run(j *Job) {
+// Run 实现 jobruntime.Task：调度器只调用 Run，槽位释放、配置读取与收尾
+// 仍由修复任务自己完成。
+func (r *fixRun) Run(j *Job) {
 	// 槽位释放幂等：正常结束由 defer 释放；排队时被取消走 ReleaseQueuedSlots。
 	// 两处都经 j.slotsReleased CAS 保证只放一次，不会清掉下一个修复抢到的槽位。
 	var slotReleased atomic.Bool
@@ -94,7 +90,6 @@ func (t fixRunTask) Run(j *Job) {
 		}
 	}
 	defer releaseSlot()
-	r := t.r
 	if !r.prepare() {
 		return
 	}

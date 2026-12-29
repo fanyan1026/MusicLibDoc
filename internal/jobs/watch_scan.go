@@ -57,18 +57,19 @@ func (m *Manager) startWatchScan(dirs []string) *Job {
 		attachScanLease(j, scanLease, scanMeta)
 	})
 	r := &watchRun{j: j, dirs: dirs}
-	return m.Submit(j, func(j *Job) {
-		// 幂等释放：写库完成后必须先放开槽位，trigger 里的 StartAuto 才抢得到。
-		// 取消队列任务时 ReleaseQueuedSlots 也会释放，故这里必须幂等。
-		var slotReleased atomic.Bool
-		releaseSlot := func() {
-			if slotReleased.CompareAndSwap(false, true) {
-				j.ReleaseQueuedSlots()
-			}
+	return m.SubmitTask(j, r)
+}
+
+// Run 实现 jobruntime.Task：幂等释放槽位，写库完成后先放开槽位让 StartAuto 抢到。
+func (r *watchRun) Run(j *Job) {
+	var slotReleased atomic.Bool
+	releaseSlot := func() {
+		if slotReleased.CompareAndSwap(false, true) {
+			j.ReleaseQueuedSlots()
 		}
-		defer releaseSlot()
-		r.execute(releaseSlot)
-	})
+	}
+	defer releaseSlot()
+	r.execute(releaseSlot)
 }
 
 // execute 取配置 → 归一化变化目录 → 扫描 → 三道保护 → 写库 → 收尾。

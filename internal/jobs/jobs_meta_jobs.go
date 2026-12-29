@@ -209,10 +209,11 @@ func (m *Manager) StartVerify(req VerifyRequest, title string) *Job {
 		hadIDs:   req.HasIDs,
 		full:     req.Full,
 	}
-	return m.submit(j, metaJobQueueCap, func(j *Job) {
-		r.run()
-	})
+	return m.submitTask(j, metaJobQueueCap, r)
 }
+
+// Run 实现 jobruntime.Task，核对逻辑仍由 verifyRun.run 承载。
+func (r *verifyRun) Run(*Job) { r.run() }
 
 // run 定目标 → 取配置 → 逐首核对 → 落盘 → 汇总。
 func (r *verifyRun) run() {
