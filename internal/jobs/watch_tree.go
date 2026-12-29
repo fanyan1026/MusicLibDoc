@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -158,6 +159,14 @@ func addWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]boo
 	addWatchTreeWithAllowed(watcher, root, watched, excludes, nil)
 }
 
+// 首次全树订阅在后台 goroutine 中进行，但大曲库一次性连续 Add 几万个
+// inotify 仍会瞬间打满 NAS 元数据 IO；每订阅一批目录短暂让出 CPU，既降低
+// 突发压力，又保持单次订阅的整体延迟可接受。
+const (
+	watchSubscribeBatchSize  = 256
+	watchSubscribeBatchPause = time.Millisecond
+)
+
 // addWatchTreeWithAllowed 用统一遍历原语订阅目录树。根必须是已解析的真实目录；
 // 子目录软链/junction 只有目标落在允许根或 allowed_symlink_dirs 内才订阅。
 func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map[string]bool, excludes map[string]bool, dirs []string) {
@@ -167,6 +176,7 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 	}
 	allowedRoots := watchAllowedRoots(root, dirs)
 	policy := store.NewRootPolicy(allowedRoots)
+	added := 0
 	_ = fswalk.Walk(root, fswalk.Options{
 		FollowDirLinks: true,
 		LinkAllowed: func(p string) bool {
@@ -177,6 +187,10 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 		},
 		OnDir: func(e fswalk.Entry) error {
 			watchSubscribeDir(watcher, e.Path, watched)
+			added++
+			if watchSubscribeBatchSize > 0 && added%watchSubscribeBatchSize == 0 {
+				time.Sleep(watchSubscribeBatchPause)
+			}
 			return nil
 		},
 	})
