@@ -136,9 +136,7 @@ func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 		return tagEditPartialResponse(req.dir, res), nil
 	}
 	if res.TagsChanged {
-		recsObj := model.TracksToObj(recs)
-		reid = recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recsObj), recsObj)
-		recs = model.TracksFromObj(recsObj)
+		reid = recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recs), recs)
 	}
 	if !req.dryRun && len(recs) > 0 {
 		if err := s.repo().SaveTracks(recs, res.Bases); err != nil {

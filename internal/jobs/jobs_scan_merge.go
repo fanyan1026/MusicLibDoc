@@ -5,7 +5,6 @@ package jobs
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -52,28 +51,6 @@ func markScanDirty(dirty map[string]bool, id string) {
 	if dirty != nil && id != "" {
 		dirty[id] = true
 	}
-}
-
-// copyFields 按白名单把 src 的字段覆盖到 dst；src 没有的字段要从 dst 删掉，
-// 否则扫描结果里的旧值会留在记录上。返回是否发生了实际修改。
-func copyFields(src, dst map[string]any, keys []string) bool {
-	changed := false
-	for _, k := range keys {
-		sv, exists := src[k]
-		dv, had := dst[k]
-		if exists {
-			if !had || !reflect.DeepEqual(sv, dv) {
-				changed = true
-			}
-			dst[k] = sv
-			continue
-		}
-		if had {
-			delete(dst, k)
-			changed = true
-		}
-	}
-	return changed
 }
 
 // carryLrcPath 决定歌词路径取当前记录还是扫描结果，返回是否修改了 dst。

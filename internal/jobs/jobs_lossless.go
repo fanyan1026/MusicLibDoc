@@ -317,18 +317,18 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	if s.j.stopRequested() {
 		return
 	}
-	rec := core.CopyObj(it.base.Obj())
-	rec["lossless"] = verdictInfo(v, it.sig).toObj()
+	rec := it.base.Clone()
+	rec.SetExtra("lossless", verdictInfo(v, it.sig).toObj())
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
-		scan.AddIssue(rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
+		scan.AddIssue(&rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
 	} else {
-		scan.DropIssue(rec, "fake_lossless")
+		scan.DropIssue(&rec, "fake_lossless")
 	}
 
 	s.mu.Lock()
 	s.pending = append(s.pending, losslessPending{
-		rec: model.TrackFromObj(rec), base: it.base, level: v.Level, total: total,
+		rec: rec, base: it.base, level: v.Level, total: total,
 		event: jobDoneItem{
 			ID: it.id, Name: filepath.Base(it.path), Action: "频谱分析",
 			Details: losslessDetail(v),

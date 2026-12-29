@@ -95,11 +95,7 @@ func (s *Server) saveAlbumMetaEdit(appReq app.AlbumMetaEditRequest, res *app.Alb
 	// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
 	// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
 	if res.TagsChanged {
-		recsObj := model.TracksToObj(res.Recs)
-		recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recsObj), recsObj)
-		// 重算会就地改写 rec 的 album_id/artist_id，同步回 typed 结果，
-		// 后续 SaveAlbumMeta 才能按新 album_id 落元数据并清理旧卡。
-		res.Recs = model.TracksFromObj(recsObj)
+		recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), res.Recs), res.Recs)
 	}
 	if err := s.repo().SaveTracks(res.Recs, res.Bases); err != nil {
 		return httpkit.NewHandlerError(500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})

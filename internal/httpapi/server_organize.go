@@ -342,9 +342,9 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, re
 		return nil
 	}
 	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
-	freshObj := fresh.Obj()
-	reid := recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, []map[string]any{freshObj}), []map[string]any{freshObj})
-	fresh = model.TrackFromObj(freshObj)
+	freshList := []model.Track{fresh}
+	reid := recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, freshList), freshList)
+	fresh = freshList[0]
 	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
 		return err
 	}

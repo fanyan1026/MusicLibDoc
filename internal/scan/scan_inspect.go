@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -262,18 +263,19 @@ func flushEmbeddedCoverWork(work *sync.Map, pin func(string) bool) (failed int, 
 // DropFailedEmbeddedCovers 清掉落盘失败曲目的封面字段：曲库不能指向
 // 不存在的缓存文件，否则封面接口必然 404，GC 还会把它当成有效引用。
 // 返回被清空的曲目数。
-func DropFailedEmbeddedCovers(tracks []map[string]any, failedPaths map[string]bool) int {
+func DropFailedEmbeddedCovers(tracks []model.Track, failedPaths map[string]bool) int {
 	if len(failedPaths) == 0 {
 		return 0
 	}
 	dropped := 0
-	for _, t := range tracks {
-		p := core.Str(t["cover_embedded_path"])
+	for i := range tracks {
+		t := &tracks[i]
+		p := core.Str(t.Extra["cover_embedded_path"])
 		if p == "" || !failedPaths[p] {
 			continue
 		}
-		delete(t, "cover_embedded_path")
-		delete(t, "cover_hash")
+		t.DeleteExtra("cover_embedded_path")
+		t.DeleteExtra("cover_hash")
 		dropped++
 	}
 	return dropped
@@ -297,70 +299,73 @@ func writePlaceholderLrc(target, text string) error {
 	})
 }
 
-func IssueList(rec map[string]any) []map[string]any {
-	if v, ok := rec["issues"].([]interface{}); ok {
-		out := make([]map[string]any, 0, len(v))
-		for _, x := range v {
-			if m, ok := x.(map[string]any); ok {
-				out = append(out, m)
-			}
-		}
-		return out
+// IssueList 返回曲目的类型化问题列表；没有问题时返回空切片。
+func IssueList(rec model.Track) []model.Issue {
+	if rec.Issues == nil {
+		return []model.Issue{}
 	}
-	if v, ok := rec["issues"].([]map[string]any); ok {
-		return v
-	}
-	return []map[string]any{}
+	return rec.Issues
 }
 
-func SetIssues(rec map[string]any, issues []map[string]any) {
+// SetIssues 写回类型化问题列表，并把 nil 归一为空切片。
+func SetIssues(rec *model.Track, issues []model.Issue) {
+	if rec == nil {
+		return
+	}
 	// nil slice 序列化成 JSON null，前端直接 t.issues.length 会崩。
 	// 统一在这里归一成空数组，所有调用点都受益（含已标记/去重后清空的情况）。
 	if issues == nil {
-		issues = []map[string]any{}
+		issues = []model.Issue{}
 	}
-	rec["issues"] = issues
+	rec.Issues = issues
 }
 
-func GetExtra(i map[string]any) map[string]any {
-	if m, ok := i["extra"].(map[string]any); ok {
-		return m
+// GetExtra 返回问题记录携带的扩展参数（problems[].extra 协议载荷）。
+// 参数与返回值都是类型化/命名载荷：未知字段仍保留在 Issue.Extra 中。
+func GetExtra(i model.Issue) model.NoteParams {
+	if i.Extra != nil {
+		if m, ok := i.Extra["extra"].(map[string]any); ok {
+			return model.NoteParams(m)
+		}
 	}
-	return map[string]any{}
+	return model.NoteParams{}
 }
 
-func RecomputeStatus(rec map[string]any) map[string]any {
+// RecomputeStatus 按问题列表、人工可见性与重命名开关重算曲目状态与 issue_count。
+func RecomputeStatus(rec *model.Track) *model.Track {
+	if rec == nil {
+		return nil
+	}
 	renameOn := renameAudioOn()
 	vis := 0
 	hasHigh := false
-	for _, i := range IssueList(rec) {
-		code := core.Str(i["code"])
+	for _, i := range IssueList(*rec) {
 		extra := GetExtra(i)
 		if b, _ := extra["hidden"].(bool); b {
 			continue
 		}
-		if code == "instrumental" {
+		if i.Code == "instrumental" {
 			continue
 		}
-		if core.Str(i["level"]) == "info" {
+		if i.Level == "info" {
 			continue
 		}
 		if b, _ := extra["rename_only"].(bool); b && !renameOn {
 			continue
 		}
 		vis++
-		if core.Str(i["level"]) == "high" {
+		if i.Level == "high" {
 			hasHigh = true
 		}
 	}
-	rec["issue_count"] = vis
+	rec.SetExtra("issue_count", vis)
 	switch {
 	case hasHigh:
-		rec["status"] = "bad"
+		rec.Status = "bad"
 	case vis > 0:
-		rec["status"] = "warn"
+		rec.Status = "warn"
 	default:
-		rec["status"] = "ok"
+		rec.Status = "ok"
 	}
 	return rec
 }
@@ -394,19 +399,120 @@ func InvalidateRenameAudioCache() {
 	renameAudioCache.mu.Unlock()
 }
 
-func DropIssue(rec map[string]any, code string) {
+func DropIssue(rec *model.Track, code string) {
+	if rec == nil {
+		return
+	}
 	// 同 dropLyricIssues：nil slice 会序列化成 null 让前端 t.issues.length 崩溃。
-	keep := []map[string]any{}
-	for _, i := range IssueList(rec) {
-		if core.Str(i["code"]) != code {
+	keep := []model.Issue{}
+	for _, i := range IssueList(*rec) {
+		if i.Code != code {
 			keep = append(keep, i)
 		}
 	}
 	SetIssues(rec, keep)
 }
 
-func AddIssue(rec map[string]any, code, level, detail, fix string, extra map[string]any) {
+func AddIssue(rec *model.Track, code, level, detail, fix string, extra model.NoteParams) {
+	if rec == nil {
+		return
+	}
 	DropIssue(rec, code)
+	nested := map[string]any{}
+	for k, v := range extra {
+		nested[k] = v
+	}
+	label := issueLabels[code]
+	if label == "" {
+		label = code
+	}
+	SetIssues(rec, append(IssueList(*rec), model.Issue{
+		Code: code, Level: level, Detail: detail, Fix: fix,
+		Extra: map[string]any{"label": label, "extra": nested},
+	}))
+	RecomputeStatus(rec)
+}
+
+// 以下 raw 辅助只服务扫描内部尚未类型化的构建/持久化管线；
+// 对外与业务调用统一使用上面的 model.Track / model.Issue 接口。
+func issueListRaw(rec map[string]any) []map[string]any {
+	if v, ok := rec["issues"].([]interface{}); ok {
+		out := make([]map[string]any, 0, len(v))
+		for _, x := range v {
+			if m, ok := x.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	if v, ok := rec["issues"].([]map[string]any); ok {
+		return v
+	}
+	return []map[string]any{}
+}
+
+func setIssuesRaw(rec map[string]any, issues []map[string]any) {
+	if issues == nil {
+		issues = []map[string]any{}
+	}
+	rec["issues"] = issues
+}
+
+func issueExtraRaw(i map[string]any) map[string]any {
+	if m, ok := i["extra"].(map[string]any); ok {
+		return m
+	}
+	return map[string]any{}
+}
+
+func recomputeStatusRaw(rec map[string]any) map[string]any {
+	renameOn := renameAudioOn()
+	vis := 0
+	hasHigh := false
+	for _, i := range issueListRaw(rec) {
+		code := core.Str(i["code"])
+		extra := issueExtraRaw(i)
+		if b, _ := extra["hidden"].(bool); b {
+			continue
+		}
+		if code == "instrumental" {
+			continue
+		}
+		if core.Str(i["level"]) == "info" {
+			continue
+		}
+		if b, _ := extra["rename_only"].(bool); b && !renameOn {
+			continue
+		}
+		vis++
+		if core.Str(i["level"]) == "high" {
+			hasHigh = true
+		}
+	}
+	rec["issue_count"] = vis
+	switch {
+	case hasHigh:
+		rec["status"] = "bad"
+	case vis > 0:
+		rec["status"] = "warn"
+	default:
+		rec["status"] = "ok"
+	}
+	return rec
+}
+
+func dropIssueRaw(rec map[string]any, code string) {
+	keep := []map[string]any{}
+	for _, i := range issueListRaw(rec) {
+		if core.Str(i["code"]) != code {
+			keep = append(keep, i)
+		}
+	}
+	setIssuesRaw(rec, keep)
+}
+
+func addIssueRaw(rec map[string]any, code, level, detail, fix string, extra map[string]any) {
+	dropIssueRaw(rec, code)
 	if extra == nil {
 		extra = map[string]any{}
 	}
@@ -414,10 +520,10 @@ func AddIssue(rec map[string]any, code, level, detail, fix string, extra map[str
 	if label == "" {
 		label = code
 	}
-	SetIssues(rec, append(IssueList(rec), map[string]any{
+	setIssuesRaw(rec, append(issueListRaw(rec), map[string]any{
 		"code": code, "label": label, "level": level, "detail": detail, "fix": fix, "extra": extra,
 	}))
-	RecomputeStatus(rec)
+	recomputeStatusRaw(rec)
 }
 
 // ---------------- 逐曲检测 ----------------

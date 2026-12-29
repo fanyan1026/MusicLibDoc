@@ -95,13 +95,13 @@ func TestInspectTrackSuggestsAdoptWhenNamedLrcExists(t *testing.T) {
 	}
 	cur := writeTestLRC(t, dir, "伴奏.lrc")
 	writeTestLRC(t, dir, "14 - 707 (伴奏).lrc")
-	rec := scan.InspectTrackWithHint(audio, cur, scan.Config{}, nil)
+	rec := scan.InspectTrackWithHint(audio, cur, scan.Config{}, scan.InspectHint{})
 	found := false
 	for _, i := range scan.IssueList(rec) {
-		if core.Str(i["code"]) == "filename_mismatch" {
+		if i.Code == "filename_mismatch" {
 			found = true
-			if core.Str(i["fix"]) != "adopt_named_lrc" {
-				t.Fatalf("应给出 adopt_named_lrc，得到 %q（detail=%s）", core.Str(i["fix"]), core.Str(i["detail"]))
+			if i.Fix != "adopt_named_lrc" {
+				t.Fatalf("应给出 adopt_named_lrc，得到 %q（detail=%s）", i.Fix, i.Detail)
 			}
 			if core.Str(scan.GetExtra(i)["target_lrc"]) == "" {
 				t.Fatal("应带上已存在的规范歌词路径")
@@ -120,10 +120,10 @@ func TestInspectTrackIgnoresStemCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	lrc := writeTestLRC(t, dir, "song.lrc")
-	rec := scan.InspectTrackWithHint(audio, lrc, scan.Config{}, nil)
+	rec := scan.InspectTrackWithHint(audio, lrc, scan.Config{}, scan.InspectHint{})
 	for _, i := range scan.IssueList(rec) {
-		if core.Str(i["code"]) == "filename_mismatch" {
-			t.Fatalf("只差大小写不应报文件名不一致：%s", core.Str(i["detail"]))
+		if i.Code == "filename_mismatch" {
+			t.Fatalf("只差大小写不应报文件名不一致：%s", i.Detail)
 		}
 	}
 }

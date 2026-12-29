@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 旧库里的歌词签名经过 JSON 存盘后 mtime 是 float64。纳秒值超过 2^53，
@@ -40,7 +42,7 @@ func TestLrcSigArrCachedAcceptsDBFloatMtime(t *testing.T) {
 	if err := os.Chtimes(lrc, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	got := LrcSigArrCached(lrc, old)
+	got := LrcSigArrCached(lrc, model.TrackFromObj(old))
 	if coreStr(got[2]) != coreStr(first[2]) {
 		t.Fatalf("数据库 float64 mtime 应命中歌词 MD5 缓存：first=%v got=%v", first, got)
 	}
@@ -233,21 +235,21 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	newKey := SigKey(newSig)
 	oldText := fmt.Sprint(oldSig)
 
-	rec := map[string]any{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)}
-	if !MigrateAutoBaselines(rec, oldDB, newSig) {
+	rec := model.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)})
+	if !MigrateAutoBaselines(&rec, oldDB, newSig) {
 		t.Fatal("旧秒级签名等价时基线应迁移")
 	}
-	if rec["auto_sig"] != newKey || rec["auto_try_sig"] != newKey {
-		t.Fatalf("基线未改写为当前规范键：%v", rec)
+	if rec.Extra["auto_sig"] != newKey || rec.Extra["auto_try_sig"] != newKey {
+		t.Fatalf("基线未改写为当前规范键：%v", rec.Extra)
 	}
 
 	// 已经升级到纳秒 sig 的库：旧基线还是秒级文本，也必须迁移。
-	rec2 := map[string]any{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)}
-	if !MigrateAutoBaselines(rec2, newDB, newSig) {
+	rec2 := model.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)})
+	if !MigrateAutoBaselines(&rec2, newDB, newSig) {
 		t.Fatal("已升级库里的旧秒级基线文本也应迁移")
 	}
-	if rec2["auto_sig"] != newKey || rec2["auto_try_sig"] != newKey {
-		t.Fatalf("已升级库基线未改写：%v", rec2)
+	if rec2.Extra["auto_sig"] != newKey || rec2.Extra["auto_try_sig"] != newKey {
+		t.Fatalf("已升级库基线未改写：%v", rec2.Extra)
 	}
 
 	// 文件真的变了：不能把旧版本基线改写成新签名，否则变更会被跳过。
@@ -256,18 +258,18 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
 		RulesVer, "std",
 	}
-	rec3 := map[string]any{"auto_sig": oldText}
-	if MigrateAutoBaselines(rec3, oldDB, changed) {
+	rec3 := model.TrackFromObj(map[string]any{"auto_sig": oldText})
+	if MigrateAutoBaselines(&rec3, oldDB, changed) {
 		t.Fatal("文件大小变化时不能迁移旧基线")
 	}
-	if rec3["auto_sig"] != oldText {
-		t.Fatalf("文件变化时应保留旧基线：%v", rec3["auto_sig"])
+	if rec3.Extra["auto_sig"] != oldText {
+		t.Fatalf("文件变化时应保留旧基线：%v", rec3.Extra["auto_sig"])
 	}
 
 	// 已经是当前新签名的旧文本渲染（只是数字格式不同）应规范化为 JSON 键。
-	rec4 := map[string]any{"auto_sig": fmt.Sprint(changed)}
-	if !MigrateAutoBaselines(rec4, oldDB, changed) || rec4["auto_sig"] != SigKey(changed) {
-		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4)
+	rec4 := model.TrackFromObj(map[string]any{"auto_sig": fmt.Sprint(changed)})
+	if !MigrateAutoBaselines(&rec4, oldDB, changed) || rec4.Extra["auto_sig"] != SigKey(changed) {
+		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4.Extra)
 	}
 }
 

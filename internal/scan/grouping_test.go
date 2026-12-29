@@ -4,7 +4,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+)
 
 func TestArtistNormKeyMergesTraditionalAndSimplified(t *testing.T) {
 	if got, want := scan.ArtistNormKey("張學友"), scan.ArtistNormKey("张学友"); got != want {
@@ -36,7 +40,7 @@ func TestAlbumArtistTagWinsOverTrackArtistVote(t *testing.T) {
 		{"artist_main": "甲", "album_artist_tag": "正确歌手"},
 		{"artist_main": "甲", "album_artist_tag": ""},
 	}
-	a := scan.AlbumArtistOf(tracks, nil)
+	a := scan.AlbumArtistOf(model.TracksFromObj(tracks), nil)
 	if a.Main != "正确歌手" {
 		t.Fatalf("有专辑艺术家标签时应优先使用标签，实际为 %q", a.Main)
 	}
@@ -48,7 +52,7 @@ func TestAlbumArtistAliasMergesEnglishAndChinese(t *testing.T) {
 		scan.ArtistNormKey("周深"):        "周深",
 	}
 	tracks := []map[string]any{{"artist_main": "Zhou Shen"}, {"artist_main": "周深"}}
-	a := scan.AlbumArtistOf(tracks, aliases)
+	a := scan.AlbumArtistOf(model.TracksFromObj(tracks), aliases)
 	if a.Main != "周深" {
 		t.Fatalf("别名应合并到主名，实际为 %q", a.Main)
 	}
@@ -59,7 +63,7 @@ func TestAlbumArtistAliasMergesEnglishAndChinese(t *testing.T) {
 
 func TestNoAlbumArtistTagFallsBackToTrackArtist(t *testing.T) {
 	tracks := []map[string]any{{"artist_main": "甲"}, {"artist_main": "甲"}}
-	a := scan.AlbumArtistOf(tracks, nil)
+	a := scan.AlbumArtistOf(model.TracksFromObj(tracks), nil)
 	if a.Main != "甲" {
 		t.Fatalf("无专辑艺术家标签时应回退到曲目演唱者，实际为 %q", a.Main)
 	}

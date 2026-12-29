@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -45,12 +46,16 @@ func TestFlagNeverLeavesNullIssues(t *testing.T) {
 
 	// scan.SetIssues 传 nil 必须归一为 []
 	rec = map[string]any{}
-	scan.SetIssues(rec, nil)
+	tr := model.TrackFromObj(rec)
+	scan.SetIssues(&tr, nil)
+	rec = tr.Obj()
 	assertIssuesArray(t, rec, "scan.SetIssues(nil)")
 
 	// scan.DropIssue 把唯一 issue 删光也不能留 null
 	rec = makeRec()
-	scan.DropIssue(rec, "lyric_missing")
+	tr = model.TrackFromObj(rec)
+	scan.DropIssue(&tr, "lyric_missing")
+	rec = tr.Obj()
 	assertIssuesArray(t, rec, "scan.DropIssue 清空")
 }
 
@@ -76,7 +81,9 @@ func TestFlagNormalizesLegacyNullIssues(t *testing.T) {
 		"status":   "ok",
 	}
 	// 模拟两个 flag handler 里的归一动作
-	scan.SetIssues(rec, scan.IssueList(rec))
+	tr := model.TrackFromObj(rec)
+	scan.SetIssues(&tr, scan.IssueList(tr))
+	rec = tr.Obj()
 	assertIssuesArray(t, rec, "历史 null 归一")
 
 	// 归一后再取消标记（instrumental=false 分支不碰 issues），仍须是 []
@@ -85,6 +92,8 @@ func TestFlagNormalizesLegacyNullIssues(t *testing.T) {
 	if ok, _, _, _ := testSetFlag(rec, "instrumental", false, true); !ok {
 		t.Fatal("取消纯音乐应成功")
 	}
-	scan.SetIssues(rec, scan.IssueList(rec))
+	tr = model.TrackFromObj(rec)
+	scan.SetIssues(&tr, scan.IssueList(tr))
+	rec = tr.Obj()
 	assertIssuesArray(t, rec, "取消标记后")
 }

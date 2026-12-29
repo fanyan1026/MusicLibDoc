@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // AlbumGroupInfo 必须与 assignAlbumArtists 的分组口径完全一致：按
@@ -36,7 +37,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		if len(artistIDs) != 1 {
 			t.Fatalf("应整组共享一个 artist_id，实际裂成 %d 个: %v", len(artistIDs), artistIDs)
 		}
-		info := AlbumGroupInfoOf(tracks)
+		info := AlbumGroupInfoOf(model.TracksFromObj(tracks))
 		for id := range albumIDs {
 			if id != wantAlbumID {
 				t.Fatalf("album_id=%s，应为 %s", id, wantAlbumID)

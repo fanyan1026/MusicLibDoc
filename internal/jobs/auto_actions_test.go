@@ -21,15 +21,15 @@ func autoRunFor(cfg map[string]any, opt core.LyricWriteOptions, tagFix bool) *au
 
 func TestAutoActsSkipsDownloadManualAndDuplicates(t *testing.T) {
 	a := autoRunFor(map[string]any{}, core.LyricWriteOptions{Bi: "merge"}, true)
-	rec := map[string]any{"path": "/music/a/b.flac"}
-	scan.SetIssues(rec, []map[string]any{
-		{"code": "lrc_meta_missing", "fix": "fix_lrc_meta"},
-		{"code": "lrc_wrong", "fix": "download_lyric"},                       // 下载动作不归自动修复
-		{"code": "traditional_text", "fix": "to_simplified", "manual": true}, // 人工项不自动做
-		{"code": "tag_mismatch", "fix": "fix_tags"},
-		{"code": "lrc_no_title", "fix": "fix_lrc_meta"}, // 同动作去重
+	rec := model.Track{Path: "/music/a/b.flac"}
+	scan.SetIssues(&rec, []model.Issue{
+		{Code: "lrc_meta_missing", Fix: "fix_lrc_meta"},
+		{Code: "lrc_wrong", Fix: "download_lyric"},                                              // 下载动作不归自动修复
+		{Code: "traditional_text", Fix: "to_simplified", Extra: map[string]any{"manual": true}}, // 人工项不自动做
+		{Code: "tag_mismatch", Fix: "fix_tags"},
+		{Code: "lrc_no_title", Fix: "fix_lrc_meta"}, // 同动作去重
 	})
-	acts := a.autoActs(model.TrackFromObj(rec))
+	acts := a.autoActs(rec)
 	if len(acts) != 2 || acts[0] != "fix_lrc_meta" || acts[1] != "fix_tags" {
 		t.Fatalf("应只保留去重后的可自动动作，实际 %v", acts)
 	}

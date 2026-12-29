@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,7 +151,7 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := map[string]any{"lrc_path": f, "sig": []interface{}{[]interface{}{0, 0}, first, scan.RulesVer}}
+	old := model.TrackFromObj(map[string]any{"lrc_path": f, "sig": []interface{}{[]interface{}{0, 0}, first, scan.RulesVer}})
 
 	// 同大小、同 mtime 时即使内容被替换也应复用旧 MD5，证明没有再次读取正文。
 	if err := os.WriteFile(f, []byte("[00:00.00]bb\n"), 0o644); err != nil {
@@ -162,7 +163,7 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if got := scan.LrcSigArrCached(f, old); !scan.SameSig(got, first) {
 		t.Fatalf("文件属性未变时应复用旧签名，got=%v want=%v", got, first)
 	}
-	wrongPath := map[string]any{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old["sig"]}
+	wrongPath := model.TrackFromObj(map[string]any{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old.Extra["sig"]})
 	if got := scan.LrcSigArrCached(f, wrongPath); scan.SameSig(got, first) {
 		t.Fatal("歌词路径变化时不能复用旧签名")
 	}

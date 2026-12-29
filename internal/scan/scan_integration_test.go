@@ -79,10 +79,10 @@ func TestScanLibraryInTempDir(t *testing.T) {
 }
 
 func TestAudioReadFailedUsesKeyPresence(t *testing.T) {
-	if !AudioReadFailed(map[string]any{audioReadErrorKey: ""}) {
+	if !AudioReadFailed(model.Track{Extra: map[string]any{audioReadErrorKey: ""}}) {
 		t.Fatal("空错误消息也必须算读音频失败，不能按字符串非空判断")
 	}
-	if AudioReadFailed(map[string]any{}) {
+	if AudioReadFailed(model.Track{}) {
 		t.Fatal("没有标记的记录不应算失败")
 	}
 }
@@ -126,8 +126,8 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 		t.Fatalf("旧封面失效后仍保留了 cover_hash：%v", model.TracksToObj(res.Tracks)[0]["cover_hash"])
 	}
 	gotRead, gotMismatch := false, false
-	for _, is := range IssueList(model.TracksToObj(res.Tracks)[0]) {
-		switch core.Str(is["code"]) {
+	for _, is := range IssueList(res.Tracks[0]) {
+		switch is.Code {
 		case "audio_read_failed":
 			gotRead = true
 		case "ext_format_mismatch":
@@ -136,7 +136,7 @@ func TestFullScanUnreadableAudioKeepsOldMetadata(t *testing.T) {
 	}
 	if !gotRead || gotMismatch {
 		t.Fatalf("应只保留本次 audio_read_failed，不能残留旧的 ext_format_mismatch：issues=%v",
-			IssueList(model.TracksToObj(res.Tracks)[0]))
+			IssueList(res.Tracks[0]))
 	}
 }
 

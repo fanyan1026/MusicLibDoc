@@ -173,23 +173,11 @@ func issueOverwrite(issue model.Issue) bool {
 	return false
 }
 
-// applyScan 是 scan 迁移完成前的窄适配：fix 自己维护 model.Track，
-// 只把 issues/status 的既有计算委托给 scan 的 raw map helper，再转换回来。
-// 迁移 scan 的 issue/status helper 后应直接删除此函数。
-func applyScan(track *model.Track, fn func(raw map[string]any)) {
-	if track == nil || fn == nil {
-		return
-	}
-	raw := track.Obj()
-	fn(raw)
-	*track = model.TrackFromObj(raw)
-}
-
 func dropIssue(track *model.Track, code string) {
 	if track == nil {
 		return
 	}
-	applyScan(track, func(raw map[string]any) { scan.DropIssue(raw, code) })
+	scan.DropIssue(track, code)
 }
 
 func dropLyricIssues(track *model.Track, keepInstrumental bool) {
@@ -207,7 +195,7 @@ func dropLyricIssues(track *model.Track, keepInstrumental bool) {
 		keep = append(keep, issue)
 	}
 	track.Issues = keep
-	applyScan(track, func(raw map[string]any) { scan.RecomputeStatus(raw) })
+	scan.RecomputeStatus(track)
 }
 
 func setIssuesEmpty(track *model.Track) {
@@ -215,16 +203,14 @@ func setIssuesEmpty(track *model.Track) {
 		return
 	}
 	track.Issues = []model.Issue{}
-	applyScan(track, func(raw map[string]any) { scan.RecomputeStatus(raw) })
+	scan.RecomputeStatus(track)
 }
 
 func addIssue(track *model.Track, code, level, detail, fix string, extra map[string]any) {
 	if track == nil {
 		return
 	}
-	applyScan(track, func(raw map[string]any) {
-		scan.AddIssue(raw, code, level, detail, fix, extra)
-	})
+	scan.AddIssue(track, code, level, detail, fix, model.NoteParams(extra))
 }
 
 // RenamePlan 是重命名动作的目标规划结果。

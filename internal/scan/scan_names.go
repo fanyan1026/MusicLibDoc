@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 )
 
@@ -144,32 +145,40 @@ func normTrackNo(raw string) string {
 	return fmt.Sprintf("%03d", n)
 }
 
-// tagText 优先取音频标签原值；记录里已有 tag_* 字段时，
-// 即使标签为空也不再回落到文件名/目录推导出来的显示值。
-func tagText(track map[string]any, rawKey, legacyKey string) string {
-	if v, ok := track[rawKey]; ok {
+// trackTagText 优先取音频标签原值（Extra 里的 tag_* 字段）；记录里已有
+// tag_* 字段时，即使标签为空也不再回落到文件名/目录推导出来的显示值。
+func trackTagText(track model.Track, rawKey, legacyKey string) string {
+	if v, ok := track.Extra[rawKey]; ok {
 		return strings.TrimSpace(core.Str(v))
 	}
-	return strings.TrimSpace(core.Str(track[legacyKey]))
+	switch legacyKey {
+	case "title":
+		return strings.TrimSpace(track.Title)
+	case "track_no":
+		return strings.TrimSpace(track.TrackNo)
+	case "artist":
+		return strings.TrimSpace(track.Artist)
+	}
+	return strings.TrimSpace(core.Str(track.Extra[legacyKey]))
 }
 
 // AudioRenameTarget 按音频元数据生成目标文件名：
 // 音轨号 - 歌名 - 歌手，缺少音轨号时退化为 歌名 - 歌手。
-func AudioRenameTarget(track map[string]any) string {
-	path := core.Str(track["path"])
+func AudioRenameTarget(track model.Track) string {
+	path := track.Path
 	if path == "" {
 		return ""
 	}
-	title := tagText(track, "tag_title", "title")
+	title := trackTagText(track, "tag_title", "title")
 	if title == "" {
 		return ""
 	}
 	parts := []string{}
-	if trackNo := normTrackNo(tagText(track, "tag_track", "track_no")); trackNo != "" {
+	if trackNo := normTrackNo(trackTagText(track, "tag_track", "track_no")); trackNo != "" {
 		parts = append(parts, trackNo)
 	}
 	parts = append(parts, title)
-	if artist := tagText(track, "tag_artist", "artist"); artist != "" {
+	if artist := trackTagText(track, "tag_artist", "artist"); artist != "" {
 		parts = append(parts, artist)
 	}
 	ext := filepath.Ext(path)

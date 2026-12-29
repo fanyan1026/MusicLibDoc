@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -210,7 +211,41 @@ func canonicalArtistName(name string, aliases map[string]string) string {
 	return strings.TrimSpace(name)
 }
 
-func AlbumArtistOf(tracks []map[string]any, aliases map[string]string) ArtistInfo {
+type albumArtistTrack struct {
+	AlbumArtistTag string
+	ArtistMain     string
+	Artist         string
+	AlbumArtist    string
+}
+
+// AlbumArtistOf 按真实 AlbumArtist 标签优先投票，否则退回曲目演唱者投票。
+func AlbumArtistOf(tracks []model.Track, aliases map[string]string) ArtistInfo {
+	fields := make([]albumArtistTrack, 0, len(tracks))
+	for _, t := range tracks {
+		fields = append(fields, albumArtistTrack{
+			AlbumArtistTag: core.Str(t.Extra["album_artist_tag"]),
+			ArtistMain:     core.Str(t.Extra["artist_main"]),
+			Artist:         t.Artist,
+			AlbumArtist:    t.AlbumArtist,
+		})
+	}
+	return albumArtistOfFields(fields, aliases)
+}
+
+func albumArtistOfRaw(tracks []map[string]any, aliases map[string]string) ArtistInfo {
+	fields := make([]albumArtistTrack, 0, len(tracks))
+	for _, t := range tracks {
+		fields = append(fields, albumArtistTrack{
+			AlbumArtistTag: core.Str(t["album_artist_tag"]),
+			ArtistMain:     core.Str(t["artist_main"]),
+			Artist:         core.Str(t["artist"]),
+			AlbumArtist:    core.Str(t["album_artist"]),
+		})
+	}
+	return albumArtistOfFields(fields, aliases)
+}
+
+func albumArtistOfFields(tracks []albumArtistTrack, aliases map[string]string) ArtistInfo {
 	// 真实 AlbumArtist 标签优先。以前这里直接拿每首曲目的演唱者投票，
 	// 同一张合集里只要主唱占比高，就会把整张专辑挂到错误的歌手名下。
 	if info, ok := albumArtistByTag(tracks, aliases); ok {
@@ -221,12 +256,12 @@ func AlbumArtistOf(tracks []map[string]any, aliases map[string]string) ArtistInf
 
 // albumArtistByTag 按 AlbumArtist 标签投票，带占比门槛。ok=false 表示票数不够，
 // 退回按曲目 artist 投票，别让单点标签劫持整张专辑。
-func albumArtistByTag(tracks []map[string]any, aliases map[string]string) (ArtistInfo, bool) {
+func albumArtistByTag(tracks []albumArtistTrack, aliases map[string]string) (ArtistInfo, bool) {
 	tagCounts := map[string]int{}
 	tagDisplay := map[string]string{}
 	tagTotal := 0
 	for _, t := range tracks {
-		tag := strings.TrimSpace(core.Str(t["album_artist_tag"]))
+		tag := strings.TrimSpace(t.AlbumArtistTag)
 		if tag == "" {
 			continue
 		}
@@ -280,16 +315,16 @@ func albumArtistByTag(tracks []map[string]any, aliases map[string]string) (Artis
 
 // albumArtistByTracks 退回按曲目 artist 投票：先看 artist_main，其次 artist，
 // 再其次 album_artist。
-func albumArtistByTracks(tracks []map[string]any, aliases map[string]string) ArtistInfo {
+func albumArtistByTracks(tracks []albumArtistTrack, aliases map[string]string) ArtistInfo {
 	counts := map[string]int{}
 	display := map[string]string{}
 	total := 0
 	for _, t := range tracks {
-		main := strings.TrimSpace(core.Str(t["artist_main"]))
+		main := strings.TrimSpace(t.ArtistMain)
 		if main == "" {
-			p := parseArtist(core.Str(t["artist"]))
-			if core.Str(t["artist"]) == "" {
-				p = parseArtist(core.Str(t["album_artist"]))
+			p := parseArtist(t.Artist)
+			if t.Artist == "" {
+				p = parseArtist(t.AlbumArtist)
 			}
 			main = p.Main
 		}
@@ -354,10 +389,36 @@ func voteTop(counts map[string]int) (string, int) {
 //   - 真实名取该目录曲目数最多者（缺标签曲目是少数派）；
 //   - 一个目录下确有两张不同真实专辑时不动，避免误合并。
 func normalizeFallbackAlbumNames(tracks []map[string]any) {
-	byDir := map[string][]map[string]any{}
+	normalizeFallbackAlbumNamesBy(len(tracks),
+		func(i int) string { return albumDirOfRaw(tracks[i]) },
+		func(i int) string { return core.Str(tracks[i]["album_name"]) },
+		func(i int, target string) {
+			tracks[i]["album_name"] = target
+			tracks[i]["album_display"] = target
+		})
+}
+
+// NormalizeFallbackAlbumNames 导出给标签编辑重算：重算视图也要先做与扫描
+// 相同的「未分类专辑」兜底名归并，否则组内投票成员和扫描不一致，算出的
+// album_id 与下次扫描不同（先裂后合）。会就地修改传入曲目的 album_name /
+// album_display，调用方必须传副本，不要直接传曲库内存里的对象。
+func NormalizeFallbackAlbumNames(tracks []model.Track) {
+	normalizeFallbackAlbumNamesBy(len(tracks),
+		func(i int) string { return AlbumDirOf(tracks[i]) },
+		func(i int) string { return core.Str(tracks[i].Extra["album_name"]) },
+		func(i int, target string) {
+			tracks[i].SetExtra("album_name", target)
+			tracks[i].SetExtra("album_display", target)
+		})
+}
+
+// normalizeFallbackAlbumNamesBy 是兜底专辑名归并的唯一算法实现，
+// raw 扫描管线与类型化公开接口共用，避免两套口径漂移。
+func normalizeFallbackAlbumNamesBy(n int, dirAt, nameAt func(int) string, setAt func(int, string)) {
+	byDir := map[string][]int{}
 	order := []string{}
-	for _, t := range tracks {
-		dir := AlbumDirOf(t)
+	for i := 0; i < n; i++ {
+		dir := dirAt(i)
 		if dir == "" {
 			// album_dir 与 path 都为空，没有可靠的分组依据，保持原样。
 			continue
@@ -365,13 +426,13 @@ func normalizeFallbackAlbumNames(tracks []map[string]any) {
 		if _, ok := byDir[dir]; !ok {
 			order = append(order, dir)
 		}
-		byDir[dir] = append(byDir[dir], t)
+		byDir[dir] = append(byDir[dir], i)
 	}
 	for _, dir := range order {
 		items := byDir[dir]
 		realCount := map[string]int{}
-		for _, t := range items {
-			name := core.Str(t["album_name"])
+		for _, idx := range items {
+			name := nameAt(idx)
 			if name == "" || strings.HasPrefix(name, "未分类专辑") {
 				continue
 			}
@@ -382,16 +443,15 @@ func normalizeFallbackAlbumNames(tracks []map[string]any) {
 			continue
 		}
 		target, best := "", 0
-		for name, n := range realCount {
-			if n > best || (n == best && name < target) {
-				target, best = name, n
+		for name, c := range realCount {
+			if c > best || (c == best && name < target) {
+				target, best = name, c
 			}
 		}
-		for _, t := range items {
-			name := core.Str(t["album_name"])
+		for _, idx := range items {
+			name := nameAt(idx)
 			if name == "" || strings.HasPrefix(name, "未分类专辑") {
-				t["album_name"] = target
-				t["album_display"] = target
+				setAt(idx, target)
 			}
 		}
 	}
@@ -400,7 +460,17 @@ func normalizeFallbackAlbumNames(tracks []map[string]any) {
 // AlbumDirOf 返回专辑分组用的目录键：album_dir 有值就 Clean，空值退回曲目
 // 所在目录。标签编辑重算与扫描必须共用这一口径，否则老库里的空值/非规范
 // 写法会让编辑后算出的 album_id 与下次扫描不同。
-func AlbumDirOf(t map[string]any) string {
+func AlbumDirOf(t model.Track) string {
+	if t.AlbumDir != "" {
+		return filepath.Clean(t.AlbumDir)
+	}
+	if t.Path != "" {
+		return filepath.Dir(t.Path)
+	}
+	return ""
+}
+
+func albumDirOfRaw(t map[string]any) string {
 	if ad := core.Str(t["album_dir"]); ad != "" {
 		return filepath.Clean(ad)
 	}
@@ -444,7 +514,7 @@ func assignAlbumArtistsMark(tracks []map[string]any, mark func(id string)) {
 	groups := map[string][]map[string]any{}
 	order := []string{}
 	for _, t := range tracks {
-		key := AlbumDirOf(t) + "\x00" + core.Str(t["album_name"])
+		key := albumDirOfRaw(t) + "\x00" + core.Str(t["album_name"])
 		if _, ok := groups[key]; !ok {
 			order = append(order, key)
 		}
@@ -472,12 +542,6 @@ func assignAlbumArtistsMark(tracks []map[string]any, mark func(id string)) {
 	}
 }
 
-// NormalizeFallbackAlbumNames 导出给标签编辑重算：重算视图也要先做与扫描
-// 相同的「未分类专辑」兜底名归并，否则组内投票成员和扫描不一致，算出的
-// album_id 与下次扫描不同（先裂后合）。会就地修改传入曲目的 album_name /
-// album_display，调用方必须传副本，不要直接传曲库内存里的对象。
-func NormalizeFallbackAlbumNames(tracks []map[string]any) { normalizeFallbackAlbumNames(tracks) }
-
 // AlbumGroupInfo 是一组曲目（同一 {album_dir, album_name} 分组）按扫描口径
 // 得到的整组共享字段。artist_id 与 album_id 同源（都由组内投票出的专辑艺人
 // 键派生），标签编辑重算必须一起更新——song 级操作按 t["artist_id"] 过滤
@@ -493,9 +557,21 @@ type AlbumGroupInfo struct {
 }
 
 // AlbumGroupInfoOf 按扫描口径计算一组曲目的共享字段（内部加载歌手别名表）。
-// 与 assignAlbumArtists 共用 albumGroupInfo，保证两条路径的公式不可能漂移。
-func AlbumGroupInfoOf(items []map[string]any) AlbumGroupInfo {
-	return albumGroupInfo(items, loadArtistAliasMap())
+// 与 assignAlbumArtists 共用 albumGroupInfoFrom，保证两条路径的公式不可能漂移。
+func AlbumGroupInfoOf(items []model.Track) AlbumGroupInfo {
+	if len(items) == 0 {
+		return AlbumGroupInfo{}
+	}
+	a := AlbumArtistOf(items, loadArtistAliasMap())
+	albumName := core.Str(items[0].Extra["album_name"])
+	hasAlbumArtistTag := false
+	for _, t := range items {
+		if strings.TrimSpace(core.Str(t.Extra["album_artist_tag"])) != "" {
+			hasAlbumArtistTag = true
+			break
+		}
+	}
+	return albumGroupInfoFrom(a, albumName, hasAlbumArtistTag, len(items))
 }
 
 // albumGroupInfo 用已加载的别名表计算整组共享字段（扫描与标签编辑重算共用）。
@@ -503,7 +579,7 @@ func albumGroupInfo(items []map[string]any, aliases map[string]string) AlbumGrou
 	if len(items) == 0 {
 		return AlbumGroupInfo{}
 	}
-	a := AlbumArtistOf(items, aliases)
+	a := albumArtistOfRaw(items, aliases)
 	albumName := core.Str(items[0]["album_name"])
 	hasAlbumArtistTag := false
 	for _, t := range items {
@@ -512,6 +588,10 @@ func albumGroupInfo(items []map[string]any, aliases map[string]string) AlbumGrou
 			break
 		}
 	}
+	return albumGroupInfoFrom(a, albumName, hasAlbumArtistTag, len(items))
+}
+
+func albumGroupInfoFrom(a ArtistInfo, albumName string, hasAlbumArtistTag bool, count int) AlbumGroupInfo {
 	return AlbumGroupInfo{
 		AlbumID:     shortHash(groupKey(a.Key) + "|" + groupKey(albumName)),
 		ArtistID:    shortHash(groupKey(a.Key)),
@@ -519,6 +599,6 @@ func albumGroupInfo(items []map[string]any, aliases map[string]string) AlbumGrou
 		Kind:        a.Kind,
 		Share:       a.Share,
 		// 没有专辑艺术家标签的单轨目录按「单曲」处理，前端单独挂在歌手下面。
-		Single: len(items) == 1 && !hasAlbumArtistTag,
+		Single: count == 1 && !hasAlbumArtistTag,
 	}
 }

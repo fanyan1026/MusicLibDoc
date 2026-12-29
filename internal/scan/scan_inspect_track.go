@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -55,11 +56,20 @@ func lyricDiff(entries []Entry, inlineText string) (int, int, int, bool) {
 	return len(b), len(a), diff, true
 }
 
+// InspectHint 是单曲复检的显式提示：LrcTransKnown 为 true 时表示调用方已知道
+// 这份歌词有没有合入平台官方译文（LrcTrans 为对应结论）；零值表示未知。
+type InspectHint struct {
+	LrcTransKnown bool
+	LrcTrans      bool
+}
+
 // InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
-// 目前只认 hint["lrc_trans"]（布尔）：为 true/false 时表示这个应用已经知道
-// 这份歌词有没有合入平台官方译文，nil 表示未知（手工放进来的歌词、外站歌词都属此列）。
-func InspectTrackWithHint(path, lrcPath string, cfg Config, hint map[string]any) map[string]any {
-	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
+func InspectTrackWithHint(path, lrcPath string, cfg Config, hint InspectHint) model.Track {
+	rec := inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
+	if rec == nil {
+		return model.Track{}
+	}
+	return model.TrackFromObj(rec)
 }
 
 // audioReadErrorKey 是 InspectTrack 的内部状态，不写曲库。RecheckTrack 需要知道
@@ -67,7 +77,19 @@ func InspectTrackWithHint(path, lrcPath string, cfg Config, hint map[string]any)
 const audioReadErrorKey = "_audio_read_error"
 
 // AudioReadFailed 判断本次 InspectTrack 是否读音频失败。
-func AudioReadFailed(rec map[string]any) bool {
+func AudioReadFailed(rec model.Track) bool {
+	_, ok := rec.Extra[audioReadErrorKey]
+	return ok
+}
+
+// ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。
+func ClearAudioReadError(rec *model.Track) {
+	if rec != nil {
+		rec.DeleteExtra(audioReadErrorKey)
+	}
+}
+
+func audioReadFailedRaw(rec map[string]any) bool {
 	if rec == nil {
 		return false
 	}
@@ -75,8 +97,7 @@ func AudioReadFailed(rec map[string]any) bool {
 	return ok
 }
 
-// ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。
-func ClearAudioReadError(rec map[string]any) {
+func clearAudioReadErrorRaw(rec map[string]any) {
 	delete(rec, audioReadErrorKey)
 }
 
@@ -138,7 +159,7 @@ type inspectCtx struct {
 	issues []map[string]any
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint map[string]any, memo *statMemo) map[string]any {
+func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint InspectHint, memo *statMemo) map[string]any {
 	c := &inspectCtx{
 		path:      path,
 		lrcPath:   lrcPath,
@@ -147,8 +168,8 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCo
 		biMode:    cfg.biMode(),
 		writeInst: cfg.WriteInstrumentalLRC,
 	}
-	if v, ok := hint["lrc_trans"].(bool); ok {
-		c.transKnown, c.trans = true, v
+	if hint.LrcTransKnown {
+		c.transKnown, c.trans = true, hint.LrcTrans
 	}
 	c.loadAudio()
 	c.deriveNames()
@@ -540,6 +561,6 @@ func (c *inspectCtx) finish() {
 	if c.transKnown {
 		c.rec["lrc_trans"] = c.trans
 	}
-	SetIssues(c.rec, c.issues)
-	RecomputeStatus(c.rec)
+	setIssuesRaw(c.rec, c.issues)
+	recomputeStatusRaw(c.rec)
 }

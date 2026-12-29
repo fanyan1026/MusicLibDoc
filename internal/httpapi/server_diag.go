@@ -424,11 +424,10 @@ func diagCoverOne(w io.Writer, aid string, ts []model.Track) {
 	} else if findCv = scan.FindCover(dir, top); findCv == "" {
 		findCv = "(not found)"
 	}
-	oldTracks := model.TracksToObj(ts)
-	if embCv = scan.CoverFromEmbedded(oldTracks); embCv == "" {
+	if embCv = scan.CoverFromEmbedded(ts); embCv == "" {
 		embCv = "(not found)"
 	}
-	if finalCv = scan.CoverURL(aid, dir, top, oldTracks); finalCv == "" {
+	if finalCv = scan.CoverURL(aid, dir, top, ts); finalCv == "" {
 		finalCv = "(EMPTY — 这就是问题！)"
 	}
 	// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时

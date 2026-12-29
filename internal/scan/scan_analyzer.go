@@ -78,7 +78,7 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old map[string]any, sig []inter
 	// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；不迁移的话升级后
 	// 旧基线失配：已放弃重试的曲目重新入队、重试次数重置。旧秒级签名迁移、
 	// 已是新纳秒签名但基线仍是旧文本渲染（int64/float64）两种情况都要处理。
-	migrated := MigrateAutoBaselines(rec, oldSig, sig)
+	migrated := migrateAutoBaselinesRaw(rec, oldSig, sig)
 	if legacy || migrated {
 		id := core.Str(old["id"])
 		if id == "" {
@@ -130,7 +130,7 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, ali
 	if rec == nil {
 		return nil, ""
 	}
-	if AudioReadFailed(rec) && old != nil {
+	if audioReadFailedRaw(rec) && old != nil {
 		// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
 		// 有旧记录就沿用它，避免把有效标题/歌手/专辑/标签/时长/封面覆盖成假值；
 		// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。本次的读取失败
@@ -147,14 +147,14 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, ali
 		dropInvalidCoverRef(rec)
 		// 音频/扩展名读取问题是互斥状态，旧记录里的另一种读失败 issue 不能和
 		// 本次结果并存（例如上次 ext_format_mismatch、本次 audio_read_failed）。
-		DropIssue(rec, "audio_read_failed")
-		DropIssue(rec, "ext_format_mismatch")
+		dropIssueRaw(rec, "audio_read_failed")
+		dropIssueRaw(rec, "ext_format_mismatch")
 		for _, is := range readIssues {
-			AddIssue(rec, core.Str(is["code"]), core.Str(is["level"]), core.Str(is["detail"]), core.Str(is["fix"]), GetExtra(is))
+			addIssueRaw(rec, core.Str(is["code"]), core.Str(is["level"]), core.Str(is["detail"]), core.Str(is["fix"]), issueExtraRaw(is))
 		}
 	}
 	// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
-	ClearAudioReadError(rec)
+	clearAudioReadErrorRaw(rec)
 	rec["sig"] = sig
 	rec["rules"] = RulesVer
 	rec["reused"] = false
@@ -175,7 +175,7 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, ali
 // readFailureIssues 提取本次读取失败产生的问题，供沿用旧记录时补回。
 func readFailureIssues(rec map[string]any) []map[string]any {
 	var out []map[string]any
-	for _, is := range IssueList(rec) {
+	for _, is := range issueListRaw(rec) {
 		switch core.Str(is["code"]) {
 		case "audio_read_failed", "ext_format_mismatch":
 			out = append(out, is)
@@ -254,13 +254,13 @@ func (a *trackAnalyzer) lookupOld(id string) (map[string]any, string) {
 // 或第三方工具/同步盘覆盖歌词之后，旧标记就与正文脱钩了，继续沿用会把原词
 // 当译文处理（双语整理会直接改坏原词）。所以只有歌词签名与旧记录一致时才
 // 沿用，否则丢弃，让内容判定重新跑一遍。
-func transHintOf(old map[string]any, lrcSig []interface{}) map[string]any {
+func transHintOf(old map[string]any, lrcSig []interface{}) InspectHint {
 	if old == nil {
-		return nil
+		return InspectHint{}
 	}
 	v, ok := old["lrc_trans"].(bool)
 	if !ok {
-		return nil
+		return InspectHint{}
 	}
 	// 旧记录缺歌词签名（早期库）时无法判断正文有没有变，保守沿用原标记。
 	if sig, ok := old["sig"].([]interface{}); ok && len(sig) >= 2 {
@@ -268,11 +268,11 @@ func transHintOf(old map[string]any, lrcSig []interface{}) map[string]any {
 			// 只比正文 md5：touch 或只改 mtime 不算换了歌词，重扫得到的是同样的
 			// 结论，没必要把平台给出的证据丢掉。
 			if oldSum, newSum := lrcContentSum(prev), lrcContentSum(lrcSig); oldSum != "" && oldSum != newSum {
-				return nil
+				return InspectHint{}
 			}
 		}
 	}
-	return map[string]any{"lrc_trans": v}
+	return InspectHint{LrcTransKnown: true, LrcTrans: v}
 }
 
 // lrcContentSum 取歌词签名里的正文 md5；签名不可用时返回空串。

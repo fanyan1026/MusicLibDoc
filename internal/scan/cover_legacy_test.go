@@ -44,7 +44,7 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 	}
 
 	tracks := []map[string]any{{"id": "t1", "cover_embedded": data}}
-	got := CoverFromEmbedded(tracks)
+	got := CoverFromEmbedded(model.TracksFromObj(tracks))
 	if got != path {
 		t.Fatalf("应返回原缓存路径，got %q want %q", got, path)
 	}
@@ -77,7 +77,7 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := CoverFromEmbedded([]map[string]any{{"id": "t2", "cover_embedded": data}}); got != path {
+	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"id": "t2", "cover_embedded": data}})); got != path {
 		t.Fatalf("应返回已存在缓存路径，got %q want %q", got, path)
 	}
 	store.DbRead(func(lib *model.Library) {
@@ -101,10 +101,10 @@ func TestLegacyCoverRefRequiresDBRecord(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := CoverFromEmbedded([]map[string]any{{"cover_embedded": data}}); got != "" {
+	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"cover_embedded": data}})); got != "" {
 		t.Fatalf("没有 id 时不应返回路径，got %q", got)
 	}
-	if got := CoverFromEmbedded([]map[string]any{{"id": "not-in-db", "cover_embedded": data}}); got != "" {
+	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"id": "not-in-db", "cover_embedded": data}})); got != "" {
 		t.Fatalf("DB 找不到记录时不应返回路径，got %q", got)
 	}
 }

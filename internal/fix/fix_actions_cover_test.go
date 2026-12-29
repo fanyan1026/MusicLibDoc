@@ -526,8 +526,8 @@ func TestActWriteInlineGuards(t *testing.T) {
 
 func issueCodes(rec map[string]any) []string {
 	var out []string
-	for _, i := range scan.IssueList(rec) {
-		out = append(out, core.Str(i["code"]))
+	for _, i := range scan.IssueList(model.TrackFromObj(rec)) {
+		out = append(out, i.Code)
 	}
 	return out
 }
@@ -685,9 +685,9 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	if !hasIssue(rec, "lrc_wrong") {
 		t.Fatal("应挂回 lrc_wrong issue")
 	}
-	for _, i := range scan.IssueList(rec) {
-		if core.Str(i["code"]) == "lrc_wrong" && core.Str(i["level"]) != "high" {
-			t.Fatalf("wrong 结论应为 high，实际 %q", i["level"])
+	for _, i := range scan.IssueList(model.TrackFromObj(rec)) {
+		if i.Code == "lrc_wrong" && i.Level != "high" {
+			t.Fatalf("wrong 结论应为 high，实际 %q", i.Level)
 		}
 	}
 	// 规则版本变了 → 旧结论作废（不能拿上一版规则的结论继续判定）
@@ -700,7 +700,9 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	}
 	// status=ok → 清掉旧 issue 但不再挂回
 	okRec := map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "ok", "sig": sig, "rules": "r1"}}
-	scan.AddIssue(okRec, "lrc_wrong", "high", "旧结论", "replace_lyric", map[string]any{})
+	okTrack := model.TrackFromObj(okRec)
+	scan.AddIssue(&okTrack, "lrc_wrong", "high", "旧结论", "replace_lyric", model.NoteParams{})
+	okRec = okTrack.Obj()
 	if testApplyVerdict(okRec, "r1") {
 		t.Fatal("status=ok 不该挂回 issue")
 	}

@@ -70,15 +70,15 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 // 来源标记必须沿记录带进带出：全库扫描的三方合并会删掉「旧记录有、新记录没有」的字段。
 func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 	for _, want := range []bool{true, false} {
-		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, map[string]any{"lrc_trans": want})
-		if got, ok := rec["lrc_trans"].(bool); !ok || got != want {
-			t.Fatalf("lrc_trans 应原样写回记录：want=%v got=%v", want, rec["lrc_trans"])
+		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, InspectHint{LrcTransKnown: true, LrcTrans: want})
+		if got, ok := rec.Extra["lrc_trans"].(bool); !ok || got != want {
+			t.Fatalf("lrc_trans 应原样写回记录：want=%v got=%v", want, rec.Extra["lrc_trans"])
 		}
 	}
 	// 没有提示时不写这个字段，避免把「未知」伪装成「明确没有译文」。
-	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, nil)
-	if _, ok := rec["lrc_trans"]; ok {
-		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec["lrc_trans"])
+	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, InspectHint{})
+	if _, ok := rec.Extra["lrc_trans"]; ok {
+		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec.Extra["lrc_trans"])
 	}
 }
 
@@ -90,35 +90,35 @@ func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 		"lrc_trans": true,
 		"sig":       []interface{}{[]interface{}{1, 2, "audio"}, lrc, RulesVer, "auto"},
 	}
-	if got := transHintOf(old, lrc); got == nil || got["lrc_trans"] != true {
-		t.Fatalf("歌词未变时应沿用标记：%v", got)
+	if got := transHintOf(old, lrc); !got.LrcTransKnown || !got.LrcTrans {
+		t.Fatalf("歌词未变时应沿用标记：%+v", got)
 	}
 	// 正文被替换：md5 变化说明不再是同一份歌词。
 	changed := []interface{}{128, int64(1700000100), "md5-b"}
-	if got := transHintOf(old, changed); got != nil {
-		t.Fatalf("歌词已变更时不能沿用标记：%v", got)
+	if got := transHintOf(old, changed); got.LrcTransKnown {
+		t.Fatalf("歌词已变更时不能沿用标记：%+v", got)
 	}
 	// 只是 touch 或改了 mtime：正文没变，证据仍然有效。
 	touched := []interface{}{128, int64(1700009999), "md5-a"}
-	if got := transHintOf(old, touched); got == nil {
-		t.Fatalf("只改 mtime 时不应丢掉标记：%v", got)
+	if got := transHintOf(old, touched); !got.LrcTransKnown {
+		t.Fatalf("只改 mtime 时不应丢掉标记：%+v", got)
 	}
 	// 歌词文件被删掉：签名变成空，同样失效。
-	if got := transHintOf(old, []interface{}{0, 0, ""}); got != nil {
-		t.Fatalf("歌词文件消失后不能沿用标记：%v", got)
+	if got := transHintOf(old, []interface{}{0, 0, ""}); got.LrcTransKnown {
+		t.Fatalf("歌词文件消失后不能沿用标记：%+v", got)
 	}
 }
 
 func TestTransHintWithoutComparableSignature(t *testing.T) {
 	// 早期库的 sig 可能没有歌词签名，无法判断正文是否变化，保守沿用。
 	old := map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}}
-	if got := transHintOf(old, []interface{}{0, 0, ""}); got == nil {
+	if got := transHintOf(old, []interface{}{0, 0, ""}); !got.LrcTransKnown || got.LrcTrans {
 		t.Fatal("签名不可判定时应沿用旧标记")
 	}
-	if got := transHintOf(nil, []interface{}{0, 0, ""}); got != nil {
+	if got := transHintOf(nil, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("没有旧记录时不应给出提示")
 	}
-	if got := transHintOf(map[string]any{"sig": []interface{}{}}, []interface{}{0, 0, ""}); got != nil {
+	if got := transHintOf(map[string]any{"sig": []interface{}{}}, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("旧记录没有 lrc_trans 时不应给出提示")
 	}
 }

@@ -142,16 +142,15 @@ func saveEmbeddedCoverRef(t map[string]any, statKey, coverPath string) bool {
 		if !ok {
 			return
 		}
-		next := tr.Obj()
 		// 用户可能正在 /api/cover 换封面：当前引用与本次缓存路径不同就放弃
 		// 回写，否则会把刚选的封面覆盖回旧内嵌图（和批量回写同一道防线）。
-		if !coverRefWritable(next, coverPath) {
+		if !coverRefWritable(tr, coverPath) {
 			return
 		}
 		found = true
-		next["cover_embedded_path"] = coverPath
-		next["cover_hash"] = CoverHashOfPath(coverPath)
-		ch.SetTrack(id, model.TrackFromObj(next))
+		tr.SetExtra("cover_embedded_path", coverPath)
+		tr.SetExtra("cover_hash", CoverHashOfPath(coverPath))
+		ch.SetTrack(id, tr)
 	})
 	unpin()
 	if err != nil || !found {
@@ -259,7 +258,7 @@ func coverEmbeddedForTracks(fullTracks []map[string]any) string {
 	if len(fullTracks) == 0 {
 		return ""
 	}
-	if cover := CoverFromEmbedded(fullTracks); cover != "" {
+	if cover := coverFromEmbedded(fullTracks, nil); cover != "" {
 		return cover
 	}
 	for _, t := range fullTracks {

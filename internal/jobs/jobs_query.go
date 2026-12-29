@@ -148,77 +148,74 @@ func issueIDList(items []jobIssueItem) []string {
 // 封面一起抹掉。旧封面仍在磁盘上时把字段还原成旧值，合并会保留曲库当前封面，
 // 用户看到的是一张可能不够新的图，而不是 404。
 // 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
-func keepOldCoverOnFlushFailure(fresh map[string]any, rec model.Track) {
+func keepOldCoverOnFlushFailure(fresh *model.Track, rec model.Track) {
 	old := core.Str(rec.Extra["cover_embedded_path"])
 	if old != "" {
 		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
-			fresh["cover_embedded_path"] = old
+			fresh.SetExtra("cover_embedded_path", old)
 			if oh, ok := rec.Extra["cover_hash"]; ok {
-				fresh["cover_hash"] = oh
+				fresh.SetExtra("cover_hash", oh)
 			} else {
-				delete(fresh, "cover_hash")
+				fresh.DeleteExtra("cover_hash")
 			}
 			return
 		}
 	}
-	delete(fresh, "cover_embedded_path")
-	delete(fresh, "cover_hash")
+	fresh.DeleteExtra("cover_embedded_path")
+	fresh.DeleteExtra("cover_hash")
 }
 
 // RecheckTrack 在单曲复检后保留扫描阶段才有的
 // 专辑/歌手归并、纯音乐标记、人工标记与联网核对结论，别被 inspect 的临时值覆盖。
 func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track {
-	src := rec.Obj()
-	path := core.Str(src["path"])
+	path := rec.Path
 	scanCfg := scan.Config{BiMode: cfg.Bi, WriteInstrumentalLRC: cfg.WriteInstrumentalLRC}
-	hint := model.NoteParams{}
-	if v, ok := src["lrc_trans"].(bool); ok {
+	hint := scan.InspectHint{}
+	if v, ok := rec.Extra["lrc_trans"].(bool); ok {
 		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它
 		// 「平台明确没有译文」的降级判断就失效了。
-		hint["lrc_trans"] = v
+		hint = scan.InspectHint{LrcTransKnown: true, LrcTrans: v}
 	}
 	fresh := scan.InspectTrackWithHint(path, lrcPath, scanCfg, hint)
 	audioReadFailed := scan.AudioReadFailed(fresh)
-	scan.ClearAudioReadError(fresh)
+	scan.ClearAudioReadError(&fresh)
 	if audioReadFailed {
 		// 读音频失败时 InspectTrack 只能退回文件名/目录名和空标签。这份兜底结果
 		// 一旦交给 MergeTrackSave，title/artist/album/tag_*/duration 都会被覆盖成
 		// 假值。整条记录按旧值原样返回，只刷新 sig（文件确实可能被移动过），
 		// 让上层保存成为 no-op；等文件恢复可读后再由下一次复检更新元数据。
-		out := model.NoteParams{}
-		for k, v := range src {
-			out[k] = v
-		}
+		out := rec.Clone()
 		// 元数据沿旧值，但旧封面字段仍要过一遍有效文件检查：封面可能已被 GC
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
-		keepOldCoverOnFlushFailure(out, rec)
-		out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-		restored := model.TrackFromObj(out)
-		fix.ApplyVerdict(&restored, scan.RulesVer)
-		return restored
+		keepOldCoverOnFlushFailure(&out, rec)
+		out.SetExtra("sig", scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg))
+		fix.ApplyVerdict(&out, scan.RulesVer)
+		return out
 	}
 	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
-	if cp := core.Str(fresh["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+	if cp := core.Str(fresh.Extra["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
 		// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
 		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
 		// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
-		keepOldCoverOnFlushFailure(fresh, rec)
+		keepOldCoverOnFlushFailure(&fresh, rec)
 	}
+	src := rec.Obj()
+	out := fresh.Obj()
 	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
 		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
 		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
 		"fixed_actions", "prev_id", "lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
 		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
 		if v, ok := src[k]; ok {
-			fresh[k] = v
+			out[k] = v
 		}
 	}
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
-	fresh["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-	restored := model.TrackFromObj(fresh)
+	out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
+	restored := model.TrackFromObj(out)
 	fix.ApplyVerdict(&restored, scan.RulesVer)
 	return restored
 }

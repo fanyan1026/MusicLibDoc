@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -68,29 +69,32 @@ func TestArtistMainAndFeat(t *testing.T) {
 
 func TestAddIssueDropIssueRoundTrip(t *testing.T) {
 	scanEnv(t)
-	rec := map[string]any{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"}
+	rec := model.TrackFromObj(map[string]any{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"})
 
-	AddIssue(rec, "tag_missing_title", "warn", "标题为空", "补标题", nil)
+	AddIssue(&rec, "tag_missing_title", "warn", "标题为空", "补标题", nil)
 	if len(IssueList(rec)) != 1 {
 		t.Fatalf("应有一条 issue：%v", IssueList(rec))
 	}
 	// 同一 code 再加一次是替换而不是堆积：前端按 code 去重渲染。
-	AddIssue(rec, "tag_missing_title", "warn", "标题为空", "补标题", map[string]any{"x": 1})
+	AddIssue(&rec, "tag_missing_title", "warn", "标题为空", "补标题", model.NoteParams{"x": 1})
 	if n := len(IssueList(rec)); n != 1 {
 		t.Fatalf("同 code 应替换，实际 %d 条", n)
 	}
-	if extra := IssueList(rec)[0]["extra"].(map[string]any); core.Str(extra["x"]) != "1" {
+	if extra := GetExtra(IssueList(rec)[0]); core.Str(extra["x"]) != "1" {
 		t.Fatalf("extra 未保留：%v", extra)
 	}
 
-	DropIssue(rec, "tag_missing_title")
+	DropIssue(&rec, "tag_missing_title")
 	// 清空后必须是空切片而不是 nil：nil 会被序列化成 null，前端 length 直接崩。
-	issues, ok := rec["issues"].([]map[string]any)
-	if !ok {
-		t.Fatalf("issues 类型应为 []Obj，实际 %#v", rec["issues"])
+	if rec.Issues == nil || len(rec.Issues) != 0 {
+		t.Fatalf("清空后应是空切片，实际 %#v", rec.Issues)
 	}
-	if issues == nil || len(issues) != 0 {
-		t.Fatalf("清空后应是空切片，实际 %#v", rec["issues"])
+	objIssues, ok := rec.Obj()["issues"].([]interface{})
+	if !ok {
+		t.Fatalf("落库 issues 类型应为数组，实际 %#v", rec.Obj()["issues"])
+	}
+	if len(objIssues) != 0 {
+		t.Fatalf("清空后 issues 应为空数组，实际 %#v", objIssues)
 	}
 }
 
@@ -120,23 +124,20 @@ func TestLyricSigAndDiff(t *testing.T) {
 }
 
 func TestNormalizeFallbackAlbumNames(t *testing.T) {
-	tracks := []map[string]any{
-		{"album": "", "dir": `C:\Music\周杰伦\七里香`, "title": "晴天"},
-		{"album": "已有专辑", "dir": "/music/x/y", "title": "x"},
-	}
+	tracks := model.TracksFromObj([]map[string]any{
+		{"id": "1", "album_dir": `C:\Music\周杰伦\七里香`, "album_name": "", "album_display": "", "title": "晴天"},
+		{"id": "2", "album_dir": "/music/x/y", "album_name": "已有专辑", "album_display": "已有专辑", "title": "x"},
+		{"id": "3", "album_dir": "/music/x/y", "album_name": "", "album_display": "", "title": "y"},
+	})
+	want := model.TracksToObj(tracks)
 	NormalizeFallbackAlbumNames(tracks)
-	// 空专辑用目录名兜底，而且必须与内部实现一致（避免两份逻辑漂移）。
-	want := make([]map[string]any, len(tracks))
-	for i, tr := range tracks {
-		want[i] = core.CloneObj(tr)
-	}
 	normalizeFallbackAlbumNames(want)
-	if len(tracks) != len(want) {
-		t.Fatal("长度不应变化")
-	}
 	for i := range tracks {
-		if core.Str(tracks[i]["album"]) != core.Str(want[i]["album"]) {
-			t.Fatalf("第 %d 条专辑名不一致：%q vs %q", i, tracks[i]["album"], want[i]["album"])
+		if got, exp := core.Str(tracks[i].Extra["album_name"]), core.Str(want[i]["album_name"]); got != exp {
+			t.Fatalf("第 %d 条专辑名不一致：%q vs %q", i, got, exp)
+		}
+		if got, exp := core.Str(tracks[i].Extra["album_display"]), core.Str(want[i]["album_display"]); got != exp {
+			t.Fatalf("第 %d 条显示名不一致：%q vs %q", i, got, exp)
 		}
 	}
 }

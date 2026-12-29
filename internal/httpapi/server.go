@@ -87,7 +87,7 @@ func trackAlbumDirClean(t model.Track) string {
 // 以前每次改专辑名/标签都 ListTracks + TracksToObj 复制整库，十万首时单次保存
 // 要分配整库对象；recomputeAlbumIDsForRecs 本身只按受影响目录分组，这里提前
 // 用不克隆的 Each 过滤，分配量只跟当前专辑大小相关。
-func collectTracksForRecompute(repo library.TrackRepository, recs []map[string]any) []map[string]any {
+func collectTracksForRecompute(repo library.TrackRepository, recs []model.Track) []model.Track {
 	dirs := map[string]bool{}
 	for _, rec := range recs {
 		if ad := scan.AlbumDirOf(rec); ad != "" {
@@ -97,10 +97,10 @@ func collectTracksForRecompute(repo library.TrackRepository, recs []map[string]a
 	if len(dirs) == 0 {
 		return nil
 	}
-	out := make([]map[string]any, 0)
+	out := make([]model.Track, 0)
 	repo.Each(func(t model.Track) {
 		if dirs[trackAlbumDirClean(t)] {
-			out = append(out, t.Obj())
+			out = append(out, t.Clone())
 		}
 	})
 	return out
@@ -250,7 +250,7 @@ func applyTrackArtistFields(rec map[string]any, artist string) {
 // 合辑 / feat 专辑按演唱者当场裂成 N 张单曲卡。
 // 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
 // 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
-func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]bool {
+func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]bool {
 	if len(recs) == 0 {
 		return nil
 	}
@@ -263,39 +263,45 @@ func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]
 	}
 	// 视图必须是副本：兜底名归并会就地改 album_name / album_display，直接改
 	// 曲库内存对象会让前端立刻显示错名。
-	view := map[string]map[string]any{}
+	view := map[string]model.Track{}
 	for _, t := range all {
-		if dirs[scan.AlbumDirOf(t)] {
-			view[core.Str(t["id"])] = core.CopyObj(t)
+		if dirs[scan.AlbumDirOf(t)] && t.ID != "" {
+			view[t.ID] = t.Clone()
 		}
 	}
 	for _, rec := range recs {
-		if id := core.Str(rec["id"]); id != "" {
-			view[id] = core.CopyObj(rec)
+		if rec.ID != "" {
+			view[rec.ID] = rec.Clone()
 		}
 	}
-	flat := make([]map[string]any, 0, len(view))
+	flat := make([]model.Track, 0, len(view))
 	for _, t := range view {
 		flat = append(flat, t)
 	}
 	// 与扫描一致：分组前先把「未分类专辑（目录名）」归并到目录真实专辑名，
 	// 否则兜底名曲目会单独成组，投票成员比扫描少，算出的 id 与下次扫描不同。
 	scan.NormalizeFallbackAlbumNames(flat)
-	type groupKey struct{ dir, name string }
-	groups := map[groupKey][]map[string]any{}
 	for _, t := range flat {
-		k := groupKey{scan.AlbumDirOf(t), core.Str(t["album_name"])}
+		if t.ID != "" {
+			view[t.ID] = t
+		}
+	}
+	type groupKey struct{ dir, name string }
+	groups := map[groupKey][]model.Track{}
+	for _, t := range flat {
+		k := groupKey{scan.AlbumDirOf(t), core.Str(t.Extra["album_name"])}
 		groups[k] = append(groups[k], t)
 	}
 	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
 	infos := map[groupKey]scan.AlbumGroupInfo{}
 	reid := map[string]map[string]bool{}
-	for _, rec := range recs {
-		vt := view[core.Str(rec["id"])]
-		if vt == nil {
+	for i := range recs {
+		rec := &recs[i]
+		vt, ok := view[rec.ID]
+		if !ok {
 			continue
 		}
-		k := groupKey{scan.AlbumDirOf(vt), core.Str(vt["album_name"])}
+		k := groupKey{scan.AlbumDirOf(vt), core.Str(vt.Extra["album_name"])}
 		g := groups[k]
 		if len(g) == 0 {
 			continue
@@ -308,15 +314,15 @@ func recomputeAlbumIDsForRecs(all, recs []map[string]any) map[string]map[string]
 		if info.AlbumID == "" {
 			continue
 		}
-		old := core.Str(rec["album_id"])
-		rec["album_id"] = info.AlbumID
+		old := rec.AlbumID
+		rec.AlbumID = info.AlbumID
 		// artist_id 与 album_id 同源：按歌手范围批量下载 / 修复 / 重试读的是
 		// 曲目 artist_id，只改 album_id 会让这些歌当场漏掉，等下次扫描才自愈。
-		rec["artist_id"] = info.ArtistID
-		rec["album_artist"] = info.AlbumArtist
-		rec["album_artist_kind"] = info.Kind
-		rec["album_artist_share"] = info.Share
-		rec["is_single"] = info.Single
+		rec.ArtistID = info.ArtistID
+		rec.AlbumArtist = info.AlbumArtist
+		rec.SetExtra("album_artist_kind", info.Kind)
+		rec.SetExtra("album_artist_share", info.Share)
+		rec.SetExtra("is_single", info.Single)
 		if old != info.AlbumID {
 			if reid[old] == nil {
 				reid[old] = map[string]bool{}

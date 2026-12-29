@@ -300,9 +300,10 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
-	got := model.TracksToObj(res.Tracks)[0]
-	if len(scan.IssueList(got)) != 0 || core.Str(got["status"]) != "ok" || core.NumOr(got["issue_count"], -1) != 0 {
-		t.Fatalf("重复问题消失后状态未重算：status=%v count=%v issues=%v", got["status"], got["issue_count"], got["issues"])
+	got := res.Tracks[0]
+	gotObj := got.Obj()
+	if len(scan.IssueList(got)) != 0 || got.Status != "ok" || core.NumOr(gotObj["issue_count"], -1) != 0 {
+		t.Fatalf("重复问题消失后状态未重算：status=%v count=%v issues=%v", gotObj["status"], gotObj["issue_count"], gotObj["issues"])
 	}
 }
 

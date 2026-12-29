@@ -48,9 +48,9 @@ func TestCollectTracksForRecomputeOnlyAffectedDirs(t *testing.T) {
 		{ID: "t3", Path: filepath.Join(a2, "01.flac")}, // 老曲目 album_dir 为空，按 path 父目录归类
 		{ID: "t4", AlbumDir: a3, Path: filepath.Join(a3, "01.flac")},
 	}
-	recs := []map[string]any{
-		{"album_dir": a1},
-		{"path": filepath.Join(a2, "01.flac")},
+	recs := []model.Track{
+		{AlbumDir: a1},
+		{Path: filepath.Join(a2, "01.flac")},
 	}
 	// 只应收集 a1/a2 两个精确目录的曲目；a1/sub 是子目录，不能因为父目录命中被一并拉进来。
 	got := collectTracksForRecompute(repo, recs)
@@ -59,7 +59,7 @@ func TestCollectTracksForRecomputeOnlyAffectedDirs(t *testing.T) {
 	}
 	ids := map[string]bool{}
 	for _, o := range got {
-		ids[o["id"].(string)] = true
+		ids[o.ID] = true
 	}
 	if !ids["t1"] || !ids["t3"] || ids["t2"] || ids["t4"] {
 		t.Fatalf("局部收集范围不对：%v", ids)

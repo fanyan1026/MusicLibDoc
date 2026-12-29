@@ -140,8 +140,8 @@ func SameStringList(a, b interface{}) bool {
 }
 
 func TrackHasInfo(t model.Track) bool {
-	for _, i := range scan.IssueList(t.Obj()) {
-		if core.Str(i["level"]) == "info" {
+	for _, i := range scan.IssueList(t) {
+		if i.Level == "info" {
 			return true
 		}
 	}

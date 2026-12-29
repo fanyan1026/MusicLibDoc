@@ -127,8 +127,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		if !ok {
 			continue
 		}
-		no, co := n.Obj(), c.Obj()
-		if copyFields(co, no, []string{
+		if copyTrackStateFields(&c, &n, []string{
 			"lyric_review", "fixed_actions", "flags_at",
 			"auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at", "prev_id",
 		}) {
@@ -136,7 +135,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		// 当前库里的旧基线可能是秒级/旧文本格式；扫描拿到的新签名已经升级时
 		// 在这里同步改写，避免 mergeTrackState 把迁移结果又覆盖回旧文本。
-		if scan.MigrateAutoBaselines(no, co["sig"], no["sig"]) {
+		if scan.MigrateAutoBaselines(&n, c.Extra["sig"], n.Extra["sig"]) {
 			markScanDirty(dirty, id)
 		}
 		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
@@ -144,45 +143,170 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		// 当前状态覆盖回去，否则旧标记会把扫描的失效判定重新复活成
 		// perfect=true 但仍有 issues 的矛盾状态。flags_at 作为时间戳始终复制，
 		// 失效路径也不能丢，否则后续 trackTouchedSince 会误判人工改动。
-		if (!scanInvalidatedState(no, co) || trackTouchedSince(c, startedAt)) && copyFields(co, no, []string{
+		if (!scanInvalidatedState(n, c) || trackTouchedSince(c, startedAt)) && copyTrackStateFields(&c, &n, []string{
 			"manual", "perfect", "instrumental", "instrumental_by",
 			"notbilingual", "verify", "compare",
 		}) {
 			markScanDirty(dirty, id)
 		}
 		if carryLrcPath(c, &n, startedAt, fileExists) {
-			no["lrc_path"] = n.LrcPath
-			no["lrc_name"] = n.LrcName
 			markScanDirty(dirty, id)
 		}
 		if trackTouchedSince(c, startedAt) {
-			if copyFields(co, no, []string{"status", "issue_count", "issues"}) {
+			if copyTrackStateFields(&c, &n, []string{"status", "issue_count", "issues"}) {
 				markScanDirty(dirty, id)
 			}
 		}
 		if trackKeepsWhole(c, n, startedAt, fileExists) {
-			kept := c
-			if ko := c.Obj(); scan.MigrateAutoBaselines(ko, co["sig"], co["sig"]) {
-				kept = model.TrackFromObj(ko)
+			kept := c.Clone()
+			if scan.MigrateAutoBaselines(&kept, c.Extra["sig"], c.Extra["sig"]) {
 				next[id] = kept
 				markScanDirty(dirty, id)
 				continue
 			}
-			next[id] = kept
+			next[id] = c
 			delete(dirty, id)
 			continue
 		}
-		next[id] = model.TrackFromObj(no)
+		next[id] = n
 	}
 }
 
-// manualFlagActive 判断曲目是否处于某项人工标记有效状态：既看顶层布尔值，
-// 也兼容旧记录只把标记放在 manual 对象里的形态。
-func manualFlagActive(rec map[string]any, key string) bool {
-	if core.Truthy(rec[key]) {
+// copyTrackStateFields 按白名单把类型化曲目字段从 src 覆盖到 dst；
+// src 没有的字段从 dst 删除，返回是否发生实际修改。语义与旧 copyFields 对齐。
+func copyTrackStateFields(src, dst *model.Track, keys []string) bool {
+	changed := false
+	for _, k := range keys {
+		switch k {
+		case "manual":
+			changed = copyManualState(src, dst) || changed
+		case "perfect":
+			if dst.Perfect != src.Perfect {
+				dst.Perfect = src.Perfect
+				if !dst.Perfect {
+					// raw 里可能保留了扫描结果中的旧布尔键；清掉才能和旧 copyFields 的删除语义一致。
+					dst.DeleteExtra("perfect")
+				}
+				changed = true
+			}
+		case "instrumental":
+			if dst.Instrumental != src.Instrumental {
+				dst.Instrumental = src.Instrumental
+				if !dst.Instrumental {
+					dst.DeleteExtra("instrumental")
+				}
+				changed = true
+			}
+		case "verify":
+			if !verifyStateEqual(dst.Verify, src.Verify) {
+				dst.Verify = cloneTrackVerify(src.Verify)
+				if dst.Verify == nil {
+					dst.DeleteExtra("verify")
+				}
+				changed = true
+			}
+		case "status":
+			if dst.Status != src.Status {
+				dst.Status = src.Status
+				if dst.Status == "" {
+					dst.DeleteExtra("status")
+				}
+				changed = true
+			}
+		case "issues":
+			if !reflect.DeepEqual(dst.Issues, src.Issues) {
+				dst.Issues = cloneTrackIssues(src.Issues)
+				if dst.Issues == nil {
+					dst.DeleteExtra("issues")
+				}
+				changed = true
+			}
+		default:
+			changed = copyOneExtraField(src, dst, k) || changed
+		}
+	}
+	return changed
+}
+
+func copyOneExtraField(src, dst *model.Track, k string) bool {
+	sv, exists := src.Extra[k]
+	dv, had := dst.Extra[k]
+	if exists {
+		if !had || !reflect.DeepEqual(sv, dv) {
+			dst.SetExtra(k, sv)
+			return true
+		}
+		return false
+	}
+	if had {
+		dst.DeleteExtra(k)
 		return true
 	}
-	if m, ok := rec["manual"].(map[string]any); ok {
+	return false
+}
+
+func copyManualState(src, dst *model.Track) bool {
+	sv, sHasExtra := src.Extra["manual"]
+	dv, dHasExtra := dst.Extra["manual"]
+	if sHasExtra {
+		changed := !dHasExtra || !reflect.DeepEqual(sv, dv)
+		if m, ok := sv.(map[string]any); ok {
+			if dst.Manual != (len(m) > 0) {
+				changed = true
+			}
+			dst.SetExtra("manual", sv)
+			dst.Manual = len(m) > 0
+		} else {
+			if dst.Manual != core.Truthy(sv) {
+				changed = true
+			}
+			dst.SetExtra("manual", sv)
+			dst.Manual = core.Truthy(sv)
+		}
+		return changed
+	}
+	if src.Manual {
+		changed := dHasExtra || !dst.Manual
+		if dHasExtra {
+			dst.DeleteExtra("manual")
+		}
+		dst.Manual = true
+		return changed
+	}
+	changed := dHasExtra || dst.Manual
+	// 即使 Extra 没有 manual，raw 也可能带扫描结果里的 manual:true；清理 raw 旧键。
+	dst.DeleteExtra("manual")
+	dst.Manual = false
+	return changed
+}
+
+func verifyStateEqual(a, b *model.TrackVerify) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return reflect.DeepEqual(*a, *b)
+}
+
+func cloneTrackVerify(v *model.TrackVerify) *model.TrackVerify {
+	if v == nil {
+		return nil
+	}
+	return v.Clone()
+}
+
+func cloneTrackIssues(in []model.Issue) []model.Issue {
+	if in == nil {
+		return nil
+	}
+	out := make([]model.Issue, len(in))
+	for i, is := range in {
+		out[i] = is.Clone()
+	}
+	return out
+}
+
+func manualFlagInMap(rec model.Track, key string) bool {
+	if m, ok := rec.Extra["manual"].(map[string]any); ok {
 		return core.Truthy(m[key])
 	}
 	return false
@@ -191,11 +315,13 @@ func manualFlagActive(rec map[string]any, key string) bool {
 // scanInvalidatedState 判断扫描结果是否按歌词指纹清掉了人工标记：
 // 只有当前确实为有效标记、扫描结果却不再有效时才认定失效；说明字段是失效时
 // 写的提示，不能单独作为依据（重新标记后可能残留旧说明，不能误判失效）。
-func scanInvalidatedState(no, co map[string]any) bool {
-	for _, key := range []string{"perfect", "notbilingual"} {
-		if manualFlagActive(co, key) && !core.Truthy(no[key]) {
-			return true
-		}
+func scanInvalidatedState(nt, ct model.Track) bool {
+	if (ct.Perfect || manualFlagInMap(ct, "perfect")) && !nt.Perfect {
+		return true
+	}
+	if (core.Truthy(ct.Extra["notbilingual"]) || manualFlagInMap(ct, "notbilingual")) &&
+		!core.Truthy(nt.Extra["notbilingual"]) {
+		return true
 	}
 	return false
 }
@@ -284,33 +410,33 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		if !ok {
 			continue
 		}
-		no, oo := next[i].Obj(), old.Obj()
+		n := next[i]
 		changed := false
 		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-			if v, ok := oo[k]; ok && !reflect.DeepEqual(no[k], v) {
-				no[k] = v
+			if v, ok := old.Extra[k]; ok && !reflect.DeepEqual(n.Extra[k], v) {
+				n.SetExtra(k, v)
 				changed = true
 			}
 		}
 		// 旧秒级签名/旧文本基线迁移到新签名的规范键；只在签名等价时改写，
 		// 文件真的变了仍保留旧基线，让变更后的曲目正常进入自动刮削。
-		if scan.MigrateAutoBaselines(no, oo["sig"], no["sig"]) {
+		if scan.MigrateAutoBaselines(&n, old.Extra["sig"], n.Extra["sig"]) {
 			changed = true
 		}
 		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
 			carried := info.toObj()
-			if !reflect.DeepEqual(no["lossless"], carried) {
-				no["lossless"] = carried
+			if !reflect.DeepEqual(n.Extra["lossless"], carried) {
+				n.SetExtra("lossless", carried)
 				changed = true
 			}
 			if info.Level == "fake" {
-				if core.Truthy(no["perfect"]) {
-					if objHasIssueCode(no, "fake_lossless") {
-						scan.DropIssue(no, "fake_lossless")
+				if n.Perfect {
+					if trackHasIssueCode(n, "fake_lossless") {
+						scan.DropIssue(&n, "fake_lossless")
 						changed = true
 					}
-				} else if !objHasIssueCodeDetail(no, "fake_lossless", info.issueDetail()) {
-					scan.AddIssue(no, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
+				} else if !trackHasIssueCodeDetail(n, "fake_lossless", info.issueDetail()) {
+					scan.AddIssue(&n, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
 					changed = true
 				}
 			}
@@ -318,8 +444,8 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		if !changed {
 			continue
 		}
-		scan.RecomputeStatus(no)
-		next[i] = model.TrackFromObj(no)
+		scan.RecomputeStatus(&n)
+		next[i] = n
 		if dirty != nil {
 			dirty[next[i].ID] = true
 		}
@@ -327,18 +453,18 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 	return next
 }
 
-func objHasIssueCode(rec map[string]any, code string) bool {
+func trackHasIssueCode(rec model.Track, code string) bool {
 	for _, it := range scan.IssueList(rec) {
-		if core.Str(it["code"]) == code {
+		if it.Code == code {
 			return true
 		}
 	}
 	return false
 }
 
-func objHasIssueCodeDetail(rec map[string]any, code, detail string) bool {
+func trackHasIssueCodeDetail(rec model.Track, code, detail string) bool {
 	for _, it := range scan.IssueList(rec) {
-		if core.Str(it["code"]) == code && core.Str(it["detail"]) == detail {
+		if it.Code == code && it.Detail == detail {
 			return true
 		}
 	}

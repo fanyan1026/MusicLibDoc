@@ -391,114 +391,6 @@
       "reason": "领域类型化债务：平台检索直接处理曲目 raw map，应迁 model.Track 或检索查询结构",
       "review_after": "2027-12-31"
     },
-    "internal/scan/coverstore.go:CoverHashOfTrack": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_artist.go:AlbumArtistOf": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_artist.go:AlbumDirOf": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_artist.go:AlbumGroupInfoOf": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_artist.go:NormalizeFallbackAlbumNames": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_cover_url.go:CoverFromEmbedded": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_cover_url.go:CoverURL": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:AddIssue": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:DropFailedEmbeddedCovers": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:DropIssue": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:GetExtra": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:IssueList": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:RecomputeStatus": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect.go:SetIssues": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect_track.go:AudioReadFailed": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect_track.go:ClearAudioReadError": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_inspect_track.go:InspectTrackWithHint": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_library.go:LrcSigArrCached": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
     "internal/scan/scan_library.go:Progress.Params": {
       "kind": "json",
       "owner": "fanyan1026",
@@ -509,18 +401,6 @@
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "扫描/曲库统计响应载荷边界：按 stats JSON 协议读写，允许长期保留",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_names.go:AudioRenameTarget": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/scan/scan_sig_legacy.go:MigrateAutoBaselines": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：扫描/问题/封面/重命名逻辑直接处理曲目与扫描结果 raw map，应迁 model.Track/Issue 结构",
       "review_after": "2027-12-31"
     },
     "internal/store/audit.go:AuditEntry.Extra": {

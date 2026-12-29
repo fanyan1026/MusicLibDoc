@@ -265,20 +265,19 @@ func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track
 		r.unknown++
 	}
 	detail := res.Detail
-	rec := track.Obj()
-	scan.DropIssue(rec, "lrc_wrong")
+	out := track.Clone()
+	scan.DropIssue(&out, "lrc_wrong")
 	if status == "wrong" || status == "warn" {
 		level := "high"
 		if status == "warn" {
 			level = "medium"
 		}
-		scan.AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
+		scan.AddIssue(&out, "lrc_wrong", level, detail, "replace_lyric",
 			model.NoteParams{"reason": "content", "sim": mathRound(res.Sim, 3),
 				"source": res.Source})
 	} else {
-		scan.RecomputeStatus(rec)
+		scan.RecomputeStatus(&out)
 	}
-	out := model.TrackFromObj(rec)
 	out.Verify = model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
 		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf))
 	return out

@@ -13,8 +13,8 @@ import (
 func visibleIssues(t map[string]any) []map[string]any {
 	renameOn := renameAudioOn()
 	var out []map[string]any
-	for _, i := range IssueList(t) {
-		extra := GetExtra(i)
+	for _, i := range issueListRaw(t) {
+		extra := issueExtraRaw(i)
 		if b, _ := extra["hidden"].(bool); b {
 			continue
 		}
@@ -304,7 +304,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
-	aa := AlbumArtistOf(ts, lb.aliases)
+	aa := albumArtistOfRaw(ts, lb.aliases)
 	// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
 	// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
 	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。

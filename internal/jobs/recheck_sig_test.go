@@ -67,7 +67,8 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 		"cover_embedded_path": oldCover,
 		"cover_hash":          "0123456789abcdef",
 	}
-	fresh := RecheckTrack(model.TrackFromObj(base), "", LyricConfig{}).Obj()
+	freshTrack := RecheckTrack(model.TrackFromObj(base), "", LyricConfig{})
+	fresh := freshTrack.Obj()
 	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("读音频失败时应沿用旧封面：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
 	}
@@ -78,7 +79,7 @@ func TestRecheckUnreadableAudioKeepsOldCover(t *testing.T) {
 			t.Fatalf("读音频失败后 %s 被兜底值覆盖：got %v want %v", k, fresh[k], base[k])
 		}
 	}
-	if scan.AudioReadFailed(fresh) {
+	if scan.AudioReadFailed(freshTrack) {
 		t.Fatal("内部读音频失败标记不应泄漏到复检结果")
 	}
 	if got := library.MergeTrackSave(trackPtrFromObj(base), model.TrackFromObj(fresh), trackPtrFromObj(core.CopyObj(base))).Obj()["cover_embedded_path"]; got != oldCover {
@@ -128,7 +129,9 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 		"cover_embedded_path": filepath.Join(dir, "new.jpg"),
 		"cover_hash":          "fedcba9876543210",
 	}
-	keepOldCoverOnFlushFailure(fresh, model.TrackFromObj(base))
+	freshTrack := model.TrackFromObj(fresh)
+	keepOldCoverOnFlushFailure(&freshTrack, model.TrackFromObj(base))
+	fresh = freshTrack.Obj()
 	if fresh["cover_embedded_path"] != oldCover || fresh["cover_hash"] != "0123456789abcdef" {
 		t.Fatalf("落盘失败应沿用旧封面字段：%v %v", fresh["cover_embedded_path"], fresh["cover_hash"])
 	}
@@ -151,19 +154,19 @@ func TestRecheckCoverFlushFailureKeepsOldCover(t *testing.T) {
 	}
 
 	// 原来就没有封面：只能清空，不能留一条指向不存在文件的路径。
-	empty := map[string]any{"id": "b", "cover_embedded_path": filepath.Join(dir, "new.jpg"), "cover_hash": "x"}
-	keepOldCoverOnFlushFailure(empty, model.Track{ID: "b"})
-	if _, ok := empty["cover_embedded_path"]; ok {
+	empty := model.TrackFromObj(map[string]any{"id": "b", "cover_embedded_path": filepath.Join(dir, "new.jpg"), "cover_hash": "x"})
+	keepOldCoverOnFlushFailure(&empty, model.Track{ID: "b"})
+	if _, ok := empty.Obj()["cover_embedded_path"]; ok {
 		t.Fatal("无旧封面时必须清空路径")
 	}
-	if _, ok := empty["cover_hash"]; ok {
+	if _, ok := empty.Obj()["cover_hash"]; ok {
 		t.Fatal("无旧封面时必须清空 hash")
 	}
 
 	// 旧记录指向的文件已经不在了：沿用只会把 404 继续留在曲库，必须清空。
-	gone := map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"}
-	keepOldCoverOnFlushFailure(gone, model.TrackFromObj(map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"}))
-	if _, ok := gone["cover_embedded_path"]; ok {
+	gone := model.TrackFromObj(map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"})
+	keepOldCoverOnFlushFailure(&gone, model.TrackFromObj(map[string]any{"id": "c", "cover_embedded_path": filepath.Join(dir, "gone.jpg"), "cover_hash": "deadbeefdeadbeef"}))
+	if _, ok := gone.Obj()["cover_embedded_path"]; ok {
 		t.Fatal("旧封面文件不存在时必须清空路径")
 	}
 }

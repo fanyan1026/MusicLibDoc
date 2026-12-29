@@ -79,7 +79,7 @@ func finalizeScanTracks(tracks []map[string]any, dirtyIn map[string]bool) map[st
 		id := core.Str(t["id"])
 		before := finalizeState(t)
 		ApplyManual(t, ManualOf(t), nil)
-		RecomputeStatus(t)
+		recomputeStatusRaw(t)
 		if !dirty[id] && !reflect.DeepEqual(before, finalizeState(t)) {
 			dirty[id] = true
 		}
@@ -109,7 +109,7 @@ func stripEmbeddedCoverFields(tracks []map[string]any, dirty map[string]bool) {
 // pruneDuplicateLrcIssues 去掉上一轮遗留的「歌词共用」提示，本次重新判定。
 func pruneDuplicateLrcIssues(tracks []map[string]any, dirty map[string]bool) {
 	for _, t := range tracks {
-		orig := IssueList(t)
+		orig := issueListRaw(t)
 		var keep []map[string]any
 		for _, i := range orig {
 			reason := ""
@@ -125,7 +125,7 @@ func pruneDuplicateLrcIssues(tracks []map[string]any, dirty map[string]bool) {
 			continue
 		}
 		dirty[core.Str(t["id"])] = true
-		SetIssues(t, keep)
+		setIssuesRaw(t, keep)
 	}
 }
 
@@ -148,7 +148,7 @@ func annotateDuplicateLyrics(tracks []map[string]any, dirty map[string]bool) {
 			}
 			names = append(names, "「"+core.OrDefault(n, "未知")+"」")
 		}
-		AddIssue(t, "lrc_wrong", "medium",
+		addIssueRaw(t, "lrc_wrong", "medium",
 			"与 "+strings.Join(names, "、")+" 共用同一份歌词正文，可能不是本曲的歌词",
 			"replace_lyric", map[string]any{"reason": "duplicate"})
 	}

@@ -141,7 +141,6 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 	if !found {
 		return "", false, false
 	}
-	t := track.Obj()
 	albumID = track.AlbumID
 	trackPath := track.Path
 	// 空路径或库外路径不能进入 ACL 校验：aclAllows 对空路径直接放行，
@@ -153,7 +152,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 		return albumID, false, false
 	}
 	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
-	if h := scan.CoverHashOfTrack(t); h != "" {
+	if h := scan.CoverHashOfTrack(track); h != "" {
 		if !aclAllows(r, trackPath) {
 			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return albumID, false, true
@@ -165,7 +164,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 		// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
 		// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
 	}
-	if p := core.Str(t["cover_embedded_path"]); p != "" {
+	if p := core.Str(track.Extra["cover_embedded_path"]); p != "" {
 		// 官方要求：返回预览内容前按当前使用用户校验路径权限。
 		// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
 		if !aclAllows(r, trackPath) {

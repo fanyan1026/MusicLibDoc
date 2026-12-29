@@ -314,19 +314,26 @@ func lrcSigArrWith(path string, memo *statMemo) []interface{} {
 
 // LrcSigArrCached 在歌词路径、大小和 mtime 都未变时复用旧 MD5，避免增量扫描读取全部歌词。
 // mtime 使用纳秒精度，避免同一秒同大小重写被误判为没变。
-func LrcSigArrCached(path string, old map[string]any) []interface{} {
-	return lrcSigArrCachedWith(path, old, nil)
+func LrcSigArrCached(path string, old model.Track) []interface{} {
+	if path == "" || old.LrcPath != path {
+		return lrcSigArrWith(path, nil)
+	}
+	return lrcSigArrCachedCore(path, old.Extra["sig"], nil)
 }
 
 func lrcSigArrCachedWith(path string, old map[string]any, memo *statMemo) []interface{} {
 	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
 		return lrcSigArrWith(path, memo)
 	}
+	return lrcSigArrCachedCore(path, old["sig"], memo)
+}
+
+func lrcSigArrCachedCore(path string, storedSig any, memo *statMemo) []interface{} {
 	st, err := statWithMemo(path, memo)
 	if err != nil {
 		return lrcSigArrWith(path, memo)
 	}
-	sig, _ := old["sig"].([]interface{})
+	sig, _ := storedSig.([]interface{})
 	if len(sig) < 2 {
 		return lrcSigArrWith(path, memo)
 	}
@@ -434,10 +441,8 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 		return
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
-	tracks := model.TracksToObj(r.Tracks)
-	if dropped := DropFailedEmbeddedCovers(tracks, failedPaths); dropped > 0 {
+	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
 		Logf("WARN", "Cleared embedded cover fields on "+strconv.Itoa(dropped)+" tracks whose saved cover failed")
-		r.Tracks = model.TracksFromObj(tracks)
 	}
 	if failed > 0 {
 		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
