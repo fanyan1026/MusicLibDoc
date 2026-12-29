@@ -194,13 +194,13 @@ func (s *Server) handleLrcEdit(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, resp)
 }
 
-func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) lrcSave(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
-	if !requireBoolFields(w, body, "dry_run") {
-		return
+	if err := boolFieldsError(body, "dry_run"); err != nil {
+		return httpkit.Response{}, err
 	}
 	id := core.Str(body["id"])
 	text := core.Str(body["text"])
@@ -208,9 +208,9 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if b, ok := body["dry_run"].(bool); ok {
 		dryRun = b
 	}
-	track, ok := s.lyricsTrackByID(w, r, id)
-	if !ok {
-		return
+	track, err := s.trackByIDError(r, id, lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	base := track.Clone()
 	var textOK bool
@@ -218,13 +218,14 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 	if !textOK {
 		// 空文本会把 .lrc 写成 0 字节，而 lrc_path 一旦指过去，扫描只会判成
 		// “无时间轴”而不是“没有歌词”，自动补歌词也会当它已存在。宁可拒绝。
-		WriteErrC(w, 400, "lyrics_text_empty", "歌词内容为空，已拒绝写入空文件", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "lyrics_text_empty", "歌词内容为空，已拒绝写入空文件", nil)
 	}
 	target := lyrics.TargetPath(track)
 	lines := lyrics.LineCount(text)
-	if !dryRun && !s.commitLrcSave(w, track, base, text, target) {
-		return
+	if !dryRun {
+		if err := s.commitLrcSave(track, base, text, target); err != nil {
+			return httpkit.Response{}, err
+		}
 	}
 	msg, code := "歌词已保存", "lyrics_saved"
 	if dryRun {
@@ -232,8 +233,8 @@ func (s *Server) handleLrcSave(w http.ResponseWriter, r *http.Request) {
 		// 会以为文件已经落盘。
 		msg, code = "预检通过，未写盘", "lyrics_dry_run_precheck"
 	}
-	WriteJSON(w, 200, lrcSaveResponse{OK: true, Message: msg, MessageCode: code, DryRun: dryRun,
-		Lines: lines, Bytes: len([]byte(text)), Path: target})
+	return httpkit.Response{Body: lrcSaveResponse{OK: true, Message: msg, MessageCode: code, DryRun: dryRun,
+		Lines: lines, Bytes: len([]byte(text)), Path: target}}, nil
 }
 
 // lyricRuntimeConfig 从完整配置中抽出歌词复检/落库所需的两项。
@@ -242,9 +243,8 @@ func lyricRuntimeConfig(cfg map[string]any) jobs.LyricConfig {
 	return jobs.LyricConfig{Bi: core.Str(cfg["bi"]), WriteInstrumentalLRC: writeInst}
 }
 
-// commitLrcSave 把歌词文本写进 .lrc 并落库。失败时已经回写好错误响应，
-// 返回 false 让调用方直接结束。
-func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base model.Track, text, target string) bool {
+// commitLrcSave 把歌词文本写进 .lrc 并落库；失败时返回结构化错误。
+func (s *Server) commitLrcSave(rec, base model.Track, text, target string) error {
 	// 同一个 .lrc 被两个请求/任务同时保存时会互相覆盖；写盘 + 复检 + 落库
 	// 全程按目标路径串行，和 writeAudioTagsWithCover 用的是同一把路径锁。
 	unlock := store.LockPath(target)
@@ -252,65 +252,58 @@ func (s *Server) commitLrcSave(w http.ResponseWriter, rec, base model.Track, tex
 	// 用户在编辑器里整份覆盖的是自己校对过的内容：覆盖前留一份 .bak，
 	// 与自动补轴/批量重下走同一套「留底再写」口径。
 	if err := fix.WriteTextWithBackupLocked(target, text); err != nil {
-		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
-		return false
+		return httpkit.NewHandlerError(500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
 		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
-		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-		return false
+		return httpkit.NewHandlerError(500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 	}
-	return true
+	return nil
 }
 
-func (s *Server) handleLrcOffset(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) lrcOffset(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	offsetValue, ok := body["offset_ms"].(float64)
 	if !ok || offsetValue < -3600000 || offsetValue > 3600000 || offsetValue != float64(int(offsetValue)) {
-		WriteErrC(w, 400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "lyrics_offset_invalid", "offset_ms 必须是 -3600000 到 3600000 之间的整数", nil)
 	}
-	track, ok := s.lyricsTrackByID(w, r, core.Str(body["id"]))
-	if !ok {
-		return
+	track, err := s.trackByIDError(r, core.Str(body["id"]), lyricsPathOutsideMsg)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	base := track.Clone()
 	target := track.LrcPath
 	if target == "" {
-		WriteErrC(w, 400, "track_lyrics_missing", "这首曲目还没有可调整的歌词文件", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "track_lyrics_missing", "这首曲目还没有可调整的歌词文件", nil)
 	}
 	offsetMS := int(offsetValue)
 	if offsetMS == 0 {
-		WriteErrC(w, 400, "lyrics_offset_no_change", "偏移量为 0，歌词未改动", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(400, "lyrics_offset_no_change", "偏移量为 0，歌词未改动", nil)
 	}
 	unlock := store.LockPath(target)
 	defer unlock()
 	raw, err := os.ReadFile(target) // #nosec G304 G703 -- 前面 TrackLrcPathOK(rec) 已校验歌词路径在授权音乐目录内
 	if err != nil {
 		err = core.NewDetailError("lrc_read_io", err, model.NoteParams{"path": filepath.Base(target), "detail": err.Error()})
-		WriteErrC(w, 500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "lyrics_read_failed", "读取歌词失败："+err.Error(), causeDetail(err))
 	}
 	text := core.DetectEncoding(raw).Text
 	check := lyrics.CheckOffset(text, track.Duration, offsetMS)
 	if !check.Feasible {
-		writeOffsetCheckError(w, check, offsetMS)
-		return
+		return httpkit.Response{}, offsetCheckError(check, offsetMS)
 	}
 	text = lyrics.FoldOffset(text, offsetMS)
-	if !s.commitLrcOffset(w, track, base, text, target) {
-		return
+	if err := s.commitLrcOffset(track, base, text, target); err != nil {
+		return httpkit.Response{}, err
 	}
-	writeOffsetSaved(w, check, offsetMS, text, target)
+	return offsetSavedResponse(check, offsetMS, text, target), nil
 }
 
-// writeOffsetSaved 回写偏移成功响应；时长未知时附加“上界未校验”提示。
-func writeOffsetSaved(w http.ResponseWriter, check lyrics.OffsetCheck, offsetMS int, text, target string) {
+// offsetSavedResponse 构造偏移成功响应；时长未知时附加“上界未校验”提示。
+func offsetSavedResponse(check lyrics.OffsetCheck, offsetMS int, text, target string) httpkit.Response {
 	offLabel := lyrics.OffsetLabel(offsetMS)
 	resp := lrcOffsetResponse{OK: true, Message: "偏移已写入时间戳（" + offLabel + " 秒）",
 		MessageCode: "lyrics_offset_saved", MessageParams: lyricsOffsetMessageParams{Offset: offLabel},
@@ -321,36 +314,33 @@ func writeOffsetSaved(w http.ResponseWriter, check lyrics.OffsetCheck, offsetMS 
 		resp.Warning = "时长未探测，上界无法校验；请试听确认末句仍在歌内"
 		resp.WarningCode = "lyrics_offset_upper_unknown"
 	}
-	WriteJSON(w, 200, resp)
+	return httpkit.Response{Body: resp}
 }
 
-// writeOffsetCheckError 把歌词偏移校验失败映射成 HTTP 错误。
-func writeOffsetCheckError(w http.ResponseWriter, check lyrics.OffsetCheck, offsetMS int) {
+// offsetCheckError 把歌词偏移校验失败映射成 HTTP 错误。
+func offsetCheckError(check lyrics.OffsetCheck, offsetMS int) *httpkit.HandlerError {
 	if check.Reason == "no_timeline" {
-		WriteErrC(w, 400, "lyrics_offset_no_timeline", "歌词没有时间轴，无法整体偏移", nil)
-		return
+		return httpkit.NewHandlerError(400, "lyrics_offset_no_timeline", "歌词没有时间轴，无法整体偏移", nil)
 	}
 	minLabel, maxLabel := lyrics.OffsetLabel(check.MinMS), lyrics.OffsetLabel(check.MaxMS)
-	WriteErrC(w, 400, "lyrics_offset_infeasible",
+	return httpkit.NewHandlerError(400, "lyrics_offset_infeasible",
 		fmt.Sprintf("偏移超出可调范围（%s ~ %s）", minLabel, maxLabel),
 		model.NoteParams{"min": minLabel, "max": maxLabel, "min_ms": check.MinMS, "max_ms": check.MaxMS,
 			"max_known": check.UpperKnown, "offset_ms": offsetMS})
 }
 
-// commitLrcOffset 把折算后的时间轴写回文件并落库；失败时已回写错误响应。
-func (s *Server) commitLrcOffset(w http.ResponseWriter, rec, base model.Track, text, target string) bool {
-	// 路径锁由 handleLrcOffset 在读取/折算前持有，覆盖“读-算-写”整段；
+// commitLrcOffset 把折算后的时间轴写回文件并落库；失败时返回结构化错误。
+func (s *Server) commitLrcOffset(rec, base model.Track, text, target string) error {
+	// 路径锁由 lrcOffset 在读取/折算前持有，覆盖“读-算-写”整段；
 	// 这里不能再锁一次，否则同一 goroutine 会自锁。
 	if err := fix.WriteTextWithBackupLocked(target, text); err != nil {
-		WriteErrC(w, 500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
-		return false
+		return httpkit.NewHandlerError(500, "lyrics_write_failed", "写入失败："+err.Error(), causeDetail(err))
 	}
 	if _, err := jobs.CommitLyrics(jobs.LyricCommit{Track: rec, Base: base, Path: target,
 		Config: lyricRuntimeConfig(store.LoadConfig()), EditedAt: true, ApplyManual: true, Repo: s.repo()}); err != nil {
-		WriteErrC(w, 500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
-		return false
+		return httpkit.NewHandlerError(500, "lyrics_saved_index_failed", "歌词文件已写入，但曲库保存失败："+err.Error(), causeDetail(err))
 	}
-	return true
+	return nil
 }
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
@@ -372,7 +362,7 @@ func (s *Server) registerLyricRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/candidates/save", RequireAuth(httpkit.Handle(s.candidatesSave)))
 	mux.HandleFunc("/api/preview", RequireAuth(s.handlePreview))
 	mux.HandleFunc("/api/lrc/edit", RequireAuth(s.handleLrcEdit))
-	mux.HandleFunc("/api/lrc/save", RequireAuth(s.handleLrcSave))
-	mux.HandleFunc("/api/lrc/offset", RequireAuth(s.handleLrcOffset))
+	mux.HandleFunc("/api/lrc/save", RequireAuth(httpkit.Handle(s.lrcSave)))
+	mux.HandleFunc("/api/lrc/offset", RequireAuth(httpkit.Handle(s.lrcOffset)))
 	mux.HandleFunc("/api/lyrics", RequireAuth(s.handleLyrics))
 }

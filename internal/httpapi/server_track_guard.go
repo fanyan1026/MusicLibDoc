@@ -25,7 +25,7 @@ func (s *Server) trackByIDChecked(w http.ResponseWriter, r *http.Request, id, ou
 
 // trackByIDError 是 trackByIDChecked 的返回值式内核；错误码、状态码与文案
 // 只在下面这一处定义，旧包装与迁移后的 handler 共用。
-func (s *Server) trackByIDError(r *http.Request, id, outsideMsg string) (model.Track, *httpkit.HandlerError) {
+func (s *Server) trackByIDError(r *http.Request, id, outsideMsg string) (model.Track, error) {
 	track, found := s.repo().GetTrack(id)
 	if !found {
 		return model.Track{}, httpkit.NewHandlerError(404, "track_not_found", "曲目不存在", nil)

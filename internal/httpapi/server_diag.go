@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
@@ -174,14 +175,13 @@ func (s *Server) handleDirProbeCancel(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, okResponse{OK: true})
 }
 
-func (s *Server) handleCookieCheck(w http.ResponseWriter, r *http.Request) {
+func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
 	if r.Method != "POST" {
-		WriteErrC(w, 405, "method_post_only", "只支持 POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "只支持 POST", nil)
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	cfg := store.LoadConfig()
 	now := time.Now().Unix()
@@ -205,7 +205,7 @@ func (s *Server) handleCookieCheck(w http.ResponseWriter, r *http.Request) {
 		out[s.Name] = cookieCheckItem{State: h.State, Message: h.Message, TS: now,
 			MessageCode: h.Code, MessageParams: h.Params}
 	}
-	WriteJSON(w, 200, out)
+	return httpkit.Response{Body: out}, nil
 }
 
 func (s *Server) handleNetprobe(w http.ResponseWriter, r *http.Request) {
@@ -493,6 +493,6 @@ func (s *Server) registerDiagRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/diag/audio", RequireAuth(s.handleDiagAudio))
 	// Diagnostics: 打开 http://NAS:8899/api/diag/cover 看封面管线断在哪一步。
 	mux.HandleFunc("/api/diag/cover", RequireAuth(s.handleDiagCover))
-	mux.HandleFunc("/api/cookie/check", RequireAuth(s.handleCookieCheck))
+	mux.HandleFunc("/api/cookie/check", RequireAuth(httpkit.Handle(s.cookieCheck)))
 	mux.HandleFunc("/api/netprobe", RequireAuth(s.handleNetprobe))
 }
