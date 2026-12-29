@@ -47,10 +47,10 @@
 
 ### 4.1 动态 map 与类型边界
 
-- `typed-boundary` 门禁基线 **127 项**：`domain` 12 项（`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj`），`boundary` 115 项（`json` 103、`config` 3、`error` 9）。5 个包级 `Obj` 别名（`scan`/`match`/`fix`/`albummeta`/`provider`）已移除，原先被别名遮住的导出 raw-map 签名已拆成逐符号的 `json` 边界并带 `owner/reason/review_after`。
-- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留；所有基线条目必须带 `kind`、`owner`、`reason`、`review_after`。
-- 规则：**不新增跨层未类型化参数**；`domain` 项只减不增并优先迁走，`json`/`config`/`error` 边界允许长期存在；确需新增边界时写明理由并标注或登记完整元数据。
-- 迁移顺序：包级 `Obj` 别名已清零；下一步处理 `model` 的 12 项 `domain`（`Obj`/`ObjExact`/`*FromObj`/`*ToObj`），让转换只出现在 JSON 解码/编码边界；不追求边界项全部归零。
+- `typed-boundary` 门禁基线 **122 项**：`domain` **0 项**，`boundary` 122 项（`json` 110、`config` 3、`error` 9）。5 个包级 `Obj` 别名（`scan`/`match`/`fix`/`albummeta`/`provider`）已移除；`model` 的旧记录 map 转换已集中到 `internal/model/codec.go`，只作为 `data/tracks.json`、SQLite 行与旧接口的 JSON/持久化 codec 边界保留，内部 `issue`/`verify` 转换改为包内私有（`Issue.NoteParams` 供任务摘要使用），不再对外暴露转换 helper。
+- 多数边界位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留；所有基线条目必须带 `kind`、`owner`、`reason`、`review_after`。
+- 规则：**不新增跨层未类型化参数**；`domain` 项只减不增并优先迁走（当前已清零），`json`/`config`/`error` 边界允许长期存在；确需新增边界时写明理由并标注或登记完整元数据。
+- 迁移顺序：包级 `Obj` 别名与 `model` 的 12 项 `domain` 已清零；model 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj` 已退到显式 codec 边界；后续只在真实变更中评估剩余 boundary 项，不追求边界项全部归零。
 
 ### 4.2 大包
 

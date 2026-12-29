@@ -372,7 +372,7 @@ func (r *fixRun) runOneAction(track model.Track, rec map[string]any, id string, 
 func issueForAction(track model.Track, a string) model.NoteParams {
 	for _, is := range track.Issues {
 		if is.Fix == a {
-			return model.NoteParams(is.Obj())
+			return is.NoteParams()
 		}
 	}
 	return model.NoteParams{}

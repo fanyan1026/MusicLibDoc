@@ -421,17 +421,53 @@
       "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
       "review_after": "2027-12-31"
     },
+    "internal/model/codec.go:AlbumFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:LibraryFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:Obj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:ObjExact": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:TrackFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:TracksFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec.go:TracksToObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
+      "review_after": "2027-12-31"
+    },
     "internal/model/library.go:Album.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
-    },
-    "internal/model/library.go:AlbumFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
     },
     "internal/model/library.go:AlbumMetaFields": {
       "kind": "json",
@@ -451,35 +487,11 @@
       "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/model/library.go:LibraryFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/library.go:Obj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/library.go:ObjExact": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
     "internal/model/model.go:Issue.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
-    },
-    "internal/model/model.go:IssueFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
     },
     "internal/model/model.go:NoteParams": {
       "kind": "json",
@@ -487,59 +499,17 @@
       "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/model/model.go:Obj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/model.go:ObjExact": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
     "internal/model/model.go:Track.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/model/model.go:TrackFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/model.go:TracksFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/model.go:TracksToObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
-    "internal/model/track_verify.go:Obj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
-    },
     "internal/model/track_verify.go:TrackVerify.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
-    },
-    "internal/model/track_verify.go:TrackVerifyFromObj": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
     },
     "internal/provider/cover.go:PlatformAlbumCoverURL": {
       "kind": "json",

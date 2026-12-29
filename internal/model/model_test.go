@@ -82,6 +82,15 @@ func TestTrackReadOnlyObjMatchesObj(t *testing.T) {
 	}
 }
 
+func TestIssueNoteParamsPreservesTypedAndExtra(t *testing.T) {
+	is := Issue{Code: "lrc_missing", Level: "warn", Detail: "缺歌词", Fix: "lyric", Extra: map[string]any{"custom": "v"}}
+	got := is.NoteParams()
+	if got["code"] != "lrc_missing" || got["level"] != "warn" || got["detail"] != "缺歌词" ||
+		got["fix"] != "lyric" || got["custom"] != "v" {
+		t.Fatalf("Issue.NoteParams 丢字段：%#v", got)
+	}
+}
+
 func TestIssueJSON(t *testing.T) {
 	b, _ := json.Marshal(Issue{Code: "x", Detail: "d", Level: "error"})
 	if string(b) != `{"code":"x","level":"error","detail":"d"}` {

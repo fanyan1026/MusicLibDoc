@@ -73,7 +73,7 @@ internal/<module>/
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |
 | `tagio` | 音频格式能力表与标签字段约定 | 格式能力表 | 纯数据/规则 |
 | `trimapi` | 飞牛开放 API 最小后端客户端 | `CheckUserACL` | 仅 `TRIM_API_TOKEN` 与 Unix Socket；不下发凭据 |
-| `model` | 跨模块类型化实体与边界转换 | `Track`、`Issue`、`Album`、`Library` | 仅依赖 `core`；边界用 FromObj/Obj/ObjExact |
+| `model` | 跨模块类型化实体与旧记录编解码边界 | `Track`、`Issue`、`Album`、`Library`、`NewTrackVerify` | 仅依赖 `core`；旧 map 转换收口在 `codec.go`，内部 issue/verify 转换不导出 |
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
 | `avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 外部工具适配 | 不读业务配置 |
 | `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
@@ -97,7 +97,7 @@ internal/<module>/
 | `httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | `WriteJSON`、`WriteJSONCacheable`、`WriteErrC`、`WriteErrE`、`Handle`、`HandlerError` | 不读写业务状态、不做鉴权/路由/请求体解析 |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes`、`HandlerWithManager` | 只做传输层 |
 
-类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
+类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。`internal/model/codec.go` 是曲库旧记录/JSON/SQLite 的唯一类型转换边界，内部 `issue`/`verify` 转换不导出，业务代码优先使用实体字段、`Clone` 与带类型的方法。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
 `tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，按语义分两类：
