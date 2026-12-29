@@ -47,10 +47,10 @@
 
 ### 4.1 动态 map 与类型边界
 
-- `typed-boundary` 门禁基线 **60 项**，已按语义分类：`domain` 17 项（包级 `Obj` 别名、`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj`），`boundary` 43 项（`json` 31、`config` 3、`error` 9）。非测试代码仍有约 450 处 `map[string]any`、780 处 `Obj` 引用（粗略统计，含注释与边界定义）。
-- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留；基线条目必须带 `kind`、`owner`、`reason`、`review_after`。
+- `typed-boundary` 门禁基线 **127 项**：`domain` 12 项（`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj`），`boundary` 115 项（`json` 103、`config` 3、`error` 9）。5 个包级 `Obj` 别名（`scan`/`match`/`fix`/`albummeta`/`provider`）已移除，原先被别名遮住的导出 raw-map 签名已拆成逐符号的 `json` 边界并带 `owner/reason/review_after`。
+- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留；所有基线条目必须带 `kind`、`owner`、`reason`、`review_after`。
 - 规则：**不新增跨层未类型化参数**；`domain` 项只减不增并优先迁走，`json`/`config`/`error` 边界允许长期存在；确需新增边界时写明理由并标注或登记完整元数据。
-- 迁移顺序：先去掉 `scan`/`match`/`fix`/`albummeta`/`provider` 的包级 `Obj` 别名，再处理 `model` 的 `*FromObj`/`*ToObj`，让它们只出现在 JSON 解码边界；不追求 60 项全部归零。
+- 迁移顺序：包级 `Obj` 别名已清零；下一步处理 `model` 的 12 项 `domain`（`Obj`/`ObjExact`/`*FromObj`/`*ToObj`），让转换只出现在 JSON 解码/编码边界；不追求边界项全部归零。
 
 ### 4.2 大包
 
