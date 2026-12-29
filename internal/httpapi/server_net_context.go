@@ -67,9 +67,13 @@ func SecureCookie(r *http.Request) bool {
 // setCookie 统一签发会话 Cookie。Secure 必须跟随当前请求协议：局域网 HTTP
 // 直连如果强制 true，浏览器不会回传 Cookie，登录后会立刻掉线。
 func setCookie(w http.ResponseWriter, r *http.Request, name, value string, maxAge int) {
-	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true,
+	http.SetCookie(w, newSessionCookie(r, name, value, maxAge)) // #nosec G124 -- 字段由 newSessionCookie 完整设置
+}
+
+// newSessionCookie 构造统一属性的会话 Cookie，供直接写响应头与 httpkit.Response 共用。
+func newSessionCookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true,
 		Secure: SecureCookie(r), SameSite: http.SameSiteLaxMode, MaxAge: maxAge} // #nosec G124 -- Secure 由 SecureCookie(r) 按请求协议动态决定，HTTP 直连不能强制 true
-	http.SetCookie(w, c) // #nosec G124 -- 同上，Cookie 字段已在上一行完整设置
 }
 
 // LoginPeerKey 给「来源」限流桶算 key。

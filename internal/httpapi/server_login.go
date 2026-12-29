@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -48,68 +49,69 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login.html", http.StatusFound)
 		return
 	}
+	httpkit.Handle(s.login)(w, r)
+}
+
+// login 处理登录提交。GET 跳转留在 handleLogin，因为返回值模型不承载 http.Redirect。
+func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 	// 只有 GET（跳转登录页）和 POST（提交登录）两种方法；PUT/DELETE/PATCH
 	// 不能进入登录流程，否则会按写操作被审计或绕过前端预期。
 	if r.Method != http.MethodPost {
-		WriteErrC(w, http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusMethodNotAllowed, "method_get_post_only", "该接口只支持 GET / POST", nil)
 	}
 	// 网关已认证的只读访客不能拿登录接口尝试管理员口令（虽有失败限流，
 	// 但访客本就不应进入管理员口令校验路径）。
 	if GatewayTrusted(r) && !GatewayAdmin(r) {
-		WriteErrC(w, http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_forbidden", "只读访客不能执行此操作", nil)
 	}
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	user := strings.TrimSpace(core.Str(body["username"]))
 	pass := core.Str(body["password"])
-	var setupPortWarn, setupPortWarnCode string
-	var setupWarnings []string
 	if e := CredentialLengthErrorC(user, pass); e != nil {
-		WriteErrE(w, http.StatusBadRequest, e, "credential_invalid")
-		return
+		return httpkit.Response{}, httpkit.HandlerErrorFrom(http.StatusBadRequest, e, "credential_invalid")
 	}
 	// 账号+IP 与独立来源两层计数：攻击者不断更换账号也不能绕过来源限流。
 	// 网关下来源取网关用户 ID，避免全站共用一个桶被一键锁死。
 	ip := LoginPeerKey(r)
 	key := ip + "|" + strings.ToLower(user)
-	if rejectLoginRateLimited(w, ip, key) {
-		return
+	if err := loginRateLimitError(ip, key); err != nil {
+		return httpkit.Response{}, err
 	}
 	cfg := store.LoadConfig()
 	curUser, has := store.AuthOf(cfg)
+	var setupPortWarn, setupPortWarnCode string
+	var setupWarnings []string
 	if !has {
-		var setupWarn, setupWarnCode string
-		nu, ok, setupWarn, setupWarnCode, firstWarnings := loginFirstSetup(w, r, body, user, pass, ip, key)
-		if !ok {
-			return
+		var authErr error
+		user, setupPortWarn, setupPortWarnCode, setupWarnings, authErr = loginFirstSetup(r, body, user, pass, ip, key)
+		if authErr != nil {
+			return httpkit.Response{}, authErr
 		}
-		user = nu
-		setupPortWarn = setupWarn
-		setupPortWarnCode = setupWarnCode
-		setupWarnings = firstWarnings
-	} else if !loginVerifyCredentials(w, cfg, curUser, user, pass, ip, key) {
-		return
+	} else if err := loginVerifyCredentials(cfg, curUser, user, pass, ip, key); err != nil {
+		return httpkit.Response{}, err
 	}
 	loginOK(key)
 	loginPeerOK(ip)
 	// 老配置是明文，或仍用早期 iter-sha256：登录成功后顺手升级成标准
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
 	loginUpgradePasswordHash(cfg, curUser, pass)
-	issueLoginSession(w, r, user)
-	writeLoginOK(w, cfg, user, setupPortWarn, setupPortWarnCode, setupWarnings)
+	resp := httpkit.Response{Body: loginOKBody(cfg, user, setupPortWarn, setupPortWarnCode, setupWarnings)}
+	if c := newLoginSessionCookie(r, user); c != nil {
+		resp.Header = http.Header{"Set-Cookie": []string{c.String()}}
+	}
+	return resp, nil
 }
 
-// writeLoginOK 写登录成功响应；warning 是给人看的兜底文案，前端优先用
+// loginOKBody 构造登录成功响应；warning 是给人看的兜底文案，前端优先用
 // warning_code 本地化，避免英文界面直接渲染中文告警。
-func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn, warningCode string, warnings []string) {
+func loginOKBody(cfg store.Obj, user, setupPortWarn, warningCode string, warnings []string) loginResponse {
 	if setupPortWarn != "" && warningCode == "" {
 		warningCode = "setup_port_write_failed"
 	}
-	WriteJSON(w, 200, loginResponse{
+	return loginResponse{
 		OK:                 true,
 		Message:            "已登录",
 		MessageCode:        "logged_in",
@@ -117,40 +119,36 @@ func writeLoginOK(w http.ResponseWriter, cfg store.Obj, user, setupPortWarn, war
 		Warning:            setupPortWarn,
 		WarningCode:        warningCode,
 		Warnings:           warnings,
-	})
+	}
 }
 
-// rejectLoginRateLimited 命中任意一层限流就直接回 429，返回 true 表示已处理。
-func rejectLoginRateLimited(w http.ResponseWriter, ip, key string) bool {
+// loginRateLimitError 命中任意一层限流时返回 429 结构化错误（含 Retry-After）。
+func loginRateLimitError(ip, key string) *httpkit.HandlerError {
 	wait, locked := LoginPeerLocked(ip)
 	if !locked {
 		wait, locked = LoginLocked(key)
 	}
 	if !locked {
-		return false
+		return nil
 	}
 	secs := int(wait.Seconds())
-	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	WriteErrC(w, http.StatusTooManyRequests, "login_rate_limited",
+	return httpkit.NewHandlerError(http.StatusTooManyRequests, "login_rate_limited",
 		fmt.Sprintf("登录尝试过于频繁，请 %d 秒后再试", secs),
-		model.NoteParams{"seconds": secs})
-	return true
+		model.NoteParams{"seconds": secs}).WithHeader("Retry-After", strconv.Itoa(secs))
 }
 
-// loginFirstSetup 处理「还没有管理员凭据」的首次设置。
-// 返回写入后的账号名、端口告警文案、告警码与附加告警；ok=false 表示已经把错误响应写回。
-func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, user, pass, ip, key string) (string, bool, string, string, []string) {
+// loginFirstSetup 处理「还没有管理员凭据」的首次设置，返回写入后的账号名、
+// 端口告警文案、告警码与附加告警；error 非 nil 时由调用方直接返回给 httpkit.Handle。
+func loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key string) (string, string, string, []string, error) {
 	// 配置读不出来时内存里可能是默认配置，管理员凭据看起来“丢失”；继续首设
 	// 会覆盖磁盘上原本完好的 config.json，必须先修复读取权限/磁盘错误。
 	if store.ConfigReadFailed() {
-		WriteErrC(w, 409, "first_setup_config_read_failed", "无法读取配置文件，已停止首次设置；请检查应用数据目录的读取权限或磁盘状态", nil)
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.NewHandlerError(409, "first_setup_config_read_failed", "无法读取配置文件，已停止首次设置；请检查应用数据目录的读取权限或磁盘状态", nil)
 	}
 	// 配置损坏时内存里是默认配置，管理员凭据看起来“丢失”。此时如果
 	// 继续首设，会把损坏文件的可恢复内容彻底覆盖，必须等显式恢复。
 	if store.ConfigCorrupt() {
-		WriteErrC(w, 409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.NewHandlerError(409, "first_setup_config_corrupt", "配置文件损坏，已停止首次设置；请先从 .corrupt 备份或有效快照恢复配置", nil)
 	}
 	// 首次设置：局域网直连和本机回环都必须带数据目录 setup-code.txt 里的
 	// 一次性设置码，否则同网段或同机任意低权进程/SSRF 能在主人打开页面之前
@@ -160,13 +158,11 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 	if !exempt && !store.SetupCodeOK(core.Str(body["setup_code"])) {
 		LoginFail(key)
 		LoginPeerFail(ip)
-		WriteErrC(w, http.StatusForbidden, "setup_code_invalid", "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）", nil)
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.NewHandlerError(http.StatusForbidden, "setup_code_invalid", "设置码不正确：请查看应用数据目录下的 setup-code.txt（仅本机可读，设置成功后自动删除）", nil)
 	}
 	// 接受 username + password + 可选的 music_dirs + listen_port。
 	if e := PasswordPolicyErrorC(pass); e != nil {
-		WriteErrE(w, 400, e, "password_policy_invalid")
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.HandlerErrorFrom(400, e, "password_policy_invalid")
 	}
 	wantUser := user
 	if wantUser == "" {
@@ -177,19 +173,17 @@ func loginFirstSetup(w http.ResponseWriter, r *http.Request, body RequestBody, u
 	// 序列化，避免两边各自读旧快照后互相覆盖。
 	err := persistFirstSetup(wantUser, pass, dirs)
 	if errors.Is(err, errFirstSetupDone) {
-		WriteErrC(w, 409, "first_setup_done", "已完成首次设置，请直接登录", nil)
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.NewHandlerError(409, "first_setup_done", "已完成首次设置，请直接登录", nil)
 	}
 	if err != nil {
-		WriteErrC(w, 500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
-		return "", false, "", "", nil
+		return "", "", "", nil, httpkit.NewHandlerError(500, "config_save_failed", "保存配置失败："+err.Error(), causeDetail(err))
 	}
 	// 设置码是一次性的：落盘成功后再删除，避免保存失败把主人锁在门外。
 	store.RemoveSetupCodeFile()
 	store.RemoveInitialPasswordFile()
 	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
 	setupWarn, setupWarnCode := firstSetupPortWarning(body)
-	return wantUser, true, setupWarn, setupWarnCode, broadMusicDirWarnings(RequestBody{"music_dirs": dirs})
+	return wantUser, setupWarn, setupWarnCode, broadMusicDirWarnings(RequestBody{"music_dirs": dirs}), nil
 }
 
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”
@@ -289,18 +283,17 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 	return true, nil
 }
 
-// loginVerifyCredentials 校验既有管理员凭据；ok=false 表示已回写错误响应。
-func loginVerifyCredentials(w http.ResponseWriter, cfg map[string]any, curUser, user, pass, ip, key string) bool {
+// loginVerifyCredentials 校验既有管理员凭据；返回非 nil 表示账号或密码错误。
+func loginVerifyCredentials(cfg map[string]any, curUser, user, pass, ip, key string) error {
 	// 无论用户名是否正确都先跑完整的 KDF，避免「用户名错时短路、
 	// 不计算哈希」产生的响应耗时差被用来枚举管理员账号。
 	passOK := store.PasswordOK(cfg, pass)
 	if user == curUser && passOK {
-		return true
+		return nil
 	}
 	LoginFail(key)
 	LoginPeerFail(ip)
-	WriteErrC(w, 401, "login_invalid_credentials", "账号或密码不正确", nil)
-	return false
+	return httpkit.NewHandlerError(401, "login_invalid_credentials", "账号或密码不正确", nil)
 }
 
 // errPasswordChangedConcurrently 表示改密在锁外校验之后、落盘之前，账号或
@@ -334,9 +327,16 @@ func loginUpgradePasswordHash(cfg map[string]any, curUser, pass string) {
 // Cookie；若签发 Path=/ 的 Cookie，令牌会被发往同一 NAS 主机上的其它应用，
 // 存在泄露风险。
 func issueLoginSession(w http.ResponseWriter, r *http.Request, user string) {
+	if c := newLoginSessionCookie(r, user); c != nil {
+		http.SetCookie(w, c)
+	}
+}
+
+// newLoginSessionCookie 登记会话并返回待签发的 Cookie；网关模式返回 nil。
+func newLoginSessionCookie(r *http.Request, user string) *http.Cookie {
 	isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
 	if isGateway {
-		return
+		return nil
 	}
 	tok := NewSessionToken()
 	now := time.Now()
@@ -345,7 +345,7 @@ func issueLoginSession(w http.ResponseWriter, r *http.Request, user string) {
 	trimSessionsLocked()
 	sessions[tok] = session{User: user, Expire: now.Add(SessionMaxAge), LastSeen: now}
 	sessMu.Unlock()
-	setCookie(w, r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
+	return newSessionCookie(r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -371,94 +371,99 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, okResponse{OK: true})
 }
 
-func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
-	body, ok := ReadBodyOrReject(w, r)
-	if !ok {
-		return
+func (s *Server) password(r *http.Request) (httpkit.Response, error) {
+	body, err := readBody(r)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	user := strings.TrimSpace(core.Str(body["username"]))
 	pass := core.Str(body["password"])
 	cfg := store.LoadConfig()
 	curUser, hasAuth := store.AuthOf(cfg)
 	mustChange := store.MustChangePassword(cfg)
-	curPass := ""
 	// 已设置管理员凭据时，改账号或改密码必须额外提供当前密码（AUTH-02）：
 	// 仅凭一个有效会话不应直接升级为账号接管。当前密码校验与登录共用
 	// IP/账号失败限流，拿到会话也不能无限次爆破当前密码。
 	ip := LoginPeerKey(r)
 	loginKey := ip + "|" + strings.ToLower(curUser)
-	if hasAuth {
-		if rejectLoginRateLimited(w, ip, loginKey) {
-			return
-		}
-		curPass = core.Str(body["current_password"])
-		if curPass == "" {
-			WriteErrC(w, http.StatusForbidden, "password_current_required", "请输入当前密码", nil)
-			return
-		}
-		if !store.PasswordOK(cfg, curPass) {
-			LoginFail(loginKey)
-			LoginPeerFail(ip)
-			WriteErrC(w, http.StatusForbidden, "password_current_wrong", "当前密码不正确", nil)
-			return
-		}
+	curPass, err := verifyPasswordChangeAuth(cfg, body, ip, loginKey, curUser, hasAuth)
+	if err != nil {
+		return httpkit.Response{}, err
 	}
 	if user == "" {
 		user = curUser
 	}
-	if rejectPasswordInput(w, user, pass, curUser, curPass, mustChange) {
-		return
+	if err := rejectPasswordInput(user, pass, curUser, curPass, mustChange); err != nil {
+		return httpkit.Response{}, err
 	}
-	if err := passwordApply(w, r, user, pass, curUser, curPass, mustChange, hasAuth); err != nil {
+	cookie, err := passwordApply(r, user, pass, curUser, curPass, mustChange, hasAuth)
+	if err != nil {
 		if errors.Is(err, errPasswordChangedConcurrently) {
-			WriteErrC(w, http.StatusConflict, "password_changed_concurrently", "账号或密码已被其他操作修改，请刷新后重试", nil)
-			return
+			return httpkit.Response{}, httpkit.NewHandlerError(http.StatusConflict, "password_changed_concurrently", "账号或密码已被其他操作修改，请刷新后重试", nil)
 		}
-		WriteErrC(w, 500, "password_save_failed", "保存失败", nil)
-		return
+		return httpkit.Response{}, httpkit.NewHandlerError(500, "password_save_failed", "保存失败", nil)
 	}
 	if hasAuth {
 		loginOK(loginKey)
 		loginPeerOK(ip)
 	}
 	msg, msgCode := passwordChangedMessage(mustChange)
-	WriteJSON(w, 200, passwordResponse{OK: true, Username: user,
-		MustChangePassword: false, Message: msg, MessageCode: msgCode})
+	resp := httpkit.Response{Body: passwordResponse{OK: true, Username: user,
+		MustChangePassword: false, Message: msg, MessageCode: msgCode}}
+	if cookie != nil {
+		resp.Header = http.Header{"Set-Cookie": []string{cookie.String()}}
+	}
+	return resp, nil
 }
 
-// rejectPasswordInput 承载改密的全部前置校验，返回 true 表示已回写错误响应。
-func rejectPasswordInput(w http.ResponseWriter, user, pass, curUser, curPass string, mustChange bool) bool {
+// verifyPasswordChangeAuth 校验已认证改密所需的当前密码与限流，返回当前密码。
+func verifyPasswordChangeAuth(cfg map[string]any, body RequestBody, ip, loginKey, curUser string, hasAuth bool) (string, error) {
+	if !hasAuth {
+		return "", nil
+	}
+	if err := loginRateLimitError(ip, loginKey); err != nil {
+		return "", err
+	}
+	curPass := core.Str(body["current_password"])
+	if curPass == "" {
+		return "", httpkit.NewHandlerError(http.StatusForbidden, "password_current_required", "请输入当前密码", nil)
+	}
+	if !store.PasswordOK(cfg, curPass) {
+		LoginFail(loginKey)
+		LoginPeerFail(ip)
+		return "", httpkit.NewHandlerError(http.StatusForbidden, "password_current_wrong", "当前密码不正确", nil)
+	}
+	return curPass, nil
+}
+
+// rejectPasswordInput 承载改密的全部前置校验，返回非 nil 即停止改密。
+func rejectPasswordInput(user, pass, curUser, curPass string, mustChange bool) error {
 	if mustChange && user != curUser {
-		WriteErrC(w, http.StatusBadRequest, "password_first_change_only", "首次使用只能修改密码，不能同时修改账号", nil)
-		return true
+		return httpkit.NewHandlerError(http.StatusBadRequest, "password_first_change_only", "首次使用只能修改密码，不能同时修改账号", nil)
 	}
 	if e := CredentialLengthErrorC(user, pass); e != nil {
-		WriteErrE(w, 400, e, "credential_invalid")
-		return true
+		return httpkit.HandlerErrorFrom(400, e, "credential_invalid")
 	}
 	if pass != "" {
 		if e := PasswordPolicyErrorC(pass); e != nil {
-			WriteErrE(w, 400, e, "password_policy_invalid")
-			return true
+			return httpkit.HandlerErrorFrom(400, e, "password_policy_invalid")
 		}
 	}
 	if mustChange && pass == "" {
-		WriteErrC(w, 400, "password_change_required", "首次使用必须修改初始密码", nil)
-		return true
+		return httpkit.NewHandlerError(400, "password_change_required", "首次使用必须修改初始密码", nil)
 	}
 	if mustChange && pass == curPass {
-		WriteErrC(w, 400, "password_same_as_initial", "新密码不能与初始密码相同", nil)
-		return true
+		return httpkit.NewHandlerError(400, "password_same_as_initial", "新密码不能与初始密码相同", nil)
 	}
 	if pass == "" && user == curUser {
-		WriteErrC(w, 400, "password_nothing_changed", "没有要修改的内容", nil)
-		return true
+		return httpkit.NewHandlerError(400, "password_nothing_changed", "没有要修改的内容", nil)
 	}
-	return false
+	return nil
 }
 
 // passwordApply 落盘改密结果，并处理会话失效与首改后补发会话。
-func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser, curPass string, mustChange, hasAuth bool) error {
+// 首改需要补发会话时返回待签发的 Cookie，由 handler 写入响应头。
+func passwordApply(r *http.Request, user, pass, curUser, curPass string, mustChange, hasAuth bool) (*http.Cookie, error) {
 	if err := store.UpdateConfig(func(c map[string]any) error {
 		// 锁内复核：handler 校验旧密码与首改状态发生在锁外，期间另一个改密
 		// 请求可能已提交；基于旧前提写回会把别人的新账号/新密码覆盖掉。
@@ -478,7 +483,7 @@ func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser, 
 		}
 		return nil
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	if pass != "" {
 		// 初始密码一经修改就作废，不再保留明文文件。
@@ -486,7 +491,7 @@ func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser, 
 	}
 	credsChanged := pass != "" || user != curUser
 	if !credsChanged {
-		return nil
+		return nil, nil
 	}
 	// 旧密码/初始密码换来的会话必须全部失效，否则改密只是一句提示。
 	sessMu.Lock()
@@ -496,9 +501,9 @@ func passwordApply(w http.ResponseWriter, r *http.Request, user, pass, curUser, 
 	// 免得用户刚改完就被自己的清空逻辑踢回登录页。网关模式靠请求头鉴权，
 	// 不签发 Cookie（Path=/ 的令牌会泄露给同主机其它应用）。
 	if mustChange {
-		issueLoginSession(w, r, user)
+		return newLoginSessionCookie(r, user), nil
 	}
-	return nil
+	return nil, nil
 }
 
 // passwordChangedMessage 只决定回显文案：首改是「改完直接进主界面」。
@@ -513,5 +518,5 @@ func passwordChangedMessage(mustChange bool) (string, string) {
 func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/login", s.handleLogin)
 	mux.HandleFunc("/api/logout", s.handleLogout)
-	mux.HandleFunc("/api/password", RequireAuth(s.handlePassword))
+	mux.HandleFunc("/api/password", RequireAuth(httpkit.Handle(s.password)))
 }
