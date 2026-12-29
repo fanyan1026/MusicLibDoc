@@ -1,0 +1,138 @@
+{
+  "note": "底层原语逐文件例外清单：filepath.Walk/WalkDir 与 atomicfs.RenameRetry 默认不放行，仅允许下列已有语义场景；每条必须带 owner/reason/review_after，新增覆盖用户文件必须走 filetx。",
+  "exceptions": [
+    {
+      "rule": "filepath.Walk/WalkDir",
+      "path": "internal/organize/collect.go",
+      "owner": "fanyan1026",
+      "reason": "walk-migration：待整理目录遍历，计划迁 fswalk；当前需跳过隐藏/临时文件与软链",
+      "review_after": "2027-03-31"
+    },
+    {
+      "rule": "filepath.Walk/WalkDir",
+      "path": "internal/library/relocate.go",
+      "owner": "fanyan1026",
+      "reason": "walk-migration：音乐根索引遍历，计划迁 fswalk；需跳过软链文件",
+      "review_after": "2027-03-31"
+    },
+    {
+      "rule": "filepath.Walk/WalkDir",
+      "path": "internal/httpapi/server_cue.go",
+      "owner": "fanyan1026",
+      "reason": "cue-special：CUE 专用遍历，限深 3 层、逐目录 ACL、软链不跟随",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "filepath.Walk/WalkDir",
+      "path": "cmd/losslessprobe/main.go",
+      "owner": "fanyan1026",
+      "reason": "cli-diagnostic：独立无损探测 CLI 专用遍历，不参与服务端扫描",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/cue/split.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：CUE 分轨备份与恢复状态机，已有独立恢复清单",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/cue/split_recover.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：CUE 崩溃恢复改名，跟随恢复清单处理",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/media/coverstore.go",
+      "owner": "fanyan1026",
+      "reason": "cache：内嵌封面缓存原子替换，不是用户媒体覆盖写",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/intake/intake.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：损坏入库账本留档改名，不是用户媒体覆盖写",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/httpapi/server_login.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：登录端口文件原子替换",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/httpapi/server_system.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：系统端口文件原子替换",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/playback/flac.go",
+      "owner": "fanyan1026",
+      "reason": "cache：试听 FLAC 缓存原子替换",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/playback/cache.go",
+      "owner": "fanyan1026",
+      "reason": "cache：试听缓存原子替换",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/config.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：配置文件备份轮转",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/config_log.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：日志文件备份轮转",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/audit.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：审计日志轮转与回滚",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/repo_sqlite.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：SQLite 曲库损坏回退留档",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/repo_json.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：JSON 曲库损坏回退留档",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/store/repo_sqlite_backup.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：SQLite 备份文件搬移与回滚",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/jobs/jobs_quickfix.go",
+      "owner": "fanyan1026",
+      "reason": "domain-recovery：快速修复任务失败时的改名回滚",
+      "review_after": "2027-12-31"
+    }
+  ]
+}

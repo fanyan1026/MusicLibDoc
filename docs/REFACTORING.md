@@ -47,9 +47,10 @@
 
 ### 4.1 动态 map 与类型边界
 
-- `typed-boundary` 门禁基线仍保留 **60 项**；非测试代码仍有约 450 处 `map[string]any`、780 处 `Obj` 引用（粗略统计，含注释与边界定义）。
-- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留。
-- 规则：**不新增跨层未类型化参数**；门禁基线只减不增，确需新增边界时在审阅中明确理由。
+- `typed-boundary` 门禁基线 **60 项**，已按语义分类：`domain` 17 项（包级 `Obj` 别名、`model` 的 `Obj`/`ObjExact`/`*FromObj`/`*ToObj`），`boundary` 43 项（`json` 31、`config` 3、`error` 9）。非测试代码仍有约 450 处 `map[string]any`、780 处 `Obj` 引用（粗略统计，含注释与边界定义）。
+- 多数位于 JSON 请求/响应、配置兼容、任务快照与模型序列化边界，属于有意保留；基线条目必须带 `kind`、`owner`、`reason`、`review_after`。
+- 规则：**不新增跨层未类型化参数**；`domain` 项只减不增并优先迁走，`json`/`config`/`error` 边界允许长期存在；确需新增边界时写明理由并标注或登记完整元数据。
+- 迁移顺序：先去掉 `scan`/`match`/`fix`/`albummeta`/`provider` 的包级 `Obj` 别名，再处理 `model` 的 `*FromObj`/`*ToObj`，让它们只出现在 JSON 解码边界；不追求 60 项全部归零。
 
 ### 4.2 大包
 
@@ -59,20 +60,25 @@
 
 ### 4.3 未走 `fswalk` 的遍历
 
-以下位置仍保留自己的 `filepath.Walk` / `WalkDir`：
+语义和扫描/监听重合、后续可评估迁入 `fswalk` 的位置：
 
-- `internal/httpapi/server_cue.go`
-- `internal/library/relocate.go`
-- `internal/organize/collect.go`
-- `cmd/losslessprobe`
+- `internal/organize/collect.go`（扫待整理目录，跳过隐藏/临时文件与软链）
+- `internal/library/relocate.go`（扫音乐根建索引，跳过软链文件）
 
-只有确认它们需要与扫描/监听相同的软链、隐藏项、排除与目录去重语义时才迁入 `fswalk`；语义不同的局部遍历保留现状。
+保留专用语义、不强制迁移的位置：
+
+- `internal/httpapi/server_cue.go`（限深 3 层、逐目录 ACL、软链不跟随）
+- `cmd/losslessprobe/main.go`（独立诊断 CLI）
+
+门禁规则：`filepath.Walk` / `filepath.WalkDir` 只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中的逐文件例外；每条例外必须带 `owner/reason/review_after`。只有确认需要与扫描/监听相同的软链、隐藏项、排除与目录去重语义时才迁入 `fswalk`。
 
 ### 4.4 未走 `filetx` 的原子改名
 
-`fix`、`intake`、`cue`、`jobs`、`media`、`playback`、`storage` 中仍有直接调用 `atomicfs.Rename*` 的路径。
+`fix`、`intake`、`cue`、`jobs`、`media`、`playback`、`httpapi`、`store` 中仍有直接调用 `atomicfs.Rename*` 的路径。
 
-边界约定：只需要原子改名的单步操作可以直接使用 `atomicfs`；任何需要“备份 / 回滚 / 崩溃恢复”的写入必须走 `filetx`。后续新增此类事务不得绕过 `filetx`。
+- `atomicfs.RenameRetry` 只允许 `internal/filetx/` 与 `tools/primitive_calls_allowlist.json` 中的逐文件例外；现有例外按 `domain-recovery`（CUE/账本/曲库恢复）、`metadata`（配置/日志/端口/入库账本）、`cache`（封面/试听缓存）逐条写明理由，不强制迁移。
+- `RenameNoReplace` 单步原子改名（如 `fix/fix_audio`、`cue` 恢复）保留，不要求走 `filetx`。
+- 真正的边界是：**覆盖已有用户文件且需要 staging、备份、回滚时强制走 `filetx`**；已有 `organize`、`media/write_tags` 已走该路径，新增覆盖写不得绕过。
 
 ### 4.5 低风险后续项
 

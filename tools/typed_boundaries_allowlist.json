@@ -1,65 +1,365 @@
 {
-  "note": "导出边界动态 map 基线：只减不增；迁成类型化结构后删除对应条目。",
+  "note": "导出边界动态 map 基线：domain 项只减不增；json/config/error 边界长期保留；每项必须带 kind/owner/reason/review_after。",
   "symbols": {
-    "internal/albummeta/albummeta.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:AlbumStatsView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:AlbumView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:ArtistStatsView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:ArtistView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:IssueView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:LibraryView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:OrphanView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/app/view_types.go:TrackView.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:AppError.Params": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:DetailError.Params": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:DetailParams": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:DetailTextParams": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:EnsureDetailCode": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:NewAppError": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:NewDetailError": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:WithDetail": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/apperr.go:WithDetailText": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/helpers.go:CfgInt": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/helpers.go:CfgStr": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/helpers.go:CloneObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/helpers.go:CopyObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/lyric_format.go:FinalizeLyricText": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/lyric_format.go:LyricOptionsFromReq": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/matchrules.go:AnalyzeLyric": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/matchrules.go:EnrichCandidates": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/pysim.go:ScoreCandidatePy": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/pysim.go:TitleVariants": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/core/pysim.go:TrackSearchVariants": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/fix/fix.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/httpapi/server_util.go:RequestBody": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/jobs/requests.go:RequestParams": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/match/choose.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:Album.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:AlbumFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:AlbumMetaFields": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:Library.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:Library.Stats": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:LibraryFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/library.go:ObjExact": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:Issue.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:IssueFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:NoteParams": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:ObjExact": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:Track.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:TrackFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:TracksFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/model.go:TracksToObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/track_verify.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/track_verify.go:TrackVerify.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/model/track_verify.go:TrackVerifyFromObj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/provider/types.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/scan/scan.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/store/audit.go:AuditEntry.Extra": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/store/cache.go:LibraryPayload": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/store/config.go:Obj": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/store/repo.go:Change.MetaSet": "r26 类型边界基线：历史公开面，待按领域逐步类型化",
-    "internal/tagio/tagio.go:Meta.Raw": "r26 类型边界基线：历史公开面，待按领域逐步类型化"
+    "internal/albummeta/albummeta.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/app/view_types.go:AlbumStatsView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:AlbumView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:ArtistStatsView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:ArtistView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:IssueView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:LibraryView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:OrphanView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/view_types.go:TrackView.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:AppError.Params": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:DetailError.Params": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:DetailParams": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:DetailTextParams": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:EnsureDetailCode": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:NewAppError": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:NewDetailError": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:WithDetail": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/apperr.go:WithDetailText": {
+      "kind": "error",
+      "owner": "fanyan1026",
+      "reason": "error 错误协议载荷边界：HTTP 错误详情协议的一部分，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/helpers.go:CfgInt": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "config 配置读取兼容 helper：按调用频率评估是否类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/helpers.go:CfgStr": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "config 配置读取兼容 helper：按调用频率评估是否类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/helpers.go:CloneObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/helpers.go:CopyObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/lyric_format.go:FinalizeLyricText": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/lyric_format.go:LyricOptionsFromReq": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/matchrules.go:AnalyzeLyric": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/matchrules.go:EnrichCandidates": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/pysim.go:ScoreCandidatePy": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/pysim.go:TitleVariants": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/core/pysim.go:TrackSearchVariants": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/fix/fix.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/httpapi/server_util.go:RequestBody": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/jobs/requests.go:RequestParams": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/library.go:Album.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/library.go:AlbumFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/library.go:AlbumMetaFields": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/library.go:Library.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/library.go:Library.Stats": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/library.go:LibraryFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/library.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/library.go:ObjExact": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:Issue.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/model.go:IssueFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:NoteParams": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/model.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:ObjExact": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:Track.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/model.go:TrackFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:TracksFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/model.go:TracksToObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/track_verify.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/model/track_verify.go:TrackVerify.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/track_verify.go:TrackVerifyFromObj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/provider/types.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/scan/scan.go:Obj": {
+      "kind": "domain",
+      "owner": "fanyan1026",
+      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
+      "review_after": "2027-06-30"
+    },
+    "internal/store/audit.go:AuditEntry.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/store/cache.go:LibraryPayload": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 持久化 codec 边界：曲库快照/变更记录，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/store/config.go:Obj": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "config 配置快照兼容边界：持久化配置结构，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/store/repo.go:Change.MetaSet": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 持久化 codec 边界：曲库快照/变更记录，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/tagio/tagio.go:Meta.Raw": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    }
   }
 }

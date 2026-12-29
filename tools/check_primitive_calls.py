@@ -11,33 +11,61 @@
 3. `filepath.EvalSymlinks(` 只允许出现在路径处理层（`store`、`media`、
    `organize`、`httpapi`）以及按建议拆出的 `internal/pathguard/`；新业务包
    必须通过 `store.RootPolicy` 或 pathguard 原语。
+4. `filepath.Walk(` / `filepath.WalkDir(` 只允许 `internal/fswalk/` 与
+   `tools/primitive_calls_allowlist.json` 中逐文件登记的例外：新代码不能再长
+   出新的目录遍历实现，CUE 专用遍历与独立 CLI 保留。
+5. `atomicfs.RenameRetry(` 只允许 `internal/filetx/` 与逐文件登记的例外：
+   覆盖已有用户文件必须走 filetx；缓存、端口文件、恢复协议里的既有改名保留。
+
+例外清单 `tools/primitive_calls_allowlist.json` 每条必须带 owner、reason、
+review_after；没有理由的例外不允许进入清单。
 """
 from __future__ import annotations
 
+from datetime import date
+import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+EXCEPTIONS = ROOT / "tools" / "primitive_calls_allowlist.json"
 
-RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
+RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str, str | None]] = [
     (
         "os.Rename",
         re.compile(r"\bos\.Rename\s*\("),
         ("internal/atomicfs/", "internal/filetx/"),
         "改名事务必须走 internal/atomicfs 或 internal/filetx 原语",
+        None,
     ),
     (
         "fsnotify",
         re.compile(r'"github\.com/fsnotify/fsnotify"|\bfsnotify\.NewWatcher\s*\('),
         ("internal/jobs/",),
         "目录监听只能由 internal/jobs watcher 统一管理",
+        None,
     ),
     (
         "filepath.EvalSymlinks",
         re.compile(r"\bfilepath\.EvalSymlinks\s*\("),
         ("internal/store/", "internal/media/", "internal/organize/", "internal/httpapi/", "internal/pathguard/"),
         "新包不能直接解析软链，请使用 store.RootPolicy 或 pathguard 原语",
+        None,
+    ),
+    (
+        "filepath.Walk/WalkDir",
+        re.compile(r"\bfilepath\.(?:Walk|WalkDir)\s*\("),
+        ("internal/fswalk/",),
+        "新代码不能新增目录遍历实现：请走 internal/fswalk 或登记逐文件例外",
+        "filepath.Walk/WalkDir",
+    ),
+    (
+        "atomicfs.RenameRetry",
+        re.compile(r"\batomicfs\.RenameRetry\s*\("),
+        ("internal/filetx/",),
+        "覆盖已有用户文件必须走 internal/filetx；其它场景需登记逐文件例外",
+        "atomicfs.RenameRetry",
     ),
 ]
 
@@ -106,12 +134,55 @@ def rel_posix(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def scan_file(path: Path) -> list[str]:
+def load_exceptions() -> dict[tuple[str, str], dict[str, str]]:
+    """读取并校验逐文件例外清单；缺 owner/reason/review_after 直接失败。"""
+    if not EXCEPTIONS.exists():
+        return {}
+    data = json.loads(EXCEPTIONS.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("例外清单顶层必须是对象")
+    items = data.get("exceptions")
+    if not isinstance(items, list):
+        raise ValueError("exceptions 必须是数组")
+    supported_rules = {rule[4] for rule in RULES if rule[4]}
+    result: dict[tuple[str, str], dict[str, str]] = {}
+    for idx, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"第 {idx} 条例外必须是对象")
+        entry: dict[str, str] = {}
+        for field in ("rule", "path", "owner", "reason", "review_after"):
+            value = item.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"第 {idx} 条例外缺少必填字段 {field}")
+            entry[field] = value.strip()
+        if entry["rule"] not in supported_rules:
+            raise ValueError(f"第 {idx} 条例外的规则 {entry['rule']!r} 不支持开放例外")
+        try:
+            date.fromisoformat(entry["review_after"])
+        except ValueError as exc:
+            raise ValueError(
+                f"第 {idx} 条例外的 review_after={entry['review_after']!r} 必须是 YYYY-MM-DD"
+            ) from exc
+        rel = entry["path"].replace("\\", "/")
+        if rel.startswith("./"):
+            rel = rel[2:]
+        if not rel or rel.startswith("/") or ".." in rel.split("/"):
+            raise ValueError(f"第 {idx} 条例外的 path 必须是仓库内相对文件路径：{entry['path']!r}")
+        key = (entry["rule"], rel)
+        if key in result:
+            raise ValueError(f"第 {idx} 条例外重复：{entry['rule']} -> {rel}")
+        result[key] = entry
+    return result
+
+
+def scan_file(path: Path, exceptions: dict[tuple[str, str], dict[str, str]]) -> list[str]:
     rel = rel_posix(path)
     code = strip_go_comments(path.read_text(encoding="utf-8", errors="replace"))
     hits: list[str] = []
-    for name, pattern, allowed, hint in RULES:
+    for name, pattern, allowed, hint, exception_key in RULES:
         if rel.startswith(allowed):
+            continue
+        if exception_key and (exception_key, rel) in exceptions:
             continue
         for lineno, line in enumerate(code.splitlines(), 1):
             if pattern.search(line):
@@ -120,6 +191,11 @@ def scan_file(path: Path) -> list[str]:
 
 
 def main() -> int:
+    try:
+        exceptions = load_exceptions()
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"底层原语禁用调用门禁失败：例外清单无效：{exc}")
+        return 1
     bad: list[str] = []
     for base in (ROOT / "internal", ROOT / "cmd"):
         if not base.exists():
@@ -129,13 +205,13 @@ def main() -> int:
                 continue
             if any(part in {"node_modules", ".git"} for part in path.parts):
                 continue
-            bad.extend(scan_file(path))
+            bad.extend(scan_file(path, exceptions))
     if bad:
         print("底层原语禁用调用门禁失败：")
         for item in bad:
             print("  " + item)
         return 1
-    print("底层原语禁用调用门禁通过：原子改名、监听与软链解析调用点均在允许范围内")
+    print("底层原语禁用调用门禁通过：原子改名、监听、软链解析、目录遍历与 RenameRetry 调用点均在允许范围内")
     return 0
 
 

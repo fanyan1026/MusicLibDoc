@@ -13,12 +13,19 @@
 - 顶层导出 struct 的导出字段、导出 interface 的方法签名；
 - 顶层导出类型别名的底层类型。
 
-基线登记在 tools/typed_boundaries_allowlist.json，只能减少，不能增加。
+基线登记在 tools/typed_boundaries_allowlist.json，按语义分为：
+- domain：领域适配器/别名与 Obj 转换方法，是待迁移债务，只减不增；
+- json / config / error：明确保留的 JSON、配置与错误协议边界，允许长期存在。
+
+基线条目必须带 kind、owner、reason、review_after；没有理由的例外不允许登记。
+输出按 domain 与 boundary 分类统计，只要求 domain 项逐步归零。
 `--strict` 下基线里已经消失的条目也会失败，要求同步删除白名单条目。
 """
 
 from __future__ import annotations
 
+from collections import Counter
+from datetime import date
 import json
 import re
 import sys
@@ -33,7 +40,11 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = Path(__file__).resolve().parent.parent
 INTERNAL = ROOT / "internal"
 ALLOWLIST = ROOT / "tools" / "typed_boundaries_allowlist.json"
-BASELINE_REASON = "r26 类型边界基线：历史公开面，待按领域逐步类型化"
+BASELINE_REASON = "历史公开面：待按领域逐步类型化或补充边界理由"
+VALID_KINDS = ("domain", "json", "config", "error")
+REQUIRED_META = ("kind", "owner", "reason", "review_after")
+DEFAULT_OWNER = "fanyan1026"
+DEFAULT_REVIEW_AFTER = "2027-12-31"
 
 FUNC_RE = re.compile(r"func\s+(?:\([^)]*\)\s*)?([A-Z][A-Za-z0-9_]*)")
 TYPE_STRUCT_RE = re.compile(r"(?m)^type\s+([A-Z][A-Za-z0-9_]*)\s+(struct|interface)\s*\{")
@@ -243,18 +254,57 @@ def collect() -> list[str]:
     return sorted(symbols)
 
 
-def load_allowlist() -> dict[str, str]:
+def normalize_meta(symbol: str, meta: object) -> dict[str, str]:
+    """校验基线条目元数据，避免无理由的例外静默进入清单。"""
+    if not isinstance(meta, dict):
+        raise ValueError(f"基线条目 {symbol} 必须是包含 {', '.join(REQUIRED_META)} 的对象")
+    out: dict[str, str] = {}
+    for field in REQUIRED_META:
+        value = meta.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"基线条目 {symbol} 缺少必填字段 {field}")
+        out[field] = value.strip()
+    if out["kind"] not in VALID_KINDS:
+        raise ValueError(
+            f"基线条目 {symbol} 的 kind={out['kind']!r} 无效，允许值：{'/'.join(VALID_KINDS)}"
+        )
+    try:
+        date.fromisoformat(out["review_after"])
+    except ValueError as exc:
+        raise ValueError(
+            f"基线条目 {symbol} 的 review_after={out['review_after']!r} 必须是 YYYY-MM-DD"
+        ) from exc
+    return out
+
+
+def load_allowlist() -> dict[str, dict[str, str]]:
     if not ALLOWLIST.exists():
         return {}
     data = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
-    return dict(data.get("symbols") or {})
+    if not isinstance(data, dict):
+        raise ValueError("typed-boundaries 基线顶层必须是对象")
+    symbols = data.get("symbols") or {}
+    if not isinstance(symbols, dict):
+        raise ValueError("typed-boundaries 基线的 symbols 必须是对象")
+    return {sym: normalize_meta(sym, meta) for sym, meta in symbols.items()}
 
 
 def write_baseline(symbols: list[str]) -> None:
     old = load_allowlist()
+    entries: dict[str, dict[str, str]] = {}
+    for sym in symbols:
+        entries[sym] = old.get(
+            sym,
+            {
+                "kind": "domain",
+                "owner": DEFAULT_OWNER,
+                "reason": BASELINE_REASON,
+                "review_after": DEFAULT_REVIEW_AFTER,
+            },
+        )
     data = {
-        "note": "导出边界动态 map 基线：只减不增；迁成类型化结构后删除对应条目。",
-        "symbols": {sym: old.get(sym, BASELINE_REASON) for sym in symbols},
+        "note": "导出边界动态 map 基线：domain 项只减不增；json/config/error 边界长期保留；每项必须带 owner/reason/review_after。",
+        "symbols": entries,
     }
     ALLOWLIST.write_text(
         json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -274,7 +324,11 @@ def main() -> int:
         print(f"已写入基线：{len(symbols)} 项")
         return 0
 
-    allow = load_allowlist()
+    try:
+        allow = load_allowlist()
+    except (ValueError, json.JSONDecodeError) as exc:
+        print(f"导出边界动态 map 门禁失败：基线清单无效：{exc}")
+        return 1
     actual = set(symbols)
     allowed = set(allow)
     # 重构常把一个既有符号搬到同包另一个文件：按「包 + 符号名」识别为同一项，
@@ -301,7 +355,7 @@ def main() -> int:
         print("导出边界动态 map 门禁失败：业务公开面新增了未登记的动态 map（map[string]any / interface{} / core.Obj）")
         for sym in added:
             print(f"  + {sym}")
-        print("请改成类型化 struct；若确属配置/迁移/序列化边界，先评审并说明理由再登记基线。")
+        print("请改成类型化 struct；若确属配置/迁移/序列化边界，先说明理由并用 // typed-boundary: <理由> 标注或在基线登记完整元数据。")
         return 1
     if stale:
         print(f"提示：基线中有 {len(stale)} 项已经不再使用，可删除：")
@@ -312,7 +366,16 @@ def main() -> int:
         if "--strict" in args:
             print("严格模式要求同步删除失效的基线条目。")
             return 1
-    print(f"导出边界动态 map 门禁通过：基线 {len(allowed)} 项，无新增")
+    kind_counts = Counter(meta["kind"] for meta in allow.values())
+    domain_count = kind_counts.get("domain", 0)
+    boundary_count = len(allow) - domain_count
+    boundary_parts = " / ".join(
+        f"{kind} {kind_counts.get(kind, 0)}" for kind in ("json", "config", "error")
+    )
+    print(
+        f"导出边界动态 map 门禁通过：基线 {len(allowed)} 项"
+        f"（domain {domain_count} 项；boundary {boundary_count} 项：{boundary_parts}），无新增"
+    )
     return 0
 
 

@@ -18,15 +18,15 @@
 
 | 类别 | 内容 | 超限怎么办 |
 |---|---|---|
-| 正确性硬门禁 | `go build`、`go test`、`go vet`、`-race`（状态/并发包）、`check_module_deps.py`、`check_typed_boundaries.py`、`check_primitive_calls.py`、状态机与三条不变量测试 | 必须修，不能用白名单绕过 |
-| 安全硬门禁 | 路径边界、no-replace 改名、CSV 公式注入、凭据不落日志、访客数据裁剪 | 必须修 |
+| 安全硬门禁 | 路径边界、no-replace 改名、`os.Rename`/`fsnotify`/`EvalSymlinks` 原语边界、CSV 公式注入、凭据不落日志、访客数据裁剪、鉴权与 ACL | 必须修，不开放逐文件例外 |
+| 正确性硬门禁 | `go build`、`go test`、`go vet`、`-race`（状态/并发包）、`check_module_deps.py`、状态机与三条不变量测试 | 必须修 |
 | 发布质量硬门禁 | 版本/文档/发布说明一致性、`check_hardcode.py`、前端 dead exports、i18n 词典/静态 key/服务端码双向一致（AST 门禁） | 必须修；这些是发布质量，不是模块形状 |
-| 工程预算 | 行数、文件数、前端文件大小 | CI 只提示；先判断职责，职责单一就带理由调预算，不硬拆 |
+| 结构软门禁（ratchet） | 行数/文件数、typed-boundary 的 `domain` 项、遍历重复、`atomicfs.RenameRetry` 场景 | CI 严格模式拦住新增退化和登记项增长；已有例外需写清 `owner/reason/review_after`，有理由的长期边界允许保留，不按行数硬拆 |
 | 覆盖率 | 按包 ratchet、零测试包、基线包消失 | CI 阻断；跨环境基线按最小值维护 |
 | 评审提示 | `check_i18n.py` 白名单条目（有意保留中文的 UI 词条、模板占位符示例）、覆盖率 target、白名单过期条目 | 当次评审处理，不阻塞 |
 
-行数/文件数预算默认只提示，不因为数字阻塞合并；覆盖率 ratchet 在 CI 阻断（零测试包和基线包消失也失败）。
-真正阻塞的仍是正确性、安全、依赖方向和覆盖率。预算超限时，第一步是看职责，不是看怎么拆文件。
+硬门禁是安全底线，不能靠基线或注释绕过。结构软门禁默认按严格模式运行，拦的是新增退化和无理由扩张；已有例外必须进入清单并带 `owner/reason/review_after`，没有理由的例外不允许登记。
+行数/文件数是症状而不是拆分依据：超限先判断职责，职责单一就带理由调预算或登记复核期限，不为了数字硬拆。
 发版前用 `python tools/run_go_coverage.py --strict` 和 `python tools/check_structure.py --strict` 复核。
 
 ## 2. 一个合格模块的六条标准
@@ -55,6 +55,8 @@ internal/<module>/
 - 跨模块优先通过导出函数/接口/值对象注入依赖；进程级单例（任务槽位、自动刮削单飞、扫描诊断、监听队列等）必须加锁、可重置，测试可隔离。
 - HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
 - 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
+
+大包优先按文件族管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 目前保持单包，`config` 不强制拆；`repo`/路径策略等到出现独立接口和独立测试证据再评估；`jobs` 暂不拆任务族，`httpapi` 保持单包。
 
 ## 4. 当前模块清单
 
@@ -98,7 +100,12 @@ internal/<module>/
 类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
-`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，基线只减不增；重构把既有符号搬到同包其它文件按「包 + 符号」自动认可，不要求改基线。新增导出面优先用 struct/DTO；确属配置、迁移或序列化边界时，在声明前写 `// typed-boundary: <理由>` 显式标注即可，不必为了过门禁绕开配置/兼容边界。
+`tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，按语义分两类：
+- `kind=domain`：领域适配器、别名与 `Obj`/`FromObj`/`ToObj` 转换，是待迁移债务，只减不增；迁完后同步删除条目。
+- `kind=json|config|error`：JSON/配置/错误协议等明确保留的边界，允许长期存在，但必须有 `owner/reason/review_after`。
+门禁输出按 domain 与 boundary 分类统计，目标不是 60 项全部归零，而是 domain 项逐步归零、boundary 项有名字有理由。重构把既有符号搬到同包其它文件按「包 + 符号」自动认可；新增导出面优先用 struct/DTO；确属 JSON、配置、迁移或序列化边界时，用 `// typed-boundary: <理由>` 显式标注并在清单登记元数据。
+
+`tools/check_primitive_calls.py` 的硬规则（`os.Rename`、`fsnotify`、`EvalSymlinks`）不开放例外；目录遍历只允许 `internal/fswalk/` 与 `tools/primitive_calls_allowlist.json` 中逐文件登记的例外（现有 CUE 限深/ACL 遍历、独立 CLI 保留，`organize/collect`、`library/relocate` 待迁 `fswalk`）；`atomicfs.RenameRetry` 只允许 `internal/filetx/` 与逐文件例外，缓存、端口文件、恢复协议里的既有改名保留。只有覆盖已有用户文件且需要 staging、备份、回滚时才强制走 `filetx`。例外清单每条必须写 `owner/reason/review_after`，无理由不放行；门禁脚本自身有 fixture 测试。
 
 ## 5. 三条全局不变量
 
@@ -145,6 +152,7 @@ internal/<module>/
 
 - 依赖方向不变，`python tools/check_module_deps.py` 通过；
 - 现有测试保持通过，行为变更补回归测试；
+- 门禁改动同步跑 `python -m unittest tools/test_check_typed_boundaries.py tools/test_check_primitive_calls.py`；
 - `compat_*.go` 不新增，`part1.go` / `part2.go` 式拆分不做；
 - 发版前跑 `python tools/run_go_coverage.py --strict` 与 `python tools/check_structure.py --strict`。
 
