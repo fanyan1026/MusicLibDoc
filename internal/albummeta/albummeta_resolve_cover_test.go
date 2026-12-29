@@ -135,22 +135,22 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 	if meta == nil {
 		t.Fatal("应给出匹配结果")
 	}
-	if meta["state"] != "auto" || meta["auto"] != true || meta["ambiguous"] != false {
-		t.Fatalf("三首全中应为 auto：%v %v %v", meta["state"], meta["auto"], meta["ambiguous"])
+	if meta.Extra["state"] != "auto" || meta.Extra["auto"] != true || meta.Extra["ambiguous"] != false {
+		t.Fatalf("三首全中应为 auto：%v %v %v", meta.Extra["state"], meta.Extra["auto"], meta.Extra["ambiguous"])
 	}
 	// 名字命中 + 曲目表全中：走「名字」这条主路径（match_by 只有兜底候选才标 tracks）
-	if meta["match_by"] != "name" {
-		t.Fatalf("按名字命中时应标记 name：%v", meta["match_by"])
+	if meta.Extra["match_by"] != "name" {
+		t.Fatalf("按名字命中时应标记 name：%v", meta.Extra["match_by"])
 	}
-	if d := int(core.NumOr(meta["version_diff"], -1)); d != 0 {
+	if d := int(core.NumOr(meta.Extra["version_diff"], -1)); d != 0 {
 		t.Fatalf("版本差额应为 0：%d", d)
 	}
-	if n := int(core.NumOr(meta["version_count"], 0)); n != 1 {
+	if n := int(core.NumOr(meta.Extra["version_count"], 0)); n != 1 {
 		t.Fatalf("version_count=%d", n)
 	}
-	alts, _ := meta["alternatives"].([]interface{})
+	alts, _ := meta.Extra["alternatives"].([]interface{})
 	if len(alts) != 1 {
-		t.Fatalf("alternatives 应包含最优版本：%v", meta["alternatives"])
+		t.Fatalf("alternatives 应包含最优版本：%v", meta.Extra["alternatives"])
 	}
 
 	// 曲目表只中 1 首，且名字/歌手都对得上 → has_detail 但 title_rate < 0.7，
@@ -159,8 +159,8 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 	if partial == nil {
 		t.Fatal("部分命中也应给出结果")
 	}
-	if partial["state"] != "review" || partial["ambiguous"] != true {
-		t.Fatalf("部分命中应为待确认：%v %v", partial["state"], partial["ambiguous"])
+	if partial.Extra["state"] != "review" || partial.Extra["ambiguous"] != true {
+		t.Fatalf("部分命中应为待确认：%v %v", partial.Extra["state"], partial.Extra["ambiguous"])
 	}
 
 	// 名字线索完全不符（name_score 很低，版本列表被过滤成空）时，退到
@@ -169,11 +169,11 @@ func TestAlbumVersionsPyAndResolvePy(t *testing.T) {
 	if fb == nil {
 		t.Fatal("名字不符时应靠曲目表兜底，而不是直接放弃")
 	}
-	if fb["match_by"] != "tracks" {
-		t.Fatalf("兜底候选应标记 tracks：%v", fb["match_by"])
+	if fb.Extra["match_by"] != "tracks" {
+		t.Fatalf("兜底候选应标记 tracks：%v", fb.Extra["match_by"])
 	}
-	if fb["state"] != "auto" || fb["id"] != "3001" {
-		t.Fatalf("兜底命中应自动确认：%v %v", fb["state"], fb["id"])
+	if fb.Extra["state"] != "auto" || fb.PlatformID != "3001" {
+		t.Fatalf("兜底命中应自动确认：%v %v", fb.Extra["state"], fb.PlatformID)
 	}
 	// 歌名完全对不上 → 兜底也拿不到重合度，返回 nil
 	if got := resolvePy(testRuntime(nil), "某人", "毫无关系的名字", 3, []string{"甲", "乙", "丙"}); got != nil {
@@ -210,7 +210,7 @@ func TestTrackMatchCandidates(t *testing.T) {
 
 func TestAlbumVersionsForAPIMissingAlbum(t *testing.T) {
 	orig := TrackList
-	TrackList = func() []map[string]any { return []map[string]any{{"id": "t1", "album_id": "别的专辑"}} }
+	TrackList = func() []model.Track { return []model.Track{{AlbumID: "别的专辑", ID: "t1"}} }
 	defer func() { TrackList = orig }()
 
 	got := AlbumVersionsForAPI(testRuntime(nil), "5001", "目标专辑", "某人", "")
@@ -237,11 +237,11 @@ func TestAlbumVersionsForAPI(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 
 	orig := TrackList
-	TrackList = func() []map[string]any {
-		return []map[string]any{
-			{"id": "t1", "album_id": "5001", "album_name": "目标专辑", "title": "第一首", "tag_artist": "某人"},
-			{"id": "t2", "album_id": "5001", "album_name": "目标专辑", "title": "第二首"},
-			{"id": "t3", "album_id": "5001", "album_name": "目标专辑", "title": "第三首"},
+	TrackList = func() []model.Track {
+		return []model.Track{
+			model.TrackFromObj(map[string]any{"id": "t1", "album_id": "5001", "album_name": "目标专辑", "title": "第一首", "tag_artist": "某人"}),
+			model.TrackFromObj(map[string]any{"id": "t2", "album_id": "5001", "album_name": "目标专辑", "title": "第二首"}),
+			model.TrackFromObj(map[string]any{"id": "t3", "album_id": "5001", "album_name": "目标专辑", "title": "第三首"}),
 		}
 	}
 	defer func() { TrackList = orig }()
@@ -320,14 +320,14 @@ func (f *fakeScrapeJob) LogP(level, msg, code string, params model.NoteParams) {
 
 func TestScrapeAudioTagsRangeSkips(t *testing.T) {
 	origSave := SaveTrackBatch
-	SaveTrackBatch = func(recs []map[string]any, bases []map[string]any) error { return nil }
+	SaveTrackBatch = func(recs []model.Track, bases []model.Track) error { return nil }
 	defer func() { SaveTrackBatch = origSave }()
 
-	source := []map[string]any{
-		{"id": "t1", "name": "a.flac", "tag_writable": false},
-		{"id": "t2", "name": "b.flac", "tag_writable": true, "album_id": "未知"},
+	source := []model.Track{
+		model.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "tag_writable": false}),
+		model.TrackFromObj(map[string]any{"id": "t2", "name": "b.flac", "tag_writable": true, "album_id": "未知"}),
 	}
-	inScope := func(rec map[string]any) bool { return core.Str(rec["id"]) != "t1" }
+	inScope := func(rec model.Track) bool { return rec.ID != "t1" }
 
 	job := &fakeScrapeJob{}
 	tagged, covers, saveFailed, cancelled := ScrapeAudioTagsRange(job, testRuntime(nil), model.LyricConfig{}, source, inScope, nil, true, 80, 100)
@@ -344,7 +344,7 @@ func TestScrapeAudioTagsRangeSkips(t *testing.T) {
 
 	// 取消后立刻返回，并把 cancelled 置真
 	cancelJob := &fakeScrapeJob{cancelled: true}
-	if _, _, _, c := ScrapeAudioTagsRange(cancelJob, testRuntime(nil), model.LyricConfig{}, source, func(map[string]any) bool { return true }, nil, true, 0, 100); !c {
+	if _, _, _, c := ScrapeAudioTagsRange(cancelJob, testRuntime(nil), model.LyricConfig{}, source, func(model.Track) bool { return true }, nil, true, 0, 100); !c {
 		t.Fatal("任务取消应返回 cancelled")
 	}
 	if len(cancelJob.ticks) != 0 {
@@ -399,7 +399,7 @@ func TestQQArtistAlbums(t *testing.T) {
 }
 
 func TestAlbumCoverBytes(t *testing.T) {
-	if got := albumCoverBytes(testRuntime(nil), map[string]any{}, ""); got != nil {
+	if got := albumCoverBytes(testRuntime(nil), model.Album{}, ""); got != nil {
 		t.Fatalf("没有任何来源时应返回 nil：%d 字节", len(got))
 	}
 	dir := t.TempDir()
@@ -407,12 +407,12 @@ func TestAlbumCoverBytes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "cover.jpg"), cover, 0o600); err != nil {
 		t.Fatalf("写封面失败：%v", err)
 	}
-	got := albumCoverBytes(testRuntime(nil), map[string]any{}, dir)
+	got := albumCoverBytes(testRuntime(nil), model.Album{}, dir)
 	if len(got) != len(cover) {
 		t.Fatalf("应回落到专辑目录封面：%d 字节", len(got))
 	}
 	// 目录里没有封面 → nil
-	if got := albumCoverBytes(testRuntime(nil), map[string]any{}, t.TempDir()); got != nil {
+	if got := albumCoverBytes(testRuntime(nil), model.Album{}, t.TempDir()); got != nil {
 		t.Fatalf("无封面目录应返回 nil：%v", got)
 	}
 }
@@ -438,12 +438,12 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	setupTempDataDir(t)
 
 	origTracks := TrackList
-	TrackList = func() []map[string]any {
-		return []map[string]any{
-			{"id": "t1", "album_id": "6001", "album_name": "目标专辑", "tag_artist": "某人", "title": "第一首"},
-			{"id": "t2", "album_id": "6001", "album_name": "目标专辑", "title": "第二首"},
-			{"id": "t3", "album_id": "6001", "album_name": "目标专辑", "title": "第三首"},
-			{"id": "t4", "album_id": "6002", "album_name": "另一张", "tag_artist": "另一个人", "title": "别的"},
+	TrackList = func() []model.Track {
+		return []model.Track{
+			model.TrackFromObj(map[string]any{"id": "t1", "album_id": "6001", "album_name": "目标专辑", "tag_artist": "某人", "title": "第一首"}),
+			model.TrackFromObj(map[string]any{"id": "t2", "album_id": "6001", "album_name": "目标专辑", "title": "第二首"}),
+			model.TrackFromObj(map[string]any{"id": "t3", "album_id": "6001", "album_name": "目标专辑", "title": "第三首"}),
+			model.TrackFromObj(map[string]any{"id": "t4", "album_id": "6002", "album_name": "另一张", "tag_artist": "另一个人", "title": "别的"}),
 		}
 	}
 	defer func() { TrackList = origTracks }()
@@ -453,11 +453,11 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	items, failed, _ := ResolveAlbumsEx(testRuntime(nil), []string{"6001"}, false,
 		func(done, total int) { progress = append(progress, [2]int{done, total}) },
 		nil,
-		func(albumID string, meta map[string]any) { matched = append(matched, albumID) })
+		func(albumID string, meta model.Album) { matched = append(matched, albumID) })
 	if len(failed) != 0 {
 		t.Fatalf("6001 应匹配成功：%v", failed)
 	}
-	if core.Str(items["6001"]) != "目标专辑" {
+	if items["6001"] != "目标专辑" {
 		t.Fatalf("匹配名 = %v", items["6001"])
 	}
 	if len(matched) != 1 || matched[0] != "6001" {
@@ -467,14 +467,14 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 		t.Fatalf("onProgress 应只报 1 张：%v", progress)
 	}
 	// 结果已经落盘：再读一次库应能看到状态
-	saved, _ := LoadAlbumMeta()["6001"].(map[string]any)
-	if saved == nil || core.Str(saved["name"]) != "目标专辑" {
+	saved, ok := LoadAlbumMeta()["6001"]
+	if !ok || saved.Name != "目标专辑" {
 		t.Fatalf("匹配结果未落盘：%v", LoadAlbumMeta())
 	}
 
 	// 已解析过的专辑在 force=false 时直接复用，不再请求平台
 	items, failed, _ = ResolveAlbumsEx(testRuntime(nil), []string{"6001"}, false, nil, nil, nil)
-	if len(failed) != 0 || core.Str(items["6001"]) != "目标专辑" {
+	if len(failed) != 0 || items["6001"] != "目标专辑" {
 		t.Fatalf("复用已解析结果失败：%v %v", items, failed)
 	}
 
@@ -490,14 +490,14 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	if len(failed) != 1 {
 		t.Fatalf("6002 应失败：%v %v", got, failed)
 	}
-	if msg := core.Str(failed["6002"]); !strings.Contains(msg, "平台未找到匹配专辑") {
+	if msg := failed["6002"]; !strings.Contains(msg, "平台未找到匹配专辑") {
 		t.Fatalf("失败原因应为未找到：%v", msg)
 	}
 }
 
 func TestCandidatesPayloadMissingTrack(t *testing.T) {
 	orig := TrackByID
-	TrackByID = func(id string) map[string]any { return nil }
+	TrackByID = func(id string) (model.Track, bool) { return model.Track{}, false }
 	defer func() { TrackByID = orig }()
 
 	if _, err := CandidatesPayload(testRuntime(nil), CandidateQuery{TrackID: "不存在"}); err == nil {

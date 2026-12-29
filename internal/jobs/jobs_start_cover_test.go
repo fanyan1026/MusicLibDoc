@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // wireAlbumMeta 把 albummeta 包的回调装成空实现：这些回调由 main 在 bootstrap
@@ -19,8 +20,8 @@ import (
 func wireAlbumMeta(t *testing.T) {
 	t.Helper()
 	oldList, oldByID, oldLogf := albummeta.TrackList, albummeta.TrackByID, albummeta.Logf
-	albummeta.TrackList = func() []map[string]any { return nil }
-	albummeta.TrackByID = func(string) map[string]any { return nil }
+	albummeta.TrackList = func() []model.Track { return nil }
+	albummeta.TrackByID = func(string) (model.Track, bool) { return model.Track{}, false }
 	albummeta.Logf = func(string, string) {}
 	t.Cleanup(func() {
 		albummeta.TrackList, albummeta.TrackByID, albummeta.Logf = oldList, oldByID, oldLogf

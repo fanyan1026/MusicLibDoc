@@ -13,46 +13,10 @@
       "reason": "HTTP 候选项响应载荷边界：按前端候选协议返回 map，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/albummeta/albummeta_api.go:LoadAlbumMeta": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：专辑元数据 raw map 在读取/合并路径中流转，应迁 model.AlbumMeta 等类型化记录",
-      "review_after": "2027-12-31"
-    },
-    "internal/albummeta/albummeta_api.go:MergeResolvedAlbumChanges": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：专辑元数据 raw map 在读取/合并路径中流转，应迁 model.AlbumMeta 等类型化记录",
-      "review_after": "2027-12-31"
-    },
-    "internal/albummeta/albummeta_api.go:ResolveAlbums": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：专辑解析返回并写回 raw map，应迁类型化解析结果",
-      "review_after": "2027-12-31"
-    },
-    "internal/albummeta/albummeta_api.go:ResolveAlbumsEx": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：专辑解析返回并写回 raw map，应迁类型化解析结果",
-      "review_after": "2027-12-31"
-    },
     "internal/albummeta/albummeta_resolve.go:TrackMatchCandidates": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "候选项评分响应载荷边界：按候选列表协议返回 score/tracks 字段 map，允许长期保留",
-      "review_after": "2027-12-31"
-    },
-    "internal/albummeta/albummeta_slots.go:TrackSlotMap": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：本地曲目与平台槽位映射使用 raw map，应迁类型化槽位结构",
-      "review_after": "2027-12-31"
-    },
-    "internal/albummeta/metadata_scrape.go:ScrapeAudioTagsRange": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域类型化债务：批量标签刮削接收曲目 raw map 与 map 回调，应迁 model.Track 结构",
       "review_after": "2027-12-31"
     },
     "internal/app/view_types.go:AlbumStatsView.Extra": {

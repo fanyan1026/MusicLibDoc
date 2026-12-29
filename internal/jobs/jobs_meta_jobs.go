@@ -22,31 +22,31 @@ import (
 // 这里改为秒回任务 ID，长耗时操作放后台队列，前端轮询进度。
 // resolveLiveItem 把匹配结果压成前端卡片需要的字段。完整 meta 里还有
 // songs/songs_meta/alternatives 等大字段，不能塞进每秒轮询的任务快照。
-func resolveLiveItem(albumID string, meta map[string]any) model.LiveItem {
+func resolveLiveItem(albumID string, meta model.Album) model.LiveItem {
 	songs := 0
-	switch v := meta["songs"].(type) {
+	switch v := meta.Extra["songs"].(type) {
 	case []interface{}:
 		songs = len(v)
 	case []map[string]any:
 		songs = len(v)
 	}
-	state := core.Str(meta["state"])
+	state := core.Str(meta.Extra["state"])
 	if state == "" {
 		state = "auto"
 	}
 	return model.LiveItem{
 		AlbumID:      albumID,
-		Name:         core.Str(meta["name"]),
+		Name:         meta.Name,
 		State:        state,
-		Source:       core.Str(meta["source"]),
-		PlatformID:   core.Str(meta["id"]),
-		Year:         core.NumOr(meta["year"], 0),
-		TracksTotal:  core.NumOr(meta["tracks_total"], 0),
+		Source:       meta.Source,
+		PlatformID:   meta.PlatformID,
+		Year:         float64(meta.Year),
+		TracksTotal:  core.NumOr(meta.Extra["tracks_total"], 0),
 		SongsTotal:   songs,
-		Manual:       meta["manual"] == true,
-		Ambiguous:    meta["ambiguous"] == true,
-		VersionCount: core.NumOr(meta["version_count"], 0),
-		VersionDiff:  core.NumOr(meta["version_diff"], 0),
+		Manual:       meta.Manual,
+		Ambiguous:    meta.Extra["ambiguous"] == true,
+		VersionCount: core.NumOr(meta.Extra["version_count"], 0),
+		VersionDiff:  core.NumOr(meta.Extra["version_diff"], 0),
 	}
 }
 
@@ -361,7 +361,7 @@ func (t resolveTask) Run(j *Job) {
 				"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 		},
 		func() bool { return j.stopRequested() },
-		func(albumID string, meta map[string]any) {
+		func(albumID string, meta model.Album) {
 			j.AddLiveItem(resolveLiveItem(albumID, meta))
 		})
 	j.Tick(len(ids), "")

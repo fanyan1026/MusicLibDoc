@@ -208,7 +208,7 @@ func ActFixTags(track *model.Track, issue model.Issue, dryRun bool) (string, err
 	if albumID == "" {
 		albumID = track.AlbumID
 	}
-	meta := match.AlbumMetaFor(albummeta.LoadAlbumMetaTyped(), albumID)
+	meta := match.AlbumMetaFor(albummeta.LoadAlbumMeta(), albumID)
 	expected := ""
 	if field == "artist" {
 		expected = strings.TrimSpace(meta.Artist)

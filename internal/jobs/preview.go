@@ -211,7 +211,7 @@ func previewAlbumDownloadWithRepo(cfg *provider.Runtime, albumID string, forceAl
 	if len(tracks) == 0 {
 		return albumPreview{}, errors.New("专辑里没有曲目")
 	}
-	allMeta := albummeta.LoadAlbumMetaTyped()
+	allMeta := albummeta.LoadAlbumMeta()
 	meta := match.AlbumMetaFor(allMeta, albumID)
 	cacheKey := previewCacheKey(albumID, forceAll, cfg)
 	if v, ok := previewCacheGet(cacheKey); ok {

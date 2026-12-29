@@ -272,7 +272,7 @@ func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []st
 }
 
 // resolvePy 等价 albummeta.resolve：给出 auto / auto_version / review / none 三档。
-func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) map[string]any {
+func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) *model.Album {
 	hint := scan.CleanAlbumName(albumHint)
 	versions := albumVersionsPy(cfg, artist, hint, localTitles, trackCount, 8, 16, nil)
 	if len(versions) == 0 {
@@ -326,18 +326,20 @@ func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, 
 	if webArtist == "" {
 		webArtist = artist
 	}
-	return map[string]any{
-		"name": core.Str(best["name"]), "artist": webArtist, "year": core.NumOr(best["year"], 0),
-		"source": core.Str(best["source"]), "id": core.Str(best["id"]),
-		"tracks_total": core.NumOr(best["tracks_total"], 0),
-		"songs":        best["songs"], "songs_meta": best["songs_meta"],
-		"score": core.NumOr(best["score"], 0), "name_score": core.NumOr(best["name_score"], 0),
-		"title_hits": core.NumOr(best["title_hits"], 0), "title_rate": core.NumOr(best["title_rate"], 0),
-		"version_count": len(versions), "match_by": core.OrDefault(core.Str(best["match_by"]), "name"),
-		"state": state, "auto": state == "auto" || state == "auto_version",
-		"ambiguous": state != "auto", "version_diff": diff,
-		"alternatives": alts, "hint": hint, "track_count": trackCount,
-		"ts": time.Now().Unix(),
+	return &model.Album{
+		Name: core.Str(best["name"]), Artist: webArtist, Year: int(core.NumOr(best["year"], 0)),
+		Source: core.Str(best["source"]), PlatformID: core.Str(best["id"]),
+		UpdatedAt: time.Now().Unix(),
+		Extra: map[string]any{
+			"tracks_total": core.NumOr(best["tracks_total"], 0),
+			"songs":        best["songs"], "songs_meta": best["songs_meta"],
+			"score": core.NumOr(best["score"], 0), "name_score": core.NumOr(best["name_score"], 0),
+			"title_hits": core.NumOr(best["title_hits"], 0), "title_rate": core.NumOr(best["title_rate"], 0),
+			"version_count": len(versions), "match_by": core.OrDefault(core.Str(best["match_by"]), "name"),
+			"state": state, "auto": state == "auto" || state == "auto_version",
+			"ambiguous": state != "auto", "version_diff": diff,
+			"alternatives": alts, "hint": hint, "track_count": trackCount,
+		},
 	}
 }
 

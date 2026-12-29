@@ -54,24 +54,24 @@ func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestTrackSlotMapNormalizesChineseScripts(t *testing.T) {
-	tracks := []map[string]any{
-		{"id": "local-1", "title": "恆星的恆心", "track_no": "1"},
-		{"id": "local-2", "title": "时光机", "track_no": "2"},
+	tracks := []model.Track{
+		model.TrackFromObj(map[string]any{"id": "local-1", "title": "恆星的恆心", "track_no": "1"}),
+		model.TrackFromObj(map[string]any{"id": "local-2", "title": "时光机", "track_no": "2"}),
 	}
-	meta := map[string]any{
+	meta := model.Album{Extra: map[string]any{
 		"songs": []interface{}{"恒星的恒心", "時光機"},
 		"songs_meta": []interface{}{
 			map[string]any{"id": "remote-1", "name": "恒星的恒心"},
 			map[string]any{"id": "remote-2", "name": "時光機"},
 		},
-	}
+	}}
 	got, kind := albummeta.TrackSlotMap(tracks, meta)
 	if kind != "strong" || len(got) != len(tracks) {
 		t.Fatalf("繁简曲名应全部强匹配，kind=%q map=%v", kind, got)
 	}
 	for id, want := range map[string]string{"local-1": "remote-1", "local-2": "remote-2"} {
-		if got[id]["song_id"] != want {
-			t.Errorf("%s 对应平台 id = %q，应为 %q", id, got[id]["song_id"], want)
+		if got[id].SongID != want {
+			t.Errorf("%s 对应平台 id = %q，应为 %q", id, got[id].SongID, want)
 		}
 	}
 }
@@ -112,19 +112,19 @@ func TestLyricVerificationNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestRefineSlotsByDurationKeepsUniqueOwners(t *testing.T) {
-	tracks := []map[string]any{
-		{"id": "A", "title": "Song", "duration": 121.0, "track_no": "1"},
-		{"id": "B", "title": "Song", "duration": 99.0, "track_no": "2"},
-		{"id": "C", "title": "Song", "duration": 99.0, "track_no": "3"},
+	tracks := []model.Track{
+		model.TrackFromObj(map[string]any{"id": "A", "title": "Song", "duration": 121.0, "track_no": "1"}),
+		model.TrackFromObj(map[string]any{"id": "B", "title": "Song", "duration": 99.0, "track_no": "2"}),
+		model.TrackFromObj(map[string]any{"id": "C", "title": "Song", "duration": 99.0, "track_no": "3"}),
 	}
-	meta := map[string]any{
+	meta := model.Album{Extra: map[string]any{
 		"songs": []interface{}{"Song", "Song", "Song"},
 		"songs_meta": []interface{}{
 			map[string]any{"id": "r1", "name": "Song", "duration": 100.0},
 			map[string]any{"id": "r2", "name": "Song", "duration": 110.0},
 			map[string]any{"id": "r3", "name": "Song", "duration": 120.0},
 		},
-	}
+	}}
 	got, _ := albummeta.TrackSlotMap(tracks, meta)
 	if len(got) != 3 {
 		t.Fatalf("槽位映射数量 = %d，应为 3：%v", len(got), got)
@@ -133,8 +133,8 @@ func TestRefineSlotsByDurationKeepsUniqueOwners(t *testing.T) {
 	seenRemote := map[string]string{}
 	for _, localID := range []string{"A", "B", "C"} {
 		slot := got[localID]
-		no := int(core.NumOr(slot["no"], 0))
-		remoteID := core.Str(slot["song_id"])
+		no := slot.No
+		remoteID := slot.SongID
 		if no < 1 || no > 3 || remoteID == "" {
 			t.Fatalf("%s 的槽位无效：%v", localID, slot)
 		}
@@ -181,18 +181,20 @@ func TestUniqAlbumsByNameIncludesArtist(t *testing.T) {
 }
 
 func TestMergeResolvedAlbumChangesSkipsConcurrentManual(t *testing.T) {
-	manual := map[string]any{"name": "人工专辑", "manual": true}
-	cur := map[string]any{"manual": manual, "auto": map[string]any{"name": "旧自动专辑", "state": "auto"}}
-	changed := map[string]any{
-		"manual": map[string]any{"name": "覆盖人工"},
-		"auto":   map[string]any{"name": "新自动专辑"},
+	cur := map[string]model.Album{
+		"manual": model.AlbumFromObj(map[string]any{"name": "人工专辑", "manual": true}),
+		"auto":   model.AlbumFromObj(map[string]any{"name": "旧自动专辑", "state": "auto"}),
 	}
-	items := map[string]any{"manual": "覆盖人工", "auto": "新自动专辑"}
+	changed := map[string]model.Album{
+		"manual": model.AlbumFromObj(map[string]any{"name": "覆盖人工"}),
+		"auto":   model.AlbumFromObj(map[string]any{"name": "新自动专辑"}),
+	}
+	items := map[string]string{"manual": "覆盖人工", "auto": "新自动专辑"}
 	albummeta.MergeResolvedAlbumChanges(cur, changed, items)
-	if core.Str(cur["manual"].(map[string]any)["name"]) != "人工专辑" || items["manual"] != "人工专辑" {
+	if cur["manual"].Name != "人工专辑" || items["manual"] != "人工专辑" {
 		t.Fatalf("最终合并覆盖了并发人工结果：cur=%v items=%v", cur, items)
 	}
-	if core.Str(cur["auto"].(map[string]any)["name"]) != "新自动专辑" {
+	if cur["auto"].Name != "新自动专辑" {
 		t.Fatalf("非人工结果仍应更新：%v", cur["auto"])
 	}
 }

@@ -20,7 +20,6 @@ func (a *autoRun) tagStage() bool {
 	} else {
 		tagTracks = a.trackListInScope()
 	}
-	tagSource := model.TracksToObj(tagTracks)
 	j.Tick(80, "正在刮削标签与封面…")
 	// 全自动的 total 是 100 百分比，标签刮削内部按曲目序号 Tick 会让进度倒退；
 	// 这里只展示阶段消息，完成时统一推到 100。
@@ -28,13 +27,7 @@ func (a *autoRun) tagStage() bool {
 	// 之后标签、封面和曲库更新还会一路写到整批结束。
 	// 标签阶段占 80–100：内部 Tick 必须映射到这段，按曲目序号直接 Tick
 	// 会让总进度从 80 倒退，曲目数超过 100 时还会越过 100。
-	tagged, covers, tagSaveFailed, tagCancelled := albummeta.ScrapeAudioTagsRange(j, a.rt, a.lyricCfg, tagSource, a.inScope,
-		func(id string) map[string]any {
-			if t, ok := a.getTrack(id); ok {
-				return t.Obj()
-			}
-			return nil
-		}, a.dryRun, 80, 100)
+	tagged, covers, tagSaveFailed, tagCancelled := albummeta.ScrapeAudioTagsRange(j, a.rt, a.lyricCfg, tagTracks, a.inScopeTrack, a.getTrack, a.dryRun, 80, 100)
 	a.tagged, a.covers = tagged, covers
 	a.saveFailed += tagSaveFailed
 	if tagCancelled || a.stopped() {

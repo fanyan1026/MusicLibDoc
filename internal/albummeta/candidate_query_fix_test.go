@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 单曲智能匹配：库里 artist/album 是扫描时用多层目录名兜底留下的值，
@@ -36,12 +37,12 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 
 	oldTrackByID := TrackByID
 	defer func() { TrackByID = oldTrackByID }()
-	TrackByID = func(id string) map[string]any {
-		return map[string]any{
+	TrackByID = func(id string) (model.Track, bool) {
+		return model.TrackFromObj(map[string]any{
 			"id": id, "path": path,
 			// 库里是被目录名污染的旧值
 			"title": "触电", "artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选",
-		}
+		}), true
 	}
 
 	// 不传显式搜索词：probe 应被文件真实标签纠正。
@@ -60,9 +61,9 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 	}
 
 	// 路径不是绝对路径时不读文件，沿用库值（防相对路径乱指）。
-	TrackByID = func(id string) map[string]any {
-		return map[string]any{"id": id, "path": "relative/song.mp3",
-			"artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选"}
+	TrackByID = func(id string) (model.Track, bool) {
+		return model.TrackFromObj(map[string]any{"id": id, "path": "relative/song.mp3",
+			"artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选"}), true
 	}
 	got = probeForCandidates(CandidateQuery{TrackID: "x"})
 	if !strings.Contains(core.Str(got["artist"]), "2CD") {

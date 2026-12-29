@@ -3,7 +3,6 @@ package albummeta
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -70,7 +69,7 @@ func TestLoadAlbumMetaMergesLegacyAndNewTables(t *testing.T) {
 	if _, ok := got["new-only"]; !ok {
 		t.Fatal("新表条目丢失")
 	}
-	if core.Str(got["both"].(map[string]any)["name"]) != "新版" {
+	if got["both"].Name != "新版" {
 		t.Fatalf("同 id 应保留新表较新记录，实际 %v", got["both"])
 	}
 }

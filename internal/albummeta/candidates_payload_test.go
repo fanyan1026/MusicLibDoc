@@ -6,13 +6,14 @@ package albummeta
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
 func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
 	old := TrackByID
-	TrackByID = func(id string) map[string]any {
-		return map[string]any{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}
+	TrackByID = func(id string) (model.Track, bool) {
+		return model.TrackFromObj(map[string]any{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}), true
 	}
 	t.Cleanup(func() { TrackByID = old })
 

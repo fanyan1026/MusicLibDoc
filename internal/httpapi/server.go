@@ -166,8 +166,8 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	}
 	for oldID, newIDs := range reid {
 		oldMeta := model.AlbumMetaFields{}
-		if m, ok := metas[oldID].(map[string]any); ok && m != nil {
-			oldMeta = core.CopyObj(m)
+		if m, ok := metas[oldID]; ok {
+			oldMeta = model.AlbumMetaFields(m.ObjExact())
 		}
 		oldN := remaining[oldID]
 		mainNewID, mainN := "", -1

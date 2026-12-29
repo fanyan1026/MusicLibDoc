@@ -44,31 +44,37 @@ func init() {
 	trackList := trackListObjList
 	scan.TrackList = trackList
 	scan.TrackListReadOnly = trackListReadOnlyObjList
-	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
+	scan.LoadAlbumMeta = albumMetaRawMap
 
 	match.TrackList = trackListTyped
-	match.LoadAlbumMeta = albummeta.LoadAlbumMetaTyped
+	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
 	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
-	albummeta.TrackList = trackList
-	albummeta.TrackByID = func(id string) map[string]any {
-		t, ok := library.Tracks.GetTrack(id)
-		if !ok {
-			return nil
-		}
-		return t.Obj()
-	}
-	albummeta.SaveTrackBatch = func(recs, bases []map[string]any) error {
-		return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
-	}
+	albummeta.TrackList = trackListTyped
+	albummeta.TrackByID = library.Tracks.GetTrack
+	albummeta.SaveTrackBatch = library.Tracks.SaveTracks
 	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = scanApplyManual
-	albummeta.ManualOf = scanManualOf
+	albummeta.ApplyManual = func(rec *model.Track, manual, recManual map[string]any) {
+		fix.ApplyManual(rec, manualFromRaw(manual), manualFromRaw(recManual))
+	}
+	albummeta.ManualOf = func(rec model.Track) map[string]any {
+		return manualToRaw(fix.ManualOf(&rec))
+	}
 	albummeta.Logf = store.Logf
 
 	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
 	provider.ArtistNormKey = scan.ArtistNormKey
+}
+
+// albumMetaRawMap 是 scan 尚未类型化的包级钩子所需的 raw map 视图。
+func albumMetaRawMap() map[string]any {
+	tbl := albummeta.LoadAlbumMeta()
+	out := make(map[string]any, len(tbl))
+	for id, a := range tbl {
+		out[id] = a.Obj()
+	}
+	return out
 }
 
 // scanManualOf / scanApplyManual 等是 scan、albummeta 尚未类型化前的装配层适配：
@@ -171,13 +177,8 @@ func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []core.SongMe
 	return det.SongsMeta
 }
 
-// matchTrackSlotMap 暂作 match 类型化槽位与 albummeta 旧 raw 槽位对齐实现之间的
-// 适配器；albummeta.TrackSlotMap 迁移为类型化签名后删除本函数。
+// matchTrackSlotMap 把 match 类型化专辑元数据投影为 albummeta 的专辑记录再映射槽位。
 func matchTrackSlotMap(tracks []model.Track, meta match.AlbumMeta) (map[string]*match.Slot, string) {
-	rawTracks := make([]map[string]any, len(tracks))
-	for i, t := range tracks {
-		rawTracks[i] = t.Obj()
-	}
 	songs := make([]interface{}, len(meta.Songs))
 	for i, s := range meta.Songs {
 		songs[i] = s
@@ -186,21 +187,15 @@ func matchTrackSlotMap(tracks []model.Track, meta match.AlbumMeta) (map[string]*
 	for _, s := range meta.SongsMeta {
 		songsMeta = append(songsMeta, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
 	}
-	rawMeta := map[string]any{
-		"id": meta.ID, "source": meta.Source, "name": meta.Name, "artist": meta.Artist,
-		"manual": meta.Manual, "state": meta.State,
-		"songs": songs, "songs_meta": songsMeta,
+	album := model.Album{
+		Name: meta.Name, Artist: meta.Artist, Source: meta.Source, PlatformID: meta.ID, Manual: meta.Manual,
+		Extra: map[string]any{"state": meta.State, "songs": songs, "songs_meta": songsMeta},
 	}
-	rawSlots, kind := albummeta.TrackSlotMap(rawTracks, rawMeta)
-	out := make(map[string]*match.Slot, len(rawSlots))
-	for id, s := range rawSlots {
-		out[id] = &match.Slot{
-			No:       int(core.NumOr(s["no"], 0)),
-			Title:    core.Str(s["title"]),
-			SongID:   core.Str(s["song_id"]),
-			Duration: core.NumOr(s["duration"], 0),
-			How:      core.Str(s["how"]),
-		}
+	slots, kind := albummeta.TrackSlotMap(tracks, album)
+	out := make(map[string]*match.Slot, len(slots))
+	for id, s := range slots {
+		slot := match.Slot{No: s.No, Title: s.Title, SongID: s.SongID, Duration: s.Duration, How: s.How}
+		out[id] = &slot
 	}
 	return out, kind
 }

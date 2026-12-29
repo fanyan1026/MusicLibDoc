@@ -340,8 +340,8 @@ func TestAlbumMetaEditWritesTagsAndMigratesMeta(t *testing.T) {
 		t.Fatalf("专辑名变化后 album_id 应按新标签重算：%q", newID)
 	}
 	metas := albummeta.LoadAlbumMeta()
-	meta, _ := metas[newID].(map[string]any)
-	if meta == nil || core.Str(meta["name"]) != "改后专辑" {
+	meta, ok := metas[newID]
+	if !ok || meta.Name != "改后专辑" {
 		t.Fatalf("新 album_id 下应写入专辑元数据：%v", metas[newID])
 	}
 	if _, ok := metas["alb-meta"]; ok {
@@ -384,12 +384,12 @@ func TestAlbumMetaEditDryRunDoesNotWrite(t *testing.T) {
 		t.Fatal("预检不应改写音频文件")
 	}
 	// 专辑元数据跨用例共享，不能要求整张 map 为空：只确认没有写入本用例的预览专辑。
-	for k, v := range albummeta.LoadAlbumMeta() {
-		if meta, ok := v.(map[string]any); ok && core.Str(meta["name"]) == "预览专辑" {
+	for k, meta := range albummeta.LoadAlbumMeta() {
+		if meta.Name == "预览专辑" {
 			t.Fatalf("预检不应写入专辑元数据：%s=%v", k, meta)
 		}
 		if k == "alb-meta-dry" {
-			t.Fatalf("预检不应改动旧专辑元数据：%v", v)
+			t.Fatalf("预检不应改动旧专辑元数据：%v", meta)
 		}
 	}
 }

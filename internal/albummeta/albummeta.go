@@ -27,12 +27,12 @@ type AlbumItem = core.AlbumItem
 // 曲库存取、单曲复检与人工标记仍由 main 实现；专辑包通过回调使用，
 // 保证依赖方向是 cmd → fix → albummeta。
 var (
-	TrackList      func() []map[string]any
-	TrackByID      func(id string) map[string]any
-	SaveTrackBatch func(recs []map[string]any, bases []map[string]any) error
+	TrackList      func() []model.Track
+	TrackByID      func(id string) (model.Track, bool)
+	SaveTrackBatch func(recs []model.Track, bases []model.Track) error
 	RecheckTrack   func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
-	ApplyManual    func(rec map[string]any, manual, recManual map[string]any) map[string]any
-	ManualOf       func(rec map[string]any) map[string]any
+	ApplyManual    func(rec *model.Track, manual, recManual map[string]any)
+	ManualOf       func(rec model.Track) map[string]any
 	// Logf 写运行日志，由 main 在 bootstrap.go 装配。
 	Logf func(level, msg string)
 )

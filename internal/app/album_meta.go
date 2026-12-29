@@ -258,8 +258,8 @@ func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditReques
 func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.AlbumMetaFields, changed bool) {
 	metas := albummeta.LoadAlbumMeta()
 	meta = model.AlbumMetaFields{}
-	if m, ok := metas[req.AlbumID].(map[string]any); ok && m != nil {
-		meta = core.CopyObj(m)
+	if m, ok := metas[req.AlbumID]; ok {
+		meta = model.AlbumMetaFields(m.Obj())
 	}
 	oldMeta = core.CopyObj(meta)
 	changed = req.AlbumName != "" || req.AlbumArtist != ""

@@ -8,6 +8,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"math"
 	"os"
@@ -151,8 +152,12 @@ func TestParitySlotMap(t *testing.T) {
 	d := loadParity(t)
 	for i, item := range d["slot_map"].([]interface{}) {
 		m := item.(map[string]interface{})
-		tracks := objList(m["tracks"])
-		meta := map[string]any(m["meta"].(map[string]interface{}))
+		tracksRaw := objList(m["tracks"])
+		tracks := make([]model.Track, 0, len(tracksRaw))
+		for _, tr := range tracksRaw {
+			tracks = append(tracks, model.TrackFromObj(tr))
+		}
+		meta := model.AlbumFromObj(map[string]any(m["meta"].(map[string]interface{})))
 		got, kind := albummeta.TrackSlotMap(tracks, meta)
 		if kind != core.Str(m["kind"]) {
 			t.Errorf("slot_map[%d] kind got %q want %q", i, kind, core.Str(m["kind"]))
@@ -160,14 +165,14 @@ func TestParitySlotMap(t *testing.T) {
 		want := m["map"].(map[string]interface{})
 		for id, no := range want {
 			g, ok := got[id]
-			if !ok || int(core.NumOr(g["no"], 0)) != int(core.NumOr(no, 0)) {
-				t.Errorf("slot_map[%d] %s got %v want %v", i, id, g["no"], no)
+			if !ok || g.No != int(core.NumOr(no, 0)) {
+				t.Errorf("slot_map[%d] %s got %v want %v", i, id, g.No, no)
 			}
 		}
 		how := m["how"].(map[string]interface{})
 		for id, h := range how {
-			if core.Str(got[id]["how"]) != core.Str(h) {
-				t.Errorf("slot_map[%d] %s how got %q want %q", i, id, core.Str(got[id]["how"]), core.Str(h))
+			if core.Str(got[id].How) != core.Str(h) {
+				t.Errorf("slot_map[%d] %s how got %q want %q", i, id, core.Str(got[id].How), core.Str(h))
 			}
 		}
 	}

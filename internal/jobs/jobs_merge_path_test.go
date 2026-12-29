@@ -387,12 +387,12 @@ func TestCapSkippedDirs(t *testing.T) {
 }
 
 func TestResolveLiveItem(t *testing.T) {
-	item := resolveLiveItem("a1", map[string]any{"name": "专辑", "source": "网易云", "id": "9"})
+	item := resolveLiveItem("a1", model.AlbumFromObj(map[string]any{"name": "专辑", "source": "网易云", "id": "9"}))
 	if item.AlbumID != "a1" || item.Name != "专辑" ||
 		item.Source != "网易云" || item.PlatformID != "9" {
 		t.Fatalf("live item 字段不符：%#v", item)
 	}
-	bare := resolveLiveItem("a2", map[string]any{})
+	bare := resolveLiveItem("a2", model.Album{})
 	if bare.AlbumID != "a2" {
 		t.Fatalf("缺元数据时也应带 album_id：%#v", bare)
 	}

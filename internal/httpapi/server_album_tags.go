@@ -270,19 +270,19 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}
 	metas := albummeta.LoadAlbumMeta()
-	meta := map[string]any{}
-	if m, ok := metas[albumID].(map[string]any); ok && m != nil {
-		meta = core.CopyObj(m)
+	meta := model.Album{}
+	if m, ok := metas[albumID]; ok {
+		meta = m
 	}
-	name := core.Str(meta["name"])
+	name := meta.Name
 	if name == "" {
 		name = core.Str(tracks[0].Extra["album_name"])
 	}
-	artist := core.Str(meta["artist"])
+	artist := meta.Artist
 	if artist == "" {
 		artist = tracks[0].AlbumArtist
 	}
-	slots, kind := albummeta.TrackSlotMap(model.TracksToObj(tracks), meta)
+	slots, kind := albummeta.TrackSlotMap(tracks, meta)
 	views := make([]albumTagPreviewTrack, 0, len(tracks))
 	for _, t := range tracks {
 		item := albumTagPreviewTrack{
@@ -293,9 +293,9 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 			TrackNo: t.TrackNo,
 		}
 		if s, ok := slots[t.ID]; ok {
-			no := core.NumOr(s["no"], 0)
-			title := core.Str(s["title"])
-			match := core.Str(s["how"])
+			no := float64(s.No)
+			title := s.Title
+			match := s.How
 			item.SuggestNo = &no
 			item.SuggestTitle = &title
 			item.Match = &match
@@ -305,8 +305,8 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	return httpkit.Response{Body: albumTagPreviewResponse{
 		OK: true, AlbumID: albumID, Matched: kind != "no_songs", Kind: kind,
 		Album: albumTagPreviewAlbum{Name: name, Artist: artist,
-			Year: core.NumOr(meta["year"], 0), Source: core.Str(meta["source"]),
-			ID: core.Str(meta["id"])},
+			Year: float64(meta.Year), Source: meta.Source,
+			ID: meta.PlatformID},
 		Tracks: views,
 	}}, nil
 }

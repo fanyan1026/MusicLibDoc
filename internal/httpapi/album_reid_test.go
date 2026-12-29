@@ -206,11 +206,11 @@ func reidMetaOf(t *testing.T, artistChanged bool) map[string]any {
 	})}
 	migrateAlbumMetaAfterReidWithRepo(library.Tracks, reid, "新名", artistChanged, recs)
 	metas := albummeta.LoadAlbumMeta()
-	m, ok := metas["new-album"].(map[string]any)
+	m, ok := metas["new-album"]
 	if !ok {
 		t.Fatalf("新 id 应有迁移后的元数据: %v", metas)
 	}
-	return m
+	return m.Obj()
 }
 
 // 卡片文字优先取 meta.artist：本次确实改了专辑艺人时必须同步，否则卡挂在
@@ -269,15 +269,15 @@ func splitReidMetas(t *testing.T, oldN, newN int) (map[string]any, map[string]an
 	seedSplitReidDB(t, oldN, newN)
 	migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"old-album": {"new-album": true}}, "新名", false, nil)
 	metas := albummeta.LoadAlbumMeta()
-	newMeta, ok := metas["new-album"].(map[string]any)
+	newAlbum, ok := metas["new-album"]
 	if !ok {
 		t.Fatalf("新 id 应有迁移后的元数据: %v", metas)
 	}
-	oldMeta, ok := metas["old-album"].(map[string]any)
+	oldAlbum, ok := metas["old-album"]
 	if !ok {
 		t.Fatalf("旧 id 仍有曲目，元数据不应被删: %v", metas)
 	}
-	return newMeta, oldMeta
+	return newAlbum.Obj(), oldAlbum.Obj()
 }
 
 func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
@@ -341,7 +341,8 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 		}
 		migrateAlbumMetaAfterReidWithRepo(library.Tracks, map[string]map[string]bool{"new-album": {"old-album": true}}, "旧名", false, nil)
 		metas := albummeta.LoadAlbumMeta()
-		oldMeta, ok := metas["old-album"].(map[string]any)
+		oldAlbum, ok := metas["old-album"]
+		oldMeta := oldAlbum.Obj()
 		if !ok || core.Str(oldMeta["id"]) != "平台id" || core.Str(oldMeta["cover"]) == "" {
 			t.Fatalf("改回原名后平台映射应搬回旧卡: %v", metas)
 		}

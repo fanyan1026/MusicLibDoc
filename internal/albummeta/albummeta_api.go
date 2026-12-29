@@ -16,15 +16,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// albumObjMap 把 typed 专辑表转回 Obj 形态（对外 API / 合并逻辑仍以 Obj 交互）。
-func albumObjMap(tbl map[string]model.Album) map[string]any {
-	out := make(map[string]any, len(tbl))
-	for k, a := range tbl {
-		out[k] = a.Obj()
-	}
-	return out
-}
-
 // probeForCandidates 构造单曲检索用的搜索词。库里的 artist/album 可能是扫描时
 // 标签为空、用多层目录名兜底留下的值（如「2006 - Forever 新歌+精选 2CD」），
 // 直接拿它去搜会把 S.H.E 的《触电》搜成别人的歌。实时读一次文件标签纠正，
@@ -41,15 +32,17 @@ type CandidateQuery struct {
 }
 
 func probeForCandidates(req CandidateQuery) map[string]any {
-	rec := TrackByID(req.TrackID)
+	rec, ok := TrackByID(req.TrackID)
 	probe := map[string]any{}
-	for k, v := range rec {
-		probe[k] = v
+	if ok {
+		probe = rec.Obj()
+	} else {
+		rec = model.Track{}
 	}
 	// path 来自曲库记录（扫描时写入），不是用户输入，天然可信；这里不再用
 	// music_dirs 二次校验——NAS 上若目录来自授权环境变量或软链，SafeInside
 	// 很容易误判，导致真实标签读不到、搜索词退回目录名。读失败则沿用库值。
-	if p := core.Str(rec["path"]); p != "" && filepath.IsAbs(p) {
+	if p := rec.Path; p != "" && filepath.IsAbs(p) {
 		if audio, err := media.ReadAudio(p); err == nil {
 			if v := strings.TrimSpace(audio.Title); v != "" {
 				probe["title"] = v
@@ -75,12 +68,9 @@ func probeForCandidates(req CandidateQuery) map[string]any {
 // realTagsForTrack 从库记录的 path 实时读音频标签，覆盖被目录名兜底污染的
 // title/artist/album（tag_* 原值也一并纠正）。path 来自曲库记录、可信；
 // 读失败或标签为空则原样返回，不影响调用方。
-func realTagsForTrack(rec map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range rec {
-		out[k] = v
-	}
-	p := core.Str(rec["path"])
+func realTagsForTrack(rec model.Track) model.Track {
+	out := rec.Clone()
+	p := out.Path
 	if p == "" || !filepath.IsAbs(p) {
 		return out
 	}
@@ -89,19 +79,19 @@ func realTagsForTrack(rec map[string]any) map[string]any {
 		return out
 	}
 	if v := strings.TrimSpace(audio.Title); v != "" {
-		out["title"] = v
-		out["tag_title"] = v
+		out.Title = v
+		out.SetExtra("tag_title", v)
 	}
 	if v := strings.TrimSpace(audio.Artist); v != "" {
-		out["artist"] = v
-		out["tag_artist"] = v
+		out.Artist = v
+		out.SetExtra("tag_artist", v)
 	}
 	if v := strings.TrimSpace(audio.Album); v != "" {
-		out["album"] = v
-		out["tag_album"] = v
+		out.Album = v
+		out.SetExtra("tag_album", v)
 	}
 	if v := strings.TrimSpace(audio.AlbumArtist); v != "" {
-		out["album_artist"] = v
+		out.AlbumArtist = v
 	}
 	return out
 }
@@ -110,8 +100,8 @@ func realTagsForTrack(rec map[string]any) map[string]any {
 // 上下文的 provider 运行时；诊断只挂在本轮派生的运行时上，请求之间隔离。
 func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (map[string]any, error) {
 	id := req.TrackID
-	rec := TrackByID(id)
-	if rec == nil {
+	_, ok := TrackByID(id)
+	if !ok {
 		return nil, fmt.Errorf("曲目不存在")
 	}
 	probe := probeForCandidates(req)
@@ -213,9 +203,7 @@ func AlbumDetailFor(cfg *provider.Runtime, source, albumID string) *AlbumDetail 
 // LoadAlbumMeta 返回库里的专辑规范名；兼容旧库 albums 与 Go 早期 db["album_meta"]。
 // SQLite 加载出的两张表都可能非 nil（空表也会返回空 map），这里按内容合并：
 // 先铺旧表，再用新表覆盖同 id，避免新表只有一条记录时丢掉旧表其余条目。
-// LoadAlbumMetaTyped 读取类型化专辑表（新格式 albums 覆盖旧格式 album_meta）。
-// 需要 raw map 的旧接口与合并逻辑继续走 LoadAlbumMeta 兼容包装。
-func LoadAlbumMetaTyped() map[string]model.Album {
+func LoadAlbumMeta() map[string]model.Album {
 	m := map[string]model.Album{}
 	store.DbRead(func(lib *model.Library) {
 		for id, a := range lib.AlbumMeta {
@@ -225,15 +213,6 @@ func LoadAlbumMetaTyped() map[string]model.Album {
 			m[id] = a
 		}
 	})
-	return m
-}
-
-func LoadAlbumMeta() map[string]any {
-	tbl := LoadAlbumMetaTyped()
-	m := make(map[string]any, len(tbl))
-	for id, a := range tbl {
-		m[id] = a.Obj()
-	}
 	return m
 }
 
@@ -264,17 +243,17 @@ func DeleteAlbumMeta(albumIDs ...string) error {
 // 曲库的 album_name 是显示名，缺 album 标签时会被写成「未分类专辑（真实目录名）」；
 // 直接拿它去搜平台，CleanAlbumName 会把整段括号当噪声清掉，只剩「未分类专辑」，
 // 搜出一堆无关结果（实测匹配度仅 0.303）。这里优先用标签/目录原值，并剥离兜底前缀。
-func albumQueryHint(first map[string]any, albumNameQ string) string {
+func albumQueryHint(first model.Track, albumNameQ string) string {
 	if q := strings.TrimSpace(albumNameQ); q != "" {
 		// 用户手动查询框里可能残留兜底显示名，也一并剥离。
 		return stripFallbackPrefix(q)
 	}
-	for _, k := range []string{"tag_album", "album"} {
-		if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+	for _, v := range []string{core.Str(first.Extra["tag_album"]), first.Album} {
+		if v = strings.TrimSpace(v); v != "" {
 			return stripFallbackPrefix(v)
 		}
 	}
-	return stripFallbackPrefix(strings.TrimSpace(core.Str(first["album_name"])))
+	return stripFallbackPrefix(strings.TrimSpace(core.Str(first.Extra["album_name"])))
 }
 
 // stripFallbackPrefix 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X；
@@ -312,7 +291,7 @@ func AlbumVersionsForAPI(cfg *provider.Runtime, albumID, albumNameQ, artistQ, pl
 		versionsAny = append(versionsAny, v)
 	}
 	return map[string]any{
-		"album_id": albumID, "hint": core.Str(first["album_name"]), "query": hint, "artist": who,
+		"album_id": albumID, "hint": core.Str(first.Extra["album_name"]), "query": hint, "artist": who,
 		"local_count": len(tracks), "local_titles": core.ToAnySlice(localTitles),
 		"current": albumMetaFor(albumID), "versions": versionsAny,
 		"artist_albums": albumArtistAlbums(cfg, who, hint, plats),
@@ -320,10 +299,10 @@ func AlbumVersionsForAPI(cfg *provider.Runtime, albumID, albumNameQ, artistQ, pl
 }
 
 // albumTracksOf 取这张专辑在库里的全部曲目（按 album_id 匹配）。
-func albumTracksOf(albumID string) []map[string]any {
-	var tracks []map[string]any
+func albumTracksOf(albumID string) []model.Track {
+	var tracks []model.Track
 	for _, t := range TrackList() {
-		if core.Str(t["album_id"]) == albumID {
+		if t.AlbumID == albumID {
 			tracks = append(tracks, t)
 		}
 	}
@@ -342,8 +321,8 @@ func albumVersionsMissing(albumID, albumNameQ, artistQ string) map[string]any {
 
 // albumMetaFor 取库里已存的专辑元数据，没有就给空对象（前端按空值处理）。
 func albumMetaFor(albumID string) map[string]any {
-	if m, ok := LoadAlbumMeta()[albumID].(map[string]any); ok {
-		return m
+	if m, ok := LoadAlbumMeta()[albumID]; ok {
+		return m.Obj()
 	}
 	return map[string]any{}
 }
@@ -351,12 +330,12 @@ func albumMetaFor(albumID string) map[string]any {
 // albumArtistQuery 决定用谁去平台检索：前端显式传的艺人优先；
 // 否则用音频标签原值 —— album_artist 是归一化后的 Main，旧库里可能被
 // featCutRe 误截断（"Taylor Swi"），拿它搜平台会失配。
-func albumArtistQuery(first map[string]any, artistQ string) string {
+func albumArtistQuery(first model.Track, artistQ string) string {
 	if who := strings.TrimSpace(artistQ); who != "" {
 		return who
 	}
-	for _, k := range []string{"tag_artist", "artist", "album_artist"} {
-		if v := strings.TrimSpace(core.Str(first[k])); v != "" {
+	for _, v := range []string{core.Str(first.Extra["tag_artist"]), first.Artist, first.AlbumArtist} {
+		if v = strings.TrimSpace(v); v != "" {
 			return v
 		}
 	}
@@ -365,13 +344,13 @@ func albumArtistQuery(first map[string]any, artistQ string) string {
 
 // albumLocalTitles 取本地曲目名用于与平台曲目表比对。和 first 一样实时读一次
 // 真实标签：老库里 title 可能是标签空时用文件名兜底留下的歌手名，拿去比对会 0 命中。
-func albumLocalTitles(tracks []map[string]any) []string {
+func albumLocalTitles(tracks []model.Track) []string {
 	titles := make([]string, 0, len(tracks))
 	for _, t := range tracks {
 		t = realTagsForTrack(t)
-		ti := core.Str(t["title"])
+		ti := t.Title
 		if ti == "" {
-			ti = core.Str(t["name"])
+			ti = t.Name
 		}
 		titles = append(titles, ti)
 	}
@@ -427,37 +406,35 @@ func albumArtistAlbums(cfg *provider.Runtime, who, hint string, plats []string) 
 }
 
 // ResolveAlbums 批量规范化（同步版本，供全自动任务内部复用）。
-func ResolveAlbums(cfg *provider.Runtime, albumIDs []string, force bool) (map[string]any, map[string]any) {
+func ResolveAlbums(cfg *provider.Runtime, albumIDs []string, force bool) (map[string]string, map[string]string) {
 	items, failed, _ := ResolveAlbumsEx(cfg, albumIDs, force, nil, nil, nil)
 	return items, failed
 }
 
-func MergeResolvedAlbumChanges(cur, changed, items map[string]any) {
+func cloneAlbum(a model.Album) model.Album {
+	return model.AlbumFromObj(core.CopyObj(a.ObjExact()))
+}
+
+func MergeResolvedAlbumChanges(cur, changed map[string]model.Album, items map[string]string) {
 	for k, v := range changed {
-		if existing, _ := cur[k].(map[string]any); existing != nil {
-			manual, _ := existing["manual"].(bool)
-			locked, _ := existing["tag_locked"].(bool)
-			if (manual || locked) && core.Str(existing["name"]) != "" {
-				items[k] = core.Str(existing["name"])
+		if existing, ok := cur[k]; ok {
+			if (existing.Manual || existing.TagLocked) && existing.Name != "" {
+				items[k] = existing.Name
 				continue
 			}
 			// 即便允许覆盖元数据，也要把用户的「标签锁定」原样带过去：
 			// 锁的是标签，不是专辑匹配结果，换匹配不该顺手解锁。
-			if m, ok := v.(map[string]any); ok && locked {
-				m = core.CopyObj(m)
-				m["tag_locked"] = true
-				if reason := core.Str(existing["tag_lock_reason"]); reason != "" {
-					m["tag_lock_reason"] = reason
+			if existing.TagLocked {
+				m := cloneAlbum(v)
+				m.TagLocked = true
+				if existing.TagLockReason != "" {
+					m.TagLockReason = existing.TagLockReason
 				}
 				cur[k] = m
 				continue
 			}
 		}
-		if m, ok := v.(map[string]any); ok {
-			cur[k] = core.CopyObj(m)
-		} else {
-			cur[k] = v
-		}
+		cur[k] = cloneAlbum(v)
 	}
 }
 
@@ -466,18 +443,18 @@ func MergeResolvedAlbumChanges(cur, changed, items map[string]any) {
 // 已解析成功的专辑仍会落盘，避免丢失中途结果。
 func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 	onProgress func(done, total int), cancelled func() bool,
-	onMatched func(albumID string, meta map[string]any)) (map[string]any, map[string]any, map[string]any) {
+	onMatched func(albumID string, meta model.Album)) (map[string]string, map[string]string, map[string]model.NoteParams) {
 	metas := LoadAlbumMeta()
 	// 只记录本次真正解析成功的专辑，写回时按键合并，避免用锁外读到的
 	// 整表快照覆盖掉并发的手工保存结果。
-	changed := map[string]any{}
-	items := map[string]any{}
-	failed := map[string]any{}
-	failedItems := map[string]any{}
-	local := map[string][]map[string]any{}
+	changed := map[string]model.Album{}
+	items := map[string]string{}
+	failed := map[string]string{}
+	failedItems := map[string]model.NoteParams{}
+	local := map[string][]model.Track{}
 	var order []string
 	for _, t := range TrackList() {
-		aid := core.Str(t["album_id"])
+		aid := t.AlbumID
 		if len(albumIDs) > 0 && !core.Contains(albumIDs, aid) {
 			continue
 		}
@@ -495,16 +472,14 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 			onProgress(i, total)
 		}
 		ts := local[aid]
-		existing, _ := metas[aid].(map[string]any)
-		_, hasState := existing["state"]
-		_, hasSongs := existing["songs"]
-		manual, _ := existing["manual"].(bool)
-		locked, _ := existing["tag_locked"].(bool)
+		existing, hasExisting := metas[aid]
+		_, hasState := existing.Extra["state"]
+		_, hasSongs := existing.Extra["songs"]
 		// tag_locked 表示用户锁了标签，强制重新匹配也不能动它；
 		// 以前只判 manual，锁过的专辑被 force 覆盖后锁字段消失，后续自动刮削
 		// 会直接盖掉手工标签。
-		if existing != nil && core.Str(existing["name"]) != "" && (manual || locked || (!force && (hasState || hasSongs))) {
-			items[aid] = core.Str(existing["name"])
+		if hasExisting && existing.Name != "" && (existing.Manual || existing.TagLocked || (!force && (hasState || hasSongs))) {
+			items[aid] = existing.Name
 			continue
 		}
 		// 与 AlbumVersionsForAPI 共用同一套取词：先按 path 实时读一次真实
@@ -514,19 +489,13 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		// 兜底污染的专辑会带着「其他 / 未分类专辑」去检索，命中率极低；
 		// 同一张专辑在「版本查询」里能匹配、在「批量匹配」里却失败。
 		first := realTagsForTrack(ts[0])
-		artist := ""
-		for _, k := range []string{"tag_artist", "artist", "album_artist"} {
-			if v := strings.TrimSpace(core.Str(first[k])); v != "" {
-				artist = v
-				break
-			}
-		}
+		artist := albumArtistQuery(first, "")
 		hint := albumQueryHint(first, "")
 		var titles []string
 		for _, t := range ts {
-			ti := core.Str(t["title"])
+			ti := t.Title
 			if ti == "" {
-				ti = core.Str(t["name"])
+				ti = t.Name
 			}
 			titles = append(titles, ti)
 		}
@@ -534,30 +503,30 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		if meta == nil {
 			album := scan.CleanAlbumName(hint)
 			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, album)
-			failedItems[aid] = map[string]any{
+			failedItems[aid] = model.NoteParams{
 				"error_code":   "album_resolve_not_found",
 				"error_params": model.NoteParams{"artist": artist, "album": album},
 				"error":        failed[aid],
 			}
 			continue
 		}
-		metas[aid] = meta
-		changed[aid] = meta
-		items[aid] = core.Str(meta["name"])
+		metas[aid] = *meta
+		changed[aid] = *meta
+		items[aid] = meta.Name
 		// 先通知调用方（任务快照），让前端在长匹配过程中看到列表逐条变化；
 		// 落盘仍沿用末尾批量合并，避免每张专辑都重写整库。
 		if onMatched != nil {
-			onMatched(aid, meta)
+			onMatched(aid, *meta)
 		}
 	}
 	// 只合并本次解析成功的 albumID：锁外读到的整表快照可能已经过期，
 	// 直接整表写回会吞掉并发的手工保存 / 自动匹配结果。
 	if err := store.DbChange(func(lib *model.Library, ch *store.Change) {
-		cur := albumObjMap(lib.Albums)
-		legacy := albumObjMap(lib.AlbumMeta)
+		cur := lib.Albums
+		legacy := lib.AlbumMeta
 		// 旧表可能和新表同时有数据（例如用户先手动保存过一张专辑）：
 		// 先铺旧表，再用新表覆盖同 id，避免只迁新表而把旧表其余专辑丢掉。
-		next := make(map[string]any, len(cur)+len(legacy))
+		next := make(map[string]model.Album, len(cur)+len(legacy))
 		for k, v := range legacy {
 			next[k] = v
 		}
@@ -566,8 +535,8 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		}
 		MergeResolvedAlbumChanges(next, changed, items)
 		for k := range changed {
-			if rec, ok := next[k].(map[string]any); ok {
-				ch.SetAlbum(k, model.AlbumFromObj(rec))
+			if rec, ok := next[k]; ok {
+				ch.SetAlbum(k, rec)
 			}
 		}
 		// 新表没有、旧表才有的条目一并迁入新表；同 id 时不覆盖较新的新表记录。
@@ -578,9 +547,7 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 			if _, updated := changed[k]; updated {
 				continue
 			}
-			if rec, ok := v.(map[string]any); ok {
-				ch.SetAlbum(k, model.AlbumFromObj(rec))
-			}
+			ch.SetAlbum(k, v)
 		}
 		// 旧版把匹配结果存在 album_meta 表下；新表接管后旧表必须一起清掉，
 		// 否则别处按旧键回读会拿到过期结果（与 DeleteAlbumMeta 保持一致）。
@@ -591,7 +558,7 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		for aid := range changed {
 			delete(items, aid)
 			failed[aid] = "保存失败：" + err.Error()
-			failedItems[aid] = map[string]any{
+			failedItems[aid] = model.NoteParams{
 				"error_code":   "album_resolve_save_failed",
 				"error_params": core.DetailParams(err),
 				"error":        failed[aid],

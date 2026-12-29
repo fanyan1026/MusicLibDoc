@@ -2,14 +2,16 @@ package albummeta
 
 import (
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestAlbumQueryHint(t *testing.T) {
-	first := map[string]any{
+	first := model.TrackFromObj(map[string]any{
 		"tag_album":  "1989 (Taylor's Version)",
 		"album":      "2023 - 1989 (Taylor's Version)",
 		"album_name": "未分类专辑（1989 (Taylor's Version)）",
-	}
+	})
 	// 无手动输入：优先标签原值，不带未分类前缀。
 	if got := albumQueryHint(first, ""); got != "1989 (Taylor's Version)" {
 		t.Errorf("无手动输入 hint=%q，应为 1989 (Taylor's Version)", got)
@@ -19,7 +21,7 @@ func TestAlbumQueryHint(t *testing.T) {
 		t.Errorf("手动兜底名 hint=%q，应为 1989 (Taylor's Version)", got)
 	}
 	// 无标签时：从显示名剥掉兜底前缀。
-	noTag := map[string]any{"album_name": "未分类专辑（25）"}
+	noTag := model.TrackFromObj(map[string]any{"album_name": "未分类专辑（25）"})
 	if got := albumQueryHint(noTag, ""); got != "25" {
 		t.Errorf("无标签 hint=%q，应为 25", got)
 	}
