@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/fsnotify/fsnotify"
@@ -82,10 +83,44 @@ func watchRetryAllowedRoots(dirs []string) []string {
 	return out
 }
 
+type watchRuntimeCounters struct {
+	sessionStarts      atomic.Uint64
+	subscribeAttempts  atomic.Uint64
+	subscribeSuccesses atomic.Uint64
+	subscribeFailures  atomic.Uint64
+	failedWatchRetries atomic.Uint64
+}
+
+var watchRuntime watchRuntimeCounters
+
+// WatchStats 是目录监听的累计计数，供 /debug/metrics 判断订阅规模与失败情况。
+type WatchStats struct {
+	SessionStarts      uint64 `json:"session_starts"`
+	SubscribeAttempts  uint64 `json:"subscribe_attempts"`
+	SubscribeSuccesses uint64 `json:"subscribe_successes"`
+	SubscribeFailures  uint64 `json:"subscribe_failures"`
+	FailedWatchRetries uint64 `json:"failed_watch_retries"`
+}
+
+// WatchRuntimeStats 返回监听计数快照。
+func WatchRuntimeStats() WatchStats {
+	return WatchStats{
+		SessionStarts:      watchRuntime.sessionStarts.Load(),
+		SubscribeAttempts:  watchRuntime.subscribeAttempts.Load(),
+		SubscribeSuccesses: watchRuntime.subscribeSuccesses.Load(),
+		SubscribeFailures:  watchRuntime.subscribeFailures.Load(),
+		FailedWatchRetries: watchRuntime.failedWatchRetries.Load(),
+	}
+}
+
 func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excludes map[string]bool, dirs []string) {
 	allowedRoots := watchRetryAllowedRoots(dirs)
 	policy := store.NewRootPolicy(allowedRoots)
-	for _, dir := range failedWatchDirs() {
+	failed := failedWatchDirs()
+	if len(failed) > 0 {
+		watchRuntime.failedWatchRetries.Add(uint64(len(failed)))
+	}
+	for _, dir := range failed {
 		if watched[dir] {
 			clearWatchFailed(dir)
 			continue
@@ -107,9 +142,11 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 			continue
 		}
 		if err := watcher.Add(dir); err == nil {
+			noteWatchSubscribe(true)
 			watched[dir] = true
 			clearWatchFailed(dir)
 		} else {
+			noteWatchSubscribe(false)
 			markWatchFailed(dir, err)
 		}
 	}
@@ -152,11 +189,22 @@ func watchSubscribeDir(watcher *fsnotify.Watcher, p string, watched map[string]b
 	}
 	err := watcher.Add(p)
 	if err == nil {
+		noteWatchSubscribe(true)
 		watched[p] = true
 		clearWatchFailed(p)
 		return
 	}
+	noteWatchSubscribe(false)
 	markWatchFailed(p, err)
+}
+
+func noteWatchSubscribe(ok bool) {
+	watchRuntime.subscribeAttempts.Add(1)
+	if ok {
+		watchRuntime.subscribeSuccesses.Add(1)
+		return
+	}
+	watchRuntime.subscribeFailures.Add(1)
 }
 
 func watchIsDirLink(p string) bool {

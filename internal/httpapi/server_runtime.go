@@ -2,11 +2,13 @@ package httpapi
 
 // 运行时环境：监听端口与网关前缀、首装门、会话表裁剪、版本更新检查。
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/pprof"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,7 +16,10 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -32,6 +37,8 @@ const DefaultListenPort = 8899
 // 0 表示尚未监听（测试或初始化阶段），此时展示回落到 port 文件的配置值。
 var (
 	runningListenPort atomic.Int32
+	// processStartedAt 记录进程级调试指标的上线时间点。
+	processStartedAt = time.Now()
 	// cliListenPortOverride 记录本次进程是否由显式 --port CLI 参数指定端口。
 	// 显式 --port 优先于 DataDir()/port 文件：同一启动命令重启后仍会采用 CLI
 	// 端口，因此不能把 port 文件里的旧值当成“已保存待重启生效”。
@@ -215,8 +222,8 @@ var netProbeHosts = []string{
 }
 
 // 运行时性能诊断：默认不注册任何路由，只有显式设置 MUSICLIB_PPROF=1 时才挂载
-// /debug/pprof/，并且仅允许本机回环或管理员（密码会话/网关管理员）访问，
-// 避免把堆栈、命令行和配置路径暴露给普通访客或局域网匿名请求。
+// /debug/pprof/ 与 /debug/metrics，并且仅允许本机回环或管理员（密码会话/网关管理员）
+// 访问，避免把堆栈、命令行、配置路径或运行计数暴露给普通访客或局域网匿名请求。
 func maybeRegisterProfileRoutes(mux *http.ServeMux) {
 	if os.Getenv(envkeys.MusicLibPprof) != "1" {
 		return
@@ -229,6 +236,34 @@ func maybeRegisterProfileRoutes(mux *http.ServeMux) {
 	register("/debug/pprof/profile", pprof.Profile)
 	register("/debug/pprof/symbol", pprof.Symbol)
 	register("/debug/pprof/trace", pprof.Trace)
+	register("/debug/metrics", debugMetrics)
+}
+
+type debugMetricsView struct {
+	UptimeSeconds  uint64              `json:"uptime_seconds"`
+	Goroutines     int                 `json:"goroutines"`
+	HeapAllocBytes uint64              `json:"heap_alloc_bytes"`
+	NumGC          uint32              `json:"num_gc"`
+	Playback       playback.ProbeStats `json:"playback"`
+	Scan           scan.RuntimeStats   `json:"scan"`
+	Watch          jobs.WatchStats     `json:"watch"`
+}
+
+// debugMetrics 输出轻量运行计数（不依赖 expvar），与 pprof 共用同一访问守卫。
+func debugMetrics(w http.ResponseWriter, _ *http.Request) {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	view := debugMetricsView{
+		UptimeSeconds:  uint64(time.Since(processStartedAt).Seconds()),
+		Goroutines:     runtime.NumGoroutine(),
+		HeapAllocBytes: ms.HeapAlloc,
+		NumGC:          ms.NumGC,
+		Playback:       audioProber.Stats(),
+		Scan:           scan.ScanRuntimeStats(),
+		Watch:          jobs.WatchRuntimeStats(),
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(view)
 }
 
 func profileGuard(next http.HandlerFunc) http.HandlerFunc {

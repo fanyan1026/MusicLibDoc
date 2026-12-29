@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
@@ -49,6 +50,18 @@ type probeCall struct {
 	info ProbeInfo
 }
 
+// ProbeStats 是 Prober 的累计计数，供 /debug/metrics 诊断缓存命中与探测失败情况。
+// 计数只增不减，ResetCache 不清零。
+type ProbeStats struct {
+	Requests      uint64 `json:"requests"`
+	CacheHits     uint64 `json:"cache_hits"`
+	CacheMisses   uint64 `json:"cache_misses"`
+	Coalesced     uint64 `json:"coalesced"`
+	Success       uint64 `json:"success"`
+	Failure       uint64 `json:"failure"`
+	UncachedFails uint64 `json:"uncached_failures"`
+}
+
 // Prober 按「路径 + 大小 + mtime」缓存音频规格。ffprobe 与内置解析共用
 // 同一份 LRU 缓存：拖动进度条时不能每个 Range 请求都重新解析整首音频，
 // 超过上限只淘汰最久未使用的条目，不能整表清空导致热门曲目全部 miss。
@@ -60,6 +73,30 @@ type Prober struct {
 	inflight map[string]*probeCall
 	ffprobe  func() string
 	gate     *probeGate
+	stats    probeCounters
+}
+
+type probeCounters struct {
+	requests      atomic.Uint64
+	cacheHits     atomic.Uint64
+	cacheMisses   atomic.Uint64
+	coalesced     atomic.Uint64
+	success       atomic.Uint64
+	failure       atomic.Uint64
+	uncachedFails atomic.Uint64
+}
+
+// Stats 返回探测计数快照；零值 Prober 也安全。
+func (p *Prober) Stats() ProbeStats {
+	return ProbeStats{
+		Requests:      p.stats.requests.Load(),
+		CacheHits:     p.stats.cacheHits.Load(),
+		CacheMisses:   p.stats.cacheMisses.Load(),
+		Coalesced:     p.stats.coalesced.Load(),
+		Success:       p.stats.success.Load(),
+		Failure:       p.stats.failure.Load(),
+		UncachedFails: p.stats.uncachedFails.Load(),
+	}
 }
 
 func NewProber(ffprobe func() string) *Prober {
@@ -145,29 +182,23 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	if err != nil || !st.Mode().IsRegular() {
 		return ProbeInfo{}
 	}
-	keyPath, keyStat := identity, st
-	if identity != "" && identity != path {
-		if ist, ierr := os.Stat(identity); ierr == nil { // #nosec G703 -- identity 为已校验的源音频路径
-			keyStat = ist
-		} else {
-			// 源文件暂时 stat 不到时退回实际文件状态，至少保持当前请求可探测。
-			keyPath = path
-		}
-	} else {
-		keyPath = path
-	}
+	p.stats.requests.Add(1)
+	keyPath, keyStat := probeKeyIdentity(identity, path, st)
 	// 纳秒级 mtime：同一秒内被重新写入的音频不能命中旧规格缓存。
 	// 用 NUL 分隔字段：Unix 文件名允许 '|'，但文件名不能含 NUL，避免路径拼接歧义。
 	ks := probeCacheKey(keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
 	if v, ok := p.lookup(ks); ok {
+		p.stats.cacheHits.Add(1)
 		return v
 	}
+	p.stats.cacheMisses.Add(1)
 	p.mu.Lock()
 	if p.inflight == nil {
 		p.inflight = make(map[string]*probeCall)
 	}
 	if call, ok := p.inflight[ks]; ok {
 		p.mu.Unlock()
+		p.stats.coalesced.Add(1)
 		return p.waitProbeCall(call)
 	}
 	call := &probeCall{done: make(chan struct{})}
@@ -175,6 +206,14 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	p.mu.Unlock()
 
 	info, ok, cacheFailure := p.probePath(path)
+	if ok {
+		p.stats.success.Add(1)
+	} else {
+		p.stats.failure.Add(1)
+		if !cacheFailure {
+			p.stats.uncachedFails.Add(1)
+		}
+	}
 	p.mu.Lock()
 	sameCall := p.inflight[ks] == call
 	if sameCall {
@@ -194,6 +233,18 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 		return ProbeInfo{}
 	}
 	return info
+}
+
+// probeKeyIdentity 计算缓存键使用的源身份：identity 可 stat 时用其状态，
+// 否则退回实际探测文件的状态，至少保持当前请求可探测。
+func probeKeyIdentity(identity, path string, st os.FileInfo) (string, os.FileInfo) {
+	if identity == "" || identity == path {
+		return path, st
+	}
+	if ist, err := os.Stat(identity); err == nil { // #nosec G703 -- identity 为已校验的源音频路径
+		return identity, ist
+	}
+	return path, st
 }
 
 func probeCacheKey(identity, path string, size, mtime int64) string {

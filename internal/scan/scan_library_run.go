@@ -36,7 +36,9 @@ func logSkippedWalkDirs(skipped []skippedDir, logf func(level, msg string)) {
 	}
 }
 
-func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool, logf func(level, msg string)) ScanResult {
+func scanLibraryIn(cfg Obj, prev *model.Library, full bool, roots []string, progress ProgressFunc, shouldStop func() bool, deferCoverFlush bool, withCheckpoint bool, logf func(level, msg string)) (res ScanResult) {
+	started := time.Now()
+	defer func() { recordScanRuntime(res, time.Since(started)) }()
 	if logf == nil {
 		logf = Logf
 	}

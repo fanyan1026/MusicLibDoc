@@ -265,6 +265,7 @@ func runWatchSession(cfg map[string]any, dirs []string, debounce time.Duration) 
 }
 
 func runWatchSessionWithManager(cfg map[string]any, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
+	watchRuntime.sessionStarts.Add(1)
 	s := &watchSession{
 		m: m, cfg: cfg, dirs: dirs, policy: store.RootPolicyForRoots(cfg, dirs), debounce: debounce,
 		watched:  map[string]bool{},

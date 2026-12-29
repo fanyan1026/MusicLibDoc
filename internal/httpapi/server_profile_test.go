@@ -46,4 +46,32 @@ func TestProfileRoutesRequireAdminOrLoopback(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "goroutine") {
 		t.Fatalf("pprof 首页内容异常：%s", rec.Body.String())
 	}
+
+	metricsReq := httptest.NewRequest(http.MethodGet, "/debug/metrics", nil)
+	metricsReq.RemoteAddr = "192.0.2.10:12345"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, metricsReq)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "pprof_forbidden") {
+		t.Fatalf("非回环访问指标应被拒绝：code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	loopbackMetrics := httptest.NewRequest(http.MethodGet, "/debug/metrics", nil)
+	loopbackMetrics.RemoteAddr = "127.0.0.1:12345"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, loopbackMetrics)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"playback"`) ||
+		!strings.Contains(rec.Body.String(), `"scan"`) || !strings.Contains(rec.Body.String(), `"watch"`) {
+		t.Fatalf("指标响应异常：code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestProfileMetricsDisabledByDefault(t *testing.T) {
+	t.Setenv(envkeys.MusicLibPprof, "")
+	h := Handler(fstest.MapFS{})
+	req := httptest.NewRequest(http.MethodGet, "/debug/metrics", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK && strings.Contains(rec.Body.String(), `"playback"`) {
+		t.Fatalf("未开启 MUSICLIB_PPROF 时不应注册指标路由：code=%d body=%s", rec.Code, rec.Body.String())
+	}
 }
