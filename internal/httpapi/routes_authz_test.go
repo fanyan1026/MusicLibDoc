@@ -33,12 +33,21 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 )
 
-// apiDualMethodAPIs 是同一路径上 GET 读、POST 写的接口：GET 必须保持只读，
-// 写分支由处理器自己检查方法。GET 读配置、POST 存配置就属于这一类。
-var apiDualMethodAPIs = map[string]bool{
-	"/api/config":      true,
-	"/api/auto-scrape": true,
-	"/api/login":       true,
+// apiDualMethodAPIs 由生产路由元数据表派生：同一路径 GET 读、POST 写，
+// 写分支由处理器自己检查方法。
+
+func TestAPIRouteTableHasNoDuplicatePaths(t *testing.T) {
+	seen := map[string]bool{}
+	for _, meta := range apiRouteTable {
+		if seen[meta.path] {
+			t.Fatalf("路由元数据表重复登记：%s", meta.path)
+		}
+		seen[meta.path] = true
+	}
+	if len(postOnlyAPIs)+len(getOnlyAPIs)+len(apiDualMethodAPIs) != len(apiRouteTable) {
+		t.Fatalf("派生集合与元数据表数量不一致：%d+%d+%d != %d",
+			len(postOnlyAPIs), len(getOnlyAPIs), len(apiDualMethodAPIs), len(apiRouteTable))
+	}
 }
 
 type apiRoute struct {

@@ -94,106 +94,139 @@ func LoopbackClient(r *http.Request) bool {
 	return true
 }
 
-// postOnlyAPIs 全是会产生写盘/启动任务/发通知等副作用的接口。
-// 之前这些接口 GET 也能触发：顶层导航带上 SameSite=Lax 的会话 Cookie 就能被恶意链接误触。
-var postOnlyAPIs = map[string]bool{
-	"/api/logout":                 true,
-	"/api/password":               true,
-	"/api/job/cancel":             true,
-	"/api/scan":                   true,
-	"/api/update":                 true,
-	"/api/fix":                    true,
-	"/api/download":               true,
-	"/api/verify":                 true,
-	"/api/fix/quick":              true,
-	"/api/auto":                   true,
-	"/api/notify/test":            true,
-	"/api/candidates":             true,
-	"/api/candidates/save":        true,
-	"/api/lrc/save":               true,
-	"/api/lrc/offset":             true,
-	"/api/track/flag":             true,
-	"/api/track/flag-batch":       true,
-	"/api/album/download/preview": true,
-	"/api/album/meta/edit":        true,
-	"/api/tracks/tags/edit":       true,
-	"/api/album/unmatch":          true,
-	"/api/album/name":             true,
-	"/api/albums/resolve":         true,
-	"/api/job/retry":              true,
-	"/api/job/resume":             true,
-	"/api/artist-aliases/suggest": true,
-	"/api/cache/clear":            true,
-	"/api/lossless":               true,
-	// 出网副作用：必须使用 POST，避免一张 <img src> 就让管理员浏览器代发
-	// 多平台检索/探测。
-	"/api/album/versions": true,
-	"/api/sources/probe":  true,
-	"/api/netprobe":       true,
-	// Cookie 体检同样只接受 POST：它会带着已保存的凭据对外发请求，
-	"/api/cookie/check": true,
-	// 新增写接口：漏在这里就等于给只读访客留了 GET 触发口，必须与处理器里的
-	// RequireWrite 双保险。
-	"/api/organize/run": true,
-	"/api/organize/one": true, "/api/organize/tags": true,
-	"/api/organize/tags/batch":    true,
-	"/api/cue/split":              true,
-	"/api/cue/tag":                true,
-	"/api/artist-regions/check":   true,
-	"/api/artist-regions/forget":  true,
-	"/api/artist-regions/manual":  true,
-	"/api/intake/revert":          true,
-	"/api/intake/forget":          true,
-	"/api/intake/mark":            true,
-	"/api/intake/move":            true,
-	"/api/dirprobe/refresh":       true,
-	"/api/dirprobe/cancel":        true,
-	"/api/cover/gc":               true,
-	"/api/config/restore-corrupt": true,
+// apiRouteAccess 是 /api/ 路由的方法准入门。postOnly 会产生写盘/启动任务/
+// 发通知/出网等副作用，GET 也能触发会被同源或预取请求误触；getOnly 是纯
+// 只读查询；dualMethod 是同一路径 GET 读、POST 写，由处理器检查写分支。
+type apiRouteAccess uint8
+
+const (
+	apiRoutePostOnly apiRouteAccess = iota
+	apiRouteGetOnly
+	apiRouteDualMethod
+)
+
+type apiRouteMeta struct {
+	path   string
+	access apiRouteAccess
 }
 
-// getOnlyAPIs 是不产生写副作用的 /api/ 接口：页面读取、播放取流、诊断查询。
-// 与 postOnlyAPIs 对称：路由层（GuardedHandler）统一拒绝非 GET/HEAD，返回
-// 405 method_get_only，不再依赖每个 handler 各自记得调用 requireGetOnly。
-// 新增纯只读路由必须同步登记在这里（授权的分类测试会强制对齐）。
-var getOnlyAPIs = map[string]bool{
-	"/api/album/tag/preview":  true,
-	"/api/artist-regions":     true,
-	"/api/audio":              true,
-	"/api/audit":              true,
-	"/api/cache":              true,
-	"/api/cover":              true,
-	"/api/cover/gc/status":    true,
-	"/api/cue/list":           true,
-	"/api/diag/audio":         true,
-	"/api/diag/cover":         true,
-	"/api/dirprobe":           true,
-	"/api/dirprobe/failed":    true,
-	"/api/health":             true,
-	"/api/intake/recent":      true,
-	"/api/job":                true,
-	"/api/jobs":               true,
-	"/api/library":            true,
-	"/api/library/album":      true,
-	"/api/library/stats":      true,
-	"/api/library/top-dirs":   true,
-	"/api/logs":               true,
-	"/api/lrc/edit":           true,
-	"/api/lyrics":             true,
-	"/api/organize/preview":   true,
-	"/api/organize/style":     true,
-	"/api/preview":            true,
-	"/api/report":             true,
-	"/api/scan/skipped":       true,
-	"/api/scan/skipped/list":  true,
-	"/api/sources":            true,
-	"/api/status":             true,
-	"/api/track":              true,
-	"/api/track/cover":        true,
-	"/api/track/fullspectrum": true,
-	"/api/track/spectrum":     true,
-	"/api/tracks":             true,
-	"/api/tracks/page":        true,
+// apiRouteTable 是 /api/ 路由方法分类的唯一事实来源；postOnlyAPIs、
+// getOnlyAPIs、apiDualMethodAPIs 均由它派生。新增路由必须在此登记，
+// routes_authz_test.go 会把注册路由与本表逐条对照。
+var apiRouteTable = []apiRouteMeta{
+	// 写接口：必须 POST，避免 GET/预取/跨站链接触发副作用。
+	{"/api/logout", apiRoutePostOnly},
+	{"/api/password", apiRoutePostOnly},
+	{"/api/job/cancel", apiRoutePostOnly},
+	{"/api/scan", apiRoutePostOnly},
+	{"/api/update", apiRoutePostOnly},
+	{"/api/fix", apiRoutePostOnly},
+	{"/api/download", apiRoutePostOnly},
+	{"/api/verify", apiRoutePostOnly},
+	{"/api/fix/quick", apiRoutePostOnly},
+	{"/api/auto", apiRoutePostOnly},
+	{"/api/notify/test", apiRoutePostOnly},
+	{"/api/candidates", apiRoutePostOnly},
+	{"/api/candidates/save", apiRoutePostOnly},
+	{"/api/lrc/save", apiRoutePostOnly},
+	{"/api/lrc/offset", apiRoutePostOnly},
+	{"/api/track/flag", apiRoutePostOnly},
+	{"/api/track/flag-batch", apiRoutePostOnly},
+	{"/api/album/download/preview", apiRoutePostOnly},
+	{"/api/album/meta/edit", apiRoutePostOnly},
+	{"/api/tracks/tags/edit", apiRoutePostOnly},
+	{"/api/album/unmatch", apiRoutePostOnly},
+	{"/api/album/name", apiRoutePostOnly},
+	{"/api/albums/resolve", apiRoutePostOnly},
+	{"/api/job/retry", apiRoutePostOnly},
+	{"/api/job/resume", apiRoutePostOnly},
+	{"/api/artist-aliases/suggest", apiRoutePostOnly},
+	{"/api/cache/clear", apiRoutePostOnly},
+	{"/api/lossless", apiRoutePostOnly},
+	// 出网副作用：必须使用 POST，避免一张 <img src> 就让管理员浏览器代发
+	// 多平台检索/探测；Cookie 体检同样只接受 POST。
+	{"/api/album/versions", apiRoutePostOnly},
+	{"/api/sources/probe", apiRoutePostOnly},
+	{"/api/netprobe", apiRoutePostOnly},
+	{"/api/cookie/check", apiRoutePostOnly},
+	{"/api/organize/run", apiRoutePostOnly},
+	{"/api/organize/one", apiRoutePostOnly},
+	{"/api/organize/tags", apiRoutePostOnly},
+	{"/api/organize/tags/batch", apiRoutePostOnly},
+	{"/api/cue/split", apiRoutePostOnly},
+	{"/api/cue/tag", apiRoutePostOnly},
+	{"/api/artist-regions/check", apiRoutePostOnly},
+	{"/api/artist-regions/forget", apiRoutePostOnly},
+	{"/api/artist-regions/manual", apiRoutePostOnly},
+	{"/api/intake/revert", apiRoutePostOnly},
+	{"/api/intake/forget", apiRoutePostOnly},
+	{"/api/intake/mark", apiRoutePostOnly},
+	{"/api/intake/move", apiRoutePostOnly},
+	{"/api/dirprobe/refresh", apiRoutePostOnly},
+	{"/api/dirprobe/cancel", apiRoutePostOnly},
+	{"/api/cover/gc", apiRoutePostOnly},
+	{"/api/config/restore-corrupt", apiRoutePostOnly},
+	// 纯只读接口：路由层统一拒绝非 GET/HEAD。
+	{"/api/album/tag/preview", apiRouteGetOnly},
+	{"/api/artist-regions", apiRouteGetOnly},
+	{"/api/audio", apiRouteGetOnly},
+	{"/api/audit", apiRouteGetOnly},
+	{"/api/cache", apiRouteGetOnly},
+	{"/api/cover", apiRouteGetOnly},
+	{"/api/cover/gc/status", apiRouteGetOnly},
+	{"/api/cue/list", apiRouteGetOnly},
+	{"/api/diag/audio", apiRouteGetOnly},
+	{"/api/diag/cover", apiRouteGetOnly},
+	{"/api/dirprobe", apiRouteGetOnly},
+	{"/api/dirprobe/failed", apiRouteGetOnly},
+	{"/api/health", apiRouteGetOnly},
+	{"/api/intake/recent", apiRouteGetOnly},
+	{"/api/job", apiRouteGetOnly},
+	{"/api/jobs", apiRouteGetOnly},
+	{"/api/library", apiRouteGetOnly},
+	{"/api/library/album", apiRouteGetOnly},
+	{"/api/library/stats", apiRouteGetOnly},
+	{"/api/library/top-dirs", apiRouteGetOnly},
+	{"/api/logs", apiRouteGetOnly},
+	{"/api/lrc/edit", apiRouteGetOnly},
+	{"/api/lyrics", apiRouteGetOnly},
+	{"/api/organize/preview", apiRouteGetOnly},
+	{"/api/organize/style", apiRouteGetOnly},
+	{"/api/preview", apiRouteGetOnly},
+	{"/api/report", apiRouteGetOnly},
+	{"/api/scan/skipped", apiRouteGetOnly},
+	{"/api/scan/skipped/list", apiRouteGetOnly},
+	{"/api/sources", apiRouteGetOnly},
+	{"/api/status", apiRouteGetOnly},
+	{"/api/track", apiRouteGetOnly},
+	{"/api/track/cover", apiRouteGetOnly},
+	{"/api/track/fullspectrum", apiRouteGetOnly},
+	{"/api/track/spectrum", apiRouteGetOnly},
+	{"/api/tracks", apiRouteGetOnly},
+	{"/api/tracks/page", apiRouteGetOnly},
+	// 双方法接口：GET 读状态，POST 写由处理器自己检查方法。
+	{"/api/config", apiRouteDualMethod},
+	{"/api/auto-scrape", apiRouteDualMethod},
+	{"/api/login", apiRouteDualMethod},
+}
+
+var postOnlyAPIs, getOnlyAPIs, apiDualMethodAPIs = buildAPIMethodSets()
+
+func buildAPIMethodSets() (postOnly, getOnly, dual map[string]bool) {
+	postOnly = make(map[string]bool)
+	getOnly = make(map[string]bool)
+	dual = make(map[string]bool)
+	for _, meta := range apiRouteTable {
+		switch meta.access {
+		case apiRoutePostOnly:
+			postOnly[meta.path] = true
+		case apiRouteGetOnly:
+			getOnly[meta.path] = true
+		case apiRouteDualMethod:
+			dual[meta.path] = true
+		}
+	}
+	return postOnly, getOnly, dual
 }
 
 // sameOriginWrite 对写请求做 Origin/Referer 同源校验（AUTH-04）：
