@@ -44,19 +44,19 @@ type onlineArtistGroup struct {
 func collectLocalArtists() []localArtistName {
 	lib := store.LibraryCache().Get()
 	artists := map[string]localArtistName{}
-	var list []Obj
+	var list []map[string]any
 	switch v := lib["artists"].(type) {
-	case []Obj:
+	case []map[string]any:
 		list = v
 	case []interface{}:
 		for _, x := range v {
-			if a, ok := x.(Obj); ok {
+			if a, ok := x.(map[string]any); ok {
 				list = append(list, a)
 			}
 		}
-	case Obj:
+	case map[string]any:
 		for _, x := range v {
-			if a, ok := x.(Obj); ok {
+			if a, ok := x.(map[string]any); ok {
 				list = append(list, a)
 			}
 		}
@@ -95,7 +95,7 @@ func collectLocalArtists() []localArtistName {
 // SuggestOnlineArtistAliasesWithCfg 是核心实现。cfg 与 parent ctx 由调用方注入：
 // 后台任务传入的 cfg 带任务取消 ctx，点「取消任务」能立刻中断在途的网易云请求；
 // 总预算仍为 120 秒，parent 取消时立即结束。
-func SuggestOnlineArtistAliasesWithCfg(cfg *provider.Runtime, parent context.Context) Obj {
+func SuggestOnlineArtistAliasesWithCfg(cfg *provider.Runtime, parent context.Context) map[string]any {
 	r := newAliasSuggest(cfg, parent)
 	r.lookup()
 	return r.output()
@@ -115,7 +115,7 @@ type aliasSuggest struct {
 	failed   int
 	results  []onlineArtistLookup
 	errs     []string
-	errItems []Obj
+	errItems []map[string]any
 }
 
 // newAliasSuggest 取本地歌手并按上限截断，再给整批查询一个总预算。
@@ -175,7 +175,7 @@ func (r *aliasSuggest) recordFailure(name string, err error) {
 		return
 	}
 	r.errs = append(r.errs, name+"："+err.Error())
-	r.errItems = append(r.errItems, Obj{
+	r.errItems = append(r.errItems, map[string]any{
 		"error_code":   "alias_lookup_failed",
 		"error_params": core.WithDetail(model.NoteParams{"name": name}, err),
 		"error":        name + "：" + err.Error(),
@@ -183,10 +183,10 @@ func (r *aliasSuggest) recordFailure(name string, err error) {
 }
 
 // output 把命中结果按平台 ID 归组，生成 alias 草稿与汇总字段。
-func (r *aliasSuggest) output() Obj {
+func (r *aliasSuggest) output() map[string]any {
 	defer r.cancel()
 	groups := r.group()
-	suggestions := make([]Obj, 0, len(groups))
+	suggestions := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		if s, ok := suggestAliases(g); ok {
 			suggestions = append(suggestions, s)
@@ -196,7 +196,7 @@ func (r *aliasSuggest) output() Obj {
 		return core.Str(suggestions[i]["canonical"]) < core.Str(suggestions[j]["canonical"])
 	})
 	note, noteCode := r.note(len(suggestions))
-	return Obj{
+	return map[string]any{
 		"checked":     r.finished,
 		"requested":   len(r.locals),
 		"matched":     len(r.results),
@@ -231,7 +231,7 @@ func (r *aliasSuggest) group() map[int]*onlineArtistGroup {
 }
 
 // suggestAliases 为一个平台歌手生成「别名 = 主名」草稿；无别名时返回 false。
-func suggestAliases(g *onlineArtistGroup) (Obj, bool) {
+func suggestAliases(g *onlineArtistGroup) (map[string]any, bool) {
 	canonical := ""
 	bestAlbums := -1
 	for _, l := range g.Locals {
@@ -264,7 +264,7 @@ func suggestAliases(g *onlineArtistGroup) (Obj, bool) {
 		lines = append(lines, a+" = "+canonical)
 	}
 	sort.Strings(lines)
-	return Obj{
+	return map[string]any{
 		"canonical":     canonical,
 		"platform":      "netease",
 		"platform_id":   g.ID,

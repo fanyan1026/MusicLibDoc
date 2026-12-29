@@ -52,7 +52,7 @@ func withNeteaseArtistSearch(t *testing.T, m map[string]string) func() int {
 	return func() int { return hits }
 }
 
-func artistLibrary(artists []Obj) map[string]any {
+func artistLibrary(artists []map[string]any) map[string]any {
 	return map[string]any{"artists": artists}
 }
 
@@ -66,7 +66,7 @@ func TestSuggestOnlineAliasesGroupsAndLines(t *testing.T) {
 		// 平台没有这位：应计入 checked 但不进 matched。
 		"无名氏": `{"id":0,"name":"别人","alias":[],"albumSize":1}`,
 	})
-	setLibraryViewForTest(artistLibrary([]Obj{
+	setLibraryViewForTest(artistLibrary([]map[string]any{
 		{"name": "周杰伦", "album_count": 10},
 		{"name": "Jay Chou", "album_count": 3},
 		{"name": "费玉清", "album_count": 4},
@@ -84,7 +84,7 @@ func TestSuggestOnlineAliasesGroupsAndLines(t *testing.T) {
 	if core.NumOr(out["failed"], 0) != 0 || out["note_code"] != "alias_lookup_note" {
 		t.Fatalf("不该有失败：failed=%v note_code=%v", out["failed"], out["note_code"])
 	}
-	groups, _ := out["groups"].([]Obj)
+	groups, _ := out["groups"].([]map[string]any)
 	if len(groups) != 2 {
 		t.Fatalf("应是 2 组（周杰伦、费玉清）：%#v", groups)
 	}
@@ -109,7 +109,7 @@ func TestSuggestOnlineAliasesGroupsAndLines(t *testing.T) {
 // 平台报错要计数、留错误项，并把 note_code 切成 failed 版本。
 func TestSuggestOnlineAliasesFailures(t *testing.T) {
 	withNeteaseArtistSearch(t, nil)
-	setLibraryViewForTest(artistLibrary([]Obj{
+	setLibraryViewForTest(artistLibrary([]map[string]any{
 		{"name": "失败歌手", "album_count": 1},
 		{"name": "周杰伦", "album_count": 5},
 	}))
@@ -127,7 +127,7 @@ func TestSuggestOnlineAliasesFailures(t *testing.T) {
 	if len(errs) != 1 || !strings.Contains(errs[0], "失败歌手") {
 		t.Fatalf("错误列表要带歌手名：%v", errs)
 	}
-	items, _ := out["error_items"].([]Obj)
+	items, _ := out["error_items"].([]map[string]any)
 	if len(items) != 1 || core.Str(items[0]["error_code"]) != "alias_lookup_failed" {
 		t.Fatalf("错误项要带 error_code：%#v", items)
 	}
@@ -136,7 +136,7 @@ func TestSuggestOnlineAliasesFailures(t *testing.T) {
 // parent ctx 已取消：不再发请求，直接标记 timed_out 并给出可分批重查的提示。
 func TestSuggestOnlineAliasesTimeout(t *testing.T) {
 	hits := withNeteaseArtistSearch(t, nil)
-	setLibraryViewForTest(artistLibrary([]Obj{{"name": "周杰伦", "album_count": 2}}))
+	setLibraryViewForTest(artistLibrary([]map[string]any{{"name": "周杰伦", "album_count": 2}}))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	out := SuggestOnlineArtistAliasesWithCfg(testRuntime(nil), ctx)
@@ -155,9 +155,9 @@ func TestSuggestOnlineAliasesTimeout(t *testing.T) {
 // 这里只验截断口径：给一个极短的总时限让查询早退，否则按平台节流 300 次要跑一分半。
 func TestSuggestOnlineAliasesTruncates(t *testing.T) {
 	withNeteaseArtistSearch(t, nil)
-	artists := make([]Obj, 0, 305)
+	artists := make([]map[string]any, 0, 305)
 	for i := 0; i < 305; i++ {
-		artists = append(artists, Obj{"name": fmt.Sprintf("歌手%03d", i), "album_count": 1})
+		artists = append(artists, map[string]any{"name": fmt.Sprintf("歌手%03d", i), "album_count": 1})
 	}
 	setLibraryViewForTest(artistLibrary(artists))
 	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
@@ -171,7 +171,7 @@ func TestSuggestOnlineAliasesTruncates(t *testing.T) {
 // 曲库里 artists 的三种 shapes 都要能解析（历史数据落库形状不一致）。
 func TestCollectLocalArtistsShapes(t *testing.T) {
 	setLibraryViewForTest(map[string]any{"artists": []interface{}{
-		Obj{"name": "甲", "album_count": jsonNum(5)},
+		map[string]any{"name": "甲", "album_count": jsonNum(5)},
 		"不是对象",
 	}})
 	if got := collectLocalArtists(); len(got) != 1 || got[0].Name != "甲" || got[0].Albums != 5 {
@@ -179,7 +179,7 @@ func TestCollectLocalArtistsShapes(t *testing.T) {
 	}
 
 	setLibraryViewForTest(map[string]any{"artists": map[string]any{
-		"k1": Obj{"name": "乙", "album_count": 2},
+		"k1": map[string]any{"name": "乙", "album_count": 2},
 		"k2": "不是对象",
 	}})
 	if got := collectLocalArtists(); len(got) != 1 || got[0].Name != "乙" {
@@ -187,7 +187,7 @@ func TestCollectLocalArtistsShapes(t *testing.T) {
 	}
 
 	// 同一归一键出现两次：保留专辑多的那个；相等时保留先出现的。
-	setLibraryViewForTest(artistLibrary([]Obj{
+	setLibraryViewForTest(artistLibrary([]map[string]any{
 		{"name": "丙", "album_count": 1},
 		{"name": "丙 ", "album_count": 7},
 	}))

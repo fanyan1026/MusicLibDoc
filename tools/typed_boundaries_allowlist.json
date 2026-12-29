@@ -193,11 +193,53 @@
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/match/choose.go:Obj": {
-      "kind": "domain",
+    "internal/match/choose.go:AlbumMetaFor": {
+      "kind": "json",
       "owner": "fanyan1026",
-      "reason": "domain 适配器/别名：优先迁为类型化入口，迁完后删除基线",
-      "review_after": "2027-06-30"
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:AlbumPerfect": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:AlbumTracks": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:AnalyzeDirectLyric": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:ChooseForTrack": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:PickLyric": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/choose.go:SlotForTrack": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
+    },
+    "internal/match/online_alias.go:SuggestOnlineArtistAliasesWithCfg": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "json 历史曲目/专辑记录边界：移除 match.Obj 别名后显式保留歌词匹配 raw map，待后续类型化",
+      "review_after": "2027-12-31"
     },
     "internal/model/library.go:Album.Extra": {
       "kind": "json",

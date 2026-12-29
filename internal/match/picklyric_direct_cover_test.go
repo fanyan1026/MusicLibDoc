@@ -90,16 +90,16 @@ func itoa(v int) string {
 	return out
 }
 
-func directSlot(duration float64) Obj {
-	return Obj{"song_id": "9001", "title": "歌", "no": "1", "duration": duration}
+func directSlot(duration float64) map[string]any {
+	return map[string]any{"song_id": "9001", "title": "歌", "no": "1", "duration": duration}
 }
 
-func directTrack(duration float64) Obj {
-	return Obj{"id": "t1", "album_id": "a1", "name": "歌", "duration": duration}
+func directTrack(duration float64) map[string]any {
+	return map[string]any{"id": "t1", "album_id": "a1", "name": "歌", "duration": duration}
 }
 
-func directMeta(source string) Obj {
-	return Obj{"a1": Obj{"source": source}}
+func directMeta(source string) map[string]any {
+	return map[string]any{"a1": map[string]any{"source": source}}
 }
 
 // trusted=true 且时间轴铺满：按 album_perfect 直取，95 分，不再看匹配度。
@@ -214,7 +214,7 @@ func TestPickLyricDirectError(t *testing.T) {
 func TestPickLyricDirectDefaultsSource(t *testing.T) {
 	hits := withNeteaseLyric(t, lyricSpans(1, 180), 0)
 	logf, _ := captureLog()
-	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), Obj{}, logf, 0, 0, true)
+	res := PickLyric(directTrack(200), testRuntime(nil), directSlot(200), map[string]any{}, logf, 0, 0, true)
 	if res == nil || res.How != "album_perfect" || res.Cand.Source != "网易云" {
 		t.Fatalf("缺 source 应回落网易云：%#v", res)
 	}

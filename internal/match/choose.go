@@ -18,8 +18,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// 与 main 包共用的基础类型。
-type Obj = map[string]any
 type Candidate = core.Candidate
 type Quality = core.Quality
 type Enriched = core.Enriched
@@ -27,11 +25,11 @@ type Enriched = core.Enriched
 // 以下回调由 main 在启动时注入：曲库存取与专辑详情仍在 cmd/musiclibdoc。
 var (
 	// TrackList 读取完整曲目列表。
-	TrackList func() []Obj
+	TrackList func() []map[string]any
 	// LoadAlbumMeta 读取专辑规范名表。
-	LoadAlbumMeta func() Obj
+	LoadAlbumMeta func() map[string]any
 	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位。
-	TrackSlotMap func(tracks []Obj, meta Obj) (map[string]Obj, string)
+	TrackSlotMap func(tracks []map[string]any, meta map[string]any) (map[string]map[string]any, string)
 	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
 	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []interface{}
 )
@@ -54,8 +52,8 @@ type PickResult struct {
 func noopLog(string, string) {}
 
 // AlbumTracks 取某张专辑下的本地曲目。
-func AlbumTracks(albumID string) []Obj {
-	var out []Obj
+func AlbumTracks(albumID string) []map[string]any {
+	var out []map[string]any
 	for _, t := range TrackList() {
 		if core.Str(t["album_id"]) == albumID {
 			out = append(out, t)
@@ -69,9 +67,9 @@ func AlbumTracks(albumID string) []Obj {
 // AlbumPerfect，以前每次都把整库记录深拷贝一遍、再对整张专辑重跑
 // TrackSlotMap，6000 首的库是 O(N²)。这里按键缓存，同一专辑只算一次。
 type albumCalc struct {
-	meta    Obj
-	tracks  []Obj
-	slotMap map[string]Obj
+	meta    map[string]any
+	tracks  []map[string]any
+	slotMap map[string]map[string]any
 	perfect bool
 }
 
@@ -84,7 +82,7 @@ var (
 // albumCalcFor 取（或首次计算）某专辑的共享结果。键含专辑 id、平台版本
 // id/source 与曲库版本号：写库（保存歌词会改 lyric_path）后版本号变化，
 // 缓存自然失效，不会拿到旧曲目。
-func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
+func albumCalcFor(albumID string, albumMeta map[string]any) *albumCalc {
 	if albumID == "" {
 		return nil
 	}
@@ -110,7 +108,7 @@ func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
 			m["songs_meta"] = songs
 		}
 	}
-	var tracks []Obj
+	var tracks []map[string]any
 	if TrackList != nil {
 		// 测试/上游未注入回调时按「没有本地曲目」处理，不能在这里 panic。
 		tracks = AlbumTracks(albumID)
@@ -129,15 +127,15 @@ func albumCalcFor(albumID string, albumMeta Obj) *albumCalc {
 	return c
 }
 
-func AlbumMetaFor(albumMeta Obj, albumID string) Obj {
+func AlbumMetaFor(albumMeta map[string]any, albumID string) map[string]any {
 	if albumMeta == nil || albumID == "" {
-		return Obj{}
+		return map[string]any{}
 	}
-	m, _ := albumMeta[albumID].(Obj)
+	m, _ := albumMeta[albumID].(map[string]any)
 	return m
 }
 
-func metaTrusted(m Obj) bool {
+func metaTrusted(m map[string]any) bool {
 	if len(core.AsList(m["songs"])) == 0 {
 		return false
 	}
@@ -149,7 +147,7 @@ func metaTrusted(m Obj) bool {
 }
 
 // SlotForTrack 给单曲拿到它在平台曲目表里的槽位（{no,title,song_id,duration}），没有就 nil。
-func SlotForTrack(track Obj, albumMeta Obj) Obj {
+func SlotForTrack(track map[string]any, albumMeta map[string]any) map[string]any {
 	aid := core.Str(track["album_id"])
 	if aid == "" {
 		return nil
@@ -162,7 +160,7 @@ func SlotForTrack(track Obj, albumMeta Obj) Obj {
 }
 
 // AlbumPerfect 专辑版本与本地曲目一一对上（数量相同、每首都定位到平台单曲）。
-func AlbumPerfect(track Obj, albumMeta Obj) bool {
+func AlbumPerfect(track map[string]any, albumMeta map[string]any) bool {
 	aid := core.Str(track["album_id"])
 	if aid == "" {
 		return false
@@ -180,9 +178,9 @@ func pickLog(logf func(string, string)) func(string, string) {
 
 // picker 是一次选词执行的入参与阈值：track/cfg/emit 之外只有四个判定参数。
 type picker struct {
-	track     Obj
+	track     map[string]any
 	cfg       *provider.Runtime
-	albumMeta Obj
+	albumMeta map[string]any
 	emit      func(string, string)
 	minScore  int
 	topN      int
@@ -191,7 +189,7 @@ type picker struct {
 }
 
 // PickLyric 等价 choose.pick。
-func PickLyric(track Obj, cfg *provider.Runtime, slot Obj, albumMeta Obj,
+func PickLyric(track map[string]any, cfg *provider.Runtime, slot map[string]any, albumMeta map[string]any,
 	logf func(string, string), limitPer, topN int, trusted bool) *PickResult {
 	p := newPicker(track, cfg, albumMeta, logf, limitPer, topN, trusted)
 	var res *PickResult
@@ -208,7 +206,7 @@ func PickLyric(track Obj, cfg *provider.Runtime, slot Obj, albumMeta Obj,
 	return res
 }
 
-func newPicker(track Obj, cfg *provider.Runtime, albumMeta Obj, logf func(string, string), limitPer, topN int, trusted bool) *picker {
+func newPicker(track map[string]any, cfg *provider.Runtime, albumMeta map[string]any, logf func(string, string), limitPer, topN int, trusted bool) *picker {
 	if limitPer <= 0 {
 		limitPer = 3
 	}
@@ -227,7 +225,7 @@ func newPicker(track Obj, cfg *provider.Runtime, albumMeta Obj, logf func(string
 }
 
 // direct 按槽位 song_id 直取歌词，再判断能否覆盖本地音频。
-func (p *picker) direct(slot Obj) *PickResult {
+func (p *picker) direct(slot map[string]any) *PickResult {
 	direct := p.directCand(slot)
 	dtext, derr := provider.EnsureLyricEx(p.cfg, &direct)
 	if dtext == "" {
@@ -248,7 +246,7 @@ func (p *picker) direct(slot Obj) *PickResult {
 }
 
 // directCand 组装直取候选：来源取专辑版本的 source，缺失时回落到注册表里的主专辑平台。
-func (p *picker) directCand(slot Obj) Candidate {
+func (p *picker) directCand(slot map[string]any) Candidate {
 	m := AlbumMetaFor(p.albumMeta, core.Str(p.track["album_id"]))
 	src := core.Str(m["source"])
 	if src == "" {
@@ -259,7 +257,7 @@ func (p *picker) directCand(slot Obj) Candidate {
 }
 
 // judgeDirect 按「可信+可用 / 可用 / 末行远超 / 覆盖偏低 / 无时间轴」分档。
-func (p *picker) judgeDirect(direct Candidate, dtext string, slot Obj, q Quality) *PickResult {
+func (p *picker) judgeDirect(direct Candidate, dtext string, slot map[string]any, q Quality) *PickResult {
 	// trusted 只是专辑版本可信，不代表候选歌词有时间轴；没时间轴的文本
 	// 不能按 95 分直接选中，否则保存时必然失败/只能退化成纯音乐。
 	if p.trusted && q.Sync && core.TimelineOK(q) {
@@ -400,7 +398,7 @@ func (p *picker) reportLowcov(lowcov []Enriched) {
 // AnalyzeDirectLyric 用本地音频时长评估槽位直取的歌词覆盖度。
 // 平台曲目时长只适合评估平台那一版；本地是剪辑版/加长版时，用它会误判 TimelineOK。
 // 本地时长缺失（0）时才退回平台时长。
-func AnalyzeDirectLyric(text string, track Obj, platformDuration float64) Quality {
+func AnalyzeDirectLyric(text string, track map[string]any, platformDuration float64) Quality {
 	duration := core.NumOr(track["duration"], 0)
 	if duration <= 0 {
 		duration = platformDuration
@@ -409,7 +407,7 @@ func AnalyzeDirectLyric(text string, track Obj, platformDuration float64) Qualit
 }
 
 // ChooseForTrack 组装槽位 + trusted 后调用 PickLyric（下载/重下都走这里）。
-func ChooseForTrack(rec Obj, cfg *provider.Runtime, logf func(string, string)) *PickResult {
+func ChooseForTrack(rec map[string]any, cfg *provider.Runtime, logf func(string, string)) *PickResult {
 	albumMeta := LoadAlbumMeta()
 	slot := SlotForTrack(rec, albumMeta)
 	trusted := slot != nil && AlbumPerfect(rec, albumMeta)
