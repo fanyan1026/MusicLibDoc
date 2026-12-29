@@ -398,8 +398,8 @@ func configParsePort(body RequestBody) (changed bool, port int, err error) {
 		return false, 0, nil
 	}
 	port = int(core.NumOr(v, 0))
-	if port < 1 || port > 65535 {
-		return false, 0, httpkit.NewHandlerError(400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": 1, "max": 65535})
+	if !core.ValidPort(port) {
+		return false, 0, httpkit.NewHandlerError(400, "port_range_invalid", "端口范围 1-65535", model.NoteParams{"min": core.MinPort, "max": core.MaxPort})
 	}
 	return true, port, nil
 }

@@ -283,14 +283,14 @@ func portOr(v interface{}, def int) int {
 	if s := strings.TrimSpace(core.Str(v)); s != "" {
 		if f, err := strconv.ParseFloat(s, 64); err == nil {
 			n := int(f)
-			if n > 0 && n <= 65535 {
+			if core.ValidPort(n) {
 				return n
 			}
 			return def
 		}
 	}
 	n := int(core.NumOr(v, float64(def)))
-	if n <= 0 || n > 65535 {
+	if !core.ValidPort(n) {
 		return def
 	}
 	return n
@@ -359,7 +359,7 @@ func smtpTargetFrom(e EmailSettings) *smtpTarget {
 	for i := range t.to {
 		t.to[i] = HeaderSafe(t.to[i])
 	}
-	if t.port <= 0 || t.port > 65535 {
+	if !core.ValidPort(t.port) {
 		t.port = 465
 	}
 	t.addr = net.JoinHostPort(t.host, fmt.Sprintf("%d", t.port))

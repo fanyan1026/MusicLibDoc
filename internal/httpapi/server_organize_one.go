@@ -45,7 +45,7 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 		deleteSource = v
 	}
 	overwrite, _ := body["overwrite"].(bool)
-	cmdCfg, integrityCfg := organizeOneConfigFromStore(store.LoadConfig())
+	cmdCfg, integrityCfg := organizeOneConfigFromSnapshot(store.LoadConfigSnapshot())
 	if err := manualWriteLeaseError(token); err != nil {
 		return httpkit.Response{}, err
 	}
@@ -124,14 +124,35 @@ func rawParamsJSON(params any) json.RawMessage {
 // organizeOneConfigFromStore 从整库配置提取手动入库需要的目录与完整性设置。
 func organizeOneConfigFromStore(cfg store.Obj) (app.OrganizeOneConfig, intake.IntegrityConfig) {
 	org := organize.ConfigFrom(cfg)
+	return organizeOneConfigParts(org.Root, org.Inbox, store.MusicDirs(cfg), org.VerifyIntegrity, org.FFmpegPath)
+}
+
+// organizeOneConfigFromSnapshot 直接从类型化快照提取同一组手动入库配置，避免克隆整份配置。
+func organizeOneConfigFromSnapshot(cfg *store.Config) (app.OrganizeOneConfig, intake.IntegrityConfig) {
+	org := cfg.Organize
+	var verify *bool
+	if org.VerifyIntegritySet {
+		v := org.VerifyIntegrity
+		verify = &v
+	}
+	return organizeOneConfigParts(
+		strings.TrimSpace(org.Root),
+		strings.TrimSpace(org.Inbox),
+		cfg.MusicRoots(),
+		verify,
+		strings.TrimSpace(org.FFmpegPath),
+	)
+}
+
+func organizeOneConfigParts(root, inbox string, musicDirs []string, verify *bool, ffmpegPath string) (app.OrganizeOneConfig, intake.IntegrityConfig) {
 	oneCfg := app.OrganizeOneConfig{
-		Root:      org.Root,
-		Inbox:     org.Inbox,
-		MusicDirs: store.MusicDirs(cfg),
+		Root:      root,
+		Inbox:     inbox,
+		MusicDirs: musicDirs,
 	}
 	integrity := intake.IntegrityConfig{
-		Verify:     org.VerifyIntegrity,
-		FFmpegPath: org.FFmpegPath,
+		Verify:     verify,
+		FFmpegPath: ffmpegPath,
 	}
 	return oneCfg, integrity
 }

@@ -9,7 +9,11 @@ package store
 //   - 准备修改配置仍走 LoadConfig() 的副本与现有保存/补丁流程；
 //   - 未知配置键由底层原始快照保留，不影响读写往返。
 
-import "github.com/fanyan1026/MusicLibDoc/internal/core"
+import (
+	"strings"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+)
 
 // Config 是当前配置的不可变类型化快照。
 type Config struct {
@@ -83,21 +87,22 @@ type WatchConfig struct {
 
 // OrganizeConfig 是自动整理配置。
 type OrganizeConfig struct {
-	Inbox           string
-	Root            string
-	Template        string
-	Overwrite       string
-	Style           string
-	Categories      []OrganizeCategory
-	DeleteSource    bool
-	AutoIngest      bool
-	AutoIngestDelay int
-	VerifyIntegrity bool
-	FFmpegPath      string
-	FFprobePath     string
-	LedgerBatch     int
-	ReuseAlbumDir   bool
-	Regions         RegionConfig
+	Inbox              string
+	Root               string
+	Template           string
+	Overwrite          string
+	Style              string
+	Categories         []OrganizeCategory
+	DeleteSource       bool
+	AutoIngest         bool
+	AutoIngestDelay    int
+	VerifyIntegrity    bool
+	VerifyIntegritySet bool
+	FFmpegPath         string
+	FFprobePath        string
+	LedgerBatch        int
+	ReuseAlbumDir      bool
+	Regions            RegionConfig
 }
 
 // OrganizeCategory 是整理分类规则。
@@ -243,22 +248,24 @@ func parseOrganizeConfig(v interface{}) OrganizeConfig {
 	if m == nil {
 		return OrganizeConfig{}
 	}
+	verify, verifySet := m["verify_integrity"].(bool)
 	out := OrganizeConfig{
-		Inbox:           core.Str(m["inbox"]),
-		Root:            core.Str(m["root"]),
-		Template:        core.Str(m["template"]),
-		Overwrite:       core.Str(m["overwrite"]),
-		Style:           core.Str(m["style"]),
-		DeleteSource:    core.Truthy(m["delete_source"]),
-		AutoIngest:      core.Truthy(m["auto_ingest"]),
-		AutoIngestDelay: int(core.NumOr(m["auto_ingest_delay"], 0)),
-		VerifyIntegrity: configBoolOr(m["verify_integrity"], false),
-		FFmpegPath:      core.Str(m["ffmpeg_path"]),
-		FFprobePath:     core.Str(m["ffprobe_path"]),
-		LedgerBatch:     int(core.NumOr(m["ledger_batch"], 0)),
-		ReuseAlbumDir:   configBoolOr(m["reuse_album_dir"], false),
-		Categories:      parseOrganizeCategories(m["categories"]),
-		Regions:         parseRegionConfig(m["regions"]),
+		Inbox:              core.Str(m["inbox"]),
+		Root:               core.Str(m["root"]),
+		Template:           core.Str(m["template"]),
+		Overwrite:          core.Str(m["overwrite"]),
+		Style:              core.Str(m["style"]),
+		DeleteSource:       core.Truthy(m["delete_source"]),
+		AutoIngest:         core.Truthy(m["auto_ingest"]),
+		AutoIngestDelay:    int(core.NumOr(m["auto_ingest_delay"], 0)),
+		VerifyIntegrity:    verify,
+		VerifyIntegritySet: verifySet,
+		FFmpegPath:         core.Str(m["ffmpeg_path"]),
+		FFprobePath:        core.Str(m["ffprobe_path"]),
+		LedgerBatch:        int(core.NumOr(m["ledger_batch"], 0)),
+		ReuseAlbumDir:      configBoolOr(m["reuse_album_dir"], false),
+		Categories:         parseOrganizeCategories(m["categories"]),
+		Regions:            parseRegionConfig(m["regions"]),
 	}
 	return out
 }
@@ -372,6 +379,21 @@ func (c *Config) SnapshotObj() Obj {
 		return nil
 	}
 	return core.CloneObj(c.raw)
+}
+
+// MusicRoots 返回去掉空白项后的曲库根目录副本，语义与 store.MusicDirs 一致。
+func (c *Config) MusicRoots() []string {
+	if c == nil || len(c.MusicDirs) == 0 {
+		return nil
+	}
+	var out []string
+	for _, d := range c.MusicDirs {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // RootPolicyForRoots 用快照里的软链白名单为调用方指定的根集合编译策略。

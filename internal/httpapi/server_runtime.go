@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -59,7 +60,7 @@ func cliPortOverrideActive() bool {
 // SetRunningListenPort 在监听成功后记录实际运行端口，供 /api/config 与首设告警
 // 区分“当前正在监听的端口”和“下次启动才会生效的 port 文件值”。
 func SetRunningListenPort(port int) {
-	if port >= 1 && port <= 65535 {
+	if core.ValidPort(port) {
 		runningListenPort.Store(int32(port))
 		return
 	}
@@ -73,7 +74,7 @@ func runningListenPortValue() int {
 // parseListenPort 只接受 1-65535 的纯数字端口文本。
 func parseListenPort(raw string) (int, bool) {
 	p, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || p < 1 || p > 65535 {
+	if err != nil || !core.ValidPort(p) {
 		return 0, false
 	}
 	return p, true

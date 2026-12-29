@@ -248,7 +248,7 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 		return false, nil
 	}
 	port := int(core.NumOr(v, 0))
-	if port < 1 || port > 65535 {
+	if !core.ValidPort(port) {
 		return false, nil
 	}
 	portFile := filepath.Join(store.DataDir(), "port")

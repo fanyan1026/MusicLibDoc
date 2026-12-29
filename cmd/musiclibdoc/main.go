@@ -136,7 +136,7 @@ func parseCLI() *cliOptions {
 	serve := flag.Bool("serve", false, "完成管理动作后继续前台起服务")
 	flag.Parse()
 
-	if *port < 0 || *port > 65535 {
+	if *port < 0 || (*port > 0 && !core.ValidPort(*port)) {
 		fmt.Println("监听端口范围必须是 1-65535")
 		os.Exit(1)
 	}
@@ -236,7 +236,7 @@ func resolveBind(bind string) string {
 }
 
 func resolvePort(port int) int {
-	if port > 0 && port <= 65535 {
+	if core.ValidPort(port) {
 		return port
 	}
 	if port != 0 {
@@ -255,7 +255,7 @@ func resolvePort(port int) int {
 			continue
 		}
 		n, err := strconv.Atoi(v)
-		if err == nil && n >= 1 && n <= 65535 {
+		if err == nil && core.ValidPort(n) {
 			return n
 		}
 		fmt.Printf("WARN: %s 无法解析为有效端口，将尝试下一项配置\n", name)

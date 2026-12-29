@@ -582,7 +582,7 @@ func patchNotify(body, out Obj) {
 	}
 	if _, ok := raw["email_port"]; ok {
 		port := int(core.NumOr(raw["email_port"], 465))
-		if port < 1 || port > 65535 {
+		if !core.ValidPort(port) {
 			port = 465
 		}
 		n["email_port"] = port
