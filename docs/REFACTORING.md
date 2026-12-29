@@ -95,7 +95,7 @@
 ### 4.5 低风险后续项
 
 - 已完成：`internal/httpapi/server_diag.go` 的 `cookieCheck` 创建 `provider.Runtime` 时绑定 `r.Context()`，客户端断开立即中断平台探测；`internal/fix/fix_audio.go` 的 `ActReplaceLyric` 通过 `RunActionWithOptions(ctx, ...)` 接收任务上下文并绑定到平台检索运行时，任务取消不再等待 20 秒检索预算；两项均已补回归测试（`TestCookieCheckBindsRequestContext`、`TestReplaceLyricBoundsSearchByContext`）。
-- 生产文件里仍留有仅测试使用的辅助函数（`jobs_integrity.go` 的 `integrityConfigFromOrg`、`organize/region_config.go` 与 `notify/config.go` 的 `configFromMap`），且 `internal/store/config_patch_types_test.go` 文件名与内容不完全对应；属代码整洁问题。
+- 已完成：仅测试使用的旧 map 解析辅助函数已移出生产文件（`jobs_integrity.go` 的 `integrityConfigFromOrg` 移到 `integrity_metadata_test.go`，`organize/region_config.go` 与 `notify/config.go` 的 `configFromMap` 及配套旧口径解析移到对应 `_test.go`），`internal/store/config_patch_types_test.go` 已更名为 `config_patch_validate_test.go`。第 4.5 节已无剩余低风险项。
 
 ## 5. 明确不做
 

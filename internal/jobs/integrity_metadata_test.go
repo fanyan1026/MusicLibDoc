@@ -8,7 +8,17 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 )
+
+// integrityConfigFromOrg 解析 organize 配置段里的完整性校验开关，仅测试夹具使用。
+func integrityConfigFromOrg(org map[string]any) intake.IntegrityConfig {
+	cfg := intake.IntegrityConfig{FFmpegPath: core.Str(org["ffmpeg_path"])}
+	if v, ok := org["verify_integrity"].(bool); ok {
+		cfg.Verify = &v
+	}
+	return cfg
+}
 
 func syncsafe(n int) []byte {
 	return []byte{byte(n >> 21 & 0x7f), byte(n >> 14 & 0x7f), byte(n >> 7 & 0x7f), byte(n & 0x7f)}
