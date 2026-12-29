@@ -214,12 +214,13 @@ func denyDecision(reason PolicyReason) PolicyDecision {
 	return PolicyDecision{Allow: false, Reason: reason}
 }
 
-type policyRoot struct {
+// policyDir 是策略快照中的一个目录项（音乐根或软链白名单根）。
+type policyDir struct {
 	raw    string
 	abs    string
 	usable bool
-	// lexicalReal 记录该根解析后就是自身绝对路径（不含祖先软链）。
-	// 每次判定仍会 Lstat 根目录复核其未变成软链/junction。
+	// lexicalReal 记录该目录解析后就是自身绝对路径（不含祖先软链）。
+	// 每次判定仍会 Lstat 目录复核其未变成软链/junction。
 	lexicalReal atomic.Bool
 }
 
@@ -227,16 +228,23 @@ type policyRoot struct {
 // 根字面路径是否危险仍在每次判定时复核，避免快照创建后根被替换成
 // 指向文件系统根的软链/junction 而绕过边界。
 type RootPolicy struct {
-	roots           []*policyRoot
-	allowedSymlinks []string
+	roots           []*policyDir
+	allowedSymlinks []*policyDir
+}
+
+func newPolicyDir(d string) *policyDir {
+	pr := &policyDir{raw: d}
+	pr.abs, pr.usable = absCleanPath(d)
+	return pr
 }
 
 func newRootPolicyWithAllowedSnapshot(musicDirs, allowed []string) *RootPolicy {
-	p := &RootPolicy{allowedSymlinks: allowed}
+	p := &RootPolicy{}
 	for _, d := range musicDirs {
-		pr := &policyRoot{raw: d}
-		pr.abs, pr.usable = absCleanPath(d)
-		p.roots = append(p.roots, pr)
+		p.roots = append(p.roots, newPolicyDir(d))
+	}
+	for _, d := range allowed {
+		p.allowedSymlinks = append(p.allowedSymlinks, newPolicyDir(d))
 	}
 	return p
 }
@@ -283,28 +291,63 @@ func (p *RootPolicy) Check(path string, mode PolicyMode) PolicyDecision {
 	if mode == PolicyModeLoose && !looseLeafAllows(path) {
 		return denyDecision(PolicyReasonLeafSymlink)
 	}
-	strict := p.checkStrict(path)
+	st := &pathCheck{raw: path}
+	strict := p.checkStrictState(st)
 	if strict.Allow || mode == PolicyModeStrict {
 		return strict
 	}
-	root, ok := p.literalInside(path)
+	root, ok := p.literalInsideState(st)
 	if !ok {
 		return strict
 	}
-	target, ok := p.symlinkTargetAllowed(path)
+	target, ok := p.symlinkTargetAllowedState(st)
 	if !ok {
 		return denyDecision(PolicyReasonSymlinkDenied)
 	}
 	return allowDecision(root, target)
 }
 
+// pathCheck 在单次 Check 内复用路径的绝对化与软链解析结果，避免严格判定、
+// 字面判定与白名单目标判定重复解析同一条路径。
+type pathCheck struct {
+	raw      string
+	abs      string
+	absDone  bool
+	absOK    bool
+	real     string
+	realDone bool
+	realOK   bool
+}
+
+func (c *pathCheck) absPath() (string, bool) {
+	if !c.absDone {
+		c.abs, c.absOK = absCleanPath(c.raw)
+		c.absDone = true
+	}
+	return c.abs, c.absOK
+}
+
+func (c *pathCheck) resolvedPath() (string, bool) {
+	pAbs, ok := c.absPath()
+	if !ok {
+		return "", false
+	}
+	if !c.realDone {
+		c.real, c.realOK = resolveForCheck(pAbs)
+		c.realDone = true
+	}
+	return c.real, c.realOK
+}
+
 func (p *RootPolicy) checkStrict(path string) PolicyDecision {
-	pAbs, ok := absCleanPath(path)
+	return p.checkStrictState(&pathCheck{raw: path})
+}
+
+func (p *RootPolicy) checkStrictState(st *pathCheck) PolicyDecision {
+	pAbs, ok := st.absPath()
 	if !ok {
 		return denyDecision(PolicyReasonInvalidPath)
 	}
-	var pReal string
-	pResolved, pResolveTried := false, false
 	unresolvable := false
 	for i := range p.roots {
 		r := p.roots[i]
@@ -315,10 +358,7 @@ func (p *RootPolicy) checkStrict(path string) PolicyDecision {
 		if pAbs == r.abs {
 			return allowDecision(r.abs, r.abs)
 		}
-		if !pResolveTried {
-			pReal, pResolved = resolveForCheck(pAbs)
-			pResolveTried = true
-		}
+		pReal, pResolved := st.resolvedPath()
 		if !pResolved {
 			unresolvable = true
 			continue
@@ -339,7 +379,11 @@ func (p *RootPolicy) checkStrict(path string) PolicyDecision {
 }
 
 func (p *RootPolicy) literalInside(path string) (string, bool) {
-	pAbs, ok := absCleanPath(path)
+	return p.literalInsideState(&pathCheck{raw: path})
+}
+
+func (p *RootPolicy) literalInsideState(st *pathCheck) (string, bool) {
+	pAbs, ok := st.absPath()
 	if !ok {
 		return "", false
 	}
@@ -355,9 +399,9 @@ func (p *RootPolicy) literalInside(path string) (string, bool) {
 	return "", false
 }
 
-// checkRootSafe 复核根当前是否仍是允许作为音乐根的路径。regular 表示
-// Lstat 确认根是普通目录（非软链/junction），可走解析结果快路径。
-func (r *policyRoot) checkRootSafe() (regular bool, safe bool) {
+// checkRootSafe 复核目录当前是否仍是允许作为音乐根/白名单根的路径。regular
+// 表示 Lstat 确认目录是普通目录（非软链/junction），可走解析结果快路径。
+func (r *policyDir) checkRootSafe() (regular bool, safe bool) {
 	if !r.usable {
 		return false, false
 	}
@@ -380,7 +424,7 @@ func (r *policyRoot) checkRootSafe() (regular bool, safe bool) {
 
 // liveReal 返回根解析后的真实路径。普通目录若首次解析结果就是自身绝对
 // 路径，后续仅靠 Lstat 复核即可复用该结论，避免对每个根重复解析软链。
-func (r *policyRoot) liveReal(regular bool) (string, bool) {
+func (r *policyDir) liveReal(regular bool) (string, bool) {
 	if regular && r.lexicalReal.Load() {
 		return r.abs, true
 	}
@@ -394,8 +438,12 @@ func (r *policyRoot) liveReal(regular bool) (string, bool) {
 // AllowedSymlinkRoots 返回解析后的软链白名单真实目录快照。
 func (p *RootPolicy) AllowedSymlinkRoots() []string {
 	out := make([]string, 0, len(p.allowedSymlinks))
-	for _, d := range p.allowedSymlinks {
-		if real, ok := resolveAllowedSymlinkRoot(d); ok {
+	for _, r := range p.allowedSymlinks {
+		regular, safe := r.checkRootSafe()
+		if !safe {
+			continue
+		}
+		if real, ok := r.liveReal(regular); ok {
 			out = append(out, real)
 		}
 	}
@@ -439,14 +487,6 @@ func compileAllowedSymlinkTargets(dirs []string) []string {
 	return clean
 }
 
-func resolveAllowedSymlinkRoot(p string) (string, bool) {
-	st := ClassifyRoot(p)
-	if st.Class != RootReady {
-		return "", false
-	}
-	return st.Real, true
-}
-
 func setAllowedSymlinkTargets(dirs []string) {
 	next := allowedSymlinkState{targets: compileAllowedSymlinkTargets(dirs)}
 	prev := loadAllowedSymlinkState()
@@ -467,12 +507,24 @@ func allowedSymlinkTargetsSnapshot() []string {
 }
 
 func (p *RootPolicy) symlinkTargetAllowed(path string) (string, bool) {
-	for _, d := range p.allowedSymlinks {
-		real, ok := resolveAllowedSymlinkRoot(d)
+	return p.symlinkTargetAllowedState(&pathCheck{raw: path})
+}
+
+func (p *RootPolicy) symlinkTargetAllowedState(st *pathCheck) (string, bool) {
+	pReal, ok := st.resolvedPath()
+	if !ok {
+		return "", false
+	}
+	for _, r := range p.allowedSymlinks {
+		regular, safe := r.checkRootSafe()
+		if !safe {
+			continue
+		}
+		real, ok := r.liveReal(regular)
 		if !ok {
 			continue
 		}
-		if relationWithinRoot(Relate(path, real)) {
+		if relationWithinRoot(relateResolvedPaths(pReal, real)) {
 			return real, true
 		}
 	}
