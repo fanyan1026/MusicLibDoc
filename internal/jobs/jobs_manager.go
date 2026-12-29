@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
@@ -297,26 +298,11 @@ func (m *Manager) markZombie(j *Job, msg string) {
 // 超过宽限期仍未退出就由租约清理回收槽位，旧 worker 的旧 token 不能通过写入口校验。
 func (m *Manager) watchdog(j *Job) {
 	const idleLimit = 30 * time.Minute
-	const watchdogTick = 30 * time.Second
-	ticker := time.NewTicker(watchdogTick)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-j.finishCh:
-			return
-		case <-ticker.C:
-			if j.finished.Load() {
-				return
-			}
-			if j.GetStatus() != "running" && j.GetStatus() != "cancelling" {
-				continue
-			}
-			if idle := j.IdleFor(); idle > idleLimit {
-				m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死并取消；若 %d 秒内仍未退出，将回收扫描槽位", int(idleLimit.Minutes()), int(scanSlotStuckGrace.Seconds())))
-				return
-			}
-		}
-	}
+	policy := jobruntime.WatchdogPolicy{Tick: 30 * time.Second, IdleLimit: idleLimit}
+	policy.Run(j.finishCh, func() bool { return j.finished.Load() }, j.GetStatus, j.IdleFor,
+		func(time.Duration) {
+			m.markZombie(j, fmt.Sprintf("任务超过 %d 分钟没有任何进度，已判定卡死并取消；若 %d 秒内仍未退出，将回收扫描槽位", int(idleLimit.Minutes()), int(scanSlotStuckGrace.Seconds())))
+		})
 }
 
 // dropNewLocked 把刚创建但被队列闸门拒绝的任务从任务表和顺序表摘掉。
