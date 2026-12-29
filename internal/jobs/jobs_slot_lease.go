@@ -211,12 +211,13 @@ func (j *Job) queuedForLeaseRenewal() bool {
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
 	inQueue := false
-	for _, q := range owner.Queue {
+	owner.queueLocked().Range(func(q *Job) bool {
 		if q != nil && q.ID == j.ID {
 			inQueue = true
-			break
+			return false
 		}
-	}
+		return true
+	})
 	if !inQueue {
 		return false
 	}

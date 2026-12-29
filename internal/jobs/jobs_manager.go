@@ -22,7 +22,7 @@ type Manager struct {
 	Jobs     map[string]*Job
 	Order    []string
 	Running  map[string]*Job
-	Queue    []*Job
+	Queue    *jobruntime.Queue[*Job]
 	MaxPar   int
 	Tracks   library.TrackRepository
 	lastDone *Job
@@ -35,7 +35,16 @@ type Manager struct {
 
 // NewManager 返回一个独立的 Manager，生产装配和测试隔离都走这里，不共享 Default。
 func NewManager() *Manager {
-	return &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}, MaxPar: 3}
+	return &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{},
+		Queue: jobruntime.NewQueue[*Job](), MaxPar: 3}
+}
+
+// queueLocked 返回待执行队列；兼容测试里直接构造的空 Manager。调用方必须持有 m.mu。
+func (m *Manager) queueLocked() *jobruntime.Queue[*Job] {
+	if m.Queue == nil {
+		m.Queue = jobruntime.NewQueue[*Job]()
+	}
+	return m.Queue
 }
 
 var Default = NewManager()
@@ -216,7 +225,7 @@ func (m *Manager) submit(j *Job, cap int, fn func(j *Job)) *Job {
 	queued := j.Status == "queued"
 	j.mu.Unlock()
 	if queued {
-		m.Queue = append(m.Queue, j)
+		m.queueLocked().Append(j)
 	}
 	m.mu.Unlock()
 	return j
@@ -328,11 +337,12 @@ func (m *Manager) activeOfKindLocked(kind string) int {
 			n++
 		}
 	}
-	for _, j := range m.Queue {
-		if j.Kind == kind {
+	m.queueLocked().Range(func(q *Job) bool {
+		if q != nil && q.Kind == kind {
 			n++
 		}
-	}
+		return true
+	})
 	return n
 }
 
@@ -363,22 +373,7 @@ func (m *Manager) finish(j *Job) {
 		mgr.mu.Lock()
 		delete(mgr.Running, j.ID)
 		mgr.lastDone = j
-		var next *Job
-		if len(mgr.Queue) > 0 {
-			// claimRunning 与 RequestCancel 共用 q.mu，取消不会 resurrect。
-			// 认领失败的项（已被取消/已收尾）必须从队列摘掉，否则它会一直
-			// 占着队列位置、把后面任务的 queue_pos 虚增。
-			kept := mgr.Queue[:0]
-			for _, q := range mgr.Queue {
-				if next == nil && q.claimRunning() {
-					next = q
-					mgr.Running[q.ID] = q
-					continue
-				}
-				kept = append(kept, q)
-			}
-			mgr.Queue = kept
-		}
+		next := mgr.claimNextLocked()
 		mgr.mu.Unlock()
 		if jobShouldNotify(j) {
 			go func() {
@@ -391,6 +386,31 @@ func (m *Manager) finish(j *Job) {
 			go mgr.Exec(next)
 		}
 	})
+}
+
+// claimNextLocked 原子认领队列中第一个仍可运行的任务，并摘除它之前已取消/
+// 已收尾的失效项；调用方必须持有 m.mu。claimRunning 与 RequestCancel 共用
+// q.mu，所以被取消的任务不会复活，其余队列项保持原顺序等待下一次认领。
+func (m *Manager) claimNextLocked() *Job {
+	q := m.queueLocked()
+	items := q.Items()
+	kept := make([]*Job, 0, len(items))
+	var next *Job
+	for _, cand := range items {
+		if cand == nil {
+			continue
+		}
+		if next != nil {
+			kept = append(kept, cand)
+			continue
+		}
+		if cand.claimRunning() {
+			next = cand
+			m.Running[cand.ID] = cand
+		}
+	}
+	q.Replace(kept)
+	return next
 }
 
 // cleanupAfterRun 在任务收尾时取成绩单、释放任务资源并清曲库视图缓存。
@@ -445,12 +465,10 @@ func (m *Manager) ActiveByKind(kind string) *Job {
 func (m *Manager) DropQueued(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i, q := range m.Queue {
-		if q.ID == id {
-			m.Queue = append(m.Queue[:i], m.Queue[i+1:]...)
-			return
-		}
+	if m.Queue == nil {
+		return
 	}
+	m.Queue.RemoveFirst(func(q *Job) bool { return q != nil && q.ID == id })
 }
 func (m *Manager) List() (running []model.JobSnapshot, queued []model.JobSnapshot) {
 	type listItem struct {
@@ -459,14 +477,15 @@ func (m *Manager) List() (running []model.JobSnapshot, queued []model.JobSnapsho
 	}
 	m.mu.Lock()
 	items := make([]listItem, 0, len(m.Order))
-	queuePos := make(map[string]int, len(m.Queue))
+	queuePos := make(map[string]int, m.queueLocked().Len())
 	pos := 1
-	for _, q := range m.Queue {
+	m.queueLocked().Range(func(q *Job) bool {
 		if q != nil {
 			queuePos[q.ID] = pos
 			pos++
 		}
-	}
+		return true
+	})
 	for _, id := range m.Order {
 		if job := m.Jobs[id]; job != nil {
 			// 只取指针与队列位置；Job 锁统一在释放 Manager 锁后再拿，避免阻塞入队/取消。

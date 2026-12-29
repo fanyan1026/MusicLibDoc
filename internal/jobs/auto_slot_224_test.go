@@ -8,10 +8,11 @@ func TestDropQueuedRemovesCancelledQueueEntry(t *testing.T) {
 	b := &Job{ID: "b", Status: "queued"}
 	m.Jobs["a"] = a
 	m.Jobs["b"] = b
-	m.Queue = []*Job{a, b}
+	resetQueue(m, a, b)
 	m.DropQueued("a")
-	if len(m.Queue) != 1 || m.Queue[0].ID != "b" {
-		t.Fatalf("取消的排队任务必须移出队列：%v", m.Queue)
+	items := queueItems(m)
+	if len(items) != 1 || items[0].ID != "b" {
+		t.Fatalf("取消的排队任务必须移出队列：%v", items)
 	}
 }
 

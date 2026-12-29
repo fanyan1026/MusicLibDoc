@@ -224,7 +224,7 @@ func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 	if j.scanSlotLeaseToken() == 0 {
 		t.Fatal("排队任务应登记扫描租约")
 	}
-	Default.Queue = []*Job{j}
+	resetQueue(Default, j)
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobQueued) {
 		t.Fatalf("排队等待不应被判失败，实际状态 %q", j.GetStatus())
@@ -232,8 +232,9 @@ func TestQueuedJobLeaseRenewsWhileWaiting(t *testing.T) {
 	if !j.scanSlotLeaseValid() || !ScanSlotHeld() {
 		t.Fatal("排队等待应续租且槽位保持占用")
 	}
-	if len(Default.Queue) != 1 || Default.Queue[0].ID != j.ID {
-		t.Fatalf("排队任务不应被摘除：%#v", Default.Queue)
+	items := queueItems(Default)
+	if len(items) != 1 || items[0].ID != j.ID {
+		t.Fatalf("排队任务不应被摘除：%#v", items)
 	}
 }
 
@@ -248,8 +249,8 @@ func TestOrphanQueuedLeaseExpiresWhenMissingFromQueue(t *testing.T) {
 
 	j := Default.NewJob("孤儿排队扫描", "scan")
 	j.claimScanSlotLease()
-	if len(Default.Queue) != 0 {
-		t.Fatalf("测试应构造不在队列中的孤儿任务，实际队列 %#v", Default.Queue)
+	if Default.Queue.Len() != 0 {
+		t.Fatalf("测试应构造不在队列中的孤儿任务，实际队列 %#v", queueItems(Default))
 	}
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobError) {
@@ -272,7 +273,7 @@ func TestQueuedLeaseUsesOwnerManagerQueue(t *testing.T) {
 	mgr := NewManager()
 	j := mgr.NewJob("独立队列扫描", "scan")
 	j.claimScanSlotLease()
-	mgr.Queue = []*Job{j}
+	resetQueue(mgr, j)
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobQueued) || !j.scanSlotLeaseValid() {
 		t.Fatalf("在所属 Manager 队列中的任务应续租，状态=%q 有效=%v", j.GetStatus(), j.scanSlotLeaseValid())
@@ -294,13 +295,14 @@ func TestExpiredQueuedLeaseDropsQueueEntry(t *testing.T) {
 	j.mu.Unlock()
 	j.claimScanSlotLease()
 	next := Default.NewJob("后续扫描", "scan")
-	Default.Queue = []*Job{j, next}
+	resetQueue(Default, j, next)
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
 	if j.GetStatus() != string(JobCancelled) {
 		t.Fatalf("已请求取消的排队任务租约到期应落 cancelled，实际 %q", j.GetStatus())
 	}
-	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
-		t.Fatalf("终态任务必须从队列摘除：%#v", Default.Queue)
+	items := queueItems(Default)
+	if len(items) != 1 || items[0].ID != next.ID {
+		t.Fatalf("终态任务必须从队列摘除：%#v", items)
 	}
 	if ScanSlotHeld() {
 		t.Fatal("租约到期应释放扫描槽位")
@@ -320,14 +322,15 @@ func TestQueuedLeaseTimesOutAfterMaxWait(t *testing.T) {
 	j := Default.NewJob("等待扫描", "scan")
 	j.claimScanSlotLease()
 	next := Default.NewJob("后续扫描", "scan")
-	Default.Queue = []*Job{j, next}
+	resetQueue(Default, j, next)
 
 	expireScanSlotLeases(time.Now().Add(scanSlotQueueMaxWait + time.Hour))
 	if j.GetStatus() != string(JobError) {
 		t.Fatalf("排队超时应落 error，实际 %q", j.GetStatus())
 	}
-	if len(Default.Queue) != 1 || Default.Queue[0].ID != next.ID {
-		t.Fatalf("超时任务必须从队列摘除：%#v", Default.Queue)
+	items := queueItems(Default)
+	if len(items) != 1 || items[0].ID != next.ID {
+		t.Fatalf("超时任务必须从队列摘除：%#v", items)
 	}
 	if ScanSlotHeld() {
 		t.Fatal("排队超时应释放扫描槽位")
@@ -384,7 +387,7 @@ func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
 		next.SetStatus(string(JobDone))
 	})
 	Default.mu.Lock()
-	Default.Queue = []*Job{next}
+	resetQueue(Default, next)
 	Default.mu.Unlock()
 
 	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
@@ -402,13 +405,13 @@ func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
 	}
 	Default.mu.Lock()
 	_, stillRunning := Default.Running[j.ID]
-	queued := len(Default.Queue)
+	queued := Default.Queue.Len()
 	Default.mu.Unlock()
 	if stillRunning {
 		t.Fatal("租约过期收尾后任务不应继续留在 Manager.Running 中")
 	}
 	if queued != 0 {
-		t.Fatalf("finish 应认领队列中的下一个任务，当前 Queue=%#v", Default.Queue)
+		t.Fatalf("finish 应认领队列中的下一个任务，当前 Queue=%#v", queueItems(Default))
 	}
 	select {
 	case <-ran:

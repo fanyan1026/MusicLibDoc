@@ -30,7 +30,7 @@ func TestSubmitCapRejectsOverLimit(t *testing.T) {
 func TestActiveOfKindLockedCountsRunningAndQueued(t *testing.T) {
 	m := &Manager{Jobs: map[string]*Job{}, Running: map[string]*Job{}}
 	m.Running["r1"] = &Job{ID: "r1", Kind: "k"}
-	m.Queue = append(m.Queue, &Job{ID: "q1", Kind: "k"}, &Job{ID: "q2", Kind: "other"})
+	resetQueue(m, &Job{ID: "q1", Kind: "k"}, &Job{ID: "q2", Kind: "other"})
 	if got := m.activeOfKindLocked("k"); got != 2 {
 		t.Fatalf("运行 + 排队应计 2，实际 %d", got)
 	}

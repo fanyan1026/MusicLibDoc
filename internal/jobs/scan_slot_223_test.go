@@ -93,8 +93,8 @@ func TestSubmitDoesNotReviveCancelledScan(t *testing.T) {
 	m.Submit(j, func(*jobs.Job) {
 		close(ran)
 	})
-	if j.GetStatus() != "cancelled" || len(m.Running) != 0 || len(m.Queue) != 0 {
-		t.Fatalf("已取消任务被重新提交：status=%s running=%d queued=%d", j.GetStatus(), len(m.Running), len(m.Queue))
+	if j.GetStatus() != "cancelled" || len(m.Running) != 0 || m.Queue.Len() != 0 {
+		t.Fatalf("已取消任务被重新提交：status=%s running=%d queued=%d", j.GetStatus(), len(m.Running), m.Queue.Len())
 	}
 	if !jobs.ScanSlotHeld() {
 		t.Fatal("已取消任务不得释放其他扫描的槽位")

@@ -46,13 +46,13 @@ func submitQueued(t *testing.T, j *Job, fn func(*Job)) *Job {
 		delete(Default.Running, id)
 	}
 	queued := false
-	for _, q := range Default.Queue {
+	for _, q := range queueItems(Default) {
 		if q.ID == j.ID {
 			queued = true
 		}
 	}
 	if !queued {
-		t.Fatalf("并发槽占满时任务应进入队列，当前队列 %#v", Default.Queue)
+		t.Fatalf("并发槽占满时任务应进入队列，当前队列 %#v", queueItems(Default))
 	}
 	// 从队列摘掉再同步跑：否则 finish 会把它当成「下一个任务」再启动一次。
 	Default.DropQueued(j.ID)
@@ -144,7 +144,7 @@ func TestManagerFinishDoesNotResurrectCancelledQueuedJob(t *testing.T) {
 	cancelled.Status = "cancelled"
 	stale := Default.NewJob("已收尾", "scan")
 	stale.Status = "done"
-	Default.Queue = []*Job{cancelled, stale}
+	resetQueue(Default, cancelled, stale)
 
 	head := Default.NewJob("前一个", "scan")
 	head.Status = "running"
@@ -213,13 +213,13 @@ func TestRequestCancelQueuedJobDropsAndReleases(t *testing.T) {
 	j.addSlotLease(autoLease)
 	j.claimScanSlotLease()
 	j.Status = "queued"
-	Default.Queue = []*Job{j}
+	resetQueue(Default, j)
 
 	if !j.RequestCancel() {
 		t.Fatal("排队任务应可取消")
 	}
-	if len(Default.Queue) != 0 {
-		t.Fatalf("取消后必须从队列移除，队列 %#v", Default.Queue)
+	if Default.Queue.Len() != 0 {
+		t.Fatalf("取消后必须从队列移除，队列 %#v", queueItems(Default))
 	}
 	if ScanSlotHeld() || AutoJobBusy.Held() {
 		t.Fatal("取消排队任务必须释放它持有的扫描/自动槽位")
@@ -260,14 +260,14 @@ func TestMarkZombieQueuedCancelsAndReleases(t *testing.T) {
 	newTestManager(t)
 	j := Default.NewJob("扫描", "scan")
 	j.claimScanSlotLease()
-	Default.Queue = []*Job{j}
+	resetQueue(Default, j)
 
 	Default.markZombie(j, "排队太久")
 	if j.GetStatus() != "cancelled" {
 		t.Fatalf("排队僵尸应直接 cancelled，实际 %q", j.GetStatus())
 	}
-	if len(Default.Queue) != 0 {
-		t.Fatalf("应把排队僵尸摘出队列：%#v", Default.Queue)
+	if Default.Queue.Len() != 0 {
+		t.Fatalf("应把排队僵尸摘出队列：%#v", queueItems(Default))
 	}
 	if ScanSlotHeld() {
 		t.Fatal("排队僵尸必须释放槽位")
@@ -348,7 +348,7 @@ func TestManagerListAndActiveByKind(t *testing.T) {
 	queuedB := Default.NewJob("排队2", "fix")
 	cancelled := Default.NewJob("已取消", "cue")
 	cancelled.Status = "cancelled"
-	Default.Queue = []*Job{queuedA, queuedB}
+	resetQueue(Default, queuedA, queuedB)
 
 	run, q := Default.List()
 	if len(run) != 2 {

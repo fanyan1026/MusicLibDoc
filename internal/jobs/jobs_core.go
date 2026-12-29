@@ -529,13 +529,15 @@ func (m *Manager) HasActiveJobs() bool {
 		return false
 	}
 	m.mu.Lock()
-	jobs := make([]*Job, 0, len(m.Order)+len(m.Queue))
+	jobs := make([]*Job, 0, len(m.Order))
 	for _, id := range m.Order {
 		if j := m.Jobs[id]; j != nil {
 			jobs = append(jobs, j)
 		}
 	}
-	jobs = append(jobs, m.Queue...)
+	if m.Queue != nil {
+		jobs = append(jobs, m.Queue.Items()...)
+	}
 	m.mu.Unlock()
 	for _, j := range jobs {
 		switch JobState(j.GetStatus()) {
