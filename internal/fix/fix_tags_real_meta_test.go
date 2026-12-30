@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -30,7 +31,7 @@ func TestFixTagsUsesPlatformMetaNotFolderName(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-real"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
+		ch.SetAlbum(aid, codec.AlbumFromObj(map[string]any{"name": "真实专辑名", "artist": "真实歌手", "state": "auto",
 			"songs": []interface{}{map[string]any{"title": "无度"}}}))
 	}); err != nil {
 		t.Fatal(err)
@@ -85,7 +86,7 @@ func TestFixTagsWritesMetaArtistValue(t *testing.T) {
 	}
 	aid := "album-write"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "真实专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, codec.AlbumFromObj(map[string]any{"name": "真实专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

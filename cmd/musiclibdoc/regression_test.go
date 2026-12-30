@@ -6,7 +6,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -296,12 +296,12 @@ func TestScanResolvedDuplicateRecomputesStatus(t *testing.T) {
 	old["issue_count"] = 1
 	prev := map[string]any{"tracks": map[string]any{scan.TrackID(audio): old}}
 
-	res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}}, model.LibraryFromObj(prev), false, nil, nil)
+	res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}}, codec.LibraryFromObj(prev), false, nil, nil)
 	if len(res.Tracks) != 1 {
 		t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 	}
 	got := res.Tracks[0]
-	gotObj := got.Obj()
+	gotObj := codec.Obj(got)
 	if len(scan.IssueList(got)) != 0 || got.Status != "ok" || core.NumOr(gotObj["issue_count"], -1) != 0 {
 		t.Fatalf("重复问题消失后状态未重算：status=%v count=%v issues=%v", gotObj["status"], gotObj["issue_count"], gotObj["issues"])
 	}
@@ -324,11 +324,11 @@ func TestScanSignatureIncludesBilingualMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			old := reusableScanTrack(audio, lrc, "std")
 			prev := map[string]any{"tracks": map[string]any{scan.TrackID(audio): old}}
-			res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}, BiMode: tc.scanBi}, model.LibraryFromObj(prev), false, nil, nil)
+			res := scan.ScanLibrary(scan.Config{MusicDirs: []string{dir}, BiMode: tc.scanBi}, codec.LibraryFromObj(prev), false, nil, nil)
 			if len(res.Tracks) != 1 {
 				t.Fatalf("应返回一首曲目，实际 %d", len(res.Tracks))
 			}
-			reused, _ := model.TracksToObj(res.Tracks)[0]["reused"].(bool)
+			reused, _ := codec.TracksToObj(res.Tracks)[0]["reused"].(bool)
 			if reused != tc.wantReused {
 				t.Fatalf("reused=%v，期望 %v", reused, tc.wantReused)
 			}

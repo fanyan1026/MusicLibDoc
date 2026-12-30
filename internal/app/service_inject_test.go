@@ -6,10 +6,11 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func appSaveTracks(recs, bases []map[string]any) error {
-	return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+	return library.Tracks.SaveTracks(codec.TracksFromObj(recs), codec.TracksFromObj(bases))
 }
 
 func appTrackObj(id string) map[string]any {
@@ -17,22 +18,22 @@ func appTrackObj(id string) map[string]any {
 	if !ok {
 		return nil
 	}
-	return t.Obj()
+	return codec.Obj(t)
 }
 
 type stubRepo struct{ rec map[string]any }
 
 func (r stubRepo) ListTracks() []model.Track {
-	return []model.Track{model.TrackFromObj(core.CopyObj(r.rec))}
+	return []model.Track{codec.TrackFromObj(core.CopyObj(r.rec))}
 }
 func (r stubRepo) GetTrack(id string) (model.Track, bool) {
 	if core.Str(r.rec["id"]) == id {
-		return model.TrackFromObj(core.CopyObj(r.rec)), true
+		return codec.TrackFromObj(core.CopyObj(r.rec)), true
 	}
 	return model.Track{}, false
 }
 func (r stubRepo) Each(fn func(model.Track)) {
-	fn(model.TrackFromObj(core.CopyObj(r.rec)))
+	fn(codec.TrackFromObj(core.CopyObj(r.rec)))
 }
 func (r stubRepo) SaveTracks(recs, bases []model.Track) error             { return nil }
 func (r stubRepo) LrcPathOK(model.Track) bool                             { return true }

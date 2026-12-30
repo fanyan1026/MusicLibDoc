@@ -60,9 +60,10 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/seed` | 歌手地区、别名清单 | `naming` |
 | 1 文件/清单/原语 | `internal/avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 标准库 |
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
-| 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等领域类型与值对象；codec/持久化形状按迁移计划迁往 `internal/model/codec`，见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `core` |
+| 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等领域类型与值对象；不持有持久化编解码实现，旧记录转换见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `core`、`model/presence` |
+| 1 文件/清单/原语 | `internal/model/presence` | 历史记录出现位掩码叶子包（model 与 codec 共享常量，不落库、不输出 JSON） | 标准库 |
 | 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
-| 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：当前承接 `Track` 三方合并；按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 收口 `TrackRecord`、出现位、JSON/SQLite 形状与 Album/Library/Issue 旧转换 | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
+| 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：承接 `TrackRecord`、`Track`/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、出现位桥接与三方合并；模型字段分组见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
 | 2 状态/媒体/仓储 | `internal/store/path` | 音乐根分类、真实路径边界、RootPolicy 与软链白名单；白名单快照与版本由子包持有 | 低层 0：`core`、`atomicfs` |
 | 2 状态/媒体/仓储 | `internal/store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复；宿主依赖经 `Hooks` 注入 | 低层 0/1：`core`、`model`、`atomicfs`、`envkeys` |
 | 2 状态/媒体/仓储 | `internal/media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |

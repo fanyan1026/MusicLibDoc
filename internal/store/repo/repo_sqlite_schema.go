@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // sqliteSchemaVersion 9：FTS 更新触发器只在 search_norm 真变化时维护索引，
@@ -418,17 +419,17 @@ func readLegacyDocs(db *sql.DB) ([]legacyDocRow, error) {
 func writeAllRows(tx *sql.Tx, lib *model.Library) error {
 	for _, id := range lib.TrackKeys() {
 		t := lib.Tracks[id]
-		if err := upsertRepoRecord(tx, "tracks", id, t.ObjExact()); err != nil {
+		if err := upsertRepoRecord(tx, "tracks", id, codec.Obj(t)); err != nil {
 			return err
 		}
 	}
 	for id, rec := range lib.Albums {
-		if err := upsertRepoRecord(tx, "albums", id, rec.ObjExact()); err != nil {
+		if err := upsertRepoRecord(tx, "albums", id, codec.Obj(rec)); err != nil {
 			return err
 		}
 	}
 	for id, rec := range lib.AlbumMeta {
-		if err := upsertRepoRecord(tx, "album_meta", id, rec.ObjExact()); err != nil {
+		if err := upsertRepoRecord(tx, "album_meta", id, codec.Obj(rec)); err != nil {
 			return err
 		}
 	}
@@ -460,7 +461,7 @@ func (r *sqliteRepo) loadTrackRows() (map[string]model.Track, error) {
 			r.loadSkipped++
 			continue
 		}
-		tbl[tkey] = model.TrackFromObj(rec)
+		tbl[tkey] = codec.TrackFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, sqliteReadError(err)
@@ -486,7 +487,7 @@ func (r *sqliteRepo) loadJSONTable(table, query string) (map[string]model.Album,
 			r.loadSkipped++
 			continue
 		}
-		tbl[k] = model.AlbumFromObj(rec)
+		tbl[k] = codec.AlbumFromObj(rec)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, sqliteReadError(err)

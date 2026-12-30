@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -74,7 +75,7 @@ func runCoverIndexSingleflightTest(t *testing.T, reset func(), lookup func() boo
 			close(entered)
 			<-release
 		}
-		fn(model.LibraryFromObj(coverIndexTestDB()))
+		fn(codec.LibraryFromObj(coverIndexTestDB()))
 	}
 
 	const workers = 12
@@ -138,10 +139,10 @@ func runCoverIndexVersionChangeTest(t *testing.T, reset func(), lookup func() bo
 	reads := 0
 	coverIndexDBRead = func(fn func(*model.Library)) {
 		reads++
-		fn(model.LibraryFromObj(coverIndexTestDB()))
+		fn(codec.LibraryFromObj(coverIndexTestDB()))
 		if reads == 1 {
 			if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-				ch.SetTrack(t.Name(), model.TrackFromObj(map[string]any{"id": t.Name()}))
+				ch.SetTrack(t.Name(), codec.TrackFromObj(map[string]any{"id": t.Name()}))
 			}); err != nil {
 				t.Fatalf("模拟构建期间写库失败：%v", err)
 			}
@@ -187,11 +188,11 @@ func TestAlbumCoverIndexDeterministicRepresentative(t *testing.T) {
 	const wantHash = "aaaaaaaaaaaaaaaa"
 	const otherHash = "bbbbbbbbbbbbbbbb"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("a-first", model.TrackFromObj(map[string]any{
+		ch.SetTrack("a-first", codec.TrackFromObj(map[string]any{
 			"id": "a-first", "album_id": "album", "album_dir": "/music/album",
 			"cover_hash": wantHash, "is_single": false,
 		}))
-		ch.SetTrack("z-last", model.TrackFromObj(map[string]any{
+		ch.SetTrack("z-last", codec.TrackFromObj(map[string]any{
 			"id": "z-last", "album_id": "album", "album_dir": "/music/other",
 			"cover_hash": otherHash, "is_single": true,
 		}))
@@ -225,11 +226,11 @@ func TestAlbumCoverIndexDeterministicRepresentative(t *testing.T) {
 		}
 	}
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("a-first", model.TrackFromObj(map[string]any{
+		ch.SetTrack("a-first", codec.TrackFromObj(map[string]any{
 			"id": "a-first", "album_id": "album", "album_dir": "/music/album",
 			"cover_hash": wantHash, "cover_embedded_path": wantPath,
 		}))
-		ch.SetTrack("z-last", model.TrackFromObj(map[string]any{
+		ch.SetTrack("z-last", codec.TrackFromObj(map[string]any{
 			"id": "z-last", "album_id": "album", "album_dir": "/music/other",
 			"cover_hash": otherHash, "cover_embedded_path": otherPath,
 		}))

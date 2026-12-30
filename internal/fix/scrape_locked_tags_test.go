@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -50,15 +51,15 @@ func TestScrapeTagsDoesNotSkipLyricLockedTracks(t *testing.T) {
 
 	aid := "album-locked"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, codec.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	track := model.TrackFromObj(map[string]any{"id": "t1", "album_id": aid, "name": "song.mp3", "path": p,
+	track := codec.TrackFromObj(map[string]any{"id": "t1", "album_id": aid, "name": "song.mp3", "path": p,
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
 		"instrumental": true, "manual": map[string]any{"instrumental": true}})
-	if !testLyricLocked(track.Obj()) {
+	if !testLyricLocked(codec.Obj(track)) {
 		t.Fatal("前置条件：该曲目应处于歌词锁定状态")
 	}
 
@@ -89,11 +90,11 @@ func TestScrapeTagsDryRunCountsLockedTrack(t *testing.T) {
 	initFixTagsTestDB(t)
 	aid := "album-locked-dry"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(aid, model.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
+		ch.SetAlbum(aid, codec.AlbumFromObj(map[string]any{"name": "平台专辑", "artist": "平台歌手"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	track := model.TrackFromObj(map[string]any{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
+	track := codec.TrackFromObj(map[string]any{"id": "t2", "album_id": aid, "name": "song.mp3", "path": "/nonexist/song.mp3",
 		"tag_writable": true, "title": "无度", "artist": "旧歌手", "album_name": "旧专辑",
 		"instrumental": true, "manual": map[string]any{"instrumental": true}})
 	tagged, _, failed, _ := albummeta.ScrapeAudioTagsRange(nil, provider.NewRuntime(store.ConfigFromObj(nil)), model.LyricConfig{}, []model.Track{track},

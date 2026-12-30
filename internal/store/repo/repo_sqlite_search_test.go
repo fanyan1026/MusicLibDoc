@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func seedSearchRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "ДДТ", "artist": "Кино"},
 			"k2": map[string]any{"id": "id2", "path": "/m/2.flac", "title": "Über Alles", "artist": "Ärzte"},
@@ -100,7 +100,7 @@ func TestTrackSearchBackfillsLegacyRows(t *testing.T) {
 func TestTrackSearchFoldsWidth(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"w1": map[string]any{"id": "w1", "path": "/m/w1.flac", "title": "ＴＯＫＹＯ", "artist": "ＤＲＥＡＭ"},
 		},

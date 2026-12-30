@@ -10,17 +10,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
 func TestApplyLyricReviewMarksAndClears(t *testing.T) {
-	rec := model.TrackFromObj(map[string]any{})
+	rec := codec.TrackFromObj(map[string]any{})
 	rec = jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct_lowcov", Quality: core.Quality{Coverage: 0.4, TailGap: 75}})
-	if core.Str(rec.Obj()["lyric_review"]) == "" {
+	if core.Str(codec.Obj(rec)["lyric_review"]) == "" {
 		t.Fatalf("覆盖不足的直取结果应写入待确认标记")
 	}
 	rec = jobs.ApplyLyricReview(rec, &match.PickResult{How: "direct"})
-	if _, ok := rec.Obj()["lyric_review"]; ok {
+	if _, ok := codec.Obj(rec)["lyric_review"]; ok {
 		t.Fatalf("正常直取结果应清除旧的待确认标记")
 	}
 }
@@ -55,8 +56,8 @@ func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 
 func TestTrackSlotMapNormalizesChineseScripts(t *testing.T) {
 	tracks := []model.Track{
-		model.TrackFromObj(map[string]any{"id": "local-1", "title": "恆星的恆心", "track_no": "1"}),
-		model.TrackFromObj(map[string]any{"id": "local-2", "title": "时光机", "track_no": "2"}),
+		codec.TrackFromObj(map[string]any{"id": "local-1", "title": "恆星的恆心", "track_no": "1"}),
+		codec.TrackFromObj(map[string]any{"id": "local-2", "title": "时光机", "track_no": "2"}),
 	}
 	meta := model.Album{Extra: map[string]any{
 		"songs": []interface{}{"恒星的恒心", "時光機"},
@@ -110,9 +111,9 @@ func TestLyricVerificationNormalizesChineseScripts(t *testing.T) {
 
 func TestRefineSlotsByDurationKeepsUniqueOwners(t *testing.T) {
 	tracks := []model.Track{
-		model.TrackFromObj(map[string]any{"id": "A", "title": "Song", "duration": 121.0, "track_no": "1"}),
-		model.TrackFromObj(map[string]any{"id": "B", "title": "Song", "duration": 99.0, "track_no": "2"}),
-		model.TrackFromObj(map[string]any{"id": "C", "title": "Song", "duration": 99.0, "track_no": "3"}),
+		codec.TrackFromObj(map[string]any{"id": "A", "title": "Song", "duration": 121.0, "track_no": "1"}),
+		codec.TrackFromObj(map[string]any{"id": "B", "title": "Song", "duration": 99.0, "track_no": "2"}),
+		codec.TrackFromObj(map[string]any{"id": "C", "title": "Song", "duration": 99.0, "track_no": "3"}),
 	}
 	meta := model.Album{Extra: map[string]any{
 		"songs": []interface{}{"Song", "Song", "Song"},
@@ -179,12 +180,12 @@ func TestUniqAlbumsByNameIncludesArtist(t *testing.T) {
 
 func TestMergeResolvedAlbumChangesSkipsConcurrentManual(t *testing.T) {
 	cur := map[string]model.Album{
-		"manual": model.AlbumFromObj(map[string]any{"name": "人工专辑", "manual": true}),
-		"auto":   model.AlbumFromObj(map[string]any{"name": "旧自动专辑", "state": "auto"}),
+		"manual": codec.AlbumFromObj(map[string]any{"name": "人工专辑", "manual": true}),
+		"auto":   codec.AlbumFromObj(map[string]any{"name": "旧自动专辑", "state": "auto"}),
 	}
 	changed := map[string]model.Album{
-		"manual": model.AlbumFromObj(map[string]any{"name": "覆盖人工"}),
-		"auto":   model.AlbumFromObj(map[string]any{"name": "新自动专辑"}),
+		"manual": codec.AlbumFromObj(map[string]any{"name": "覆盖人工"}),
+		"auto":   codec.AlbumFromObj(map[string]any{"name": "新自动专辑"}),
 	}
 	items := map[string]string{"manual": "覆盖人工", "auto": "新自动专辑"}
 	albummeta.MergeResolvedAlbumChanges(cur, changed, items)

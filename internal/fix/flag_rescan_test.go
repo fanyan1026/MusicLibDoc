@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -47,8 +48,8 @@ func TestFlagSurvivesRescan(t *testing.T) {
 			if ok, _, msg, _ := testSetFlag(rec, flag, true, false); !ok {
 				t.Fatalf("标记 %s 失败：%s", flag, msg)
 			}
-			if len(scan.IssueList(model.TrackFromObj(rec))) != 0 {
-				t.Fatalf("标记 %s 后应无提示，实际 %+v", flag, scan.IssueList(model.TrackFromObj(rec)))
+			if len(scan.IssueList(codec.TrackFromObj(rec))) != 0 {
+				t.Fatalf("标记 %s 后应无提示，实际 %+v", flag, scan.IssueList(codec.TrackFromObj(rec)))
 			}
 			manual := testManualOf(rec)
 
@@ -66,9 +67,9 @@ func TestFlagSurvivesRescan(t *testing.T) {
 
 			// 模拟扫描末尾的离线判重：在 applyManual 之后才 scan.AddIssue（这正是
 			// scan.ScanLibrary 里 scan.DuplicateLyrics 做的事），提示会重新冒出来。
-			outTrack := model.TrackFromObj(out)
+			outTrack := codec.TrackFromObj(out)
 			scan.AddIssue(&outTrack, "lrc_wrong", "medium", "与别的曲目歌词重复", "replace_lyric", model.NoteParams{"reason": "duplicate"})
-			out = outTrack.Obj()
+			out = codec.Obj(outTrack)
 
 			// 写库前统一再压一次标记（ScanLibrary 新增的收尾过滤）。
 			out = testApplyManual(out, testManualOf(out), nil)
@@ -81,10 +82,10 @@ func TestFlagSurvivesRescan(t *testing.T) {
 				t.Fatal("重新扫描后「纯音乐」标记丢失")
 			}
 			// 被标记抑制的提示不能再出现。
-			for _, i := range scan.IssueList(model.TrackFromObj(out)) {
+			for _, i := range scan.IssueList(codec.TrackFromObj(out)) {
 				switch i.Code {
 				case "lyric_missing", "lrc_wrong":
-					t.Fatalf("重新扫描后标记 %s 的提示又出现了：%+v", flag, scan.IssueList(model.TrackFromObj(out)))
+					t.Fatalf("重新扫描后标记 %s 的提示又出现了：%+v", flag, scan.IssueList(codec.TrackFromObj(out)))
 				}
 			}
 		})

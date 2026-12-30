@@ -13,6 +13,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 const (
@@ -318,7 +319,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 			res.Skipped++
 			continue
 		}
-		res.Tracks = append(res.Tracks, model.TrackFromObj(rec))
+		res.Tracks = append(res.Tracks, codec.TrackFromObj(rec))
 	}
 	if err := rows.Err(); err != nil {
 		return res, err
@@ -536,7 +537,7 @@ func memoryLosslessCounts(all []memoryTrackRow) *LosslessCounts {
 
 func idOnlyTrack(id, albumID, albumDir string) model.Track {
 	// raw 保留空 album_id/album_dir 键，输出与旧 Obj 结果逐字段一致。
-	return model.TrackFromObj(map[string]any{
+	return codec.TrackFromObj(map[string]any{
 		"id": id, "album_id": albumID, "album_dir": albumDir,
 	})
 }

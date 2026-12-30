@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestTrackSlotMapStrong(t *testing.T) {
@@ -12,8 +13,8 @@ func TestTrackSlotMapStrong(t *testing.T) {
 		"songs_meta": []interface{}{map[string]any{"id": "s1", "name": "晴天", "duration": 269.0}, map[string]any{"id": "s2", "name": "七里香", "duration": 299.0}},
 	}}
 	tracks := []model.Track{
-		model.TrackFromObj(map[string]any{"id": "t2", "track_no": "02", "title": "七里香", "duration": 299.0}),
-		model.TrackFromObj(map[string]any{"id": "t1", "track_no": "01", "title": "晴天", "duration": 269.0}),
+		codec.TrackFromObj(map[string]any{"id": "t2", "track_no": "02", "title": "七里香", "duration": 299.0}),
+		codec.TrackFromObj(map[string]any{"id": "t1", "track_no": "01", "title": "晴天", "duration": 269.0}),
 	}
 	out, kind := TrackSlotMap(tracks, meta)
 	if kind != "strong" || len(out) != 2 {
@@ -28,7 +29,7 @@ func TestTrackSlotMapStrong(t *testing.T) {
 }
 
 func TestTrackSlotMapNoSongs(t *testing.T) {
-	out, kind := TrackSlotMap([]model.Track{model.TrackFromObj(map[string]any{"id": "t1", "title": "晴天"})}, model.Album{})
+	out, kind := TrackSlotMap([]model.Track{codec.TrackFromObj(map[string]any{"id": "t1", "title": "晴天"})}, model.Album{})
 	if kind != "no_songs" || len(out) != 0 {
 		t.Fatalf("kind=%q out=%v", kind, out)
 	}

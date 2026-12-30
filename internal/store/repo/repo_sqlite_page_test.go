@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func seedPageTestRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "七里香", "artist": "周杰伦", "album_id": "al1", "album_name": "七里香", "album_dir": "/music/华语/周杰伦/七里香", "disc": "1", "track_no": "1", "lossless": map[string]any{"level": "ok"}},
 			"k2": map[string]any{"id": "id2", "path": "/m/2.mp3", "title": "双截棍", "artist": "周杰伦", "album_id": "al2", "album_name": "范特西", "album_dir": "/music/华语/周杰伦/范特西", "disc": "1", "track_no": "2", "issues": []interface{}{map[string]any{"code": "fake_lossless", "level": "high"}}},
@@ -152,7 +152,7 @@ func TestQueryTrackPageIDsOnly(t *testing.T) {
 	}
 	for _, r := range res.Tracks {
 		if r.ID == "" || r.AlbumDir == "" {
-			t.Fatalf("ID 结果缺字段：%#v", r.Obj())
+			t.Fatalf("ID 结果缺字段：%#v", codec.Obj(r))
 		}
 	}
 }

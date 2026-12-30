@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestAudioRenameTargetUsesMetadata(t *testing.T) {
-	track := model.TrackFromObj(map[string]any{
+	track := codec.TrackFromObj(map[string]any{
 		"path":       filepath.Join("music", "old.flac"),
 		"tag_track":  "7/12",
 		"tag_title":  "晴天",

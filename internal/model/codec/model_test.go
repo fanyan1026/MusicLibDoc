@@ -1,7 +1,9 @@
-package model
+package codec_test
 
 import (
 	"encoding/json"
+	. "github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"reflect"
 	"testing"
 
@@ -14,7 +16,7 @@ func TestTrackJSONContract(t *testing.T) {
 		Duration: 269.5,
 		Issues:   []Issue{{Code: "lrc_missing", Level: "warn"}},
 	}
-	b, err := json.Marshal(tr)
+	b, err := codec.MarshalTrack(tr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +29,7 @@ func TestTrackJSONContract(t *testing.T) {
 // 非 nil 空切片在旧 JSON 协议里要输出 []，不能被字段顺序快路径的 omitempty 吞掉。
 func TestTrackJSONPreservesExplicitEmptySlices(t *testing.T) {
 	tr := Track{ID: "t1", Issues: []Issue{}, FixedActions: []any{}, ArtistFeat: []string{}}
-	b, err := json.Marshal(tr)
+	b, err := codec.MarshalTrack(tr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +51,14 @@ func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 		"custom_flag": true, "album": "叶惠美",
 		"issues": []interface{}{map[string]any{"code": "x", "level": "warn", "custom": "v"}},
 	}
-	tr := TrackFromObj(o)
+	tr := codec.TrackFromObj(o)
 	if tr.ID != "t1" || tr.Title != "晴天" || tr.Duration != 269.5 || len(tr.Issues) != 1 {
 		t.Fatalf("TrackFromObj=%#v", tr)
 	}
 	if tr.Extra["custom_flag"] != true {
 		t.Fatalf("未知字段没进 Extra：%#v", tr.Extra)
 	}
-	back := tr.Obj()
+	back := codec.Obj(tr)
 	if back["id"] != "t1" || back["title"] != "晴天" || back["custom_flag"] != true || back["album"] != "叶惠美" {
 		t.Fatalf("Track.Obj 丢字段：%#v", back)
 	}
@@ -75,28 +77,28 @@ func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 
 // Obj(true) 必须与 Obj() 输出完全一致；区别只是浅层复用 raw 的嵌套值。
 func TestTrackReadOnlyObjMatchesObj(t *testing.T) {
-	tr := TrackFromObj(map[string]any{
+	tr := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/music/a.flac", "title": "晴天", "artist": "周杰伦",
 		"duration": 269.5, "album": "叶惠美", "custom_flag": true,
 		"cover_embedded_path": "/music/a/cover.jpg",
 		"issues":              []interface{}{map[string]any{"code": "x", "level": "warn", "custom": "v"}},
 		"verify":              map[string]any{"matched": true},
 	})
-	got, want := tr.Obj(true), tr.Obj()
+	got, want := codec.Obj(tr, true), codec.Obj(tr)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Obj(true) 与 Obj() 不一致：\ngot=%#v\nwant=%#v", got, want)
 	}
 	// 顶层 map 必须独立，builder 里 delete/覆盖键不影响其他调用。
 	got["title"] = "改过"
-	if tr.Obj()["title"] != "晴天" {
+	if codec.Obj(tr)["title"] != "晴天" {
 		t.Fatal("Obj(true) 顶层 map 与源对象共享")
 	}
-	exact := TrackFromObj(map[string]any{
+	exact := codec.TrackFromObj(map[string]any{
 		"id": "t2", "title": "七里香", "duration": 299,
 		"custom": map[string]any{"k": "v"},
 		"issues": []interface{}{map[string]any{"code": "x", "level": "warn"}},
 	})
-	if got, want := exact.ObjExact(true), exact.ObjExact(); !reflect.DeepEqual(got, want) {
+	if got, want := codec.Obj(exact, true), codec.Obj(exact); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ObjExact(true) 与 ObjExact() 不一致：\ngot=%#v\nwant=%#v", got, want)
 	}
 }
@@ -119,8 +121,8 @@ func TestIssueJSON(t *testing.T) {
 
 func TestTracksToObjRoundTrip(t *testing.T) {
 	src := []map[string]any{{"id": "t1", "title": "晴天", "custom": "keep"}}
-	tracks := TracksFromObj(src)
-	back := TracksToObj(tracks)
+	tracks := codec.TracksFromObj(src)
+	back := codec.TracksToObj(tracks)
 	if len(back) != 1 || core.Str(back[0]["id"]) != "t1" || core.Str(back[0]["custom"]) != "keep" {
 		t.Fatalf("批量转换丢字段：%v", back)
 	}
@@ -131,20 +133,20 @@ func TestTracksToObjRoundTrip(t *testing.T) {
 }
 
 func TestTrackFromObjAcceptsObjIssueSlice(t *testing.T) {
-	tr := TrackFromObj(map[string]any{"id": "t1", "issues": []map[string]any{{"code": "x", "level": "warn"}}})
+	tr := codec.TrackFromObj(map[string]any{"id": "t1", "issues": []map[string]any{{"code": "x", "level": "warn"}}})
 	if len(tr.Issues) != 1 || tr.Issues[0].Code != "x" {
 		t.Fatalf("[]Obj issues 未转换：%#v", tr.Issues)
 	}
-	if got := tr.ObjExact(); len(core.AsList(got["issues"])) != 1 {
+	if got := codec.Obj(tr); len(core.AsList(got["issues"])) != 1 {
 		t.Fatalf("ObjExact 丢了 issues：%v", got)
 	}
 }
 
 func TestTrackObjClearsTypedFields(t *testing.T) {
-	tr := TrackFromObj(map[string]any{"id": "t1", "title": "旧", "manual": true})
+	tr := codec.TrackFromObj(map[string]any{"id": "t1", "title": "旧", "manual": true})
 	tr.Title = ""
 	tr.Manual = false
-	for name, out := range map[string]map[string]any{"Obj": tr.Obj(), "ObjExact": tr.ObjExact()} {
+	for name, out := range map[string]map[string]any{"Obj": codec.Obj(tr), "ObjExact": codec.Obj(tr)} {
 		if _, ok := out["title"]; ok {
 			t.Fatalf("%s 应删除清空的 title", name)
 		}
@@ -155,8 +157,8 @@ func TestTrackObjClearsTypedFields(t *testing.T) {
 }
 
 func TestTrackPreservesLegacyManualFlags(t *testing.T) {
-	tr := TrackFromObj(map[string]any{"id": "t1", "manual": map[string]any{"perfect": true, "instrumental": true}})
-	got := tr.ObjExact()
+	tr := codec.TrackFromObj(map[string]any{"id": "t1", "manual": map[string]any{"perfect": true, "instrumental": true}})
+	got := codec.Obj(tr)
 	flags, ok := got["manual"].(map[string]any)
 	if !ok || flags["perfect"] != true || flags["instrumental"] != true {
 		t.Fatalf("旧库 manual 标记丢失：%v", got)

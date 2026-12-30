@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func withRepo(t *testing.T, mode string) string {
@@ -78,7 +79,7 @@ func TestMigratesJSONOnceAndKeepsBackup(t *testing.T) {
 	if uerr := json.Unmarshal(b, &old); uerr != nil {
 		t.Fatalf("留档文件不可解析: %v", uerr)
 	}
-	if _, ok := model.LibraryFromObj(old).Tracks["x"]; !ok {
+	if _, ok := codec.LibraryFromObj(old).Tracks["x"]; !ok {
 		t.Fatalf("留档内容与原库不一致")
 	}
 
@@ -115,7 +116,7 @@ func TestClearedLibraryDoesNotReviveResidualJSON(t *testing.T) {
 	if err != nil || len(got.Tracks) != 1 {
 		t.Fatalf("读取已迁移曲库失败: err=%v tracks=%v", err, got.Tracks)
 	}
-	empty := model.LibraryFromObj(map[string]any{"tracks": map[string]any{}})
+	empty := codec.LibraryFromObj(map[string]any{"tracks": map[string]any{}})
 	if err := activeRepo().Save(nil, empty); err != nil {
 		t.Fatalf("清空曲库失败: %v", err)
 	}
@@ -134,7 +135,7 @@ func TestClearedLibraryDoesNotReviveResidualJSON(t *testing.T) {
 
 func TestSaveWritesOnlyChangedRows(t *testing.T) {
 	withRepo(t, "")
-	wait := model.LibraryFromObj(map[string]any{
+	wait := codec.LibraryFromObj(map[string]any{
 		"updated": 1,
 		"tracks": map[string]any{
 			"a": map[string]any{"id": "a", "path": "/m/a.mp3"},
@@ -146,7 +147,7 @@ func TestSaveWritesOnlyChangedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	next := model.LibraryFromObj(map[string]any{
+	next := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"a": map[string]any{"id": "a", "path": "/m/a.mp3"},                // 未改
 			"b": map[string]any{"id": "b", "path": "/m/b.mp3", "title": "改过"}, // 变了
@@ -188,11 +189,11 @@ func TestSaveWritesOnlyChangedRows(t *testing.T) {
 
 func TestSaveDeletesRemovedRows(t *testing.T) {
 	withRepo(t, "")
-	wait := model.LibraryFromObj(map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a"}, "b": map[string]any{"id": "b"}}})
+	wait := codec.LibraryFromObj(map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a"}, "b": map[string]any{"id": "b"}}})
 	if err := activeRepo().Save(nil, wait); err != nil {
 		t.Fatal(err)
 	}
-	next := model.LibraryFromObj(map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a"}}})
+	next := codec.LibraryFromObj(map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a"}}})
 	ch := diffDB(wait, next)
 	if v, ok := ch.Tracks["b"]; !ok || v != nil {
 		t.Fatalf("删除的记录应以 nil 进入差集，实际 %v", ch.Tracks)
@@ -252,8 +253,8 @@ func TestCorruptJSONIsBackedUpBeforeMigration(t *testing.T) {
 }
 
 func TestDiffDBIgnoresMetaNoise(t *testing.T) {
-	prev := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{}, "stats": map[string]any{"n": 1}})
-	next := model.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{}, "stats": map[string]any{"n": 1}})
+	prev := codec.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{}, "stats": map[string]any{"n": 1}})
+	next := codec.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{}, "stats": map[string]any{"n": 1}})
 	ch := diffDB(prev, next)
 	if _, ok := ch.MetaSet["stats"]; ok {
 		t.Fatalf("未变的 stats 不应进入差集")
@@ -265,7 +266,7 @@ func TestDiffDBIgnoresMetaNoise(t *testing.T) {
 
 // 迁移计数必须和 saveAll 同口径：tracks / albums / album_meta 三张表条目总数。
 func TestCountDBRowsMatchesTypedTables(t *testing.T) {
-	db := model.LibraryFromObj(map[string]any{
+	db := codec.LibraryFromObj(map[string]any{
 		"tracks":     map[string]any{"x": map[string]any{"id": "x"}, "y": map[string]any{"id": "y"}},
 		"albums":     map[string]any{"a": map[string]any{"name": "A"}},
 		"album_meta": map[string]any{"legacy": map[string]any{"name": "旧"}},
@@ -304,7 +305,7 @@ func TestSqliteRepoConnectionReuseKeepsHandle(t *testing.T) {
 		reuseConn: true,
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	seed := model.LibraryFromObj(map[string]any{
+	seed := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "晴天", "artist": "周杰伦"},
 			"k2": map[string]any{"id": "id2", "path": "/m/2.flac", "title": "七里香", "artist": "周杰伦"},
@@ -349,7 +350,7 @@ func TestSqliteRepoDefaultClosesAfterOp(t *testing.T) {
 		path:     filepath.Join(dir, "tracks.sqlite"),
 		jsonPath: filepath.Join(dir, "tracks.json"),
 	}
-	seed := model.LibraryFromObj(map[string]any{
+	seed := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "晴天"},
 		},

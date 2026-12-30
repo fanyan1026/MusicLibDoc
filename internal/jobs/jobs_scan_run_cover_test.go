@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -155,10 +156,10 @@ func TestScanRunPreservesEmptyRootRecords(t *testing.T) {
 	// 给两条记录写上自动刮削基线，验证重扫时会被 carryAutoState 带过去。
 	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
 		for id, tr := range tracks {
-			rec := tr.Obj()
+			rec := codec.Obj(tr)
 			rec["auto_sig"] = "sig-" + core.Str(rec["id"])
 			rec["auto_try"] = 3
-			ch.SetTrack(id, model.TrackFromObj(rec))
+			ch.SetTrack(id, codec.TrackFromObj(rec))
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)
@@ -263,7 +264,7 @@ func TestScanRunGuardResultBlocksWrite(t *testing.T) {
 		t.Fatal("运行中的扫描应可取消")
 	}
 	cr := &scanRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{codec.TrackFromObj(map[string]any{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("已取消的扫描不得继续写库")
 	}
@@ -311,10 +312,10 @@ func TestScanRunCommitDBCancelled(t *testing.T) {
 	j := Default.NewJob("扫描", "scan")
 	j.Status = "running"
 	r := &scanRun{j: j, full: true, started: time.Now().Unix()}
-	r.snap = model.LibraryFromObj(map[string]any{"tracks": map[string]any{}, "albums": map[string]any{}})
+	r.snap = codec.LibraryFromObj(map[string]any{"tracks": map[string]any{}, "albums": map[string]any{}})
 	r.prevTracks = []model.Track{}
-	r.tracks = []model.Track{model.TrackFromObj(map[string]any{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
-	r.res = scan.ScanResult{Stats: map[string]any{}, Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
+	r.tracks = []model.Track{codec.TrackFromObj(map[string]any{"id": "a", "path": filepath.Join(t.TempDir(), "a.flac")})}
+	r.res = scan.ScanResult{Stats: map[string]any{}, Tracks: []model.Track{codec.TrackFromObj(map[string]any{"id": "a"})}}
 	r.buildDB()
 
 	if !j.RequestCancel() {

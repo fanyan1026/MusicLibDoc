@@ -18,6 +18,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -224,9 +225,9 @@ func TestTracksTagsEditPerTrackItems(t *testing.T) {
 func TestTracksTagsEditTrackNoNumericEquivalent(t *testing.T) {
 	albumDir, ids := tagEditFixture(t, "alb-tags-trackno")
 	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
-		rec := tracks[ids[0]].Obj()
+		rec := codec.Obj(tracks[ids[0]])
 		rec["track_no"] = "01"
-		ch.SetTrack(ids[0], model.TrackFromObj(rec))
+		ch.SetTrack(ids[0], codec.TrackFromObj(rec))
 	}); err != nil {
 		t.Fatalf("改曲序失败：%v", err)
 	}

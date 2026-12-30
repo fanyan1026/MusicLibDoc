@@ -1,10 +1,14 @@
 package model
 
-import "github.com/fanyan1026/MusicLibDoc/internal/core"
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/presence"
+)
 
 // Manual 是曲目人工标记的固定字段集合（纯音乐 / 非双语 / 已处理）。
 // 歌词指纹与时间戳随标记一起保存，歌词文件变化后由 fix.ApplyManual 判定失效。
 // Extra 仅保存 unknown 历史键，保持旧对象 {} 的透传。
+// 持久化/JSON 编解码收口在 internal/model/codec。
 // typed-boundary: 未知扩展字段透传边界，Extra 仅保存未识别的历史/插件键
 type Manual struct {
 	Instrumental    bool
@@ -20,14 +24,14 @@ type Manual struct {
 }
 
 const (
-	manualInstrumental uint16 = 1 << iota
-	manualInstrumentalAt
-	manualNotBilingual
-	manualNotBilingualSig
-	manualNotBilingualAt
-	manualPerfect
-	manualPerfectSig
-	manualPerfectAt
+	manualInstrumental    = presence.ManualInstrumental
+	manualInstrumentalAt  = presence.ManualInstrumentalAt
+	manualNotBilingual    = presence.ManualNotBilingual
+	manualNotBilingualSig = presence.ManualNotBilingualSig
+	manualNotBilingualAt  = presence.ManualNotBilingualAt
+	manualPerfect         = presence.ManualPerfect
+	manualPerfectSig      = presence.ManualPerfectSig
+	manualPerfectAt       = presence.ManualPerfectAt
 )
 
 // Empty 表示没有任何人工标记。
@@ -64,68 +68,18 @@ func (m *Manual) Flag(key string) bool {
 	}
 }
 
-func manualFromMap(src map[string]any) *Manual {
-	if src == nil {
-		return nil
-	}
-	m := &Manual{Extra: map[string]any{}}
-	for k, v := range src {
-		switch k {
-		case "instrumental":
-			m.Instrumental, m.present = core.Truthy(v), m.present|manualInstrumental
-		case "instrumental_at":
-			m.InstrumentalAt, m.present = int64(core.NumOr(v, 0)), m.present|manualInstrumentalAt
-		case "notbilingual":
-			m.NotBilingual, m.present = core.Truthy(v), m.present|manualNotBilingual
-		case "notbilingual_sig":
-			m.NotBilingualSig, m.present = core.Str(v), m.present|manualNotBilingualSig
-		case "notbilingual_at":
-			m.NotBilingualAt, m.present = int64(core.NumOr(v, 0)), m.present|manualNotBilingualAt
-		case "perfect":
-			m.Perfect, m.present = core.Truthy(v), m.present|manualPerfect
-		case "perfect_sig":
-			m.PerfectSig, m.present = core.Str(v), m.present|manualPerfectSig
-		case "perfect_at":
-			m.PerfectAt, m.present = int64(core.NumOr(v, 0)), m.present|manualPerfectAt
-		default:
-			m.Extra[k] = v
-		}
-	}
-	return m
-}
-
-func (m *Manual) toMap() map[string]any {
-	out := map[string]any{}
+// hasPersistedOutput 判断 Manual 转成历史 manual 对象后是否非空（等价于旧 len(toMap())>0），
+// 用于维护布尔兼容位，不涉及 map 编解码实现。
+func (m *Manual) hasPersistedOutput() bool {
 	if m == nil {
-		return out
+		return false
 	}
-	for k, v := range m.Extra {
-		out[k] = v
+	if len(m.Extra) > 0 || m.present != 0 {
+		return true
 	}
-	putFlag := func(k string, val bool, bit uint16) {
-		if val || m.present&bit != 0 {
-			out[k] = val
-		}
-	}
-	putFlag("instrumental", m.Instrumental, manualInstrumental)
-	if m.InstrumentalAt != 0 || m.present&manualInstrumentalAt != 0 {
-		out["instrumental_at"] = m.InstrumentalAt
-	}
-	putFlag("notbilingual", m.NotBilingual, manualNotBilingual)
-	if m.NotBilingualSig != "" || m.present&manualNotBilingualSig != 0 {
-		out["notbilingual_sig"] = m.NotBilingualSig
-	}
-	if m.NotBilingualAt != 0 || m.present&manualNotBilingualAt != 0 {
-		out["notbilingual_at"] = m.NotBilingualAt
-	}
-	putFlag("perfect", m.Perfect, manualPerfect)
-	if m.PerfectSig != "" || m.present&manualPerfectSig != 0 {
-		out["perfect_sig"] = m.PerfectSig
-	}
-	if m.PerfectAt != 0 || m.present&manualPerfectAt != 0 {
-		out["perfect_at"] = m.PerfectAt
-	}
-	return out
+	return m.Instrumental || m.InstrumentalAt != 0 ||
+		m.NotBilingual || m.NotBilingualSig != "" || m.NotBilingualAt != 0 ||
+		m.Perfect || m.PerfectSig != "" || m.PerfectAt != 0
 }
 
 // LoadManual 读取曲目保存的人工标记对象；没有对象形态标记时返回 nil。
@@ -148,7 +102,7 @@ func (m *Manual) WriteTo(t *Track) {
 	}
 	cp := m.Clone()
 	t.ManualState = cp
-	t.Manual = len(cp.toMap()) > 0
+	t.Manual = cp.hasPersistedOutput()
 }
 
 // ClearInstrumental 清除纯音乐标记。

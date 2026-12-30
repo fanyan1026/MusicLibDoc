@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestIncrementalReuseSkipsPaceTokens(t *testing.T) {
@@ -26,7 +26,7 @@ func TestIncrementalReuseSkipsPaceTokens(t *testing.T) {
 		t.Fatalf("首次全量应扫到 %d 首，实际 %d", n, len(full.Tracks))
 	}
 	prevTracks := map[string]any{}
-	for _, tr := range model.TracksToObj(full.Tracks) {
+	for _, tr := range codec.TracksToObj(full.Tracks) {
 		prevTracks[core.Str(tr["id"])] = tr
 	}
 	prev := map[string]any{"tracks": prevTracks}
@@ -40,7 +40,7 @@ func TestIncrementalReuseSkipsPaceTokens(t *testing.T) {
 		t.Fatalf("增量扫描应返回 %d 首，实际 %d", n, len(inc.Tracks))
 	}
 	reused := 0
-	for _, tr := range model.TracksToObj(inc.Tracks) {
+	for _, tr := range codec.TracksToObj(inc.Tracks) {
 		if b, _ := tr["reused"].(bool); b {
 			reused++
 		}
@@ -68,7 +68,7 @@ func TestIncrementalLegacySecondsSigMigratesWithoutReload(t *testing.T) {
 		t.Fatalf("首次全量应扫到 %d 首，实际 %d", n, len(full.Tracks))
 	}
 	prevTracks := map[string]any{}
-	for _, tr := range model.TracksToObj(full.Tracks) {
+	for _, tr := range codec.TracksToObj(full.Tracks) {
 		rec := core.CloneObj(tr)
 		sig, _ := rec["sig"].([]interface{})
 		if len(sig) < 2 {
@@ -97,7 +97,7 @@ func TestIncrementalLegacySecondsSigMigratesWithoutReload(t *testing.T) {
 	if len(inc.ChangedIDs) != n {
 		t.Fatalf("签名升级应全部标脏落库，实际 %d/%d", len(inc.ChangedIDs), n)
 	}
-	for _, tr := range model.TracksToObj(inc.Tracks) {
+	for _, tr := range codec.TracksToObj(inc.Tracks) {
 		sig, _ := tr["sig"].([]interface{})
 		audio, _ := sig[0].([]interface{})
 		mt, ok := sigMtimeInt(audio[1])

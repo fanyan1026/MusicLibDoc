@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestScanSnapshotShallowCopiesIndexes(t *testing.T) {
 	lib := &model.Library{
 		Updated: 7, Rev: 3,
-		Tracks:    map[string]model.Track{"t1": model.TrackFromObj(map[string]any{"id": "t1", "name": "旧名", "extra": map[string]any{"k": "v"}})},
+		Tracks:    map[string]model.Track{"t1": codec.TrackFromObj(map[string]any{"id": "t1", "name": "旧名", "extra": map[string]any{"k": "v"}})},
 		Albums:    map[string]model.Album{"a1": {Name: "专辑"}},
 		AlbumMeta: map[string]model.Album{"a1": {Name: "专辑元数据"}},
 		Orphans:   []string{"/music/a.lrc"},
@@ -25,7 +26,7 @@ func TestScanSnapshotShallowCopiesIndexes(t *testing.T) {
 		t.Fatal("扫描快照不应复制用不到的 Stats")
 	}
 	// 写路径替换顶层条目、修改原 slice，不应影响已经拿到的快照。
-	lib.Tracks["t1"] = model.TrackFromObj(map[string]any{"id": "t1", "name": "新名"})
+	lib.Tracks["t1"] = codec.TrackFromObj(map[string]any{"id": "t1", "name": "新名"})
 	lib.Tracks["t2"] = model.Track{ID: "t2"}
 	delete(lib.Albums, "a1")
 	lib.Orphans[0] = "/music/changed.lrc"
@@ -50,7 +51,7 @@ func TestScanSnapshotConcurrentTopLevelReplacement(t *testing.T) {
 		defer close(done)
 		for i := 0; i < 300; i++ {
 			mu.Lock()
-			lib.Tracks["t-000001"] = model.TrackFromObj(map[string]any{
+			lib.Tracks["t-000001"] = codec.TrackFromObj(map[string]any{
 				"id": "t-000001", "path": fmt.Sprintf("/vol1/music/new-%d.flac", i),
 				"manual": map[string]any{"perfect": i%2 == 0},
 				"issues": []any{map[string]any{"code": "no_timeline", "detail": fmt.Sprintf("第 %d 次", i)}},
@@ -71,7 +72,7 @@ func TestScanSnapshotConcurrentTopLevelReplacement(t *testing.T) {
 		snap := scanSnapshotFromLibrary(lib)
 		mu.RUnlock()
 		for _, tr := range snap.Tracks {
-			_ = tr.Obj()
+			_ = codec.Obj(tr)
 			_ = tr.Issues
 			if tr.Verify != nil {
 				_ = tr.Verify.Status
@@ -97,7 +98,7 @@ func benchmarkScanLibrary(n int) *model.Library {
 	}
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("t-%06d", i)
-		lib.Tracks[id] = model.TrackFromObj(map[string]any{
+		lib.Tracks[id] = codec.TrackFromObj(map[string]any{
 			"id": id, "path": fmt.Sprintf("/vol1/music/%s.flac", id), "name": "歌名",
 			"artist": "歌手", "album": "专辑", "status": "ok",
 			"manual": map[string]any{"perfect": false},

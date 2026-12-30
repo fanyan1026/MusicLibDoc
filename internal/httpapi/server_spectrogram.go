@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 const (
@@ -52,7 +53,7 @@ func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	if v := rec.Lossless; v != nil {
-		out.Stored = v.ToMap()
+		out.Stored = codec.LosslessToMap(v)
 		out.StoredLevel = v.Level
 	}
 	return httpkit.Response{Body: out}, nil

@@ -5,6 +5,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -34,7 +35,7 @@ func TestSaveAlbumMetaTypedFieldsRoundTrip(t *testing.T) {
 		got.PlatformID != "42" || !got.Manual || got.UpdatedAt == 0 {
 		t.Fatalf("类型化字段往返错误：%+v", got)
 	}
-	obj := got.Obj()
+	obj := codec.Obj(got)
 	if core.Str(obj["state"]) != "auto" {
 		t.Fatalf("动态字段丢失：%#v", obj)
 	}
@@ -77,7 +78,7 @@ func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 
 	// 旧格式 album_meta 也要清掉。
 	store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbumMeta("aid-old", model.AlbumFromObj(map[string]any{"id": "1"}))
+		ch.SetAlbumMeta("aid-old", codec.AlbumFromObj(map[string]any{"id": "1"}))
 	})
 	if err := DeleteAlbumMeta("aid-old"); err != nil {
 		t.Fatal(err)
@@ -92,10 +93,10 @@ func TestLoadAlbumMetaMergesLegacyAndNewTables(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbumMeta("legacy-only", model.AlbumFromObj(map[string]any{"name": "旧专辑", "id": "old"}))
-		ch.SetAlbumMeta("both", model.AlbumFromObj(map[string]any{"name": "旧版"}))
-		ch.SetAlbum("new-only", model.AlbumFromObj(map[string]any{"name": "新专辑"}))
-		ch.SetAlbum("both", model.AlbumFromObj(map[string]any{"name": "新版"}))
+		ch.SetAlbumMeta("legacy-only", codec.AlbumFromObj(map[string]any{"name": "旧专辑", "id": "old"}))
+		ch.SetAlbumMeta("both", codec.AlbumFromObj(map[string]any{"name": "旧版"}))
+		ch.SetAlbum("new-only", codec.AlbumFromObj(map[string]any{"name": "新专辑"}))
+		ch.SetAlbum("both", codec.AlbumFromObj(map[string]any{"name": "新版"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

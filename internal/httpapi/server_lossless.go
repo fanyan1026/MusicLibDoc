@@ -22,6 +22,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func (s *Server) losslessStart(r *http.Request) (httpkit.Response, error) {
@@ -180,7 +181,7 @@ func spectrumPayload(sp lossless.Spectrum, rec model.Track) spectrumResponse {
 		Cached:    false,
 	}
 	if v := rec.Lossless; v != nil {
-		out.Stored = v.ToMap()
+		out.Stored = codec.LosslessToMap(v)
 		out.StoredLevel = v.Level
 	}
 	return out

@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -137,7 +138,7 @@ func (s *Server) trackFlag(r *http.Request) (httpkit.Response, error) {
 		}
 		return httpkit.Response{}, httpkit.NewHandlerError(400, code, msg, params)
 	default:
-		return httpkit.Response{Body: trackFlagResponse{OK: true, Message: msg, MessageCode: code, Track: rec.Obj()}}, nil
+		return httpkit.Response{Body: trackFlagResponse{OK: true, Message: msg, MessageCode: code, Track: codec.Obj(rec)}}, nil
 	}
 }
 

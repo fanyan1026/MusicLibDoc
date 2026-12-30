@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	tracks := map[string]model.Track{
-		"old": model.TrackFromObj(map[string]any{"id": "old", "path": "/music/a.mp3"}),
+		"old": codec.TrackFromObj(map[string]any{"id": "old", "path": "/music/a.mp3"}),
 	}
-	rec := model.TrackFromObj(map[string]any{
+	rec := codec.TrackFromObj(map[string]any{
 		"id": "new", "prev_id": "old", "path": "/music/b.mp3",
 		"manual": map[string]any{"done": true},
 	})
@@ -24,7 +25,7 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	if !ok {
 		t.Fatalf("new record missing: %v", tracks)
 	}
-	got := gotTrack.Obj()
+	got := codec.Obj(gotTrack)
 	if _, ok := got["prev_id"]; ok {
 		t.Fatalf("persisted record must not contain prev_id: %v", got)
 	}
@@ -38,7 +39,7 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 
 func TestApplyTrackSaveDoesNotMutateSourceRecord(t *testing.T) {
 	tracks := map[string]model.Track{}
-	rec := model.TrackFromObj(map[string]any{"id": "new", "prev_id": "old", "manual": map[string]any{"done": true}})
+	rec := codec.TrackFromObj(map[string]any{"id": "new", "prev_id": "old", "manual": map[string]any{"done": true}})
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: rec}})
 	if rec.ID != "new" || rec.PrevID != "old" {
 		t.Fatalf("source record changed unexpectedly: %+v", rec)

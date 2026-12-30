@@ -7,13 +7,13 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"updated": 1.0,
 		"tracks": map[string]any{
 			"k1": map[string]any{
@@ -72,7 +72,7 @@ func TestSQLiteNormalizedSchemaAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	gotObj, wantObj := loaded.Obj(), src.Obj()
+	gotObj, wantObj := codec.Obj(loaded), codec.Obj(src)
 	if !reflect.DeepEqual(gotObj["tracks"], wantObj["tracks"]) {
 		t.Fatalf("tracks 往返不一致\n got=%#v\nwant=%#v", gotObj["tracks"], wantObj["tracks"])
 	}
@@ -181,9 +181,9 @@ CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;`); err != n
 
 	// 迁移后继续增量保存，只更新新表，不依赖旧 docs 表。
 	next := got.Clone()
-	recObj := next.Tracks["old"].Obj()
+	recObj := codec.Obj(next.Tracks["old"])
 	recObj["title"] = "新歌"
-	next.Tracks["old"] = model.TrackFromObj(recObj)
+	next.Tracks["old"] = codec.TrackFromObj(recObj)
 	if err := (&sqliteRepo{path: path, jsonPath: repo.jsonPath}).Save(got, next); err != nil {
 		t.Fatalf("save after migration: %v", err)
 	}
@@ -192,7 +192,7 @@ CREATE TABLE meta(k TEXT PRIMARY KEY,v TEXT NOT NULL) WITHOUT ROWID;`); err != n
 		t.Fatal(err)
 	}
 	if reloaded.Tracks["old"].Title != "新歌" {
-		t.Fatalf("迁移后保存未生效：%#v", reloaded.Tracks["old"].Obj())
+		t.Fatalf("迁移后保存未生效：%#v", codec.Obj(reloaded.Tracks["old"]))
 	}
 }
 

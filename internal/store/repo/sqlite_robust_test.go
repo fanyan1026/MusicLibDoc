@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 回归：忙/权限/只读这类打不开数据库的错误不能当成「文件损坏」，
@@ -38,7 +39,7 @@ func TestSqliteOpenFailureIsNotCorrupt(t *testing.T) {
 func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	dir := t.TempDir()
 	r := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	db := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
+	db := codec.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
 	if err := r.Save(nil, db); err != nil {
 		t.Fatalf("首次保存失败：%v", err)
 	}
@@ -51,7 +52,7 @@ func TestBackupCorruptResetsReadyForNewDB(t *testing.T) {
 	if r.ready.Load() {
 		t.Fatal("备份坏库后 ready 必须重置，保证新库重新建表")
 	}
-	db2 := model.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
+	db2 := codec.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
 	if err := r.Save(nil, db2); err != nil {
 		t.Fatalf("新建空库保存失败（表没重建）：%v", err)
 	}
@@ -97,7 +98,7 @@ func TestSqliteExternalDeleteRebuildsSchema(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tracks.sqlite")
 	r := &sqliteRepo{path: path, jsonPath: filepath.Join(dir, "tracks.json")}
-	first := model.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
+	first := codec.LibraryFromObj(map[string]any{"updated": 1, "tracks": map[string]any{"t1": map[string]any{"id": "t1", "path": "/m/a.flac"}}})
 	if err := r.Save(nil, first); err != nil {
 		t.Fatalf("首次保存失败：%v", err)
 	}
@@ -108,7 +109,7 @@ func TestSqliteExternalDeleteRebuildsSchema(t *testing.T) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(path + suffix)
 	}
-	second := model.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
+	second := codec.LibraryFromObj(map[string]any{"updated": 2, "tracks": map[string]any{"t2": map[string]any{"id": "t2", "path": "/m/b.flac"}}})
 	if err := r.Save(nil, second); err != nil {
 		t.Fatalf("外部删除后保存失败（schema 未重建）：%v", err)
 	}
@@ -183,7 +184,7 @@ func TestSqlitePostOpenPageCorruptionIsRepoCorrupt(t *testing.T) {
 			"title": strings.Repeat("长标题", 300),
 		}
 	}
-	if err := r.Save(nil, model.LibraryFromObj(map[string]any{"tracks": tracks})); err != nil {
+	if err := r.Save(nil, codec.LibraryFromObj(map[string]any{"tracks": tracks})); err != nil {
 		t.Fatalf("写入测试库失败：%v", err)
 	}
 	raw, err := os.ReadFile(path)

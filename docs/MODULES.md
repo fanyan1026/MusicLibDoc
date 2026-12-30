@@ -77,8 +77,9 @@ internal/<module>/
 | `sysids` | 试听诊断用的 Unix 文件/进程属主信息 | 属主查询 | 仅平台包；不参与业务判断 |
 | `tagio` | 音频格式能力表与标签字段约定 | 格式能力表 | 纯数据/规则 |
 | `trimapi` | 飞牛开放 API 最小后端客户端 | `CheckUserACL` | 仅 `TRIM_API_TOKEN` 与 Unix Socket；不下发凭据 |
-| `model` | 跨模块领域类型与值对象；持久化/旧记录 codec 按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 迁往 `model/codec` | `Track`、`Issue`、`Album`、`Library`、`NewTrackVerify` | 仅依赖 `core`；不依赖 `model/codec`；过渡期旧 `codec.go` 入口只可委托 |
-| `model/codec` | 曲目持久化聚合与旧记录编解码边界：`TrackRecord`、出现位、`Extra`、JSON/SQLite 形状、三方合并 | `MergeTrack`（当前）、`TrackRecord`（迁移目标） | 只依赖 `model`/核心领域/叶子状态类型；不依赖 `scan`/`lyrics`/`jobs`/`httpapi` 等流程编排包；`model` 不反向依赖本包 |
+| `model` | 跨模块领域类型与值对象；不持有持久化编解码实现，旧记录转换统一走 `model/codec`（见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md)） | `Track`、`Issue`、`Album`、`Library`、`Manual`、`NewTrackVerify` | 仅依赖 `core` 与叶子包 `model/presence`；不依赖 `model/codec`；旧 `codec.go` 入口已删除 |
+| `model/presence` | 历史记录出现位常量叶子包，供 `model` 状态 setter 与 `model/codec` 编解码共享，不落库/不输出 JSON | 出现位常量 | 标准库；不依赖任何业务包 |
+| `model/codec` | 曲目持久化聚合与旧记录编解码边界：`TrackRecord`、出现位、`Extra`、JSON/SQLite 形状、三方合并 | `TrackRecord`、`TrackFromObj`、`TrackObj`、`Obj`、`MarshalTrack`、`UnmarshalTrack`、`MergeTrack` | 只依赖 `model`/核心领域/叶子状态类型；不依赖 `scan`/`lyrics`/`jobs`/`httpapi` 等流程编排包；`model` 不反向依赖本包 |
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
 | `avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 外部工具适配 | 不读业务配置 |
 | `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
@@ -104,7 +105,7 @@ internal/<module>/
 | `httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | `WriteJSON`、`WriteJSONCacheable`、`WriteErrC`、`WriteErrE`、`Handle`、`HandlerError` | 不读写业务状态、不做鉴权/路由/请求体解析 |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应 | `Server`、`Routes`、`HandlerWithManager` | 目标只做传输层并按用例调用 app，不直接写库/写文件/序列化 `TrackRecord`；当前残留的业务编排按 `REFACTORING.md` §4.6 迁移 |
 
-类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。持久化/旧记录转换的唯一目标边界是 `internal/model/codec`（契约见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md)）；过渡期 `internal/model/codec.go` 的旧入口只能委托到唯一实现，不得复制第二套转换，业务代码优先使用实体字段、状态 helper、`Clone` 与带类型的方法。`model.Track` 的已知历史字段（含 `manual`/`compare`/`lossless` 的已知键）均已显式建模，`Extra` 只透传未知历史/插件字段。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
+类型边界规则：核心实体、任务状态、扫描结果与稳定 HTTP 协议使用 struct/DTO；历史 JSON、配置快照、持久化 codec 与 `Extra/raw` 边界保留显式 `map[string]any`；未知字段不得在类型转换中丢失。持久化/旧记录转换的唯一目标边界是 `internal/model/codec`（契约见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md)）；`internal/model/codec.go` 已删除，不得恢复旧入口或复制第二套转换，业务代码优先使用实体字段、状态 helper、`Clone` 与带类型的方法。`model.Track` 的已知历史字段（含 `manual`/`compare`/`lossless` 的已知键）均已显式建模，`Extra` 只透传未知历史/插件字段。兼容/排障入口 `/api/track`、`/api/diag/audio`、`/api/cover/gc/status` 保留为薄层，分别复用 `app.Track`、`sysids` 与 `jobs.ScanSlotHeld`。
 
 依赖方向以 `docs/ARCHITECTURE.md` 为准；`tools/check_module_deps.py` 用 `LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包未声明层会失败。
 `tools/check_typed_boundaries.py` 扫描 `internal` 业务包的导出函数/方法/字段与类型别名，禁止公开面新增未登记的动态 map（同时识别 `map[string]any`、`map[string]interface{}` 与 `core.Obj`）。历史边界登记在 `tools/typed_boundaries_allowlist.json`，按语义分两类：

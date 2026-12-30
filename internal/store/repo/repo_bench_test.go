@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func buildBenchDB(n int) *model.Library {
@@ -23,7 +24,7 @@ func buildBenchDB(n int) *model.Library {
 			"lrc_path": "", "sig": []interface{}{123456, 1700000000}, "rules": "2026.3",
 		}
 	}
-	return model.LibraryFromObj(map[string]any{"updated": 1, "tracks": tr, "albums": map[string]any{}, "album_meta": map[string]any{}})
+	return codec.LibraryFromObj(map[string]any{"updated": 1, "tracks": tr, "albums": map[string]any{}, "album_meta": map[string]any{}})
 }
 
 func benchRepo(b *testing.B, mode string) {
@@ -71,9 +72,9 @@ func BenchmarkSQLiteIncremental1of6000(b *testing.B) {
 	for k, v := range base.Tracks {
 		next.Tracks[k] = v
 	}
-	one := base.Tracks["000001"].Obj()
+	one := codec.Obj(base.Tracks["000001"])
 	one["title"] = "改过的标题"
-	next.Tracks["000001"] = model.TrackFromObj(one)
+	next.Tracks["000001"] = codec.TrackFromObj(one)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		from, to := base, &next

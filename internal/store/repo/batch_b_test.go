@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 首次直接访问曲库分页时也必须先迁移旧 JSON，不能只建空表就返回空页。
@@ -51,7 +51,7 @@ func TestLoadMigratesWhenSQLiteIsEmptyAndJSONPending(t *testing.T) {
 func TestLoadSkipsSingleCorruptRow(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	lib := model.LibraryFromObj(map[string]any{
+	lib := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"a": map[string]any{"id": "a", "title": "好曲目"},
 			"b": map[string]any{"id": "b", "title": "坏记录"},

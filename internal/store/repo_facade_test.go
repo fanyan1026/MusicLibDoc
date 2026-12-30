@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // OpenRepo 门面按显式路径打开仓储实现，不依赖当前数据目录。
@@ -18,7 +18,7 @@ func TestOpenRepoFacadeLoadsAndSavesExplicitPath(t *testing.T) {
 	if r.Name() != "json" {
 		t.Fatalf("JSON 回退模式应构造 json 实现，实际 %s", r.Name())
 	}
-	lib := model.LibraryFromObj(map[string]any{
+	lib := codec.LibraryFromObj(map[string]any{
 		"tracks":     map[string]any{"a": map[string]any{"id": "a", "title": "歌"}},
 		"albums":     map[string]any{},
 		"album_meta": map[string]any{},

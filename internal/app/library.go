@@ -6,6 +6,7 @@ package app
 import (
 	"encoding/json"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -137,7 +138,7 @@ func (s *Service) Tracks(viewer bool) []TrackView {
 			out = append(out, TrackForViewer(t))
 			continue
 		}
-		out = append(out, trackViewFromObj(t.Obj()))
+		out = append(out, trackViewFromObj(codec.Obj(t)))
 	}
 	return out
 }
@@ -151,7 +152,7 @@ func (s *Service) Track(id string, viewer bool) (TrackView, bool) {
 	if viewer {
 		return TrackForViewer(t), true
 	}
-	return trackViewFromObj(t.Obj()), true
+	return trackViewFromObj(codec.Obj(t)), true
 }
 
 // TrackPageView 是服务端分页读取的类型化结果。
@@ -182,7 +183,7 @@ func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (TrackPageView
 			out.Tracks = append(out.Tracks, TrackForViewer(t))
 			continue
 		}
-		out.Tracks = append(out.Tracks, trackViewFromObj(t.Obj()))
+		out.Tracks = append(out.Tracks, trackViewFromObj(codec.Obj(t)))
 	}
 	return out, nil
 }

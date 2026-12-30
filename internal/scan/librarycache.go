@@ -5,6 +5,7 @@ package scan
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -30,7 +31,7 @@ func albumMetaView(tbl map[string]model.Album) map[string]any {
 	}
 	out := make(map[string]any, len(tbl))
 	for id, a := range tbl {
-		out[id] = a.Obj()
+		out[id] = codec.Obj(a)
 	}
 	return out
 }

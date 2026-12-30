@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 旧库里的歌词签名经过 JSON 存盘后 mtime 是 float64。纳秒值超过 2^53，
@@ -42,7 +42,7 @@ func TestLrcSigArrCachedAcceptsDBFloatMtime(t *testing.T) {
 	if err := os.Chtimes(lrc, mt, mt); err != nil {
 		t.Fatal(err)
 	}
-	got := LrcSigArrCached(lrc, model.TrackFromObj(old))
+	got := LrcSigArrCached(lrc, codec.TrackFromObj(old))
 	if coreStr(got[2]) != coreStr(first[2]) {
 		t.Fatalf("数据库 float64 mtime 应命中歌词 MD5 缓存：first=%v got=%v", first, got)
 	}
@@ -79,7 +79,7 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 		RulesVer, "std",
 	}
 	id := TrackID(audio)
-	old := model.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
+	old := codec.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
 		"auto_sig": SigText(oldSig), "auto_try_sig": SigKey(oldSig)})
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: cfg, markDirty: func(id string) { dirty[id] = true }}
@@ -110,7 +110,7 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	if err := json.Unmarshal(rawOld, &oldFromDB); err != nil {
 		t.Fatal(err)
 	}
-	oldDB := model.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldFromDB, "title": "旧标题"})
+	oldDB := codec.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldFromDB, "title": "旧标题"})
 	if _, ok := c.reuseOldTrack(scanJob{path: audio}, oldDB, true, curSig); !ok {
 		t.Fatal("数据库 float64 旧签名也应能迁移")
 	}
@@ -235,7 +235,7 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	newKey := SigKey(newSig)
 	oldText := fmt.Sprint(oldSig)
 
-	rec := model.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)})
+	rec := codec.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)})
 	if !MigrateAutoBaselines(&rec, oldDB, newSig) {
 		t.Fatal("旧秒级签名等价时基线应迁移")
 	}
@@ -244,7 +244,7 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	}
 
 	// 已经升级到纳秒 sig 的库：旧基线还是秒级文本，也必须迁移。
-	rec2 := model.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)})
+	rec2 := codec.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)})
 	if !MigrateAutoBaselines(&rec2, newDB, newSig) {
 		t.Fatal("已升级库里的旧秒级基线文本也应迁移")
 	}
@@ -258,7 +258,7 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
 		RulesVer, "std",
 	}
-	rec3 := model.TrackFromObj(map[string]any{"auto_sig": oldText})
+	rec3 := codec.TrackFromObj(map[string]any{"auto_sig": oldText})
 	if MigrateAutoBaselines(&rec3, oldDB, changed) {
 		t.Fatal("文件大小变化时不能迁移旧基线")
 	}
@@ -267,7 +267,7 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	}
 
 	// 已经是当前新签名的旧文本渲染（只是数字格式不同）应规范化为 JSON 键。
-	rec4 := model.TrackFromObj(map[string]any{"auto_sig": fmt.Sprint(changed)})
+	rec4 := codec.TrackFromObj(map[string]any{"auto_sig": fmt.Sprint(changed)})
 	if !MigrateAutoBaselines(&rec4, oldDB, changed) || rec4.AutoSig != SigKey(changed) {
 		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4.AutoSig)
 	}
@@ -281,7 +281,7 @@ func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
 	}
 	db := jsonRoundTripForSig(t, mem)
 	path := filepath.Join("/music", "a.flac")
-	old := model.TrackFromObj(map[string]any{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
+	old := codec.TrackFromObj(map[string]any{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
 		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"})
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: Config{BiMode: "std"}, markDirty: func(id string) { dirty[id] = true }}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestAlbumMetaFor(t *testing.T) {
@@ -69,7 +70,7 @@ func TestPickLogNil(t *testing.T) {
 }
 
 func TestAlbumMetaForExtractsLegacyExtraFields(t *testing.T) {
-	a := model.AlbumFromObj(map[string]any{
+	a := codec.AlbumFromObj(map[string]any{
 		"id": "100", "source": "网易云", "name": "Album", "artist": "Artist", "manual": true,
 		"state":      "auto",
 		"songs":      []interface{}{"a", "b"},

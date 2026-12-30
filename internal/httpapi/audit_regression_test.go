@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,7 +25,7 @@ func TestTrackForViewerStripsAbsolutePaths(t *testing.T) {
 		"album_dir":           "/music/album",
 		"cover_embedded_path": "/cache/cover.jpg",
 	}
-	out := app.TrackForViewer(model.TrackFromObj(in))
+	out := app.TrackForViewer(codec.TrackFromObj(in))
 	if out.Path != "" || out.LrcPath != "" || out.AlbumDir != "" || out.CoverEmbeddedPath != "" {
 		t.Fatalf("访客投影仍包含敏感字段：%+v", out)
 	}

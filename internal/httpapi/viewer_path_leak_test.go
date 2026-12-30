@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -425,7 +426,7 @@ func TestIntakeItemViewerMasksTrackIssues(t *testing.T) {
 		t.Fatal(err)
 	}
 	tracks := map[string]model.Track{
-		dst: model.TrackFromObj(map[string]any{
+		dst: codec.TrackFromObj(map[string]any{
 			"id": "t1",
 			"issues": []interface{}{
 				map[string]any{"label": "歌词路径", "extra": map[string]any{"target_lrc": filepath.Join(root, "歌手", "专辑", "歌.lrc")}},

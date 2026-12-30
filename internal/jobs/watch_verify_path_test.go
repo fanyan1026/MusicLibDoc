@@ -19,6 +19,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -523,11 +524,11 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 		t.Fatalf("写配置失败：%v", err)
 	}
 
-	recTrack := model.TrackFromObj(map[string]any{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc})
+	recTrack := codec.TrackFromObj(map[string]any{"id": "t1", "name": "歌", "title": "歌", "path": filepath.Join(lib, "a.flac"), "lrc_path": lrc})
 	if got := ReadVerifyBody(recTrack, library.Tracks); got != "第一句\n第二句\n第三句" {
 		t.Fatalf("应读出正文，实际 %q", got)
 	}
-	if got := ReadVerifyBody(model.TrackFromObj(map[string]any{"id": "t1", "path": filepath.Join(lib, "a.flac")}), library.Tracks); got != "" {
+	if got := ReadVerifyBody(codec.TrackFromObj(map[string]any{"id": "t1", "path": filepath.Join(lib, "a.flac")}), library.Tracks); got != "" {
 		t.Fatalf("没有 lrc_path 应返回空，实际 %q", got)
 	}
 	// 歌词在库外：不允许读（防止被 path 字段带出任意文件）。
@@ -535,7 +536,7 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	if err := os.WriteFile(outsideLrc, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := ReadVerifyBody(model.TrackFromObj(map[string]any{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}), library.Tracks); got != "" {
+	if got := ReadVerifyBody(codec.TrackFromObj(map[string]any{"path": filepath.Join(lib, "a.flac"), "lrc_path": outsideLrc}), library.Tracks); got != "" {
 		t.Fatalf("库外歌词不应读取，实际 %q", got)
 	}
 
@@ -613,7 +614,7 @@ func TestAutoNeedsAction(t *testing.T) {
 			map[string]any{"code": "lyric_missing", "fix": "download_lyric"}}}, true},
 	}
 	for _, c := range cases {
-		if got := AutoNeedsAction(model.TrackFromObj(c.rec)); got != c.want {
+		if got := AutoNeedsAction(codec.TrackFromObj(c.rec)); got != c.want {
 			t.Errorf("%s: AutoNeedsAction=%v，应为 %v", c.name, got, c.want)
 		}
 	}
@@ -760,7 +761,7 @@ func TestCompletedAndDoneIDs(t *testing.T) {
 // readDbForTest 同步读一次曲库快照（DbRead 是回调式 API）。
 func readDbForTest() map[string]any {
 	var out map[string]any
-	store.DbRead(func(lib *model.Library) { out = lib.Obj() })
+	store.DbRead(func(lib *model.Library) { out = codec.Obj(lib) })
 	return out
 }
 
@@ -780,11 +781,11 @@ func TestMarkAutoResultRetryBookkeeping(t *testing.T) {
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
 		// 已修好：应清零重试计数并写基线签名。
-		ch.SetTrack("ok", model.TrackFromObj(map[string]any{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"}))
+		ch.SetTrack("ok", codec.TrackFromObj(map[string]any{"id": "ok", "sig": "s1", "lrc_path": "/a.lrc", "auto_try": 2, "auto_try_sig": "s1"}))
 		// 仍有问题且上一轮已试 2 次：本轮应推进到 3 并放弃（写 auto_sig）。
-		ch.SetTrack("bad", model.TrackFromObj(map[string]any{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"}))
+		ch.SetTrack("bad", codec.TrackFromObj(map[string]any{"id": "bad", "sig": "s2", "status": "bad", "auto_try": 2, "auto_try_sig": "s2"}))
 		// 签名变了：重试计数重置为 1。
-		ch.SetTrack("new", model.TrackFromObj(map[string]any{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"}))
+		ch.SetTrack("new", codec.TrackFromObj(map[string]any{"id": "new", "sig": "s3", "status": "bad", "auto_try": 5, "auto_try_sig": "old", "auto_sig": "x"}))
 	}); err != nil {
 		t.Fatalf("写测试曲库失败：%v", err)
 	}

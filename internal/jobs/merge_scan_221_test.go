@@ -2,7 +2,7 @@ package jobs
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"os"
 	"path/filepath"
@@ -179,5 +179,5 @@ func lrcExistsFromSnapshot(snap map[string]any, extra map[string]any, cancelled 
 			cur[id] = core.Str(ct["lrc_path"])
 		}
 	}
-	return lrcPathExistsFromPaths(cur, model.LibraryFromObj(extra), cancelled)
+	return lrcPathExistsFromPaths(cur, codec.LibraryFromObj(extra), cancelled)
 }

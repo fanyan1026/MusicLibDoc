@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -322,7 +323,7 @@ func TestStartQuickFixWithoutLocalAction(t *testing.T) {
 	const code = "lyric_missing_no_local_action"
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "album_id": "a1", "issues": []interface{}{
+		ch.SetTrack("t1", codec.TrackFromObj(map[string]any{"id": "t1", "album_id": "a1", "issues": []interface{}{
 			map[string]any{"code": code, "fix": "download_lyric"},
 		}}))
 	}); err != nil {

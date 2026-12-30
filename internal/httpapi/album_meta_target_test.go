@@ -8,10 +8,11 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
-	recs := model.TracksFromObj([]map[string]any{
+	recs := codec.TracksFromObj([]map[string]any{
 		{"album_id": "a", "title": "1"},
 		{"album_id": "b", "title": "2"},
 		{"album_id": "b", "title": "3"},
@@ -23,7 +24,7 @@ func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
 		t.Fatalf("应取数量最多且 id 最小的 b，实际 %q", got)
 	}
 	// 明显多数的一侧优先。
-	recs = append(recs, model.TrackFromObj(map[string]any{"album_id": "c", "title": "6"}))
+	recs = append(recs, codec.TrackFromObj(map[string]any{"album_id": "c", "title": "6"}))
 	if got := albumMetaTargetID(recs, "a"); got != "c" {
 		t.Fatalf("c 有 3 首应成为主目标，实际 %q", got)
 	}
@@ -86,7 +87,7 @@ func TestApplyAlbumTagLockStates(t *testing.T) {
 	if !applyAlbumTagLock(&meta, map[string]any{"tag_locked": false}) {
 		t.Fatal("已有锁时传 false 应解锁并算改动")
 	}
-	if _, ok := meta.ObjExact()["tag_locked"]; ok {
+	if _, ok := codec.Obj(meta)["tag_locked"]; ok {
 		t.Fatalf("解锁后不该残留 tag_locked：%+v", meta)
 	}
 	// 本来就没锁、又传 false：不算改动，避免凭空写一条 meta。

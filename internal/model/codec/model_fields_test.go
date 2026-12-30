@@ -1,21 +1,23 @@
-package model
+package codec_test
 
 import (
 	"encoding/json"
+	. "github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestTrackDiscAndYearRoundTrip(t *testing.T) {
-	tr := TrackFromObj(map[string]any{"id": "t1", "disc": "2", "year": float64(2004)})
+	tr := codec.TrackFromObj(map[string]any{"id": "t1", "disc": "2", "year": float64(2004)})
 	if tr.Disc != "2" {
 		t.Fatalf("disc 应进入 typed 字段：%q", tr.Disc)
 	}
 	if y, ok := tr.Year.(float64); !ok || y != 2004 {
 		t.Fatalf("year 应保留数值类型：%#v", tr.Year)
 	}
-	obj := tr.Obj()
+	obj := codec.Obj(tr)
 	if core.Str(obj["disc"]) != "2" {
 		t.Fatalf("Obj() 应输出 disc：%#v", obj)
 	}
@@ -27,11 +29,11 @@ func TestTrackDiscAndYearRoundTrip(t *testing.T) {
 	}
 
 	// 兼容早期 typed 误写的 disc_no，并统一迁回 disc。
-	legacy := TrackFromObj(map[string]any{"id": "t2", "disc_no": "3"})
+	legacy := codec.TrackFromObj(map[string]any{"id": "t2", "disc_no": "3"})
 	if legacy.Disc != "3" {
 		t.Fatalf("disc_no 兼容读取失败：%q", legacy.Disc)
 	}
-	legacyObj := legacy.Obj()
+	legacyObj := codec.Obj(legacy)
 	if core.Str(legacyObj["disc"]) != "3" {
 		t.Fatalf("disc_no 未迁回 disc：%#v", legacyObj)
 	}
@@ -39,19 +41,19 @@ func TestTrackDiscAndYearRoundTrip(t *testing.T) {
 		t.Fatalf("旧别名应清理：%#v", legacyObj)
 	}
 	legacy.Disc = ""
-	if _, has := legacy.ObjExact()["disc"]; has {
-		t.Fatalf("清空 Disc 后 ObjExact 不应保留旧值：%#v", legacy.ObjExact())
+	if _, has := codec.Obj(legacy)["disc"]; has {
+		t.Fatalf("清空 Disc 后 ObjExact 不应保留旧值：%#v", codec.Obj(legacy))
 	}
 }
 
 func TestAlbumObjExactClearsTypedFields(t *testing.T) {
-	a := AlbumFromObj(map[string]any{
+	a := codec.AlbumFromObj(map[string]any{
 		"name": "旧专辑", "artist": "旧歌手", "year": float64(2003),
 		"manual": true, "tag_locked": true, "ts": float64(1700000000),
 	})
 	a.Name, a.Artist, a.Year = "", "", 0
 	a.Manual, a.TagLocked, a.UpdatedAt = false, false, 0
-	exact := a.ObjExact()
+	exact := codec.Obj(a)
 	for _, k := range []string{"name", "artist", "year", "manual", "tag_locked", "ts"} {
 		if _, has := exact[k]; has {
 			t.Fatalf("ObjExact 应删除被清空的字段 %s：%#v", k, exact)

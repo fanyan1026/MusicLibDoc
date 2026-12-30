@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -38,13 +39,13 @@ func TestCoverFromEmbeddedRewritesEmptyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1"}))
+		ch.SetTrack("t1", codec.TrackFromObj(map[string]any{"id": "t1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	tracks := []map[string]any{{"id": "t1", "cover_embedded": data}}
-	got := CoverFromEmbedded(model.TracksFromObj(tracks))
+	got := CoverFromEmbedded(codec.TracksFromObj(tracks))
 	if got != path {
 		t.Fatalf("应返回原缓存路径，got %q want %q", got, path)
 	}
@@ -72,18 +73,18 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("t2", model.TrackFromObj(map[string]any{"id": "t2"}))
+		ch.SetTrack("t2", codec.TrackFromObj(map[string]any{"id": "t2"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"id": "t2", "cover_embedded": data}})); got != path {
+	if got := CoverFromEmbedded(codec.TracksFromObj([]map[string]any{{"id": "t2", "cover_embedded": data}})); got != path {
 		t.Fatalf("应返回已存在缓存路径，got %q want %q", got, path)
 	}
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["t2"]
-		if !ok || tr.Obj()["cover_hash"] != CoverHashOfPath(path) {
-			t.Fatalf("已存在缓存也应回写曲库引用，实际 %v", tr.Obj()["cover_hash"])
+		if !ok || codec.Obj(tr)["cover_hash"] != CoverHashOfPath(path) {
+			t.Fatalf("已存在缓存也应回写曲库引用，实际 %v", codec.Obj(tr)["cover_hash"])
 		}
 	})
 }
@@ -101,10 +102,10 @@ func TestLegacyCoverRefRequiresDBRecord(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"cover_embedded": data}})); got != "" {
+	if got := CoverFromEmbedded(codec.TracksFromObj([]map[string]any{{"cover_embedded": data}})); got != "" {
 		t.Fatalf("没有 id 时不应返回路径，got %q", got)
 	}
-	if got := CoverFromEmbedded(model.TracksFromObj([]map[string]any{{"id": "not-in-db", "cover_embedded": data}})); got != "" {
+	if got := CoverFromEmbedded(codec.TracksFromObj([]map[string]any{{"id": "not-in-db", "cover_embedded": data}})); got != "" {
 		t.Fatalf("DB 找不到记录时不应返回路径，got %q", got)
 	}
 }
@@ -177,7 +178,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 			if err := os.WriteFile(path, data, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			ch.SetTrack(id, model.TrackFromObj(map[string]any{"id": id}))
+			ch.SetTrack(id, codec.TrackFromObj(map[string]any{"id": id}))
 			tracks = append(tracks, map[string]any{"id": id, "cover_embedded": data})
 		}
 	}); err != nil {
@@ -187,7 +188,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	batch := newLegacyCoverRefBatch()
 	defer batch.release()
 	for _, track := range tracks {
-		if got := coverFromEmbeddedTracks([]model.Track{model.TrackFromObj(track)}, batch); got == "" {
+		if got := coverFromEmbeddedTracks([]model.Track{codec.TrackFromObj(track)}, batch); got == "" {
 			t.Fatalf("旧库封面应进入批量引用：%v", track["id"])
 		}
 	}
@@ -202,8 +203,8 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 		for _, track := range tracks {
 			id := track["id"].(string)
 			tr, ok := lib.Tracks[id]
-			if !ok || tr.Obj()["cover_hash"] != CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
-				t.Fatalf("批量回写缺少引用：%s => %v", id, tr.Obj())
+			if !ok || codec.Obj(tr)["cover_hash"] != CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
+				t.Fatalf("批量回写缺少引用：%s => %v", id, codec.Obj(tr))
 			}
 		}
 	})
@@ -224,14 +225,14 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1"}))
+		ch.SetTrack("m1", codec.TrackFromObj(map[string]any{"id": "m1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	batch := newLegacyCoverRefBatch()
 	defer batch.release()
-	if got := coverFromEmbeddedTracks(model.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch); got != path {
+	if got := coverFromEmbeddedTracks(codec.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch); got != path {
 		t.Fatalf("旧库封面应进入批量引用，got %q", got)
 	}
 
@@ -239,7 +240,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	manualHash := "abcdef0123456789"
 	manualPath := "/data/covers/obj/" + manualHash + ".jpg"
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash}))
+		ch.SetTrack("m1", codec.TrackFromObj(map[string]any{"id": "m1", "cover_embedded_path": manualPath, "cover_hash": manualHash}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +248,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	batch.flush()
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["m1"]
-		rec := tr.Obj()
+		rec := codec.Obj(tr)
 		if !ok || rec["cover_hash"] != manualHash || rec["cover_embedded_path"] != manualPath {
 			t.Fatalf("人工封面被批量回写覆盖：%v", rec)
 		}
@@ -257,17 +258,17 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	batch2 := newLegacyCoverRefBatch()
 	defer batch2.release()
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("m1", model.TrackFromObj(map[string]any{"id": "m1"}))
+		ch.SetTrack("m1", codec.TrackFromObj(map[string]any{"id": "m1"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := coverFromEmbeddedTracks(model.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch2); got != path {
+	if got := coverFromEmbeddedTracks(codec.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch2); got != path {
 		t.Fatalf("无引用记录应能补写，got %q", got)
 	}
 	batch2.flush()
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["m1"]
-		rec := tr.Obj()
+		rec := codec.Obj(tr)
 		if !ok || rec["cover_hash"] != CoverHashOfPath(path) {
 			t.Fatalf("无封面引用时应补写缓存引用：%v", rec)
 		}

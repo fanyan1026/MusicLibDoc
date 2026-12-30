@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 type lyricCaptureRepo struct {
@@ -34,7 +35,7 @@ func TestCommitLyricsUsesInjectedRepo(t *testing.T) {
 	repo := &lyricCaptureRepo{}
 	base := map[string]any{"id": "a", "path": audio}
 	rec := map[string]any{"id": "a", "path": audio, "title": "测试"}
-	if _, err := CommitLyrics(LyricCommit{Track: model.TrackFromObj(rec), Base: model.TrackFromObj(base), Path: lrc, Config: LyricConfig{Bi: "zh"}, Repo: repo}); err != nil {
+	if _, err := CommitLyrics(LyricCommit{Track: codec.TrackFromObj(rec), Base: codec.TrackFromObj(base), Path: lrc, Config: LyricConfig{Bi: "zh"}, Repo: repo}); err != nil {
 		t.Fatalf("CommitLyrics: %v", err)
 	}
 	if len(repo.recs) != 1 || len(repo.bases) != 1 {

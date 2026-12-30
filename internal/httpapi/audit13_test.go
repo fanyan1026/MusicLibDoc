@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -19,7 +20,7 @@ func TestComputeStatsOKExcludesMissing(t *testing.T) {
 		"c": map[string]any{"status": "warn"},
 		"d": map[string]any{"status": "ok", "instrumental": true},
 	}}
-	st := ComputeStats(model.LibraryFromObj(db))
+	st := ComputeStats(codec.LibraryFromObj(db))
 	if st.Tracks != 4 {
 		t.Fatalf("tracks=%d", st.Tracks)
 	}
@@ -50,7 +51,7 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("a", model.TrackFromObj(map[string]any{"id": "a"}))
+		ch.SetTrack("a", codec.TrackFromObj(map[string]any{"id": "a"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +67,8 @@ func TestStatsSnapshotCachedByVersion(t *testing.T) {
 
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("a", model.TrackFromObj(map[string]any{"id": "a"}))
-		ch.SetTrack("b", model.TrackFromObj(map[string]any{"id": "b"}))
+		ch.SetTrack("a", codec.TrackFromObj(map[string]any{"id": "a"}))
+		ch.SetTrack("b", codec.TrackFromObj(map[string]any{"id": "b"}))
 	}); err != nil {
 		t.Fatal(err)
 	}

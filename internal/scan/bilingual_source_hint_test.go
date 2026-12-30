@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestSplitBilingualDowngradesWithoutOfficialTranslation(t *testing.T) {
@@ -86,7 +87,7 @@ func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 // 歌词签名会变化，旧标记必须失效，否则双语整理会把原词当译文改坏。
 func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 	lrc := []interface{}{128, int64(1700000000), "md5-a"}
-	old := model.TrackFromObj(map[string]any{
+	old := codec.TrackFromObj(map[string]any{
 		"lrc_trans": true,
 		"sig":       []interface{}{[]interface{}{1, 2, "audio"}, lrc, RulesVer, "auto"},
 	})
@@ -111,14 +112,14 @@ func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 
 func TestTransHintWithoutComparableSignature(t *testing.T) {
 	// 早期库的 sig 可能没有歌词签名，无法判断正文是否变化，保守沿用。
-	old := model.TrackFromObj(map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}})
+	old := codec.TrackFromObj(map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}})
 	if got := transHintOf(old, true, []interface{}{0, 0, ""}); !got.LrcTransKnown || got.LrcTrans {
 		t.Fatal("签名不可判定时应沿用旧标记")
 	}
 	if got := transHintOf(model.Track{}, false, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("没有旧记录时不应给出提示")
 	}
-	if got := transHintOf(model.TrackFromObj(map[string]any{"sig": []interface{}{}}), true, []interface{}{0, 0, ""}); got.LrcTransKnown {
+	if got := transHintOf(codec.TrackFromObj(map[string]any{"sig": []interface{}{}}), true, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("旧记录没有 lrc_trans 时不应给出提示")
 	}
 }

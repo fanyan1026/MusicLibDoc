@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func ftsRepo(t *testing.T) *sqliteRepo {
@@ -30,7 +31,7 @@ func ftsSearchTotal(t *testing.T, repo *sqliteRepo, q string) int {
 func TestTrackSearchFTSMaintainedOnWriteUpdateDelete(t *testing.T) {
 	repo := ftsRepo(t)
 	lib := func(tracks map[string]any) *model.Library {
-		return model.LibraryFromObj(map[string]any{"tracks": tracks, "albums": map[string]any{}, "album_meta": map[string]any{}})
+		return codec.LibraryFromObj(map[string]any{"tracks": tracks, "albums": map[string]any{}, "album_meta": map[string]any{}})
 	}
 	first := lib(map[string]any{
 		"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "Moonlight Sonata", "artist": "Beethoven"},
@@ -95,7 +96,7 @@ func TestTrackSearchFTSMaintainedOnWriteUpdateDelete(t *testing.T) {
 
 func TestSearchFTSRebuiltOnV7Upgrade(t *testing.T) {
 	repo := ftsRepo(t)
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "Starlight", "artist": "Muse"},
 		},
@@ -144,7 +145,7 @@ func TestSearchFTSRebuiltOnV7Upgrade(t *testing.T) {
 // 丢索引；触发器 SQL 必须带 search_norm 变化判断，避免非检索字段更新写放大。
 func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
 	repo := ftsRepo(t)
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "Starlight", "artist": "Muse"},
 		},

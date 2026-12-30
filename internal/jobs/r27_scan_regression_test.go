@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -42,10 +43,10 @@ func TestScanCommitMergesConcurrentLiveVerify(t *testing.T) {
 			if !ok {
 				return
 			}
-			rec := tr.Obj()
+			rec := codec.Obj(tr)
 			rec["verify"] = map[string]any{"status": "ok", "detail": "扫描期间通过接口写入"}
 			rec["lyric_review"] = "approved"
-			ch.SetTrack(id, model.TrackFromObj(rec))
+			ch.SetTrack(id, codec.TrackFromObj(rec))
 		})
 	}
 
@@ -77,14 +78,14 @@ func TestScanCommitMergesConcurrentLiveVerify(t *testing.T) {
 }
 
 func TestCarryAutoStateTracksSkipsFakeLosslessWhenPerfect(t *testing.T) {
-	prev := []model.Track{model.TrackFromObj(map[string]any{
+	prev := []model.Track{codec.TrackFromObj(map[string]any{
 		"id": "p1", "path": "/music/a/01.flac",
 		"perfect": true,
 		"manual":  map[string]any{"perfect": true, "perfect_sig": "sig"},
 		"status":  "ok", "issues": []any{},
 		"lossless": map[string]any{"level": "fake", "cutoff_hz": 19800.0, "sig": "ls-sig"},
 	})}
-	next := []model.Track{model.TrackFromObj(map[string]any{
+	next := []model.Track{codec.TrackFromObj(map[string]any{
 		"id": "p1", "path": "/music/a/01.flac",
 		"perfect": true,
 		"manual":  map[string]any{"perfect": true, "perfect_sig": "sig"},
@@ -114,8 +115,8 @@ func TestCarryAutoStateTracksMarksAddedIssueDirty(t *testing.T) {
 	}
 	// 复用来的旧记录自带同一份 lossless，但 issues 已被清空；carry 补回
 	// fake_lossless 时必须登记 dirty，否则摘要统计和实际落库会不一致。
-	next := []model.Track{model.TrackFromObj(core.CopyObj(prevRec))}
-	prev := []model.Track{model.TrackFromObj(core.CopyObj(prevRec))}
+	next := []model.Track{codec.TrackFromObj(core.CopyObj(prevRec))}
+	prev := []model.Track{codec.TrackFromObj(core.CopyObj(prevRec))}
 	dirty := map[string]bool{}
 	got := carryAutoStateTracks(next, prev, nil, dirty)
 	if !hasIssueCode(got[0], "fake_lossless") {
@@ -152,7 +153,7 @@ func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 		if !ok {
 			return
 		}
-		rec := tr.Obj()
+		rec := codec.Obj(tr)
 		storedLrc = core.Str(rec["lrc_path"])
 		if storedLrc == "" {
 			storedLrc = lrc
@@ -169,7 +170,7 @@ func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 		rec["issues"] = []any{}
 		rec["lossless"] = map[string]any{"level": "fake", "cutoff_hz": 19800.0, "sig": "ls-sig"}
 		rec["auto_sig"] = "auto-sig"
-		ch.SetTrack(id, model.TrackFromObj(rec))
+		ch.SetTrack(id, codec.TrackFromObj(rec))
 	}); err != nil {
 		t.Fatalf("准备 perfect+有损旧记录失败：%v", err)
 	}
@@ -188,7 +189,7 @@ func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 		t.Fatalf("重扫后曲目丢失：%s", id)
 	}
 	if !got.Perfect {
-		t.Fatalf("人工 perfect 标记丢失：%#v", got.Obj())
+		t.Fatalf("人工 perfect 标记丢失：%#v", codec.Obj(got))
 	}
 	if hasIssueCode(got, "fake_lossless") {
 		t.Fatalf("重扫后 perfect 曲目不应复活 fake_lossless：%#v", got.Issues)
@@ -223,7 +224,7 @@ func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 		if !ok {
 			return
 		}
-		rec := tr.Obj()
+		rec := codec.Obj(tr)
 		if core.Str(rec["lrc_path"]) == "" {
 			rec["lrc_path"] = lrc
 			rec["lrc_name"] = filepath.Base(lrc)
@@ -238,7 +239,7 @@ func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 		rec["flags_at"] = int64(11)
 		rec["status"] = "ok"
 		rec["issues"] = []any{}
-		ch.SetTrack(id, model.TrackFromObj(rec))
+		ch.SetTrack(id, codec.TrackFromObj(rec))
 	}); err != nil {
 		t.Fatalf("准备旧 perfect 记录失败：%v", err)
 	}
@@ -259,15 +260,15 @@ func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 	if !ok {
 		t.Fatalf("重扫后曲目丢失：%s", id)
 	}
-	if got.Perfect || core.Truthy(got.Obj()["perfect"]) {
-		t.Fatalf("歌词变更后失效的 perfect 不应被合并复活：%#v", got.Obj())
+	if got.Perfect || core.Truthy(codec.Obj(got)["perfect"]) {
+		t.Fatalf("歌词变更后失效的 perfect 不应被合并复活：%#v", codec.Obj(got))
 	}
-	if m, ok := got.Obj()["manual"].(map[string]any); ok {
+	if m, ok := codec.Obj(got)["manual"].(map[string]any); ok {
 		if core.Truthy(m["perfect"]) {
 			t.Fatalf("失效的 manual.perfect 不应被合并复活：%#v", m)
 		}
 	}
-	if core.NumOr(got.Obj()["flags_at"], 0) != 11 {
-		t.Fatalf("失效合并后 flags_at 时间戳丢失：%#v", got.Obj())
+	if core.NumOr(codec.Obj(got)["flags_at"], 0) != 11 {
+		t.Fatalf("失效合并后 flags_at 时间戳丢失：%#v", codec.Obj(got))
 	}
 }

@@ -1,13 +1,14 @@
-package model
+package codec_test
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestTrackMetaProjectsTypedFields(t *testing.T) {
-	tr := TrackFromObj(map[string]any{
+	tr := codec.TrackFromObj(map[string]any{
 		"name": "01 晴天 - 周杰伦.flac", "title": "晴天", "artist": "周杰伦",
 		"album": "叶惠美", "duration": 269.5,
 	})

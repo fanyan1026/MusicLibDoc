@@ -5,6 +5,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestDbChangeExplicitDeltaModes(t *testing.T) {
@@ -17,10 +18,10 @@ func TestDbChangeExplicitDeltaModes(t *testing.T) {
 			withRepo(t, mode)
 			v0 := DataVersion()
 			if err := DbChange(func(lib *model.Library, ch *Change) {
-				ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "title": "旧", "sig": []interface{}{int64(1700000000123456789)}}))
-				ch.SetTrack("t2", model.TrackFromObj(map[string]any{"id": "t2", "title": "删"}))
-				ch.SetAlbum("a1", model.AlbumFromObj(map[string]any{"name": "专辑"}))
-				ch.SetAlbumMeta("legacy", model.AlbumFromObj(map[string]any{"name": "旧专辑"}))
+				ch.SetTrack("t1", codec.TrackFromObj(map[string]any{"id": "t1", "title": "旧", "sig": []interface{}{int64(1700000000123456789)}}))
+				ch.SetTrack("t2", codec.TrackFromObj(map[string]any{"id": "t2", "title": "删"}))
+				ch.SetAlbum("a1", codec.AlbumFromObj(map[string]any{"name": "专辑"}))
+				ch.SetAlbumMeta("legacy", codec.AlbumFromObj(map[string]any{"name": "旧专辑"}))
 				ch.SetMeta("note", "keep")
 				ch.SetMeta("dropme", 1)
 			}); err != nil {
@@ -34,11 +35,11 @@ func TestDbChangeExplicitDeltaModes(t *testing.T) {
 				if !ok {
 					t.Fatal("回调应能读到当前曲目")
 				}
-				cur := curTrack.Obj()
+				cur := codec.Obj(curTrack)
 				if sig, ok := cur["sig"].([]interface{}); !ok || len(sig) == 0 || sig[0] != int64(1700000000123456789) {
 					t.Fatalf("SetTrack 不应改变 int64 精度：%#v", cur["sig"])
 				}
-				ch.SetTrack("t1", model.TrackFromObj(map[string]any{"id": "t1", "title": "新", "n": int64(9007199254740993)}))
+				ch.SetTrack("t1", codec.TrackFromObj(map[string]any{"id": "t1", "title": "新", "n": int64(9007199254740993)}))
 				ch.DelTrack("t2")
 				ch.DelAlbumMeta("legacy")
 				ch.DelMeta("dropme")
@@ -56,8 +57,8 @@ func TestDbChangeExplicitDeltaModes(t *testing.T) {
 				if len(tracks) != 1 || tracks["t1"].Title != "新" {
 					t.Fatalf("曲目应只保留更新后的 t1：%#v", tracks)
 				}
-				if n, ok := tracks["t1"].Obj()["n"].(int64); !ok || n != 9007199254740993 {
-					t.Fatalf("内存中 int64 不应被翻转：%#v", tracks["t1"].Obj()["n"])
+				if n, ok := codec.Obj(tracks["t1"])["n"].(int64); !ok || n != 9007199254740993 {
+					t.Fatalf("内存中 int64 不应被翻转：%#v", codec.Obj(tracks["t1"])["n"])
 				}
 				if lib.AlbumMeta != nil {
 					t.Fatalf("DropTable 应清掉 album_meta：%#v", lib.AlbumMeta)

@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -69,7 +70,7 @@ func TestArtistMainAndFeat(t *testing.T) {
 
 func TestAddIssueDropIssueRoundTrip(t *testing.T) {
 	scanEnv(t)
-	rec := model.TrackFromObj(map[string]any{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"})
+	rec := codec.TrackFromObj(map[string]any{"id": "t1", "title": "歌", "artist": "歌手", "album": "专辑"})
 
 	AddIssue(&rec, "tag_missing_title", "warn", "标题为空", "补标题", nil)
 	if len(IssueList(rec)) != 1 {
@@ -89,9 +90,9 @@ func TestAddIssueDropIssueRoundTrip(t *testing.T) {
 	if rec.Issues == nil || len(rec.Issues) != 0 {
 		t.Fatalf("清空后应是空切片，实际 %#v", rec.Issues)
 	}
-	objIssues, ok := rec.Obj()["issues"].([]interface{})
+	objIssues, ok := codec.Obj(rec)["issues"].([]interface{})
 	if !ok {
-		t.Fatalf("落库 issues 类型应为数组，实际 %#v", rec.Obj()["issues"])
+		t.Fatalf("落库 issues 类型应为数组，实际 %#v", codec.Obj(rec)["issues"])
 	}
 	if len(objIssues) != 0 {
 		t.Fatalf("清空后 issues 应为空数组，实际 %#v", objIssues)
@@ -124,7 +125,7 @@ func TestLyricSigAndDiff(t *testing.T) {
 }
 
 func TestNormalizeFallbackAlbumNames(t *testing.T) {
-	tracks := model.TracksFromObj([]map[string]any{
+	tracks := codec.TracksFromObj([]map[string]any{
 		{"id": "1", "album_dir": `C:\Music\周杰伦\七里香`, "album_name": "", "album_display": "", "title": "晴天"},
 		{"id": "2", "album_dir": "/music/x/y", "album_name": "已有专辑", "album_display": "已有专辑", "title": "x"},
 		{"id": "3", "album_dir": "/music/x/y", "album_name": "", "album_display": "", "title": "y"},

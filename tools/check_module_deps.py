@@ -36,6 +36,8 @@ LAYERS = {
     "internal/avio": 1,
     "internal/lyrics": 1,
     "internal/model": 1,
+    # 出现位等纯常量叶子包：model 与 codec 共享定义，不反向依赖任何业务包
+    "internal/model/presence": 1,
     # 持久化 codec 边界：可依赖 model 与核心领域/叶子状态类型，不依赖流程/编排包
     "internal/model/codec": 2,
     # 状态与媒体
@@ -87,6 +89,7 @@ FORBIDDEN = {
 XTEST_ALLOW = {
     "internal/core": {
         "internal/model": "core 外部测试校验模型转换",
+        "internal/model/codec": "core 外部测试校验模型记录往返与任务链路",
         "internal/provider": "core 外部测试校验平台歌词解析/匹配规则",
         "internal/scan": "core 外部测试校验扫描判定端到端结果",
         "internal/match": "core 外部测试校验在线匹配归并",

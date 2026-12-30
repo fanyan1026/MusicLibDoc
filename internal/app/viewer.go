@@ -12,12 +12,13 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // TrackForViewer 去掉普通飞牛访客不应看到的绝对路径。
 // 曲库字段是内部记录，viewer 只需要展示标题/歌手/专辑/状态，不需要部署目录结构。
 func TrackForViewer(t model.Track) TrackView {
-	return trackViewFromObj(trackForViewerObj(t.Obj()))
+	return trackViewFromObj(trackForViewerObj(codec.Obj(t)))
 }
 
 // trackForViewerObj 复制曲目并脱敏。所有 *_path / *_dir 都是部署路径字段，

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func artistMergeTrack(id, dir, albumName, artist string) model.Track {
@@ -112,14 +113,14 @@ func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 }
 
 func TestAlbumDirOfUsesScanFallback(t *testing.T) {
-	if got, want := AlbumDirOf(model.TrackFromObj(map[string]any{"album_dir": "/music/a/../b", "path": "/fallback/song.flac"})), filepath.Clean("/music/a/../b"); got != want {
+	if got, want := AlbumDirOf(codec.TrackFromObj(map[string]any{"album_dir": "/music/a/../b", "path": "/fallback/song.flac"})), filepath.Clean("/music/a/../b"); got != want {
 		t.Fatalf("album_dir 应 Clean 后优先，得到 %q，期望 %q", got, want)
 	}
 	f := filepath.FromSlash("/music/专辑/song.flac")
-	if got := AlbumDirOf(model.TrackFromObj(map[string]any{"path": f})); got != filepath.Dir(f) {
+	if got := AlbumDirOf(codec.TrackFromObj(map[string]any{"path": f})); got != filepath.Dir(f) {
 		t.Fatalf("album_dir 为空时应退回曲目目录，得到 %q，期望 %q", got, filepath.Dir(f))
 	}
-	if got := AlbumDirOf(model.TrackFromObj(map[string]any{})); got != "" {
+	if got := AlbumDirOf(codec.TrackFromObj(map[string]any{})); got != "" {
 		t.Fatalf("没有目录信息时应返回空，得到 %q", got)
 	}
 }

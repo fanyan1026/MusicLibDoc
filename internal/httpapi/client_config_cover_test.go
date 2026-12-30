@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -119,15 +120,15 @@ func TestTrustedProxy(t *testing.T) {
 // TrackHasInfo：只有 info 级问题才算「有提示」，warn/error 不算。
 func TestTrackHasInfo(t *testing.T) {
 	rec := map[string]any{"id": "t1"}
-	if TrackHasInfo(model.TrackFromObj(rec)) {
+	if TrackHasInfo(codec.TrackFromObj(rec)) {
 		t.Fatal("没有问题不该算有提示")
 	}
 	rec["issues"] = []map[string]any{{"level": "warn", "code": "x"}}
-	if TrackHasInfo(model.TrackFromObj(rec)) {
+	if TrackHasInfo(codec.TrackFromObj(rec)) {
 		t.Fatal("warn 不该算 info")
 	}
 	rec["issues"] = []map[string]any{{"level": "warn", "code": "x"}, {"level": "info", "code": "y"}}
-	if !TrackHasInfo(model.TrackFromObj(rec)) {
+	if !TrackHasInfo(codec.TrackFromObj(rec)) {
 		t.Fatal("有 info 应返回 true")
 	}
 }

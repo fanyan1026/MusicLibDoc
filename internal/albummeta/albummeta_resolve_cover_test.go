@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -239,9 +240,9 @@ func TestAlbumVersionsForAPI(t *testing.T) {
 	orig := TrackList
 	TrackList = func() []model.Track {
 		return []model.Track{
-			model.TrackFromObj(map[string]any{"id": "t1", "album_id": "5001", "album_name": "目标专辑", "title": "第一首", "tag_artist": "某人"}),
-			model.TrackFromObj(map[string]any{"id": "t2", "album_id": "5001", "album_name": "目标专辑", "title": "第二首"}),
-			model.TrackFromObj(map[string]any{"id": "t3", "album_id": "5001", "album_name": "目标专辑", "title": "第三首"}),
+			codec.TrackFromObj(map[string]any{"id": "t1", "album_id": "5001", "album_name": "目标专辑", "title": "第一首", "tag_artist": "某人"}),
+			codec.TrackFromObj(map[string]any{"id": "t2", "album_id": "5001", "album_name": "目标专辑", "title": "第二首"}),
+			codec.TrackFromObj(map[string]any{"id": "t3", "album_id": "5001", "album_name": "目标专辑", "title": "第三首"}),
 		}
 	}
 	defer func() { TrackList = orig }()
@@ -324,8 +325,8 @@ func TestScrapeAudioTagsRangeSkips(t *testing.T) {
 	defer func() { SaveTrackBatch = origSave }()
 
 	source := []model.Track{
-		model.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "tag_writable": false}),
-		model.TrackFromObj(map[string]any{"id": "t2", "name": "b.flac", "tag_writable": true, "album_id": "未知"}),
+		codec.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "tag_writable": false}),
+		codec.TrackFromObj(map[string]any{"id": "t2", "name": "b.flac", "tag_writable": true, "album_id": "未知"}),
 	}
 	inScope := func(rec model.Track) bool { return rec.ID != "t1" }
 
@@ -440,10 +441,10 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	origTracks := TrackList
 	TrackList = func() []model.Track {
 		return []model.Track{
-			model.TrackFromObj(map[string]any{"id": "t1", "album_id": "6001", "album_name": "目标专辑", "tag_artist": "某人", "title": "第一首"}),
-			model.TrackFromObj(map[string]any{"id": "t2", "album_id": "6001", "album_name": "目标专辑", "title": "第二首"}),
-			model.TrackFromObj(map[string]any{"id": "t3", "album_id": "6001", "album_name": "目标专辑", "title": "第三首"}),
-			model.TrackFromObj(map[string]any{"id": "t4", "album_id": "6002", "album_name": "另一张", "tag_artist": "另一个人", "title": "别的"}),
+			codec.TrackFromObj(map[string]any{"id": "t1", "album_id": "6001", "album_name": "目标专辑", "tag_artist": "某人", "title": "第一首"}),
+			codec.TrackFromObj(map[string]any{"id": "t2", "album_id": "6001", "album_name": "目标专辑", "title": "第二首"}),
+			codec.TrackFromObj(map[string]any{"id": "t3", "album_id": "6001", "album_name": "目标专辑", "title": "第三首"}),
+			codec.TrackFromObj(map[string]any{"id": "t4", "album_id": "6002", "album_name": "另一张", "tag_artist": "另一个人", "title": "别的"}),
 		}
 	}
 	defer func() { TrackList = origTracks }()

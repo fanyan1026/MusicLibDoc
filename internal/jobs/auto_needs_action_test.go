@@ -6,6 +6,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // auto_sig 基线必须跨内存 int64 与 SQLite 读回 float64 保持稳定匹配；
@@ -41,11 +42,11 @@ func TestAutoSigMatchesNumberKindsAndLegacyText(t *testing.T) {
 		t.Fatal("空基线或不同签名不能误判为已处理")
 	}
 
-	track := model.TrackFromObj(map[string]any{"id": "t1", "sig": sigDB, "auto_sig": key, "path": "/m/a.flac"})
+	track := codec.TrackFromObj(map[string]any{"id": "t1", "sig": sigDB, "auto_sig": key, "path": "/m/a.flac"})
 	if cand, seen := autoScrapePickModels([]model.Track{track}, 10); len(cand) != 0 || len(seen) != 0 {
 		t.Fatalf("数据库 float64 签名命中 canonical 基线时不应重新入队：cand=%v seen=%v", cand, seen)
 	}
-	legacyTrack := model.TrackFromObj(map[string]any{"id": "t2", "sig": sigDB, "auto_sig": legacyFromDB, "path": "/m/b.flac"})
+	legacyTrack := codec.TrackFromObj(map[string]any{"id": "t2", "sig": sigDB, "auto_sig": legacyFromDB, "path": "/m/b.flac"})
 	if cand, seen := autoScrapePickModels([]model.Track{legacyTrack}, 10); len(cand) != 0 || len(seen) != 0 {
 		t.Fatalf("旧格式基线也应认得当前签名：cand=%v seen=%v", cand, seen)
 	}
@@ -80,7 +81,7 @@ func TestAutoNeedsActionIgnoresPureInfoIssues(t *testing.T) {
 				"lrc_path": "/vol1/music/a.lrc",
 				"issues":   c.issues,
 			}
-			if AutoNeedsAction(model.TrackFromObj(tr)) {
+			if AutoNeedsAction(codec.TrackFromObj(tr)) {
 				t.Fatalf("纯提醒不应触发自动刮削，实际触发：%v", c.issues)
 			}
 		})
@@ -101,7 +102,7 @@ func TestAutoNeedsActionIgnoresDuplicateLyricWarning(t *testing.T) {
 			},
 		},
 	}
-	if AutoNeedsAction(model.TrackFromObj(tr)) {
+	if AutoNeedsAction(codec.TrackFromObj(tr)) {
 		t.Fatal("重复歌词警告不应触发自动刮削循环")
 	}
 }
@@ -114,7 +115,7 @@ func TestAutoNeedsActionStillTriggersForFixableIssues(t *testing.T) {
 			issue("tag_mismatch", "low", "fix_lrc_meta", false),
 		},
 	}
-	if !AutoNeedsAction(model.TrackFromObj(tr)) {
+	if !AutoNeedsAction(codec.TrackFromObj(tr)) {
 		t.Fatal("有可修复的 low issue 应触发自动刮削")
 	}
 }
@@ -129,7 +130,7 @@ func TestAutoNeedsActionInlineOnlyStillWantsLrc(t *testing.T) {
 			issue("inline_only", "info", "export_inline_lyrics", true),
 		},
 	}
-	if !AutoNeedsAction(model.TrackFromObj(tr)) {
+	if !AutoNeedsAction(codec.TrackFromObj(tr)) {
 		t.Fatal("有内嵌歌词但无 .lrc 应触发自动补歌词")
 	}
 }
@@ -156,7 +157,7 @@ func TestAutoNeedsActionIgnoresLyricFormatActions(t *testing.T) {
 				"lrc_path": "/vol1/music/a.lrc",
 				"issues":   []interface{}{issue(c.code, "low", c.fix, false)},
 			}
-			if AutoNeedsAction(model.TrackFromObj(tr)) {
+			if AutoNeedsAction(codec.TrackFromObj(tr)) {
 				t.Fatalf("%s(%s) 不会被自动刮削执行，不应触发", c.code, c.fix)
 			}
 		})
@@ -170,13 +171,13 @@ func TestAutoNeedsActionIgnoresLyricFormatActions(t *testing.T) {
 			issue("lrc_meta_missing", "low", "fix_lrc_meta", false),
 		},
 	}
-	if !AutoNeedsAction(model.TrackFromObj(tr)) {
+	if !AutoNeedsAction(codec.TrackFromObj(tr)) {
 		t.Fatal("仍有可执行修复时应触发自动刮削")
 	}
 }
 
 func TestLyricFormatOnlyNotAutoCandidate(t *testing.T) {
-	track := model.TrackFromObj(map[string]any{
+	track := codec.TrackFromObj(map[string]any{
 		"id": "a", "path": "/lib/a.flac", "lrc_path": "/lib/a.lrc",
 		"sig": "s-new", "auto_sig": "s-old", "status": "warn",
 		"issues": []interface{}{issue("bilingual_suspect", "low", "merge_bilingual", false)},

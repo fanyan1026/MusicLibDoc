@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -12,17 +13,17 @@ import (
 func TestChangeScanAlbumsPreservesConcurrentWritesAndMigratesLegacy(t *testing.T) {
 	cur := &model.Library{
 		Albums: map[string]model.Album{
-			"kept":  model.AlbumFromObj(map[string]any{"name": "并发修改"}),
-			"added": model.AlbumFromObj(map[string]any{"name": "扫描期间新增"}),
+			"kept":  codec.AlbumFromObj(map[string]any{"name": "并发修改"}),
+			"added": codec.AlbumFromObj(map[string]any{"name": "扫描期间新增"}),
 		},
 		AlbumMeta: map[string]model.Album{
-			"legacy": model.AlbumFromObj(map[string]any{"name": "旧表独有"}),
-			"kept":   model.AlbumFromObj(map[string]any{"name": "旧表同 id"}),
+			"legacy": codec.AlbumFromObj(map[string]any{"name": "旧表独有"}),
+			"kept":   codec.AlbumFromObj(map[string]any{"name": "旧表同 id"}),
 		},
 	}
 	// next 是扫描启动时的快照：kept 还是旧值，且没有 added。
 	next := &model.Library{Albums: map[string]model.Album{
-		"kept": model.AlbumFromObj(map[string]any{"name": "扫描启动旧值"}),
+		"kept": codec.AlbumFromObj(map[string]any{"name": "扫描启动旧值"}),
 	}}
 	ch := &store.Change{}
 	changeScanAlbums(cur, next, ch)
@@ -42,7 +43,7 @@ func TestChangeScanAlbumsPreservesConcurrentWritesAndMigratesLegacy(t *testing.T
 	// 没有旧表数据时，扫描提交不应改动 albums 表。
 	clean := &store.Change{}
 	changeScanAlbums(&model.Library{Albums: map[string]model.Album{
-		"added": model.AlbumFromObj(map[string]any{"name": "新增"}),
+		"added": codec.AlbumFromObj(map[string]any{"name": "新增"}),
 	}}, next, clean)
 	if len(clean.Albums) != 0 || len(clean.DropTables) != 0 {
 		t.Fatalf("无旧表数据时扫描不应写 albums：albums=%v drop=%v", clean.Albums, clean.DropTables)

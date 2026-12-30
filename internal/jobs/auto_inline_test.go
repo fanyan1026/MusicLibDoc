@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 有内嵌歌词但没有同名 .lrc 的曲目必须被判为需要处理，否则自动刮削会
@@ -44,7 +44,7 @@ func TestAutoNeedsActionInlineOnly(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := jobs.AutoNeedsAction(model.TrackFromObj(c.t)); got != c.want {
+			if got := jobs.AutoNeedsAction(codec.TrackFromObj(c.t)); got != c.want {
 				t.Fatalf("jobs.AutoNeedsAction()=%v, want %v", got, c.want)
 			}
 		})

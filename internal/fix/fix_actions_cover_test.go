@@ -15,6 +15,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -479,7 +480,7 @@ func TestActFixTagsBranches(t *testing.T) {
 	// 有真实标签：预检只出文案不写盘
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("albums")
-		ch.SetAlbum("al1", model.AlbumFromObj(map[string]any{"artist": "真歌手", "name": "真专辑"}))
+		ch.SetAlbum("al1", codec.AlbumFromObj(map[string]any{"artist": "真歌手", "name": "真专辑"}))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +527,7 @@ func TestActWriteInlineGuards(t *testing.T) {
 
 func issueCodes(rec map[string]any) []string {
 	var out []string
-	for _, i := range scan.IssueList(model.TrackFromObj(rec)) {
+	for _, i := range scan.IssueList(codec.TrackFromObj(rec)) {
 		out = append(out, i.Code)
 	}
 	return out
@@ -685,7 +686,7 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	if !hasIssue(rec, "lrc_wrong") {
 		t.Fatal("应挂回 lrc_wrong issue")
 	}
-	for _, i := range scan.IssueList(model.TrackFromObj(rec)) {
+	for _, i := range scan.IssueList(codec.TrackFromObj(rec)) {
 		if i.Code == "lrc_wrong" && i.Level != "high" {
 			t.Fatalf("wrong 结论应为 high，实际 %q", i.Level)
 		}
@@ -700,9 +701,9 @@ func TestApplyVerdictAndCompare(t *testing.T) {
 	}
 	// status=ok → 清掉旧 issue 但不再挂回
 	okRec := map[string]any{"lrc_path": lrc, "verify": map[string]any{"status": "ok", "sig": sig, "rules": "r1"}}
-	okTrack := model.TrackFromObj(okRec)
+	okTrack := codec.TrackFromObj(okRec)
 	scan.AddIssue(&okTrack, "lrc_wrong", "high", "旧结论", "replace_lyric", model.NoteParams{})
-	okRec = okTrack.Obj()
+	okRec = codec.Obj(okTrack)
 	if testApplyVerdict(okRec, "r1") {
 		t.Fatal("status=ok 不该挂回 issue")
 	}

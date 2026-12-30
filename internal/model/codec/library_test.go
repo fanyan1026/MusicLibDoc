@@ -1,7 +1,9 @@
-package model
+package codec_test
 
 import (
 	"encoding/json"
+	. "github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"reflect"
 	"testing"
 )
@@ -40,7 +42,7 @@ func jsonOf(t *testing.T, v interface{}) string {
 }
 
 func TestLibraryFromObjTypedFields(t *testing.T) {
-	lib := LibraryFromObj(sampleLibraryObj())
+	lib := codec.LibraryFromObj(sampleLibraryObj())
 	if len(lib.Tracks) != 2 {
 		t.Fatalf("tracks=%d", len(lib.Tracks))
 	}
@@ -75,7 +77,7 @@ func TestLibraryFromObjTypedFields(t *testing.T) {
 func TestLibraryObjRoundTripJSONEqual(t *testing.T) {
 	src := sampleLibraryObj()
 	want := jsonOf(t, src)
-	got := LibraryFromObj(src).Obj()
+	got := codec.Obj(codec.LibraryFromObj(src))
 	if g := jsonOf(t, got); g != want {
 		t.Fatalf("整库往返后 JSON 变了：\n got=%s\nwant=%s", g, want)
 	}
@@ -83,7 +85,7 @@ func TestLibraryObjRoundTripJSONEqual(t *testing.T) {
 
 func TestLibraryObjDoesNotAliasSource(t *testing.T) {
 	src := sampleLibraryObj()
-	lib := LibraryFromObj(src)
+	lib := codec.LibraryFromObj(src)
 	lib.Tracks["t1"] = func() Track {
 		tr := lib.Tracks["t1"]
 		tr.Title = "改过"
@@ -103,14 +105,14 @@ func TestLibraryObjDoesNotAliasSource(t *testing.T) {
 }
 
 func TestLibraryFromObjAcceptsStringOrphansAndMissingMaps(t *testing.T) {
-	lib := LibraryFromObj(map[string]any{"tracks": map[string]any{}, "orphans": []string{"/a.lrc", "/b.lrc"}})
+	lib := codec.LibraryFromObj(map[string]any{"tracks": map[string]any{}, "orphans": []string{"/a.lrc", "/b.lrc"}})
 	if !reflect.DeepEqual(lib.Orphans, []string{"/a.lrc", "/b.lrc"}) {
 		t.Fatalf("[]string orphans 未解析：%v", lib.Orphans)
 	}
 	if lib.Albums != nil || lib.AlbumMeta != nil {
 		t.Fatal("缺失 albums 时应保持 nil，Obj() 不应凭空补键")
 	}
-	out := lib.Obj()
+	out := codec.Obj(lib)
 	if _, has := out["albums"]; has {
 		t.Fatalf("Obj() 不应补建 albums：%v", out)
 	}
@@ -150,28 +152,28 @@ func TestLibraryCloneDetachesTrackContainers(t *testing.T) {
 }
 
 func TestLibraryTrackKeysSorted(t *testing.T) {
-	lib := LibraryFromObj(map[string]any{"tracks": map[string]any{
+	lib := codec.LibraryFromObj(map[string]any{"tracks": map[string]any{
 		"b": map[string]any{"id": "b"}, "a": map[string]any{"id": "a"}, "c": map[string]any{"id": "c"},
 	}})
 	if got := lib.TrackKeys(); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("TrackKeys=%v", got)
 	}
 	var nilLib *Library
-	if nilLib.Obj() != nil || nilLib.TrackKeys() != nil {
+	if codec.Obj(nilLib) != nil || nilLib.TrackKeys() != nil {
 		t.Fatal("nil Library 应安全返回 nil")
 	}
 }
 
 func TestAlbumYearStringNormalizedOrPreserved(t *testing.T) {
-	a := AlbumFromObj(map[string]any{"name": "老专辑", "year": "2005"})
-	if a.Year != 2005 || a.ObjExact()["year"] != 2005 {
-		t.Fatalf("数字字符串年份应归一成 int：year=%d obj=%v", a.Year, a.ObjExact())
+	a := codec.AlbumFromObj(map[string]any{"name": "老专辑", "year": "2005"})
+	if a.Year != 2005 || codec.Obj(a)["year"] != 2005 {
+		t.Fatalf("数字字符串年份应归一成 int：year=%d obj=%v", a.Year, codec.Obj(a))
 	}
-	b := AlbumFromObj(map[string]any{"name": "未知年份", "year": "未知"})
+	b := codec.AlbumFromObj(map[string]any{"name": "未知年份", "year": "未知"})
 	if b.Year != 0 {
 		t.Fatalf("非数字年份不应转成数字：%d", b.Year)
 	}
-	if got := b.ObjExact()["year"]; got != "未知" {
+	if got := codec.Obj(b)["year"]; got != "未知" {
 		t.Fatalf("非数字历史年份应原样保留，得到 %#v", got)
 	}
 }

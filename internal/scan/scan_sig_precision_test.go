@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 同一秒内、大小相同的重写必须被签名识别为变化（mtime 纳秒精度）。
@@ -45,7 +45,7 @@ func TestSignaturesDistinguishNanoMtime(t *testing.T) {
 	if err := os.Chtimes(lrc, t2, t2); err != nil {
 		t.Fatal(err)
 	}
-	next := LrcSigArrCached(lrc, model.TrackFromObj(old))
+	next := LrcSigArrCached(lrc, codec.TrackFromObj(old))
 	if first[2] == next[2] {
 		t.Fatalf("同秒同大小改写歌词后不应复用旧 MD5：%v vs %v", first, next)
 	}

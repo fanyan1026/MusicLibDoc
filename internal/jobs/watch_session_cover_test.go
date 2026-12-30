@@ -21,6 +21,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -63,9 +64,9 @@ func TestWatchScanIncrementalLifecycle(t *testing.T) {
 	if err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
 		id := scan.TrackID(a)
 		if tr, ok := tracks[id]; ok {
-			rec := tr.Obj()
+			rec := codec.Obj(tr)
 			rec["auto_sig"] = "sig-a"
-			ch.SetTrack(id, model.TrackFromObj(rec))
+			ch.SetTrack(id, codec.TrackFromObj(rec))
 		}
 	}); err != nil {
 		t.Fatalf("写刮削基线失败：%v", err)
@@ -134,7 +135,7 @@ func TestWatchRunGuardResult(t *testing.T) {
 		t.Fatal("运行中的任务应可取消")
 	}
 	cr := &watchRun{j: cancelled}
-	cr.res = scan.ScanResult{Tracks: []model.Track{model.TrackFromObj(map[string]any{"id": "a"})}}
+	cr.res = scan.ScanResult{Tracks: []model.Track{codec.TrackFromObj(map[string]any{"id": "a"})}}
 	if cr.guardResult() {
 		t.Fatal("取消后不得继续写库")
 	}

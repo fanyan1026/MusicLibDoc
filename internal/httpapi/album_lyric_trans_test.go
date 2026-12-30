@@ -14,14 +14,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func saveHTTPTestTracks(recs, bases []map[string]any) error {
-	return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+	return library.Tracks.SaveTracks(codec.TracksFromObj(recs), codec.TracksFromObj(bases))
 }
 
 func httpTestTrackObj(id string) map[string]any {
@@ -29,7 +29,7 @@ func httpTestTrackObj(id string) map[string]any {
 	if !ok {
 		return nil
 	}
-	return tr.Obj()
+	return codec.Obj(tr)
 }
 
 func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (map[string]any, map[string]any, map[string]any) {
@@ -77,7 +77,7 @@ func TestApplyLyricSaveRefreshesTransFlag(t *testing.T) {
 			j := jobs.Default.NewJob("写入歌词", "save")
 			j.SetTotal(1)
 			hit := &core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: c.hit}
-			jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base), hit, false, testLyricConfig(cfg), core.LyricWriteOptions{})
+			jobs.ApplyLyricSave(j, tid, codec.TrackFromObj(rec), codec.TrackFromObj(base), hit, false, testLyricConfig(cfg), core.LyricWriteOptions{})
 
 			got := httpTestTrackObj(tid)
 			if got == nil {
@@ -98,7 +98,7 @@ func TestApplyLyricSaveDryRunKeepsRecordClean(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyLyricSave(j, tid, model.TrackFromObj(rec), model.TrackFromObj(base),
+	jobs.ApplyLyricSave(j, tid, codec.TrackFromObj(rec), codec.TrackFromObj(base),
 		&core.Candidate{Source: "netease", Text: "[00:01.00]hello\n", Trans: false}, true, testLyricConfig(cfg), core.LyricWriteOptions{})
 
 	if v, ok := httpTestTrackObj(tid)["lrc_trans"].(bool); !ok || !v {
@@ -113,7 +113,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	tid := core.Str(rec["id"])
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, testLyricConfig(cfg))
+	jobs.ApplyNoTimelineLyric(j, tid, codec.TrackFromObj(rec), codec.TrackFromObj(rec), false, testLyricConfig(cfg))
 
 	got := httpTestTrackObj(tid)
 	if got == nil {
@@ -122,7 +122,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 	if _, ok := got["lrc_trans"]; ok {
 		t.Fatalf("占位歌词不该继续带来源标记：%v", got["lrc_trans"])
 	}
-	track := model.TrackFromObj(got)
+	track := codec.TrackFromObj(got)
 	if manual := fix.ManualOf(&track); manual == nil || !manual.Instrumental {
 		t.Fatalf("应已标记纯音乐：%+v", manual)
 	}
@@ -130,7 +130,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 
 // 前端带回候选正文时必须直接采用，不能为了确认候选再联网检索一次。
 func TestPickLyricCandidateUsesProvidedText(t *testing.T) {
-	rec := model.TrackFromObj(map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"})
+	rec := codec.TrackFromObj(map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"})
 	text := "[00:01.00]故事的小黄花"
 	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(store.ConfigFromObj(map[string]any{})), map[string]any{
 		"source": "netease", "id": "n1", "text": text,
@@ -153,7 +153,7 @@ func TestApplyNoTimelineLyricWriteFailureFailsJob(t *testing.T) {
 	}
 	j := jobs.Default.NewJob("写入歌词", "save")
 	j.SetTotal(1)
-	jobs.ApplyNoTimelineLyric(j, tid, model.TrackFromObj(rec), model.TrackFromObj(rec), false, testLyricConfig(cfg))
+	jobs.ApplyNoTimelineLyric(j, tid, codec.TrackFromObj(rec), codec.TrackFromObj(rec), false, testLyricConfig(cfg))
 
 	if j.GetStatus() != "error" {
 		t.Fatalf("占位歌词写入失败时任务应以 error 结束，实际 %q", j.GetStatus())
@@ -165,7 +165,7 @@ func TestApplyNoTimelineLyricWriteFailureFailsJob(t *testing.T) {
 	if v, ok := got["lrc_trans"].(bool); !ok || !v {
 		t.Fatalf("失败时不该清除 lrc_trans：%v", got["lrc_trans"])
 	}
-	track := model.TrackFromObj(got)
+	track := codec.TrackFromObj(got)
 	if manual := fix.ManualOf(&track); manual != nil && manual.Instrumental {
 		t.Fatalf("失败时不该落库纯音乐标记：%+v", manual)
 	}

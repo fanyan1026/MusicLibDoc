@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
 
@@ -80,12 +80,12 @@ func TestTrackACLAllowsCoversAudioAndLyric(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), gatewayCtxKey{}, true))
 	r.Header.Set("X-Trim-Userid", "1001")
 	rec := map[string]any{"path": "/vol1/1000/音乐/a.flac", "lrc_path": "/vol1/1000/音乐/a.lrc"}
-	if TrackACLAllows(r, model.TrackFromObj(rec)) {
+	if TrackACLAllows(r, codec.TrackFromObj(rec)) {
 		t.Fatal("无法校验权限时歌词接口必须拒绝")
 	}
 	// 本地直连（无网关身份）沿用应用自身登录，不做逐用户 ACL。
 	local := httptest.NewRequest(http.MethodGet, "/api/preview?track_id=x", nil)
-	if !TrackACLAllows(local, model.TrackFromObj(rec)) {
+	if !TrackACLAllows(local, codec.TrackFromObj(rec)) {
 		t.Fatal("本地直连不应被网关 ACL 拦截")
 	}
 }

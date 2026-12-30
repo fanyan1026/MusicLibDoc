@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
@@ -197,7 +198,7 @@ func TestTrackTouchedSince(t *testing.T) {
 		if c.name == "没有起点" {
 			since = 0
 		}
-		if got := trackTouchedSince(model.TrackFromObj(c.rec), since); got != c.want {
+		if got := trackTouchedSince(codec.TrackFromObj(c.rec), since); got != c.want {
 			t.Errorf("%s: trackTouchedSince=%v，应为 %v", c.name, got, c.want)
 		}
 	}
@@ -388,7 +389,7 @@ func TestCapSkippedDirs(t *testing.T) {
 }
 
 func TestResolveLiveItem(t *testing.T) {
-	item := resolveLiveItem("a1", model.AlbumFromObj(map[string]any{"name": "专辑", "source": "网易云", "id": "9"}))
+	item := resolveLiveItem("a1", codec.AlbumFromObj(map[string]any{"name": "专辑", "source": "网易云", "id": "9"}))
 	if item.AlbumID != "a1" || item.Name != "专辑" ||
 		item.Source != "网易云" || item.PlatformID != "9" {
 		t.Fatalf("live item 字段不符：%#v", item)
@@ -414,13 +415,13 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 		"status": "warn", "issues": issues,
 	}
 	// 模拟扫描：旧 manual.perfect/notbilingual 的歌词指纹已经对不上，ApplyManual 会删掉标记。
-	nextTrack := model.TrackFromObj(nextRec)
-	stale := model.TrackFromObj(map[string]any{"manual": map[string]any{
+	nextTrack := codec.TrackFromObj(nextRec)
+	stale := codec.TrackFromObj(map[string]any{"manual": map[string]any{
 		"perfect": true, "perfect_sig": "stale-sig",
 		"notbilingual": true, "notbilingual_sig": "stale-sig",
 	}})
 	nextTrack = jobsTestScanApplyManual(nextTrack, fix.ManualOf(&stale), nil)
-	nextRec = nextTrack.Obj()
+	nextRec = codec.Obj(nextTrack)
 	if nextRec["perfect"] == true || nextRec["notbilingual"] == true {
 		t.Fatalf("前置条件失败：ApplyManual 应已使标记失效：%#v", nextRec)
 	}
@@ -441,7 +442,7 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 	mergeScanForTest(cur, next, 100, map[string]bool{lrc: true}, nil)
 
 	got, _ := next["tracks"].(map[string]any)["t1"].(map[string]any)
-	if got["perfect"] == true || model.TrackFromObj(got).Perfect {
+	if got["perfect"] == true || codec.TrackFromObj(got).Perfect {
 		t.Fatalf("合并后失效的 perfect 不应复活：%#v", got)
 	}
 	if got["notbilingual"] == true {

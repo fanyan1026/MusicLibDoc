@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // ScanCheckpointTrack 是断点表中的一条已完成曲目。
@@ -71,7 +72,7 @@ func BeginScanCheckpoint(fingerprint string, total int) ([]ScanCheckpointTrack, 
 					continue // 单条断点记录损坏时跳过，重新扫描该文件
 				}
 			}
-			out = append(out, ScanCheckpointTrack{Path: p, Rec: model.TrackFromObj(rec), AliasFrom: alias})
+			out = append(out, ScanCheckpointTrack{Path: p, Rec: codec.TrackFromObj(rec), AliasFrom: alias})
 		}
 		return rows.Err()
 	})
@@ -131,7 +132,7 @@ func appendCheckpointTx(sr *sqliteRepo, items []ScanCheckpointTrack) error {
 	}
 	defer stmt.Close()
 	for _, it := range items {
-		b, merr := json.Marshal(it.Rec.Obj())
+		b, merr := json.Marshal(codec.Obj(it.Rec))
 		if merr != nil {
 			return fmt.Errorf("断点曲目编码失败(%s): %w", it.Path, merr)
 		}

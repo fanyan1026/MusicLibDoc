@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"testing"
 )
 
@@ -50,7 +51,7 @@ func (a *recordAnalyzer) process(j scanJob) (model.Track, string) {
 	}
 	a.seen[j.path]++
 	a.mu.Unlock()
-	return model.TrackFromObj(map[string]any{"id": j.path, "path": j.path}), ""
+	return codec.TrackFromObj(map[string]any{"id": j.path, "path": j.path}), ""
 }
 
 // 喂料只按 pending 顺序发一次；worker 并发处理，但同一路径不能被两个 worker

@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -320,7 +321,7 @@ func albumVersionsMissing(albumID, albumNameQ, artistQ string) map[string]any {
 // albumMetaFor 取库里已存的专辑元数据，没有就给空对象（前端按空值处理）。
 func albumMetaFor(albumID string) map[string]any {
 	if m, ok := LoadAlbumMeta()[albumID]; ok {
-		return m.Obj()
+		return codec.Obj(m)
 	}
 	return map[string]any{}
 }
@@ -410,7 +411,7 @@ func ResolveAlbums(cfg *provider.Runtime, albumIDs []string, force bool) (map[st
 }
 
 func cloneAlbum(a model.Album) model.Album {
-	return model.AlbumFromObj(core.CopyObj(a.ObjExact()))
+	return codec.AlbumFromObj(core.CopyObj(codec.Obj(a)))
 }
 
 func MergeResolvedAlbumChanges(cur, changed map[string]model.Album, items map[string]string) {

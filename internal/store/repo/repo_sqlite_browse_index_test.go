@@ -12,14 +12,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func seedBrowseRepo(t *testing.T) *sqliteRepo {
 	t.Helper()
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}
-	src := model.LibraryFromObj(map[string]any{
+	src := codec.LibraryFromObj(map[string]any{
 		"tracks": map[string]any{
 			// 带尾斜杠
 			"k1": map[string]any{"id": "id1", "path": "/m/a/1.flac", "title": "一", "album_dir": "/music/a/b/"},

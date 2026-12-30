@@ -21,6 +21,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 const (
@@ -349,7 +350,7 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 			}
 			continue
 		}
-		if err := upsertRepoRecord(tx, "tracks", id, rec.ObjExact(true)); err != nil {
+		if err := upsertRepoRecord(tx, "tracks", id, codec.Obj(rec, true)); err != nil {
 			return err
 		}
 	}
@@ -361,7 +362,7 @@ func saveChangeRows(tx *sql.Tx, ch *Change) error {
 				}
 				continue
 			}
-			if err := upsertRepoRecord(tx, kind, id, rec.ObjExact()); err != nil {
+			if err := upsertRepoRecord(tx, kind, id, codec.Obj(rec)); err != nil {
 				return err
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 内存回退排序必须读 typed Track.Disc；以前读 Extra["disc"] 恒为 0，
@@ -25,10 +26,10 @@ func TestMemoryTrackLessUsesTypedDisc(t *testing.T) {
 // JSON 回退的最终 tie-break 必须用曲库 map 键（SQLite 的 tkey），
 // 不能拿记录里的 Track.ID 凑数；两者不一致时排序要跟 SQLite 一样按 map 键。
 func TestQueryTracksMemoryTieBreakUsesMapKey(t *testing.T) {
-	trackA := model.TrackFromObj(map[string]any{
+	trackA := codec.TrackFromObj(map[string]any{
 		"id": "zzz", "album_dir": "/music/album", "album_name": "专辑", "title": "同名", "track_no": "1",
 	})
-	trackB := model.TrackFromObj(map[string]any{
+	trackB := codec.TrackFromObj(map[string]any{
 		"id": "aaa", "album_dir": "/music/album", "album_name": "专辑", "title": "同名", "track_no": "1",
 	})
 	lib := &model.Library{Tracks: map[string]model.Track{"k-a": trackA, "k-b": trackB}}

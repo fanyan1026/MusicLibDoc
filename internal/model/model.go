@@ -186,8 +186,25 @@ type Issue struct {
 }
 
 // NoteParams 把问题记录转成任务摘要/事件使用的参数对象；未知字段随 Extra 保留。
+// 该投影属于领域值对象到任务摘要载荷的固定映射，不参与持久化 codec。
 func (is Issue) NoteParams() NoteParams {
-	return is.obj()
+	o := NoteParams{}
+	for k, v := range is.Extra {
+		o[k] = v
+	}
+	if is.Code != "" {
+		o["code"] = is.Code
+	}
+	if is.Level != "" {
+		o["level"] = is.Level
+	}
+	if is.Detail != "" {
+		o["detail"] = is.Detail
+	}
+	if is.Fix != "" {
+		o["fix"] = is.Fix
+	}
+	return o
 }
 
 // Meta 提取 core 歌词格式化与匹配评分算法需要的最小曲目元数据，

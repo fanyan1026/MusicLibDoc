@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 「手动匹配专辑」弹窗的搜索词：库里 artist/tag_album 是扫描时用多层目录名
@@ -28,7 +29,7 @@ func TestRealTagsForTrack(t *testing.T) {
 	old := TrackList
 	defer func() { TrackList = old }()
 	TrackList = func() []model.Track {
-		return []model.Track{model.TrackFromObj(map[string]any{
+		return []model.Track{codec.TrackFromObj(map[string]any{
 			"id": "t1", "album_id": "a1", "path": path,
 			// title 是扫描时按文件名兜底取错段的旧值（写成歌手名）。
 			"title": "S.H.E", "artist": "2006 - Forever 新歌+精选 2CD",
@@ -56,7 +57,7 @@ func TestRealTagsForTrack(t *testing.T) {
 	}
 
 	// 相对路径不改，沿用库值。
-	got = realTagsForTrack(model.TrackFromObj(map[string]any{"path": "relative/song.mp3", "tag_artist": "旧歌手"}))
+	got = realTagsForTrack(codec.TrackFromObj(map[string]any{"path": "relative/song.mp3", "tag_artist": "旧歌手"}))
 	if got.TagArtist != "旧歌手" {
 		t.Fatalf("相对路径应沿用库值，实际 %q", got.TagArtist)
 	}

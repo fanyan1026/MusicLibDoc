@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -143,7 +144,7 @@ func testTrackModels(tracks map[string]any) []model.Track {
 		if !ok {
 			continue
 		}
-		t := model.TrackFromObj(rec)
+		t := codec.TrackFromObj(rec)
 		if t.ID == "" {
 			t.ID = id
 		}

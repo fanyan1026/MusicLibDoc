@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 重新匹配专辑不能把 tag_locked 弄丢：锁的是标签，不是匹配结果。
@@ -12,10 +13,10 @@ import (
 // 会直接覆盖用户手工改过的标签，且没有任何提示。
 func TestMergeResolvedAlbumChangesKeepsTagLock(t *testing.T) {
 	cur := map[string]model.Album{
-		"a1": model.AlbumFromObj(map[string]any{"name": "手工专辑名", "manual": false, "tag_locked": true, "tag_lock_reason": "手改过"}),
+		"a1": codec.AlbumFromObj(map[string]any{"name": "手工专辑名", "manual": false, "tag_locked": true, "tag_lock_reason": "手改过"}),
 	}
 	changed := map[string]model.Album{
-		"a1": model.AlbumFromObj(map[string]any{"name": "平台专辑名", "source": "网易云", "id": "9", "state": "auto"}),
+		"a1": codec.AlbumFromObj(map[string]any{"name": "平台专辑名", "source": "网易云", "id": "9", "state": "auto"}),
 	}
 	items := map[string]string{}
 	MergeResolvedAlbumChanges(cur, changed, items)

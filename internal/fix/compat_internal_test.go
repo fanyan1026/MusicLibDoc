@@ -8,17 +8,18 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func testTrackOf(rec map[string]any) model.Track {
-	return model.TrackFromObj(rec)
+	return codec.TrackFromObj(rec)
 }
 
 func testIssueOf(issue map[string]any) model.Issue {
 	if issue == nil {
 		return model.Issue{}
 	}
-	t := model.TrackFromObj(map[string]any{"issues": []any{issue}})
+	t := codec.TrackFromObj(map[string]any{"issues": []any{issue}})
 	if len(t.Issues) == 0 {
 		return model.Issue{}
 	}
@@ -29,7 +30,7 @@ func testSync(rec map[string]any, track *model.Track) {
 	if rec == nil || track == nil {
 		return
 	}
-	raw := track.Obj()
+	raw := codec.Obj(track)
 	for k := range rec {
 		delete(rec, k)
 	}
@@ -74,7 +75,7 @@ func testManualParse(src map[string]any) *Manual {
 	if src == nil {
 		return nil
 	}
-	t := model.TrackFromObj(map[string]any{"manual": src})
+	t := codec.TrackFromObj(map[string]any{"manual": src})
 	return ManualOf(&t)
 }
 

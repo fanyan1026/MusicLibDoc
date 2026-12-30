@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func viewJSONMap(t *testing.T, v any) map[string]any {
@@ -64,7 +64,7 @@ func TestTrackForViewerMasksIssueDetails(t *testing.T) {
 				"detail": "/data/music/a/cover.jpg 读不出"},
 		},
 	}
-	got := TrackForViewer(model.TrackFromObj(track))
+	got := TrackForViewer(codec.TrackFromObj(track))
 	if got.Path != "" {
 		t.Fatal("TrackForViewer 必须清空顶层 path")
 	}
@@ -133,7 +133,7 @@ func TestTrackForViewerMasksVerifyAndComparePaths(t *testing.T) {
 			"extra":   map[string]any{"path": "/data/music/a/01.flac"},
 		},
 	}
-	got := TrackForViewer(model.TrackFromObj(track))
+	got := TrackForViewer(codec.TrackFromObj(track))
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("序列化视图失败：%v", err)
@@ -168,7 +168,7 @@ func TestTrackForViewerMasksNestedIssueExtra(t *testing.T) {
 			},
 		},
 	}
-	got := TrackForViewer(model.TrackFromObj(track))
+	got := TrackForViewer(codec.TrackFromObj(track))
 	if len(got.Issues) != 1 {
 		t.Fatalf("issues 应保留 1 条：%v", got.Issues)
 	}
@@ -198,7 +198,7 @@ func TestTrackForViewerMasksUnknownExtraFields(t *testing.T) {
 			"note":   "keep me",
 		},
 	}
-	got := TrackForViewer(model.TrackFromObj(track))
+	got := TrackForViewer(codec.TrackFromObj(track))
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("序列化视图失败：%v", err)
@@ -221,7 +221,7 @@ func TestTrackForViewerMasksLrcWriteError(t *testing.T) {
 		"adopt_path":      "/vol1/1000/Music/Album/01.lrc",
 		"lrc_write_error": `写入失败：open /vol1/1000/My Music/Album/01.lrc: permission denied；C:\Music\a\01.lrc`,
 	}
-	got := TrackForViewer(model.TrackFromObj(track))
+	got := TrackForViewer(codec.TrackFromObj(track))
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatalf("序列化视图失败：%v", err)

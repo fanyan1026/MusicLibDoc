@@ -4,7 +4,7 @@
 // Clone 与三方合并规则；依赖方向固定为 codec -> model（以及纯类型叶子包），
 // model 不得反向依赖本包，scan/jobs/lyrics 等流程包也不得依赖本包。
 //
-// 当前迁移阶段先收口 Track 三方合并；TrackRecord/Obj/FromObj/present 的完整
-// 迁移按 docs/TRACK_CODEC_CONTRACT.md 与 docs/REFACTORING.md 分步推进，过渡期
-// 不为未迁移部分增加重复实现。
+// 当前已承接 TrackRecord、Obj/FromObj、MarshalJSON、出现位桥接与三方合并；
+// model 根包不再保留旧 codec.go 入口。仓储读写边界统一经本包转换，物理字段
+// 分组与状态拆分按 docs/TRACK_CODEC_CONTRACT.md 与 docs/REFACTORING.md 推进。
 package codec

@@ -106,8 +106,8 @@
 |---|---|---|
 | R1 | 仓库内契约文档：所有权矩阵（28 持久化领域 + 48 上下文/派生 + 3 codec/瞬时）、codec/read-model 契约、文档同步 | 已落地文档；`docs/TRACK_OWNERSHIP.md`、`docs/TRACK_CODEC_CONTRACT.md`、`ARCHITECTURE.md`/`MODULES.md`/`REFACTORING.md` 已更新 |
 | R2a | 建立 `internal/model/codec`，迁入 `Track` 三方合并；`library.MergeTrackSave` 保留薄兼容入口委托；新增合并契约测试 | 已完成（本地验证 `go test ./internal/model/codec ./internal/library` 通过）；不修改 300 处 `model.Track{...}` 字面量 |
-| R2b | `TrackRecord` 持久化聚合、`present` 出现位、`Obj/FromObj`、`MarshalJSON`、`Clone` 迁入 codec；仓储 JSON/SQLite 往返切换并通过黄金/往返契约测试 | 未开始 |
-| R2c | 状态 setter 与出现位分离，补 `Lossless` 等统一状态 helper；清理 `model` 根包旧 codec 入口（确认无调用方后删除） | 未开始 |
+| R2b | `TrackRecord` 持久化聚合、`present` 出现位、`Obj/FromObj`、`MarshalJSON`、`Clone` 迁入 codec；仓储 JSON/SQLite 往返切换并通过黄金/往返契约测试 | 已完成（2026-12-30，本地 `go test ./... -count=1` 通过）：Track/Album/Library/Issue 编解码迁入 `internal/model/codec`，`internal/model/codec.go` 删除；出现位定义下沉 `model/presence` 并经 `presence_bridge.go` 共享；仓储 JSON/SQLite 边界统一调用 `codec.Obj/TrackFromObj`；新增 `track_codec_test.go` 黄金/嵌套空值/快路径契约测试。物理字段分组与状态拆分留 R2c/R5，`model.Track.Clone` 暂留作领域 helper |
+| R2c | 状态 setter 与出现位分离，补 `Lossless` 等统一状态 helper；清理 `model` 根包旧 codec 入口（确认无调用方后删除） | 未开始（旧 `codec.go` 已在 R2b 删除；状态 helper 与出现位分离收口待做） |
 | R3 | HTTP 业务下沉为 `app` 窄用例服务（按域提交）；全局状态/`init()` 函数钩子改显式装配（`bootstrap.Deps`/组件构造参数，按组件注入、不造 mega Runtime）；文件写入继续走 `filetx`/repo 事务 | 未开始 |
 | R4 | 读模型落地：HTTP/任务页用 `app.TrackView`/`LibraryRawView`，scan 只产出数据、不构建展示视图；视图构建与缓存从 scan 迁到 app | 未开始 |
 | R5 | `library.Track` 字段分组/收窄（仅在出现独立生命周期/写入方时做），状态物理类型可落叶子包 `model/state`，流程包保留类型别名与状态变更入口 | 未开始 |

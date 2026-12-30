@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // 本文件只给测试用：把 map 形式的曲目夹具转成 typed 列表交给生产合并实现，
@@ -14,7 +15,7 @@ func tracksFromObjIndex(tracks map[string]any) []model.Track {
 		if !ok {
 			continue
 		}
-		tr := model.TrackFromObj(rec)
+		tr := codec.TrackFromObj(rec)
 		if tr.ID == "" {
 			tr.ID = id
 		}
@@ -24,13 +25,13 @@ func tracksFromObjIndex(tracks map[string]any) []model.Track {
 }
 
 func tracksFromObjList(objs []map[string]any) []model.Track {
-	return model.TracksFromObj(objs)
+	return codec.TracksFromObj(objs)
 }
 
 func objIndexFromTracks(tracks []model.Track) map[string]any {
 	out := make(map[string]any, len(tracks))
 	for _, t := range tracks {
-		out[t.ID] = t.Obj()
+		out[t.ID] = codec.Obj(t)
 	}
 	return out
 }

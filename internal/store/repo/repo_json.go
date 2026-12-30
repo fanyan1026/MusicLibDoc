@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 type jsonRepo struct {
@@ -48,7 +49,7 @@ func (r *jsonRepo) Save(_, next *model.Library) error {
 	if next == nil {
 		return fmt.Errorf("新曲库为空，拒绝保存")
 	}
-	b, err := json.Marshal(next.Obj())
+	b, err := json.Marshal(codec.Obj(next))
 	if err != nil {
 		return err
 	}
@@ -62,7 +63,7 @@ func (r *jsonRepo) SaveChange(base *model.Library, ch *Change) error {
 		next = &model.Library{}
 	}
 	applyChangeToLib(next, ch)
-	b, err := json.Marshal(next.Obj())
+	b, err := json.Marshal(codec.Obj(next))
 	if err != nil {
 		return err
 	}
@@ -92,5 +93,5 @@ func parseDBBytes(b []byte) (*model.Library, error) {
 	if verr := validateDBShape(db); verr != nil {
 		return nil, fmt.Errorf("%w: %v", ErrRepoCorrupt, verr)
 	}
-	return model.LibraryFromObj(db), nil
+	return codec.LibraryFromObj(db), nil
 }

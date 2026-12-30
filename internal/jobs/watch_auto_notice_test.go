@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -276,11 +277,11 @@ func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {
 		scan.RulesVer, "std",
 	}
 	newDB := roundTripTestSig(t, newSig)
-	touched := model.TrackFromObj(map[string]any{
+	touched := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": newDB, "title": "扫描期间刚编辑",
 		"auto_sig": oldText, "auto_try_sig": oldText, "edited_at": 200,
 	})
-	next := model.TrackFromObj(map[string]any{"id": "t1", "path": "/m/a.flac", "sig": newDB})
+	next := codec.TrackFromObj(map[string]any{"id": "t1", "path": "/m/a.flac", "sig": newDB})
 	dirty := map[string]bool{}
 	got := mergeScanWithCurrentFiles([]model.Track{touched}, []model.Track{next}, 100, nil, dirty)
 	want := scan.SigKey(newSig)
@@ -306,11 +307,11 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	oldDB := roundTripTestSig(t, oldSig)
 	newDB := roundTripTestSig(t, newSig)
 	oldText := fmt.Sprint(oldSig)
-	oldTrack := model.TrackFromObj(map[string]any{
+	oldTrack := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": oldDB,
 		"auto_sig": oldText, "auto_try": 2, "auto_try_sig": oldText,
 	})
-	nextTrack := model.TrackFromObj(map[string]any{
+	nextTrack := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": newSig,
 	})
 	wantKey := scan.SigKey(newSig)
@@ -335,7 +336,7 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	}
 
 	// 已经升级到纳秒 sig 的库（旧记录 sig 也是纳秒），旧秒级基线文本同样要迁移。
-	upgradedOld := model.TrackFromObj(map[string]any{
+	upgradedOld := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": newDB, "auto_sig": oldText,
 	})
 	got2 := carryAutoStateTracks([]model.Track{nextTrack}, []model.Track{upgradedOld}, nil, map[string]bool{})
@@ -349,7 +350,7 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
 		scan.RulesVer, "std",
 	}
-	changedTrack := model.TrackFromObj(map[string]any{
+	changedTrack := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": changedSig,
 	})
 	got3 := carryAutoStateTracks([]model.Track{changedTrack}, []model.Track{oldTrack}, nil, map[string]bool{})
@@ -369,7 +370,7 @@ func TestMarkAutoResultCrossFormatBaselineKeepsTry(t *testing.T) {
 	oldText := fmt.Sprint(sigMem)
 	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
 		ch.DropTable("tracks")
-		ch.SetTrack("t1", model.TrackFromObj(map[string]any{
+		ch.SetTrack("t1", codec.TrackFromObj(map[string]any{
 			"id": "t1", "sig": sigDB, "lrc_path": "/m/a.lrc", "status": "bad",
 			"auto_try": 2, "auto_try_sig": oldText, "auto_sig": oldText,
 		}))

@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"math"
 	"os"
@@ -159,9 +160,9 @@ func TestParitySlotMap(t *testing.T) {
 		tracksRaw := objList(m["tracks"])
 		tracks := make([]model.Track, 0, len(tracksRaw))
 		for _, tr := range tracksRaw {
-			tracks = append(tracks, model.TrackFromObj(tr))
+			tracks = append(tracks, codec.TrackFromObj(tr))
 		}
-		meta := model.AlbumFromObj(map[string]any(m["meta"].(map[string]interface{})))
+		meta := codec.AlbumFromObj(map[string]any(m["meta"].(map[string]interface{})))
 		got, kind := albummeta.TrackSlotMap(tracks, meta)
 		if kind != core.Str(m["kind"]) {
 			t.Errorf("slot_map[%d] kind got %q want %q", i, kind, core.Str(m["kind"]))

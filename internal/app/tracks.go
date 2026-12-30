@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 // ErrUnsupportedFlag 表示标记名不在允许的几种之内。
@@ -125,7 +126,7 @@ func applyFlagBatch(repo library.TrackRepository, ids []string, flag string, val
 		}
 		updated = append(updated, work)
 		updatedBases = append(updatedBases, baseTrack)
-		tracks = append(tracks, work.Obj())
+		tracks = append(tracks, codec.Obj(work))
 	}
 	return tracks, skipped, updated, updatedBases
 }

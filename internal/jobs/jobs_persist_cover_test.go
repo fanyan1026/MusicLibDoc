@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -29,7 +30,7 @@ func tempLibrary(t *testing.T) {
 }
 
 func saveTestTrackObjs(recs, bases []map[string]any) error {
-	return library.Tracks.SaveTracks(model.TracksFromObj(recs), model.TracksFromObj(bases))
+	return library.Tracks.SaveTracks(codec.TracksFromObj(recs), codec.TracksFromObj(bases))
 }
 
 func trackObjByID(id string) map[string]any {
@@ -37,7 +38,7 @@ func trackObjByID(id string) map[string]any {
 	if !ok {
 		return nil
 	}
-	return tr.Obj()
+	return codec.Obj(tr)
 }
 
 func TestSaveTrackBatchEmptyAndNewTrack(t *testing.T) {
@@ -148,9 +149,9 @@ func TestAddSummaryAndApplyLyricReview(t *testing.T) {
 		t.Fatalf("AddSummary 应覆盖同名字段：%v", j.Summary)
 	}
 
-	rec := model.TrackFromObj(map[string]any{"lyric_review": "旧", "lyric_review_code": "旧码", "lyric_review_params": map[string]any{}})
+	rec := codec.TrackFromObj(map[string]any{"lyric_review": "旧", "lyric_review_code": "旧码", "lyric_review_params": map[string]any{}})
 	rec = ApplyLyricReview(rec, nil)
-	recObj := rec.Obj()
+	recObj := codec.Obj(rec)
 	if _, ok := recObj["lyric_review"]; ok {
 		t.Fatalf("没有复核结果时应清掉旧提示：%v", recObj)
 	}
@@ -165,7 +166,7 @@ func TestAddSummaryAndApplyLyricReview(t *testing.T) {
 	pr.Quality.Coverage = 0.855
 	pr.Quality.TailGap = 3.2
 	rec = ApplyLyricReview(rec, pr)
-	recObj = rec.Obj()
+	recObj = codec.Obj(rec)
 	if recObj["lyric_review_code"] != "lyric_review_lowcov" {
 		t.Fatalf("低覆盖应写错误码：%v", recObj["lyric_review_code"])
 	}
@@ -175,7 +176,7 @@ func TestAddSummaryAndApplyLyricReview(t *testing.T) {
 	}
 
 	// 其它 how（例如直接命中）不应留提示
-	other := ApplyLyricReview(model.TrackFromObj(map[string]any{"lyric_review": "旧"}), &match.PickResult{How: "direct"}).Obj()
+	other := codec.Obj(ApplyLyricReview(codec.TrackFromObj(map[string]any{"lyric_review": "旧"}), &match.PickResult{How: "direct"}))
 	if _, ok := other["lyric_review"]; ok {
 		t.Fatalf("非低覆盖分支应清掉旧提示：%v", other)
 	}

@@ -13,12 +13,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func fakeLosslessTrack(id, path string) model.Track {
-	return model.TrackFromObj(map[string]any{
+	return codec.TrackFromObj(map[string]any{
 		"id": id, "path": path,
 		"lossless": map[string]any{
 			"level": "fake", "cutoff_hz": 19800.0, "sig": "ls-sig", "reasons": []any{"cutoff"},
@@ -52,7 +53,7 @@ func assertFakeLosslessCarried(t *testing.T, tr model.Track) {
 
 func TestCarryAutoStateTracksLosslessAndAlias(t *testing.T) {
 	prev := []model.Track{fakeLosslessTrack("old-id", "/music/alias/01.flac")}
-	next := []model.Track{model.TrackFromObj(map[string]any{"id": "new-id", "path": "/music/real/01.flac"})}
+	next := []model.Track{codec.TrackFromObj(map[string]any{"id": "new-id", "path": "/music/real/01.flac"})}
 
 	got := carryAutoStateTracks(next, prev, map[string]string{"new-id": "old-id"}, map[string]bool{})
 	if len(got) != 1 {
@@ -66,7 +67,7 @@ func TestCarryAutoStateTracksLosslessAndAlias(t *testing.T) {
 
 func TestWatchCarryAndMergeKeepLossless(t *testing.T) {
 	prev := []model.Track{fakeLosslessTrack("w1", "/music/a/01.flac")}
-	changed := model.TrackFromObj(map[string]any{"id": "w1", "path": "/music/a/01.flac", "title": "改过标题"})
+	changed := codec.TrackFromObj(map[string]any{"id": "w1", "path": "/music/a/01.flac", "title": "改过标题"})
 	r := &watchRun{prevTracks: prev, scanned: []model.Track{changed}}
 	tmap := r.carryTracks()
 	if len(tmap) != 1 {
@@ -84,7 +85,7 @@ func TestWatchCarryAndMergeKeepLossless(t *testing.T) {
 
 	// 别名迁移的曲目同样按旧 ID 找回结论。
 	aliasPrev := []model.Track{fakeLosslessTrack("old-w", "/music/alias/01.flac")}
-	aliasNext := []model.Track{model.TrackFromObj(map[string]any{"id": "new-w", "path": "/music/real/01.flac"})}
+	aliasNext := []model.Track{codec.TrackFromObj(map[string]any{"id": "new-w", "path": "/music/real/01.flac"})}
 	ar := &watchRun{
 		prevTracks: aliasPrev,
 		scanned:    aliasNext,
@@ -108,7 +109,7 @@ func TestAutoCommitScanCarriesLosslessAliasAndStats(t *testing.T) {
 	j := Default.NewJob("自动整理", "auto")
 	a := &autoRun{j: j, dryRun: true}
 	res := scan.ScanResult{
-		Tracks:       []model.Track{model.TrackFromObj(map[string]any{"id": newID, "path": filepath.Join(root, "real", "01.flac")})},
+		Tracks:       []model.Track{codec.TrackFromObj(map[string]any{"id": newID, "path": filepath.Join(root, "real", "01.flac")})},
 		Stats:        map[string]any{"paired": 0, "missing": 0, "bad": 0, "warn": 0, "instrumental": 0, "audio": 1, "full": true},
 		AliasCarried: map[string]string{newID: oldID},
 	}
@@ -148,7 +149,7 @@ func TestScanRunCarriesLosslessAndRecomputesStats(t *testing.T) {
 			if !ok {
 				continue
 			}
-			rec := tr.Obj()
+			rec := codec.Obj(tr)
 			rec["lossless"] = map[string]any{"level": "fake", "cutoff_hz": 19800.0, "sig": "ls-sig"}
 			rec["auto_sig"] = "auto-sig"
 			rec["auto_try"] = 2
@@ -159,7 +160,7 @@ func TestScanRunCarriesLosslessAndRecomputesStats(t *testing.T) {
 				rec["status"] = "ok"
 				rec["issues"] = []interface{}{}
 			}
-			ch.SetTrack(id, model.TrackFromObj(rec))
+			ch.SetTrack(id, codec.TrackFromObj(rec))
 		}
 	}); err != nil {
 		t.Fatalf("写无损结论失败：%v", err)
@@ -262,8 +263,8 @@ func TestVerifySaveFailureMarksJobError(t *testing.T) {
 	j.SetStatus("running")
 	r := &verifyRun{
 		j:           j,
-		pending:     []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
-		pendingBase: []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
+		pending:     []model.Track{codec.TrackFromObj(map[string]any{"id": "t1"})},
+		pendingBase: []model.Track{codec.TrackFromObj(map[string]any{"id": "t1"})},
 	}
 	r.finish()
 	if j.Status != "error" {
@@ -279,8 +280,8 @@ func TestVerifySaveFailureMarksJobError(t *testing.T) {
 	j2.RequestCancel()
 	r2 := &verifyRun{
 		j: j2, hadIDs: true, ids: []string{"t1"},
-		pending:     []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
-		pendingBase: []model.Track{model.TrackFromObj(map[string]any{"id": "t1"})},
+		pending:     []model.Track{codec.TrackFromObj(map[string]any{"id": "t1"})},
+		pendingBase: []model.Track{codec.TrackFromObj(map[string]any{"id": "t1"})},
 	}
 	r2.run()
 	if j2.Status != "error" {

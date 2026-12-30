@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -60,7 +61,7 @@ func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
 		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
 	}
-	out := spectrumPayload(sp, model.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
+	out := spectrumPayload(sp, codec.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
 	if out.Level != "fake" || out.StoredLevel != "fake" {
 		t.Fatalf("判定字段没带上：%+v", out)
 	}

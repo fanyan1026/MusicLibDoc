@@ -1,11 +1,10 @@
 package model
 
-import (
-	"encoding/json"
-)
+import "github.com/fanyan1026/MusicLibDoc/internal/model/presence"
 
 // TrackVerify 是单首曲目联网核对结论的固定字段集合。
 // 历史库或插件写入的未识别键保留在 Extra，转回 map 时原样输出。
+// 持久化/JSON 编解码收口在 internal/model/codec。
 type TrackVerify struct {
 	Status string
 	Sim    float64
@@ -18,49 +17,8 @@ type TrackVerify struct {
 
 	// present 记录原始 map 中出现过的键（包括值为空串/0 的键），
 	// 用于 TrackFromObj -> Obj 的往返保真；直接构造结构体时无需设置。
+	// 过渡期仍由 model 保存，codec 通过 PresenceBits/SetPresenceBits 读取。
 	present uint8
-}
-
-const (
-	trackVerifyStatus uint8 = 1 << iota
-	trackVerifySim
-	trackVerifySource
-	trackVerifyDetail
-	trackVerifyAt
-	trackVerifyRules
-	trackVerifySig
-)
-
-// trackJSON 是 Track 的序列化别名，避免 Track.MarshalJSON 递归调用自身。
-type trackJSON Track
-
-// MarshalJSON 保留字段顺序快路径；存在扩展原始键/人工对象/历史空值键时走 Obj 统一输出。
-func (t Track) MarshalJSON() ([]byte, error) {
-	if t.Verify != nil && len(t.Verify.obj()) == 0 {
-		t.Verify = nil
-	}
-	hasEmptySlice := (t.Issues != nil && len(t.Issues) == 0) ||
-		(t.FixedActions != nil && len(t.FixedActions) == 0) ||
-		(t.ArtistFeat != nil && len(t.ArtistFeat) == 0)
-	if len(t.Extra) == 0 && t.ManualState == nil && t.present == 0 && !hasEmptySlice {
-		return json.Marshal(trackJSON(t))
-	}
-	return json.Marshal(t.Obj())
-}
-
-// UnmarshalJSON 把自由形态 JSON 走 trackFromObj，空 verify:{} 直接归一成 nil，
-// 未知字段保留在 Extra/raw，与曲库读取路径一致。
-func (t *Track) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	if raw == nil {
-		*t = Track{}
-		return nil
-	}
-	*t = trackFromObj(raw)
-	return nil
 }
 
 // NewTrackVerify 按联网核对的完整写入字段构造结论（保持旧 map 的字段集）。
@@ -68,8 +26,8 @@ func NewTrackVerify(status string, sim float64, source, detail string, at int64,
 	return &TrackVerify{
 		Status: status, Sim: sim, Source: source, Detail: detail,
 		At: at, Rules: rules, Sig: sig,
-		present: trackVerifyStatus | trackVerifySim | trackVerifySource | trackVerifyDetail |
-			trackVerifyAt | trackVerifyRules | trackVerifySig,
+		present: presence.VerifyStatus | presence.VerifySim | presence.VerifySource | presence.VerifyDetail |
+			presence.VerifyAt | presence.VerifyRules | presence.VerifySig,
 	}
 }
 
@@ -83,24 +41,4 @@ func (v *TrackVerify) Clone() *TrackVerify {
 		c.Extra = CloneValue(v.Extra).(map[string]any)
 	}
 	return &c
-}
-
-// MarshalJSON 保持旧 verify 对象的 JSON 形态，并带上 Extra 中的历史键。
-func (v *TrackVerify) MarshalJSON() ([]byte, error) {
-	return json.Marshal(v.obj())
-}
-
-// UnmarshalJSON 兼容直接反序列化到 Track.Verify 的场景。
-func (v *TrackVerify) UnmarshalJSON(data []byte) error {
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	parsed := trackVerifyFromObj(raw)
-	if parsed == nil {
-		*v = TrackVerify{}
-		return nil
-	}
-	*v = *parsed
-	return nil
 }

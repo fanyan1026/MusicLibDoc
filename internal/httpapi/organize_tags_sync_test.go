@@ -16,6 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -28,7 +29,7 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := intake.Entry{ID: "e1", Src: path, Dst: path, Status: intake.StatusScanned}
-	tracks := map[string]model.Track{path: model.TrackFromObj(map[string]any{
+	tracks := map[string]model.Track{path: codec.TrackFromObj(map[string]any{
 		"name": "old-name.mp3", "tag_title": "改过的标题", "tag_artist": "改过的歌手",
 		"artist": "改过的歌手", "album": "改过的专辑", "tag_album": "改过的专辑", "status": "bad",
 		"track_no": "3", "disc": "1",
@@ -89,7 +90,7 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	var got map[string]any
 	for _, tr := range library.Tracks.ListTracks() {
 		if filepath.Clean(tr.Path) == audio {
-			got = tr.Obj()
+			got = codec.Obj(tr)
 			break
 		}
 	}

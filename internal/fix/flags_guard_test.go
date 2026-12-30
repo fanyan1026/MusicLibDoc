@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -101,7 +101,7 @@ func TestSetFlagInstrumentalWriteFailureLeavesRecordClean(t *testing.T) {
 	if _, has := rec["instrumental"]; has {
 		t.Fatalf("失败时不该置 instrumental：%v", rec["instrumental"])
 	}
-	if len(scan.IssueList(model.TrackFromObj(rec))) != 1 {
-		t.Fatalf("失败时不该清歌词问题：%+v", scan.IssueList(model.TrackFromObj(rec)))
+	if len(scan.IssueList(codec.TrackFromObj(rec))) != 1 {
+		t.Fatalf("失败时不该清歌词问题：%+v", scan.IssueList(codec.TrackFromObj(rec)))
 	}
 }

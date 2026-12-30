@@ -8,7 +8,7 @@ import (
 )
 
 func trackFromObj(o map[string]any) model.Track {
-	return model.TrackFromObj(o)
+	return codec.TrackFromObj(o)
 }
 
 func ptr(t model.Track) *model.Track { return &t }
@@ -48,7 +48,7 @@ func TestMergeTrackKeepsCurrentChangesWhenTaskDidNotTouchField(t *testing.T) {
 	})
 
 	got := codec.MergeTrack(ptr(base), next, ptr(cur))
-	o := got.Obj()
+	o := codec.Obj(got)
 	if o["lrc_path"] != "/new.lrc" {
 		t.Fatalf("任务修改的歌词路径应生效：%v", o)
 	}
@@ -70,7 +70,7 @@ func TestMergeTrackAppliesNextWhenTaskChangedField(t *testing.T) {
 	})
 
 	got := codec.MergeTrack(ptr(base), next, ptr(cur))
-	o := got.Obj()
+	o := codec.Obj(got)
 	if o["perfect"] != true {
 		t.Fatalf("任务主动改动的字段应采用任务值：%v", o)
 	}
@@ -85,7 +85,7 @@ func TestMergeTrackPreservesExplicitEmptyPresenceFromNext(t *testing.T) {
 	cur := trackFromObj(map[string]any{"id": "a"})
 
 	got := codec.MergeTrack(ptr(base), next, ptr(cur))
-	o := got.Obj()
+	o := codec.Obj(got)
 	if v, ok := o["auto_sig"]; !ok || v != "" {
 		t.Fatalf("任务写入的空值出现位应随 next 生效：%v", o)
 	}

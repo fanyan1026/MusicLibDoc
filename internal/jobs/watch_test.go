@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fsnotify/fsnotify"
 )
 
@@ -118,7 +119,7 @@ func applyMergedWatchTracks(tracks, prevTracks map[string]any, next map[string]m
 	}
 	merged := mergeWatchScanTracks(tracksFromObjIndex(tracks), tracksFromObjIndex(prevTracks), tracksFromObjIndex(nextIndex))
 	for _, rec := range merged {
-		tracks[rec.ID] = rec.Obj()
+		tracks[rec.ID] = codec.Obj(rec)
 	}
 	for _, id := range removeIDs {
 		delete(tracks, id)

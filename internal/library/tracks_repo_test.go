@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,7 +25,7 @@ func tempLibrary(t *testing.T) {
 
 func saveLibraryRecs(t *testing.T, recs ...map[string]any) {
 	t.Helper()
-	if err := Tracks.SaveTracks(model.TracksFromObj(recs), nil); err != nil {
+	if err := Tracks.SaveTracks(codec.TracksFromObj(recs), nil); err != nil {
 		t.Fatalf("写库失败：%v", err)
 	}
 }
@@ -35,7 +36,7 @@ func getLibraryRec(t *testing.T, id string) map[string]any {
 	if !ok {
 		return nil
 	}
-	return tr.Obj()
+	return codec.Obj(tr)
 }
 
 func TestListGetEachReturnCopiesAndSortedOrder(t *testing.T) {
@@ -74,7 +75,7 @@ func TestListGetEachReturnCopiesAndSortedOrder(t *testing.T) {
 func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 	tempLibrary(t)
 	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("legacy-key", model.TrackFromObj(map[string]any{"id": "real-id", "title": "旧键脏数据"}))
+		ch.SetTrack("legacy-key", codec.TrackFromObj(map[string]any{"id": "real-id", "title": "旧键脏数据"}))
 	})
 	if err != nil {
 		t.Fatalf("准备脏数据失败：%v", err)
@@ -88,8 +89,8 @@ func TestGetFallsBackToRecordIDForLegacyKey(t *testing.T) {
 func TestEachDedupesSameRecordID(t *testing.T) {
 	tempLibrary(t)
 	err := store.UpdateTracksChange(func(tracks map[string]model.Track, ch *store.Change) {
-		ch.SetTrack("k1", model.TrackFromObj(map[string]any{"id": "same", "title": "一"}))
-		ch.SetTrack("k2", model.TrackFromObj(map[string]any{"id": "same", "title": "二"}))
+		ch.SetTrack("k1", codec.TrackFromObj(map[string]any{"id": "same", "title": "一"}))
+		ch.SetTrack("k2", codec.TrackFromObj(map[string]any{"id": "same", "title": "二"}))
 	})
 	if err != nil {
 		t.Fatalf("准备重复记录失败：%v", err)
@@ -124,7 +125,7 @@ func TestLrcPathOKChecksBothPathsInsideMusicDirs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Tracks.LrcPathOK(model.TrackFromObj(tc.rec)); got != tc.want {
+			if got := Tracks.LrcPathOK(codec.TrackFromObj(tc.rec)); got != tc.want {
 				t.Fatalf("LrcPathOK(%v)=%v，期望 %v", tc.rec, got, tc.want)
 			}
 		})
@@ -142,9 +143,9 @@ func TestCurrentLrcPathsOnlyReturnsKnownIDs(t *testing.T) {
 		map[string]any{"id": "b"},
 	)
 	extra := &model.Library{Tracks: map[string]model.Track{
-		"a":    model.TrackFromObj(map[string]any{"id": "a", "lrc_path": "/new/a.lrc"}),
-		"b":    model.TrackFromObj(map[string]any{"id": "b", "lrc_path": "/new/b.lrc"}),
-		"gone": model.TrackFromObj(map[string]any{"id": "gone"}),
+		"a":    codec.TrackFromObj(map[string]any{"id": "a", "lrc_path": "/new/a.lrc"}),
+		"b":    codec.TrackFromObj(map[string]any{"id": "b", "lrc_path": "/new/b.lrc"}),
+		"gone": codec.TrackFromObj(map[string]any{"id": "gone"}),
 	}}
 	got := Tracks.CurrentLrcPaths(extra)
 	if len(got) != 2 || got["a"] != "/music/a.lrc" || got["b"] != "" {
@@ -160,10 +161,10 @@ func TestSaveBatchEmptyAndNilBase(t *testing.T) {
 	if err := Tracks.SaveTracks(nil, nil); err != nil {
 		t.Fatalf("空批量应无操作：%v", err)
 	}
-	if got := MergeTrackSave(nil, model.TrackFromObj(map[string]any{"id": "x"}), mergeTrackPtr(map[string]any{"id": "x"})); got.ID != "x" {
+	if got := MergeTrackSave(nil, codec.TrackFromObj(map[string]any{"id": "x"}), mergeTrackPtr(map[string]any{"id": "x"})); got.ID != "x" {
 		t.Fatalf("无基线应直接采用任务结果：%v", got.ID)
 	}
-	if got := MergeTrackSave(mergeTrackPtr(map[string]any{"id": "x"}), model.TrackFromObj(map[string]any{"id": "x"}), nil); got.ID != "x" {
+	if got := MergeTrackSave(mergeTrackPtr(map[string]any{"id": "x"}), codec.TrackFromObj(map[string]any{"id": "x"}), nil); got.ID != "x" {
 		t.Fatalf("当前记录不存在时应采用任务结果：%v", got.ID)
 	}
 }

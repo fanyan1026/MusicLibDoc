@@ -1,24 +1,60 @@
-package model
-
-// 本文件是 model 的旧记录/JSON 编解码边界：data/tracks.json、SQLite 行与旧 map
-// 接口通过这里的 FromObj/Obj 与类型化实体互转。业务领域代码优先使用实体字段与
-// Clone；内部转换 helper（issueFromObj、trackVerifyFromObj、Issue.obj、Verify.obj）
-// 不对外导出，新增跨层参数不要直接暴露动态 map。
+package codec
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
+// TrackRecord 是曲目唯一的持久化聚合。
+//
+// 当前过渡期组合 model.Track 承载字段形状（300 处 Track 字面量保持不变），
+// 但 JSON/SQLite 的编解码、出现位、Extra 透传、合并与克隆都收口在本包；
+// model 根包不再持有任何编解码实现。R5 字段分组后 TrackRecord 将改为
+// 显式组合 library.Track 与状态值，同时保持本包公开入口不变。
+type TrackRecord struct {
+	model.Track
+}
+
+// FromTrack 把领域层曲目包装为持久化聚合记录。
+func FromTrack(t model.Track) TrackRecord { return TrackRecord{Track: t} }
+
+// Model 返回持久化聚合中的领域层字段容器。
+func (r TrackRecord) Model() model.Track { return r.Track }
+
+// Clone 返回持久化聚合的深拷贝。
+func (r TrackRecord) Clone() TrackRecord { return FromTrack(r.Track.Clone()) }
+
+// Obj 输出历史 JSON/SQLite 形状的字段映射。
+func (r TrackRecord) Obj(readOnly ...bool) map[string]any {
+	return TrackObj(r.Track, readOnly...)
+}
+
+// MarshalJSON 保留字段顺序快路径；存在扩展原始键/人工对象/历史空值键时走 Obj 统一输出。
+func (r TrackRecord) MarshalJSON() ([]byte, error) {
+	return MarshalTrack(r.Track)
+}
+
+// UnmarshalJSON 把自由形态 JSON 解析为持久化聚合记录，空 verify:{} 归一为 nil。
+func (r *TrackRecord) UnmarshalJSON(data []byte) error {
+	t, err := UnmarshalTrack(data)
+	if err != nil {
+		return err
+	}
+	r.Track = t
+	return nil
+}
+
 // TrackFromObj 把旧 map 记录转成 Track；未知字段进 Extra。
-func TrackFromObj(o map[string]any) Track {
+func TrackFromObj(o map[string]any) model.Track {
 	return trackFromObj(o)
 }
 
-func trackFromObj(o map[string]any) Track {
-	t := Track{Extra: map[string]any{}}
+func trackFromObj(o map[string]any) model.Track {
+	t := model.Track{Extra: map[string]any{}}
 	// "disc" 是曲库规范字段；"disc_no" 是早期 typed 误写的别名。
 	if v, ok := o["disc"]; ok {
 		t.Disc = core.Str(v)
@@ -64,7 +100,7 @@ func trackFromObj(o map[string]any) Track {
 	return t
 }
 
-func issuesFromAny(v any) []Issue {
+func issuesFromAny(v any) []model.Issue {
 	var arr []map[string]any
 	switch x := v.(type) {
 	case []interface{}:
@@ -79,14 +115,14 @@ func issuesFromAny(v any) []Issue {
 	default:
 		return nil
 	}
-	out := make([]Issue, 0, len(arr))
+	out := make([]model.Issue, 0, len(arr))
 	for _, im := range arr {
 		out = append(out, issueFromObj(im))
 	}
 	return out
 }
 
-func trackStringField(t *Track, k string, v any) bool {
+func trackStringField(t *model.Track, k string, v any) bool {
 	switch k {
 	case "id":
 		t.ID = core.Str(v)
@@ -128,15 +164,16 @@ func trackStringField(t *Track, k string, v any) bool {
 	return true
 }
 
-// Obj 转回 map[string]any；Extra 先铺底，已知字段覆盖。
+// TrackObj 转回 map[string]any；Extra 先铺底，已知字段覆盖。
 // 默认深拷贝 raw；传 readOnly=true 时只浅层复制 raw，嵌套容器共享只读数据，
 // 供十万级列表骨架构建/落库编码等确认不回写嵌套值的边界使用，调用方不得修改
 // 返回值里的嵌套 map/slice。
-func (t Track) Obj(readOnly ...bool) map[string]any {
-	return t.obj(!(len(readOnly) > 0 && readOnly[0]))
+func TrackObj(t model.Track, readOnly ...bool) map[string]any {
+	deep := !(len(readOnly) > 0 && readOnly[0])
+	return trackObj(t, deep)
 }
 
-func (t Track) objBase(deep bool) map[string]any {
+func trackObjBase(t model.Track, deep bool) map[string]any {
 	if len(t.Extra) == 0 {
 		return map[string]any{}
 	}
@@ -150,8 +187,8 @@ func (t Track) objBase(deep bool) map[string]any {
 	return o
 }
 
-func (t Track) obj(deep bool) map[string]any {
-	o := t.objBase(deep)
+func trackObj(t model.Track, deep bool) map[string]any {
+	o := trackObjBase(t, deep)
 	writeTrackExtended(t, o, deep)
 	put := func(k string, v any) {
 		if v != nil && core.Str(v) != "" {
@@ -187,7 +224,7 @@ func (t Track) obj(deep bool) map[string]any {
 		o["instrumental"] = true
 	}
 	if t.ManualState != nil {
-		o["manual"] = t.ManualState.toMap()
+		o["manual"] = manualToMap(t.ManualState)
 	} else if t.Manual {
 		o["manual"] = true
 	}
@@ -202,16 +239,16 @@ func (t Track) obj(deep bool) map[string]any {
 	return o
 }
 
-func trackIssuesToAny(issues []Issue) []interface{} {
+func trackIssuesToAny(issues []model.Issue) []interface{} {
 	arr := make([]interface{}, 0, len(issues))
 	for _, is := range issues {
-		arr = append(arr, is.obj())
+		arr = append(arr, issueToMap(is))
 	}
 	return arr
 }
 
-func issueFromObj(o map[string]any) Issue {
-	is := Issue{Extra: map[string]any{}}
+func issueFromObj(o map[string]any) model.Issue {
+	is := model.Issue{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
 		case "code":
@@ -229,7 +266,7 @@ func issueFromObj(o map[string]any) Issue {
 	return is
 }
 
-func (is Issue) obj() map[string]any {
+func issueToMap(is model.Issue) map[string]any {
 	o := map[string]any{}
 	for k, v := range is.Extra {
 		o[k] = v
@@ -250,120 +287,107 @@ func (is Issue) obj() map[string]any {
 }
 
 // TracksToObj 把类型化曲目批量转回 map[string]any；只用于持久化/旧接口边界。
-func TracksToObj(tracks []Track) []map[string]any {
+func TracksToObj(tracks []model.Track) []map[string]any {
 	out := make([]map[string]any, 0, len(tracks))
 	for _, t := range tracks {
-		out = append(out, t.Obj())
+		out = append(out, TrackObj(t))
 	}
 	return out
 }
 
 // TracksFromObj 把旧记录批量转成类型化曲目；未知字段进入 Extra。
-func TracksFromObj(objs []map[string]any) []Track {
-	out := make([]Track, 0, len(objs))
+func TracksFromObj(objs []map[string]any) []model.Track {
+	out := make([]model.Track, 0, len(objs))
 	for _, o := range objs {
 		out = append(out, trackFromObj(o))
 	}
 	return out
 }
 
-// ObjExact 与 Obj 现在等价：Track 只有一套 typed 字段 + Extra 表示，
-// 不再保留隐藏的 raw 副本；保留方法名兼容既有调用方。
-func (t Track) ObjExact(readOnly ...bool) map[string]any {
-	return t.Obj(readOnly...)
+// Obj 统一分派 Track/Album/Library 及其指针的旧 map 输出，供过渡期调用方
+// 从方法调用平滑迁移到 codec 边界；readOnly 仅对 Track 生效。
+func Obj(v any, readOnly ...bool) map[string]any {
+	switch x := v.(type) {
+	case TrackRecord:
+		return x.Obj(readOnly...)
+	case *TrackRecord:
+		if x == nil {
+			return nil
+		}
+		return x.Obj(readOnly...)
+	case model.Track:
+		return TrackObj(x, readOnly...)
+	case *model.Track:
+		if x == nil {
+			return nil
+		}
+		return TrackObj(*x, readOnly...)
+	case model.Album:
+		return albumObj(x)
+	case *model.Album:
+		if x == nil {
+			return nil
+		}
+		return albumObj(*x)
+	case *model.Library:
+		return libraryObj(x)
+	case model.Library:
+		return libraryObj(&x)
+	default:
+		return nil
+	}
 }
 
 // putTrackVerifyObj 把核对结论写进输出 map；空结构体等价于没有结论，
 // 同时清掉 raw 里可能残留的空 verify:{}，保持旧 omitempty 语义。
-func putTrackVerifyObj(o map[string]any, verify *TrackVerify) {
+func putTrackVerifyObj(o map[string]any, verify *model.TrackVerify) {
 	if verify == nil {
 		// Verify 为空说明原始 verify 缺失、空对象或非法非对象值；统一从输出
 		// 删除，避免 raw 里的 verify:null/"bad" 绕过 MarshalJSON 的归一。
 		delete(o, "verify")
 		return
 	}
-	if vm := verify.obj(); len(vm) > 0 {
+	if vm := verifyToMap(verify); len(vm) > 0 {
 		o["verify"] = vm
 	} else {
 		delete(o, "verify")
 	}
 }
 
-// trackVerifyFromObj 把旧 map 形态的核对结论解析成结构体。
-func trackVerifyFromObj(o map[string]any) *TrackVerify {
-	if len(o) == 0 {
-		return nil
+// MarshalTrack 保留字段顺序快路径；存在扩展原始键/人工对象/历史空值键时走 Obj 统一输出。
+func MarshalTrack(t model.Track) ([]byte, error) {
+	if t.Verify != nil && len(verifyToMap(t.Verify)) == 0 {
+		t.Verify = nil
 	}
-	v := &TrackVerify{}
-	for k, raw := range o {
-		switch k {
-		case "status":
-			v.Status = core.Str(raw)
-			v.present |= trackVerifyStatus
-		case "sim":
-			v.Sim = core.NumOr(raw, 0)
-			v.present |= trackVerifySim
-		case "source":
-			v.Source = core.Str(raw)
-			v.present |= trackVerifySource
-		case "detail":
-			v.Detail = core.Str(raw)
-			v.present |= trackVerifyDetail
-		case "at":
-			v.At = int64(core.NumOr(raw, 0))
-			v.present |= trackVerifyAt
-		case "rules":
-			v.Rules = core.Str(raw)
-			v.present |= trackVerifyRules
-		case "sig":
-			v.Sig = core.Str(raw)
-			v.present |= trackVerifySig
-		default:
-			if v.Extra == nil {
-				v.Extra = map[string]any{}
-			}
-			v.Extra[k] = raw
-		}
+	hasEmptySlice := (t.Issues != nil && len(t.Issues) == 0) ||
+		(t.FixedActions != nil && len(t.FixedActions) == 0) ||
+		(t.ArtistFeat != nil && len(t.ArtistFeat) == 0)
+	if len(t.Extra) == 0 && t.ManualState == nil && t.PresenceBits() == 0 && !hasEmptySlice &&
+		t.Verify == nil {
+		return json.Marshal(trackJSON(t))
 	}
-	return v
+	return json.Marshal(trackObj(t, true))
 }
 
-// obj 转回 map[string]any；Extra 先铺底，已知字段覆盖。
-func (v *TrackVerify) obj() map[string]any {
-	if v == nil {
-		return nil
+// UnmarshalTrack 把自由形态 JSON 走 trackFromObj，空 verify:{} 直接归一成 nil，
+// 未知字段保留在 Extra，与曲库读取路径一致。
+func UnmarshalTrack(data []byte) (model.Track, error) {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return model.Track{}, err
 	}
-	o := map[string]any{}
-	for k, raw := range v.Extra {
-		o[k] = raw
+	if raw == nil {
+		return model.Track{}, nil
 	}
-	if v.present&trackVerifyStatus != 0 || v.Status != "" {
-		o["status"] = v.Status
-	}
-	if v.present&trackVerifySim != 0 || v.Sim != 0 {
-		o["sim"] = v.Sim
-	}
-	if v.present&trackVerifySource != 0 || v.Source != "" {
-		o["source"] = v.Source
-	}
-	if v.present&trackVerifyDetail != 0 || v.Detail != "" {
-		o["detail"] = v.Detail
-	}
-	if v.present&trackVerifyAt != 0 || v.At != 0 {
-		o["at"] = v.At
-	}
-	if v.present&trackVerifyRules != 0 || v.Rules != "" {
-		o["rules"] = v.Rules
-	}
-	if v.present&trackVerifySig != 0 || v.Sig != "" {
-		o["sig"] = v.Sig
-	}
-	return o
+	return trackFromObj(raw), nil
 }
+
+// trackJSON 是 Track 的序列化别名，避免 MarshalTrack 递归调用自身。
+type trackJSON model.Track
 
 // LibraryFromObj 把整库 map 转成类型化快照；未知顶层键进 Extra。
-func LibraryFromObj(o map[string]any) *Library {
-	lib := &Library{Extra: map[string]any{}}
+func LibraryFromObj(o map[string]any) *model.Library {
+	lib := &model.Library{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
 		case "tracks":
@@ -379,7 +403,7 @@ func LibraryFromObj(o map[string]any) *Library {
 				lib.Extra[k] = v
 			}
 		case "orphans":
-			lib.Orphans = OrphansFromAny(v)
+			lib.Orphans = model.OrphansFromAny(v)
 		case "updated":
 			lib.Updated = int64(core.NumOr(v, 0))
 		case "rev":
@@ -391,18 +415,18 @@ func LibraryFromObj(o map[string]any) *Library {
 	return lib
 }
 
-func tracksFromIndex(v interface{}) map[string]Track {
+func tracksFromIndex(v interface{}) map[string]model.Track {
 	tbl, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
-	out := make(map[string]Track, len(tbl))
+	out := make(map[string]model.Track, len(tbl))
 	for key, rv := range tbl {
 		rec, ok := rv.(map[string]any)
 		if !ok {
 			// 结构异常条目保留为空 Track，不让 Obj() 静默丢键；
 			// 正常路径在 Load 校验阶段就会拒绝这类库。
-			out[key] = Track{ID: key}
+			out[key] = model.Track{ID: key}
 			continue
 		}
 		out[key] = trackFromObj(rec)
@@ -410,16 +434,16 @@ func tracksFromIndex(v interface{}) map[string]Track {
 	return out
 }
 
-func albumsFromIndex(v interface{}) map[string]Album {
+func albumsFromIndex(v interface{}) map[string]model.Album {
 	tbl, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
-	out := make(map[string]Album, len(tbl))
+	out := make(map[string]model.Album, len(tbl))
 	for id, rv := range tbl {
 		rec, ok := rv.(map[string]any)
 		if !ok {
-			out[id] = Album{Extra: map[string]any{}}
+			out[id] = model.Album{Extra: map[string]any{}}
 			continue
 		}
 		out[id] = albumFromObj(rec)
@@ -428,12 +452,12 @@ func albumsFromIndex(v interface{}) map[string]Album {
 }
 
 // AlbumFromObj 把一条专辑元数据记录转成 Album；未知字段进 Extra。
-func AlbumFromObj(o map[string]any) Album {
+func AlbumFromObj(o map[string]any) model.Album {
 	return albumFromObj(o)
 }
 
-func albumFromObj(o map[string]any) Album {
-	a := Album{Extra: map[string]any{}}
+func albumFromObj(o map[string]any) model.Album {
+	a := model.Album{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
 		case "name":
@@ -474,12 +498,7 @@ func albumFromObj(o map[string]any) Album {
 	return a
 }
 
-// Obj 转回一条专辑元数据记录；Extra 先铺底，已知字段覆盖。
-func (a Album) Obj() map[string]any {
-	return a.obj()
-}
-
-func (a Album) obj() map[string]any {
+func albumObj(a model.Album) map[string]any {
 	o := map[string]any{}
 	for k, v := range a.Extra {
 		o[k] = v
@@ -509,17 +528,7 @@ func (a Album) obj() map[string]any {
 	return o
 }
 
-// ObjExact 与 Obj 等价：Album 只有 typed 字段 + Extra，不再保留隐藏 raw 副本。
-func (a Album) ObjExact() map[string]any {
-	return a.obj()
-}
-
-func (a Album) objExact() map[string]any {
-	return a.obj()
-}
-
-// Obj 把整库快照转回 map 形式（JSON/SQLite codec 边界使用）。
-func (l *Library) Obj() map[string]any {
+func libraryObj(l *model.Library) map[string]any {
 	if l == nil {
 		return nil
 	}
@@ -529,9 +538,7 @@ func (l *Library) Obj() map[string]any {
 	}
 	tracks := make(map[string]any, len(l.Tracks))
 	for key, t := range l.Tracks {
-		// ObjExact 在保留 Extra/未知字段的同时，清掉 typed 已置空的旧 raw 键，
-		// 避免整库 JSON 落盘时旧值复活。
-		tracks[key] = t.ObjExact()
+		tracks[key] = TrackObj(t)
 	}
 	out["tracks"] = tracks
 	if l.Albums != nil {
@@ -559,10 +566,10 @@ func (l *Library) Obj() map[string]any {
 	return out
 }
 
-func albumsToIndex(tbl map[string]Album) map[string]any {
+func albumsToIndex(tbl map[string]model.Album) map[string]any {
 	out := make(map[string]any, len(tbl))
 	for id, a := range tbl {
-		out[id] = a.objExact()
+		out[id] = albumObj(a)
 	}
 	return out
 }

@@ -3,7 +3,7 @@ package scan
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
 func albumTracksForTest(n int, artist string) []map[string]any {
@@ -23,7 +23,7 @@ func albumTracksForTest(n int, artist string) []map[string]any {
 func TestAlbumArtistOfIgnoresMinorityTag(t *testing.T) {
 	tracks := albumTracksForTest(5, "周杰伦")
 	tracks[2]["album_artist_tag"] = "Various Artists"
-	got := AlbumArtistOf(model.TracksFromObj(tracks), nil)
+	got := AlbumArtistOf(codec.TracksFromObj(tracks), nil)
 	if got.Main != "周杰伦" {
 		t.Fatalf("单首残留标签不应决定整张专辑，得到 %q", got.Main)
 	}
@@ -36,7 +36,7 @@ func TestAlbumArtistOfMajorityTagWins(t *testing.T) {
 		tracks[i]["album_artist_tag"] = "周杰伦"
 	}
 	tracks[4]["album_artist_tag"] = "别人"
-	got := AlbumArtistOf(model.TracksFromObj(tracks), nil)
+	got := AlbumArtistOf(codec.TracksFromObj(tracks), nil)
 	if got.Main != "周杰伦" || got.Kind != "normal" {
 		t.Fatalf("多数标签应被采信，得到 %q/%q", got.Main, got.Kind)
 	}
@@ -46,13 +46,13 @@ func TestAlbumArtistOfMajorityTagWins(t *testing.T) {
 func TestAlbumArtistOfVariousNeedsStrongMajority(t *testing.T) {
 	tracks := albumTracksForTest(5, "周杰伦")
 	tracks[0]["album_artist_tag"] = "群星"
-	if got := AlbumArtistOf(model.TracksFromObj(tracks), nil); got.Main != "周杰伦" {
+	if got := AlbumArtistOf(codec.TracksFromObj(tracks), nil); got.Main != "周杰伦" {
 		t.Fatalf("一首「群星」不该把专辑挪到群星，得到 %q", got.Main)
 	}
 	for i := 0; i < 5; i++ {
 		tracks[i]["album_artist_tag"] = "群星"
 	}
-	if got := AlbumArtistOf(model.TracksFromObj(tracks), nil); got.Kind != "various" {
+	if got := AlbumArtistOf(codec.TracksFromObj(tracks), nil); got.Kind != "various" {
 		t.Fatalf("全部「群星」时应识别为群星，得到 %q/%q", got.Main, got.Kind)
 	}
 }
