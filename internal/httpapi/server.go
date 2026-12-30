@@ -5,51 +5,22 @@ package httpapi
 
 import (
 	"fmt"
+	"io/fs"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"io"
-	"io/fs"
-	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
-	"time"
 )
 
 const VERSION = core.Version
 
-// diagnoseStatFailure 在 os.Stat(文件) 失败时区分两种原因：
-//   - 文件真的不在（父目录可列、但无此文件）
-//   - 应用账号对路径上某层目录无权限（Unix 下父目录无 x 权限时，stat 子进程
-//     会返回 ENOENT 伪装成"不存在"，os.IsPermission 为 false，容易被误判为 404）
-//
-// 做法：从父目录向上找第一个 stat 成功的目录，尝试 os.Open + Readdirnames(1)。
-// 列得出 → 目录可读，文件确实不存在；列不出（EACCES）→ 权限问题。
+// diagnoseStatFailure 保留包内兼容入口，具体诊断实现归 app。
 func diagnoseStatFailure(path string) string {
-	dir := filepath.Dir(path)
-	for i := 0; i < 32; i++ {
-		st, err := os.Stat(dir) // #nosec G703 -- dir 来自曲库索引记录的父目录，非请求可控
-		if err == nil && st.IsDir() {
-			f, err := os.Open(dir) // #nosec G304 G703 -- 只读探测库内路径的父目录权限，非请求可控
-			if err != nil {
-				return "应用账号对该目录无读取权限：" + dir
-			}
-			_, err = f.Readdirnames(1)
-			_ = f.Close()
-			if err != nil && err != io.EOF {
-				return "应用账号对该目录无读取权限：" + dir
-			}
-			// 父目录可读但仍 stat 不到目标文件 → 文件确实不存在
-			return "文件在磁盘上不存在：" + filepath.Base(path) + "（所在目录可正常读取）"
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return "路径的上级目录都无法访问，极可能是权限问题：" + path
+	return app.DiagnoseStatFailure(path)
 }
 
 // HTTP 层里的等待窗口：缓存维护长轮询、网络探测拨号，
