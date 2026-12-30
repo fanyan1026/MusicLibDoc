@@ -42,7 +42,7 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 		TrackNo:     "1",
 	}
 	// 专辑名与库里一致、专辑艺人变了：只该记 album_artist 一项。
-	updates, cover, ovAlbum, ovArtist, fail := app.AlbumMetaUpdates(track, app.AlbumTrackOverride{}, false,
+	updates, cover, ovAlbum, ovArtist, fail := app.New().Tracks.AlbumMetaUpdates(track, app.AlbumTrackOverride{}, false,
 		app.AlbumMetaEditRequest{AlbumName: "旧专辑", AlbumArtist: "新艺人"})
 	if fail != nil {
 		t.Fatalf("不该失败：%+v", fail)
@@ -58,7 +58,7 @@ func TestAlbumMetaUpdatesOnlyRecordsRealChanges(t *testing.T) {
 	}
 
 	// 全部参数为空：一项都不该记。
-	updates, _, _, _, _ = app.AlbumMetaUpdates(track, app.AlbumTrackOverride{}, false, app.AlbumMetaEditRequest{})
+	updates, _, _, _, _ = app.New().Tracks.AlbumMetaUpdates(track, app.AlbumTrackOverride{}, false, app.AlbumMetaEditRequest{})
 	if len(updates) != 0 {
 		t.Fatalf("空入参不该产生改动，实际 %+v", updates)
 	}
@@ -80,7 +80,7 @@ func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
 		TrackNo:     "2",
 		CoverData:   coverPNGDataURL(t),
 	}
-	updates, cover, ovAlbum, ovArtist, fail := app.AlbumMetaUpdates(track, ov, true, app.AlbumMetaEditRequest{})
+	updates, cover, ovAlbum, ovArtist, fail := app.New().Tracks.AlbumMetaUpdates(track, ov, true, app.AlbumMetaEditRequest{})
 	if fail != nil {
 		t.Fatalf("合法封面不该失败：%+v", fail)
 	}
@@ -104,7 +104,7 @@ func TestAlbumMetaUpdatesOverrideFields(t *testing.T) {
 	}
 
 	// 覆盖值与库里相同：不算改动，也不能置位。
-	updates, cover, ovAlbum, ovArtist, _ = app.AlbumMetaUpdates(track, app.AlbumTrackOverride{Album: "旧专辑"}, true, app.AlbumMetaEditRequest{})
+	updates, cover, ovAlbum, ovArtist, _ = app.New().Tracks.AlbumMetaUpdates(track, app.AlbumTrackOverride{Album: "旧专辑"}, true, app.AlbumMetaEditRequest{})
 	if len(updates) != 0 || cover != nil || ovAlbum || ovArtist {
 		t.Fatalf("同值 override 不该产生改动：%+v cover=%v ov=%v/%v", updates, cover, ovAlbum, ovArtist)
 	}

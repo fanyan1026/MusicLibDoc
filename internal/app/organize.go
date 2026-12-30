@@ -13,7 +13,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func IntakeTagTarget(p string) bool {
+func (s *IntakeService) TagTarget(p string) bool { return intakeTagTarget(p) }
+
+func intakeTagTarget(p string) bool {
 	clean := filepath.Clean(strings.TrimSpace(p))
 	if clean == "" || clean == "." {
 		return false
@@ -95,9 +97,13 @@ type OrganizeStyleView struct {
 	Detected *organize.StyleGuess      `json:"detected,omitempty"`
 }
 
-// OrganizePreviewItems 把整理规划投影成预览条目；allowed 负责逐曲目 ACL。
+// PreviewItems 把整理规划投影成预览条目；allowed 负责逐曲目 ACL。
 // 路径级 ACL 留在 HTTP 层，但字段映射、空随行文件和警告判定属于应用层。
-func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []OrganizePreviewItem {
+func (s *OrganizeService) PreviewItems(items []organize.Item, allowed func(string) bool) []OrganizePreviewItem {
+	return organizePreviewItems(items, allowed)
+}
+
+func organizePreviewItems(items []organize.Item, allowed func(string) bool) []OrganizePreviewItem {
 	out := make([]OrganizePreviewItem, 0, len(items))
 	for _, it := range items {
 		if it.Src != "" && allowed != nil && !allowed(it.Src) {
@@ -126,8 +132,12 @@ func OrganizePreviewItems(items []organize.Item, allowed func(string) bool) []Or
 	return out
 }
 
-// OrganizePreviewSummary 生成预览汇总；inbox_total/limit 记录截断前的总量。
-func OrganizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryView {
+// PreviewSummary 生成预览汇总；inbox_total/limit 记录截断前的总量。
+func (s *OrganizeService) PreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryView {
+	return organizePreviewSummary(res)
+}
+
+func organizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryView {
 	summary := organize.Summarize(res.Items)
 	return OrganizePreviewSummaryView{
 		Total: summary.Total, Ready: summary.Ready, Warned: summary.Warned,
@@ -136,8 +146,12 @@ func OrganizePreviewSummary(res *organize.CollectResult) OrganizePreviewSummaryV
 	}
 }
 
-// OrganizeStyle 读取当前整理配置，按库内曲目路径反推命名风格。
-func OrganizeStyle() OrganizeStyleView {
+// Style 读取当前整理配置，按库内曲目路径反推命名风格。
+func (s *OrganizeService) Style() OrganizeStyleView {
+	return organizeStyle()
+}
+
+func organizeStyle() OrganizeStyleView {
 	root := ""
 	if cfg := store.LoadConfigSnapshot(); cfg != nil {
 		root = strings.TrimSpace(cfg.Organize.Root)

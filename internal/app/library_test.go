@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -65,7 +66,7 @@ func TestViewerSkeletonProjectsWithoutMutatingSource(t *testing.T) {
 	if _, ok := srcAlb["tracks"]; !ok {
 		t.Fatal("投影改写了入参专辑")
 	}
-	if viewerSkeletonObj(nil) != nil {
+	if readmodel.ViewerSkeletonObj(nil) != nil {
 		t.Fatal("nil 曲库应原样返回 nil")
 	}
 }
@@ -294,13 +295,13 @@ func TestTracksViewerProjection(t *testing.T) {
 	})
 
 	s := New()
-	find := func(list []TrackView) TrackView {
+	find := func(list []readmodel.TrackView) readmodel.TrackView {
 		for _, o := range list {
 			if o.ID == "t-view" {
 				return o
 			}
 		}
-		return TrackView{}
+		return readmodel.TrackView{}
 	}
 
 	admin := find(s.Catalog.Tracks(false))
@@ -369,4 +370,17 @@ func TestAlbumViewerMatchesAdminWithoutPaths(t *testing.T) {
 	if again == nil || again.Dir == "" || len(again.Tracks) == 0 || again.Tracks[0].Path == "" {
 		t.Fatalf("访客投影改写了缓存里的专辑：%+v", again)
 	}
+}
+
+func viewJSONMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("序列化视图失败：%v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("反序列化视图失败：%v", err)
+	}
+	return out
 }

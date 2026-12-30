@@ -4,10 +4,10 @@ package httpapi
 // 页面按需拿一页曲目，不再一次下载整库 JSON。旧 /api/tracks 保持兼容。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"net/http"
 	"strconv"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -15,7 +15,7 @@ import (
 
 type tracksPageResponse struct {
 	OK             bool                  `json:"ok"`
-	Tracks         []app.TrackView       `json:"tracks"`
+	Tracks         []readmodel.TrackView `json:"tracks"`
 	Total          int                   `json:"total"`
 	Page           int                   `json:"page"`
 	PageSize       int                   `json:"page_size"`

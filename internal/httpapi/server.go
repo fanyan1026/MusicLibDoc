@@ -19,7 +19,7 @@ const VERSION = core.Version
 
 // diagnoseStatFailure 保留包内兼容入口，具体诊断实现归 app。
 func diagnoseStatFailure(path string) string {
-	return app.DiagnoseStatFailure(path)
+	return app.New().Diag.DiagnoseStatFailure(path)
 }
 
 // Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。

@@ -196,7 +196,7 @@ func TestIntakeMaintenanceArchivesAndKeepsUnscanned(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app.IntakeMaintenance()
+	app.New().Intake.Maintenance()
 
 	if e, ok := led.FindByID("old1"); ok && e.Status != intake.StatusArchived {
 		t.Fatalf("超过保留期的已确认记录应归档，实际 %q", e.Status)
@@ -208,7 +208,7 @@ func TestIntakeMaintenanceArchivesAndKeepsUnscanned(t *testing.T) {
 
 	// 空账本再跑一次：什么都不做也不能崩。
 	httpapiEnv(t)
-	app.IntakeMaintenance()
+	app.New().Intake.Maintenance()
 }
 
 // 成功路径：音频搬到新位置、账本 dst 跟着改、备注里带上「路径已改」。

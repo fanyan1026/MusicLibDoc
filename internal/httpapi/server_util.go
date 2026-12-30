@@ -49,7 +49,7 @@ func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string
 }
 
 // tagDetail 保留 HTTP 侧入口，规则在 app 层统一维护。
-func tagDetail(err error) app.TagEditFailParams { return app.TagDetail(err) }
+func tagDetail(err error) app.TagEditFailParams { return app.New().Tracks.TagDetail(err) }
 
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。

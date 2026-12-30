@@ -65,17 +65,17 @@ func TestIntakeTagTargetRequiresLibraryRoots(t *testing.T) {
 	}
 	add(inside)
 	add(outside)
-	if !IntakeTagTarget(inside) {
+	if !New().Intake.TagTarget(inside) {
 		t.Fatal("音乐库内的账本目标应允许改标签")
 	}
-	if IntakeTagTarget(outside) {
+	if New().Intake.TagTarget(outside) {
 		t.Fatal("账本中指向音乐目录外的目标不应允许改标签")
 	}
 
 	link := filepath.Join(root, "link.mp3")
 	if err := os.Symlink(outside, link); err == nil {
 		add(link)
-		if IntakeTagTarget(link) {
+		if New().Intake.TagTarget(link) {
 			t.Fatal("指向库外的软链账本目标不应允许改标签")
 		}
 	}
@@ -103,7 +103,7 @@ func TestIntakeTagTargetRequiresLibraryRoots(t *testing.T) {
 	}
 	logical := filepath.Join(albumLink, "song.mp3")
 	add(logical)
-	if !IntakeTagTarget(logical) {
+	if !New().Intake.TagTarget(logical) {
 		t.Fatal("库内软链专辑里的账本目标应允许改标签")
 	}
 }

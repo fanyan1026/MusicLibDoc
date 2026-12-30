@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 // 只读访客投影的纯函数：路径裁剪、专辑归并键哈希与备注参数递归脱敏。
 // 请求是否来自只读访客由 HTTP 层判定后以 viewer 布尔值传入。

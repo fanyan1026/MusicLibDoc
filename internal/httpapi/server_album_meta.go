@@ -142,6 +142,6 @@ func toAppAlbumMeta(req albumMetaEditReq) app.AlbumMetaEditRequest {
 }
 
 func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
-	b, fail := app.DecodeCoverRaw(raw)
+	b, fail := app.New().Tracks.DecodeCoverRaw(raw)
 	return b, toLocalTagFail(fail)
 }

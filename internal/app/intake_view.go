@@ -4,6 +4,7 @@ package app
 // HTTP 只负责解析查询参数、判定访客身份与错误响应映射。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"os"
 	"path/filepath"
 
@@ -19,48 +20,41 @@ type IntakeListQuery struct {
 	Source, Status string
 }
 
-// IntakeNotePartView 是最近入库条目里的一段结构化备注。
-type IntakeNotePartView struct {
-	NoteCode   string           `json:"note_code"`
-	Text       string           `json:"text"`
-	NoteParams model.NoteParams `json:"note_params,omitempty"`
-}
-
 // IntakeItemView 是最近入库列表的单条记录；可空字段用指针保留「字段存在但值为空」的旧协议。
 type IntakeItemView struct {
-	ID             string               `json:"id"`
-	At             int64                `json:"at"`
-	Source         string               `json:"source"`
-	Src            string               `json:"src"`
-	Dst            string               `json:"dst"`
-	Size           int64                `json:"size"`
-	SizeUnknown    bool                 `json:"size_unknown,omitempty"`
-	Path           string               `json:"path"`
-	Status         string               `json:"status"`
-	Note           string               `json:"note"`
-	Review         string               `json:"review"`
-	JobID          string               `json:"job_id"`
-	AlbumKey       string               `json:"album_key"`
-	NoteParts      []IntakeNotePartView `json:"note_parts,omitempty"`
-	AlbumCount     *int                 `json:"album_count,omitempty"`
-	Sidecars       []string             `json:"sidecars,omitempty"`
-	FileMissing    bool                 `json:"file_missing,omitempty"`
-	InLibrary      bool                 `json:"in_library,omitempty"`
-	PathLocked     bool                 `json:"path_locked,omitempty"`
-	TrackStatus    *string              `json:"track_status,omitempty"`
-	Lrc            *bool                `json:"lrc,omitempty"`
-	AutoAt         *float64             `json:"auto_at,omitempty"`
-	AutoTry        *float64             `json:"auto_try,omitempty"`
-	Issues         *any                 `json:"issues,omitempty"`
-	Album          *string              `json:"album,omitempty"`
-	Title          *string              `json:"title,omitempty"`
-	TagTitle       *string              `json:"tag_title,omitempty"`
-	TagArtist      *string              `json:"tag_artist,omitempty"`
-	TagAlbum       *string              `json:"tag_album,omitempty"`
-	AlbumArtistTag *string              `json:"album_artist_tag,omitempty"`
-	Artist         *string              `json:"artist,omitempty"`
-	TrackNo        *string              `json:"track_no,omitempty"`
-	Disc           *string              `json:"disc,omitempty"`
+	ID             string                         `json:"id"`
+	At             int64                          `json:"at"`
+	Source         string                         `json:"source"`
+	Src            string                         `json:"src"`
+	Dst            string                         `json:"dst"`
+	Size           int64                          `json:"size"`
+	SizeUnknown    bool                           `json:"size_unknown,omitempty"`
+	Path           string                         `json:"path"`
+	Status         string                         `json:"status"`
+	Note           string                         `json:"note"`
+	Review         string                         `json:"review"`
+	JobID          string                         `json:"job_id"`
+	AlbumKey       string                         `json:"album_key"`
+	NoteParts      []readmodel.IntakeNotePartView `json:"note_parts,omitempty"`
+	AlbumCount     *int                           `json:"album_count,omitempty"`
+	Sidecars       []string                       `json:"sidecars,omitempty"`
+	FileMissing    bool                           `json:"file_missing,omitempty"`
+	InLibrary      bool                           `json:"in_library,omitempty"`
+	PathLocked     bool                           `json:"path_locked,omitempty"`
+	TrackStatus    *string                        `json:"track_status,omitempty"`
+	Lrc            *bool                          `json:"lrc,omitempty"`
+	AutoAt         *float64                       `json:"auto_at,omitempty"`
+	AutoTry        *float64                       `json:"auto_try,omitempty"`
+	Issues         *any                           `json:"issues,omitempty"`
+	Album          *string                        `json:"album,omitempty"`
+	Title          *string                        `json:"title,omitempty"`
+	TagTitle       *string                        `json:"tag_title,omitempty"`
+	TagArtist      *string                        `json:"tag_artist,omitempty"`
+	TagAlbum       *string                        `json:"tag_album,omitempty"`
+	AlbumArtistTag *string                        `json:"album_artist_tag,omitempty"`
+	Artist         *string                        `json:"artist,omitempty"`
+	TrackNo        *string                        `json:"track_no,omitempty"`
+	Disc           *string                        `json:"disc,omitempty"`
 }
 
 // IntakeRecentView 是最近入库列表响应。
@@ -78,13 +72,19 @@ func intakeStrPtr(s string) *string   { return &s }
 func intakeBoolPtr(b bool) *bool      { return &b }
 func intakeNumPtr(n float64) *float64 { return &n }
 
-// IntakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
-func IntakeAlbumKey(p string) string {
+// AlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
+func (s *IntakeService) AlbumKey(p string) string { return intakeAlbumKey(p) }
+
+func intakeAlbumKey(p string) string {
 	return filepath.ToSlash(filepath.Dir(p))
 }
 
-// IntakePage 按 offset/limit 切页；limit=0 表示从 offset 起全部。
-func IntakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
+// Page 按 offset/limit 切页；limit=0 表示从 offset 起全部。
+func (s *IntakeService) Page(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
+	return intakePage(all, offset, limit)
+}
+
+func intakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
 	if offset > len(all) {
 		offset = len(all)
 	}
@@ -98,8 +98,8 @@ func IntakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
 	return all[offset:end], end < len(all)
 }
 
-// IntakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
-func (s *CatalogService) IntakeRecent(q IntakeListQuery, viewer bool) (*IntakeRecentView, error) {
+// Recent 返回最近的入库记录，并附上曲库里的当前状态。
+func (s *IntakeService) Recent(q IntakeListQuery, viewer bool) (*IntakeRecentView, error) {
 	led, err := intake.Default()
 	if err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ func (s *CatalogService) IntakeRecent(q IntakeListQuery, viewer bool) (*IntakeRe
 	tracks := intakeTracksByPath()
 	items := make([]IntakeItemView, 0, len(entries))
 	for _, e := range entries {
-		items = append(items, BuildIntakeItem(e, albumCounts, tracks, viewer))
+		items = append(items, buildIntakeItem(e, albumCounts, tracks, viewer))
 	}
 	return &IntakeRecentView{
 		Items: items, Queue: len(led.Queue(0)),
@@ -132,9 +132,9 @@ func intakeSelect(led *intake.Ledger, q IntakeListQuery) ([]intake.Entry, int, m
 	}
 	counts := map[string]int{}
 	for _, e := range all {
-		counts[IntakeAlbumKey(e.Dst)]++
+		counts[intakeAlbumKey(e.Dst)]++
 	}
-	entries, hasMore := IntakePage(all, q.Offset, q.Limit)
+	entries, hasMore := intakePage(all, q.Offset, q.Limit)
 	return entries, len(all), counts, hasMore
 }
 
@@ -151,32 +151,36 @@ func intakeTracksByPath() map[string]model.Track {
 	return tracks
 }
 
-// BuildIntakeItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
-func BuildIntakeItem(e intake.Entry, albumCounts map[string]int, tracks map[string]model.Track, viewer bool) IntakeItemView {
+// BuildItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
+func (s *IntakeService) BuildItem(e intake.Entry, albumCounts map[string]int, tracks map[string]model.Track, viewer bool) IntakeItemView {
+	return buildIntakeItem(e, albumCounts, tracks, viewer)
+}
+
+func buildIntakeItem(e intake.Entry, albumCounts map[string]int, tracks map[string]model.Track, viewer bool) IntakeItemView {
 	// 备注文本与结构化参数里可能嵌着 src/dst 绝对路径：连同顶层路径字段一起，
 	// 对只读访客脱敏，避免访客从备注反推出音乐库/待整理目录的绝对路径。
 	hints := append([]string{e.Src, e.Dst}, e.Sidecars...)
 	o := IntakeItemView{
 		ID: e.ID, At: e.At, Source: e.Source,
-		Src: ViewerPath(viewer, e.Src), Dst: ViewerPath(viewer, e.Dst),
+		Src: readmodel.ViewerPath(viewer, e.Src), Dst: readmodel.ViewerPath(viewer, e.Dst),
 		// Size=-1 是「未知大小」的旧账本哨兵，不能当字节数暴露给导出/前端。
 		Size: max(e.Size, 0), SizeUnknown: e.Size < 0,
 		// path 是前端「改标签 / 改路径」用的当前文件路径。接口早期只给 dst，
 		// 工作台按 path 禁用按钮，导致最近入库的「改标签」永远点不动。
-		Path:   ViewerPath(viewer, e.Dst),
-		Status: e.Status, Note: MaskViewerNoteText(viewer, e.Note, hints...), Review: e.Review,
+		Path:   readmodel.ViewerPath(viewer, e.Dst),
+		Status: e.Status, Note: readmodel.MaskViewerNoteText(viewer, e.Note, hints...), Review: e.Review,
 		JobID: e.JobID,
 		// 崩溃恢复待核对项不能确认目标文件归属：前端隐藏改标签/改路径/撤销，
 		// 只保留确认与忽略；后端入口也会再次拒绝。
 		PathLocked: !intake.IsPathActionable(e),
 	}
 	if len(e.NoteParts) > 0 {
-		o.NoteParts = MaskViewerNoteParts(viewer, e.NoteParts, hints...)
+		o.NoteParts = readmodel.MaskViewerNoteParts(viewer, e.NoteParts, hints...)
 	}
-	key := IntakeAlbumKey(e.Dst)
+	key := intakeAlbumKey(e.Dst)
 	// album_key 用来把同一专辑目录的条目归到一起。管理员仍拿完整路径兼容旧前端；
 	// 只读访客只能拿到按目录派生的稳定哈希，避免从最近入库列表推出音乐库绝对路径。
-	o.AlbumKey = ViewerAlbumKey(viewer, key)
+	o.AlbumKey = readmodel.ViewerAlbumKey(viewer, key)
 	if n := albumCounts[key]; n > 0 {
 		o.AlbumCount = &n
 	}
@@ -184,7 +188,7 @@ func BuildIntakeItem(e intake.Entry, albumCounts map[string]int, tracks map[stri
 		// 只报文件名：完整路径对用户没意义，还占屏幕。
 		names := make([]string, 0, len(e.Sidecars))
 		for _, sc := range e.Sidecars {
-			names = append(names, PathBaseName(sc))
+			names = append(names, readmodel.PathBaseName(sc))
 		}
 		o.Sidecars = names
 	}
@@ -213,7 +217,7 @@ func intakeLibFields(viewer bool, o *IntakeItemView, t model.Track) {
 	if viewer {
 		// TrackForViewer 会递归脱敏 issues[].extra；不能直接把曲库原始 issues
 		// 交给访客，否则 target_lrc/backup 里的绝对路径会从最近入库接口漏出。
-		issues = TrackForViewer(t).Issues
+		issues = readmodel.TrackForViewer(t).Issues
 	}
 	o.Issues = &issues
 	o.Album = intakeStrPtr(t.Album)

@@ -11,8 +11,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// IntakeMaintenance 是后台维护入口；放到定时任务里跑，读列表接口就不再负责写账本。
-func IntakeMaintenance() {
+// Maintenance 是后台维护入口；放到定时任务里跑，读列表接口就不再负责写账本。
+func (s *IntakeService) Maintenance() {
 	led, err := intake.Default()
 	if err != nil {
 		store.Logf("WARN", "Failed to maintain the intake ledger: "+err.Error())

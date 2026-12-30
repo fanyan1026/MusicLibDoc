@@ -2,7 +2,7 @@ package app
 
 // 曲目批量标签/封面的写用例：选目标、写盘（经 app.TagEdit* 原语）、
 // 重算专辑分组、保存索引并迁移专辑元数据。HTTP 层只做请求解码、租约适配和响应编码。
-// 写盘仍由 TagEditOne/media 文件事务完成，索引保存仍走 TrackRepository.SaveTracks。
+// 写盘仍由 tagEditOne/media 文件事务完成，索引保存仍走 TrackRepository.SaveTracks。
 
 import (
 	"path/filepath"
@@ -43,7 +43,7 @@ func (s *TracksService) EditTracksTags(cmd TracksTagsEditCommand) (TracksTagsEdi
 	if !req.DryRun && cmd.LeaseValid != nil && !cmd.LeaseValid() {
 		return TracksTagsEditOutcome{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
-	res := ApplyTagEdits(targets, req, cmd.Alive)
+	res := runTagEdits(targets, req, cmd.Alive)
 	defer res.ReleasePins()
 	recs := res.Recs
 	var reid map[string]map[string]bool
@@ -88,7 +88,7 @@ func (s *TracksService) EditAlbumMeta(cmd AlbumMetaEditCommand) (AlbumMetaEditOu
 	if !req.DryRun && cmd.LeaseValid != nil && !cmd.LeaseValid() {
 		return AlbumMetaEditOutcome{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
-	res := ApplyAlbumMetaEdits(req, cmd.Alive)
+	res := runAlbumMetaEdits(req, cmd.Alive)
 	defer res.ReleasePins()
 	if !req.DryRun {
 		if res.Canceled || (cmd.LeaseValid != nil && !cmd.LeaseValid()) {
@@ -128,16 +128,10 @@ func (s *TracksService) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMet
 	return nil
 }
 
-// RecomputeAlbumGroupsWithRepo 按扫描口径局部重算 recs 所属目录的专辑分组，
+// recomputeAlbumGroupsWithRepo 按扫描口径局部重算 recs 所属目录的专辑分组，
 // 返回旧 album_id → 新 album_id 集合。供需要复用重算规则的适配层调用。
-func RecomputeAlbumGroupsWithRepo(repo library.TrackRepository, recs []model.Track) map[string]map[string]bool {
+func recomputeAlbumGroupsWithRepo(repo library.TrackRepository, recs []model.Track) map[string]map[string]bool {
 	return recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, recs), recs)
-}
-
-// MigrateAlbumMetaAfterReidWithRepo 在专辑分组重算后迁移专辑元数据，规则见
-// migrateAlbumMetaAfterReidWithRepo。
-func MigrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[string]map[string]bool, albumName string, artistChanged bool, recs []model.Track) {
-	migrateAlbumMetaAfterReidWithRepo(repo, reid, albumName, artistChanged, recs)
 }
 
 // albumDirInside 判断曲目专辑目录 ad 是否落在选中目录 dir 内（含自身与子目录）。

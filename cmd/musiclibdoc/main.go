@@ -208,9 +208,9 @@ func startBackgroundGC() {
 // 首次延迟 30 秒，避开启动阶段的扫描/整理高峰。
 func backgroundIntakeMaintenance() {
 	time.Sleep(30 * time.Second)
-	app.IntakeMaintenance()
+	app.New().Intake.Maintenance()
 	for range time.NewTicker(time.Hour).C {
-		app.IntakeMaintenance()
+		app.New().Intake.Maintenance()
 	}
 }
 

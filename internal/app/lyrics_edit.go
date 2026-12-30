@@ -134,7 +134,7 @@ func (s *LyricsService) SaveLyrics(track model.Track, text string, dryRun bool, 
 }
 
 // ParseLyricsOffsetMS 校验请求里的 offset_ms 是 -3600000..3600000 的整数。
-func ParseLyricsOffsetMS(raw any) (int, *UseCaseError) {
+func (s *LyricsService) ParseOffsetMS(raw any) (int, *UseCaseError) {
 	v, ok := raw.(float64)
 	if !ok || v < -3600000 || v > 3600000 || v != float64(int(v)) {
 		return 0, &UseCaseError{Status: 400, Code: "lyrics_offset_invalid", Message: "offset_ms 必须是 -3600000 到 3600000 之间的整数"}

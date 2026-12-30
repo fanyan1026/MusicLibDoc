@@ -76,7 +76,7 @@ type TagEditResult struct {
 }
 
 // ReleasePins 释放编辑期间持有的路径 pin；调用方只在 SaveTracks 完成（或
-// 提前失败返回）后调用，不能像旧实现那样在 ApplyTagEdits 返回前 defer 释放。
+// 提前失败返回）后调用，不能像旧实现那样在 applyTagEdits 返回前 defer 释放。
 func (res *TagEditResult) ReleasePins() {
 	if res == nil {
 		return
@@ -99,7 +99,7 @@ func (p TagPins) Release() {
 	}
 }
 
-func NewTagEditResult(n int) TagEditResult {
+func newTagEditResult(n int) TagEditResult {
 	return TagEditResult{
 		Recs:        make([]model.Track, 0, n),
 		Bases:       make([]model.Track, 0, n),
@@ -109,12 +109,12 @@ func NewTagEditResult(n int) TagEditResult {
 	}
 }
 
-// ApplyTagEdits 对已选中的曲目逐首执行标签编辑。落库由调用方在拿到结果后统一做，
+// runTagEdits 对已选中的曲目逐首执行标签编辑。落库由调用方在拿到结果后统一做，
 // 这样封面 pin 能覆盖到 SaveTracks 完成。alive 为可选的租约/取消检查回调，
 // 每首写盘前检查，失效时中止循环并返回已写入与未处理数量。
-func ApplyTagEdits(targets []model.Track, req TagEditRequest, alive ...func() bool) TagEditResult {
+func runTagEdits(targets []model.Track, req TagEditRequest, alive ...func() bool) TagEditResult {
 	return applyTagEdits(targets, func(t model.Track) (model.Track, func(), *TagEditFail, bool) {
-		return TagEditOne(t, req)
+		return tagEditOne(t, req)
 	}, alive...)
 }
 
@@ -122,7 +122,7 @@ func ApplyTagEdits(targets []model.Track, req TagEditRequest, alive ...func() bo
 // panic 路径上的 pin 清理。正常返回时 pins 转移给结果由调用方释放；中途
 // panic 时由 defer 释放已收集的 pins 后继续向上抛。
 func applyTagEdits(targets []model.Track, one func(model.Track) (model.Track, func(), *TagEditFail, bool), alive ...func() bool) (res TagEditResult) {
-	res = NewTagEditResult(len(targets))
+	res = newTagEditResult(len(targets))
 	isAlive := func() bool { return len(alive) == 0 || alive[0] == nil || alive[0]() }
 	completed := false
 	defer func() {
@@ -165,10 +165,10 @@ func (res *TagEditResult) CollectOne(t, rec model.Track, pin func(), fail *TagEd
 }
 
 func (res *TagEditResult) Fail(t model.Track, f *TagEditFail) {
-	AppendTagFail(&res.Failed, &res.FailedItems, t, f)
+	appendTagFail(&res.Failed, &res.FailedItems, t, f)
 }
 
-func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track, f *TagEditFail) {
+func appendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track, f *TagEditFail) {
 	name := t.Name
 	p := f.Params
 	if p.Name == "" {
@@ -180,8 +180,8 @@ func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track,
 	})
 }
 
-// TagWriteTarget 校验曲目可写并返回音频路径。
-func TagWriteTarget(t model.Track) (string, *TagEditFail) {
+// tagWriteTarget 校验曲目可写并返回音频路径。
+func tagWriteTarget(t model.Track) (string, *TagEditFail) {
 	if !t.TagWritable {
 		return "", &TagEditFail{Code: "tags_unsupported_format", Msg: "该格式不支持写标签"}
 	}
@@ -196,21 +196,21 @@ func TagWriteTarget(t model.Track) (string, *TagEditFail) {
 	return path, nil
 }
 
-// TagWriteTags 写文本标签与内嵌封面（media 层做 staging + 校验 + rename）。
-func TagWriteTags(path string, updates map[string]string, cover []byte) *TagEditFail {
+// tagWriteTags 写文本标签与内嵌封面（media 层做 staging + 校验 + rename）。
+func tagWriteTags(path string, updates map[string]string, cover []byte) *TagEditFail {
 	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
-		return &TagEditFail{Code: "tag_write_failed", Msg: "写标签失败 " + err.Error(), Params: TagDetail(err)}
+		return &TagEditFail{Code: "tag_write_failed", Msg: "写标签失败 " + err.Error(), Params: tagDetail(err)}
 	}
 	return nil
 }
 
-// TagEditOne 处理单首曲目：算改动 → 校验可写 → 写封面缓存 → 写标签 → 回填字段。
-func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(), fail *TagEditFail, skipped bool) {
-	updates := TagEditUpdates(t, req)
+// tagEditOne 处理单首曲目：算改动 → 校验可写 → 写封面缓存 → 写标签 → 回填字段。
+func tagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(), fail *TagEditFail, skipped bool) {
+	updates := tagEditUpdates(t, req)
 	if len(updates) == 0 && !req.CoverIntent {
 		return model.Track{}, nil, nil, true
 	}
-	path, fail := TagWriteTarget(t)
+	path, fail := tagWriteTarget(t)
 	if fail != nil {
 		return model.Track{}, nil, fail, false
 	}
@@ -222,22 +222,22 @@ func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(),
 	rec = t.Clone()
 	if len(req.Cover) > 0 {
 		var coverFail *TagEditFail
-		rec, pin, coverFail = TagEditWriteCover(rec, path, req.Cover)
+		rec, pin, coverFail = tagEditWriteCover(rec, path, req.Cover)
 		if coverFail != nil {
 			return rec, pin, coverFail, false
 		}
 	}
-	if fail := TagWriteTags(path, updates, req.Cover); fail != nil {
+	if fail := tagWriteTags(path, updates, req.Cover); fail != nil {
 		if pin != nil {
 			pin()
 		}
 		return model.Track{}, nil, fail, false
 	}
-	rec = ApplyTagEditFields(rec, updates)
+	rec = applyTagEditFields(rec, updates)
 	return rec, pin, nil, false
 }
 
-func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
+func tagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
 	updates := map[string]string{}
 	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
@@ -260,13 +260,13 @@ func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
 	if title != "" && t.Title != title {
 		updates["title"] = title
 	}
-	if track != "" && !SameTrackNo(t.TrackNo, track) {
+	if track != "" && !sameTrackNo(t.TrackNo, track) {
 		updates["track"] = track
 	}
 	return updates
 }
 
-func SameTrackNo(a, b string) bool {
+func sameTrackNo(a, b string) bool {
 	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
 	if a == b {
 		return true
@@ -276,7 +276,7 @@ func SameTrackNo(a, b string) bool {
 	return aerr == nil && berr == nil && ai == bi
 }
 
-func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
+func tagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
 	rec.ClearCoverRef()
 	coverPath, coverBytes := coverlib.PickEmbeddedCover(path, cover)
 	if coverPath == "" {
@@ -296,7 +296,7 @@ func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track,
 	return rec, unpin, nil
 }
 
-func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track {
+func applyTagEditFields(rec model.Track, updates map[string]string) model.Track {
 	if v, ok := updates["album"]; ok {
 		rec.Album = v
 		albumName := naming.AlbumDisplayName(v, rec.DirAlbum)
@@ -323,7 +323,9 @@ func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track 
 }
 
 // TagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数。
-func TagDetail(err error) TagEditFailParams {
+func (s *TracksService) TagDetail(err error) TagEditFailParams { return tagDetail(err) }
+
+func tagDetail(err error) TagEditFailParams {
 	p := TagEditFailParams{Detail: err.Error(), DetailCode: "tagio_error"}
 	if te := tagio.AsError(err); te != nil {
 		p.DetailCode = "tagio_" + string(te.Kind)

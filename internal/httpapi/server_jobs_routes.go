@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"net/http"
 	"strconv"
 	"strings"
@@ -46,13 +47,13 @@ func (s *Server) jobOne(r *http.Request) (httpkit.Response, error) {
 	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
 		snap := j.SnapshotAfter(after)
 		if viewer {
-			return httpkit.Response{Body: app.ViewerJobSnapshot(snap)}, nil
+			return httpkit.Response{Body: readmodel.ViewerJobSnapshot(snap)}, nil
 		}
 		return httpkit.Response{Body: snap}, nil
 	}
 	snap := j.Snapshot()
 	if viewer {
-		return httpkit.Response{Body: app.ViewerJobSnapshot(snap)}, nil
+		return httpkit.Response{Body: readmodel.ViewerJobSnapshot(snap)}, nil
 	}
 	return httpkit.Response{Body: snap}, nil
 }
@@ -61,8 +62,8 @@ func (s *Server) jobsList(r *http.Request) (httpkit.Response, error) {
 	running, queued := s.manager().List()
 	var runningOut, queuedOut any = running, queued
 	if GatewayViewer(r) {
-		runningOut = app.ViewerJobList(running)
-		queuedOut = app.ViewerJobList(queued)
+		runningOut = readmodel.ViewerJobList(running)
+		queuedOut = readmodel.ViewerJobList(queued)
 	}
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，

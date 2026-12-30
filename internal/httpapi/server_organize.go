@@ -99,7 +99,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
 	}
 
-	return httpkit.Response{Body: app.BuildOrganizePreview(res, GatewayViewer(r))}, nil
+	return httpkit.Response{Body: s.appSvc().Organize.BuildPreview(res, GatewayViewer(r))}, nil
 }
 
 // organizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
@@ -107,7 +107,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 func (s *Server) organizeStyle(r *http.Request) (httpkit.Response, error) {
 	// 纯只读：只读配置和曲库路径反推库形状，不写任何东西，前端也用 GET 拉取。
 	// 不要给它加 RequireWrite——那会让设置页的「命名风格」下拉直接 405。
-	out := app.OrganizeStyle()
+	out := s.appSvc().Organize.Style()
 	out.Root = viewerPath(r, out.Root)
 	return httpkit.Response{Body: out}, nil
 }
@@ -199,7 +199,7 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
+	res, fail := s.appSvc().Organize.ApplyTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
 		Alive:     lease.Alive(),
@@ -238,11 +238,11 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	inbox, srcs, fail := app.OrganizeTagBatchList(body["srcs"])
+	inbox, srcs, fail := s.appSvc().Organize.TagBatchList(body["srcs"])
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	tb, fail := app.OrganizeTagBatchFrom(app.OrganizeTagBatchInput{
+	tb, fail := s.appSvc().Organize.TagBatchFrom(app.OrganizeTagBatchInput{
 		Artist: core.Str(body["artist"]), AlbumArtist: core.Str(body["album_artist"]),
 		Album: core.Str(body["album"]), Year: core.Str(body["year"]),
 		Disc: core.Str(body["disc"]), Genre: core.Str(body["genre"]),
@@ -254,7 +254,7 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, lease.Alive())
+	res, fail := s.appSvc().Organize.ApplyTagBatch(r.Context(), inbox, srcs, tb, lease.Alive())
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
@@ -274,11 +274,13 @@ func statusOfTagFail(fail *app.TagEditFail) int {
 
 // intakeTagTarget 判断路径是不是本应用入库过、还没结案的曲目目标。
 // 只认账本里的 dst：文件后来被用户自己挪走、账本没跟着走的，一律不认。
-func intakeTagTarget(p string) bool { return app.IntakeTagTarget(p) }
+func intakeTagTarget(p string) bool { return app.New().Intake.TagTarget(p) }
 
 // outcomeResponse 把执行结果里的说明同时给出中文兜底和稳定 code；
 // 多条说明按顺序放在 note_parts，单条仍保留 note_code/note_params 便于旧前端。
-func outcomeResponse(out organize.Outcome) app.OutcomeReply { return app.OutcomeResponse(out) }
+func outcomeResponse(out organize.Outcome) app.OutcomeReply {
+	return app.New().Intake.OutcomeResponse(out)
+}
 
 // registerOrganizeRoutes routes: 自动整理预览/执行与整理相关标签。
 func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {

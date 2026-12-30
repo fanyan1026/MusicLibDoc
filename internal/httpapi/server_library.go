@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,17 +19,17 @@ import (
 )
 
 type libraryAlbumResponse struct {
-	OK    bool           `json:"ok"`
-	Album *app.AlbumView `json:"album"`
+	OK    bool                 `json:"ok"`
+	Album *readmodel.AlbumView `json:"album"`
 }
 
 type tracksResponse struct {
-	Tracks []app.TrackView `json:"tracks"`
+	Tracks []readmodel.TrackView `json:"tracks"`
 }
 
 type trackOneResponse struct {
-	OK    bool          `json:"ok"`
-	Track app.TrackView `json:"track"`
+	OK    bool                `json:"ok"`
+	Track readmodel.TrackView `json:"track"`
 }
 
 type trackFlagResponse struct {

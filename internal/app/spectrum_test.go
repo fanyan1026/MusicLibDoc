@@ -54,14 +54,14 @@ func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
 		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
 	}
-	out := SpectrumPayload(sp, codec.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
+	out := spectrumPayload(sp, codec.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
 	if out.Level != "fake" || out.StoredLevel != "fake" {
 		t.Fatalf("判定字段没带上：%+v", out)
 	}
 	if out.Segments != 3 || out.Segment != 1 {
 		t.Fatalf("段落信息不对：%+v", out)
 	}
-	out2 := SpectrumPayload(sp, model.Track{})
+	out2 := spectrumPayload(sp, model.Track{})
 	if out2.Stored != nil {
 		t.Fatalf("无入库结论时不应有 stored：%+v", out2)
 	}
@@ -91,7 +91,7 @@ func TestTrackAudioSigUsesNanoseconds(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-	if got := TrackAudioSig(model.Track{Path: f}); got != want {
+	if got := trackAudioSig(model.Track{Path: f}); got != want {
 		t.Fatalf("音频签名应为大小-纳秒 mtime：got=%q want=%q", got, want)
 	}
 }

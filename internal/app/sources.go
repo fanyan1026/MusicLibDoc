@@ -15,7 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-const ProviderProbeTimeout = 45 * time.Second
+const providerProbeTimeout = 45 * time.Second
 
 // SourceStateView 是平台清单里单个平台的当前状态。
 type SourceStateView struct {
@@ -38,7 +38,7 @@ type SourcesSnapshotView struct {
 }
 
 // SourcesSnapshot 是「平台清单 + 当前状态」的只读快照，不出网。
-func SourcesSnapshot() SourcesSnapshotView {
+func (s *DiagService) SourcesSnapshot() SourcesSnapshotView {
 	return sourcesSnapshotFor(provider.NewRuntime(store.LoadConfigSnapshot()))
 }
 
@@ -61,15 +61,15 @@ func sourcesSnapshotFor(cfg *provider.Runtime) SourcesSnapshotView {
 }
 
 // SourcesProbe 并发探测所有可检索平台，返回清单与探测样本；超时时在 ProbeNote 说明。
-func SourcesProbe(parent context.Context) SourcesSnapshotView {
+func (s *DiagService) SourcesProbe(parent context.Context) SourcesSnapshotView {
 	rt := provider.NewRuntime(store.LoadConfigSnapshot())
 	out := sourcesSnapshotFor(rt)
-	probeCtx, cancelProbe := context.WithTimeout(parent, ProviderProbeTimeout)
+	probeCtx, cancelProbe := context.WithTimeout(parent, providerProbeTimeout)
 	defer cancelProbe()
 	sample, timedOut := probeSources(probeCtx, rt)
 	if timedOut {
 		sample["timeout"] = true
-		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(ProviderProbeTimeout/time.Second))
+		out.ProbeNote = fmt.Sprintf("探测超时（%d 秒），标为「超时」的平台可稍后重试", int(providerProbeTimeout/time.Second))
 	}
 	out.Sample = sample
 	return out

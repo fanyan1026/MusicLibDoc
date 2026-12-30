@@ -4,6 +4,7 @@ package httpapi
 // 整理动作本身在 server_organize.go。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,7 @@ import (
 // 不维护第二套状态机，避免状态漂移。
 func (s *Server) intakeRecent(r *http.Request) (httpkit.Response, error) {
 	q := parseIntakeQuery(r)
-	view, err := s.appSvc().Catalog.IntakeRecent(app.IntakeListQuery{
+	view, err := s.appSvc().Intake.Recent(app.IntakeListQuery{
 		Limit: q.limit, Offset: q.offset, Scope: q.scope, Source: q.source, Status: q.status,
 	}, GatewayViewer(r))
 	if err != nil {
@@ -51,7 +52,7 @@ func (s *Server) intakeRevert(r *http.Request) (httpkit.Response, error) {
 	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.RevertIntakeWithLease(id, confirm, lease.Alive())
+	res, fail := s.appSvc().Intake.Revert(app.IntakeRevertCommand{ID: id, ConfirmLegacy: confirm, Alive: lease.Alive()})
 	if fail != nil {
 		return httpkit.Response{}, intakeHandlerError(fail)
 	}
@@ -80,7 +81,7 @@ func (s *Server) intakeForget(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	if fail := app.ForgetIntake(strings.TrimSpace(core.Str(body["id"]))); fail != nil {
+	if fail := s.appSvc().Intake.Forget(strings.TrimSpace(core.Str(body["id"]))); fail != nil {
 		return httpkit.Response{}, intakeHandlerError(fail)
 	}
 	return httpkit.Response{Body: intakeForgetResponse{OK: true, Status: intake.StatusIgnored}}, nil
@@ -96,7 +97,7 @@ func (s *Server) intakeMark(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, err
 	}
 	review := strings.TrimSpace(core.Str(body["review"]))
-	if fail := app.MarkIntake(strings.TrimSpace(core.Str(body["id"])), review); fail != nil {
+	if fail := s.appSvc().Intake.Mark(app.IntakeMarkCommand{ID: strings.TrimSpace(core.Str(body["id"])), Review: review}); fail != nil {
 		return httpkit.Response{}, intakeHandlerError(fail)
 	}
 	return httpkit.Response{Body: intakeMarkResponse{OK: true, Review: review}}, nil
@@ -124,7 +125,7 @@ func (s *Server) intakeMove(r *http.Request) (httpkit.Response, error) {
 	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.MoveIntake(id, dst, lease.Alive())
+	res, fail := s.appSvc().Intake.Move(app.IntakeMoveCommand{ID: id, Dst: dst, Alive: lease.Alive()})
 	if fail != nil {
 		// 文件可能已落位但账本保存/状态核对失败：仍要忘掉旧路径并补扫新目录，
 		// 避免曲库索引停留在已经不存在的旧路径上。
@@ -169,11 +170,11 @@ func intakeMovePlacedReply(res app.IntakeMoveResult, dstView string) intakeMoveP
 // intakeRecentResponse 的历史响应结构已由 app.IntakeRecentView 承载。
 
 type intakeRevertResponse struct {
-	OK            bool                     `json:"ok"`
-	SidecarsMoved int                      `json:"sidecars_moved"`
-	SidecarsKept  int                      `json:"sidecars_kept"`
-	Note          string                   `json:"note,omitempty"`
-	NoteParts     []app.IntakeNotePartView `json:"note_parts,omitempty"`
+	OK            bool                           `json:"ok"`
+	SidecarsMoved int                            `json:"sidecars_moved"`
+	SidecarsKept  int                            `json:"sidecars_kept"`
+	Note          string                         `json:"note,omitempty"`
+	NoteParts     []readmodel.IntakeNotePartView `json:"note_parts,omitempty"`
 }
 
 type intakeForgetResponse struct {
@@ -216,7 +217,7 @@ func intakeMoveArgsError(r *http.Request) (string, string, error) {
 
 // repathedSidecars 保留给同包路径单测；实现已移到 app。
 func repathedSidecars(old []string, oldDst string, placed []string) []string {
-	return app.RepathedSidecars(old, oldDst, placed)
+	return app.New().Intake.RepathedSidecars(old, oldDst, placed)
 }
 
 func (s *Server) registerIntakeRoutes(mux *http.ServeMux) {

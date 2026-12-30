@@ -4,29 +4,16 @@ package app
 // 只读不写；写路径在 tracks.go。
 
 import (
-	"encoding/json"
-
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-// LibraryRawView 是 /api/library 实际序列化的原始投影包装。它不暴露动态 map
-// 导出边界，MarshalJSON 直接编码内部缓存好的 raw；HTTP 只管把 JSON 写出去，
-// 不需要为响应再构造整套类型化 AlbumView/ArtistView/TrackView。
-type LibraryRawView struct{ raw map[string]any }
-
-func (v LibraryRawView) MarshalJSON() ([]byte, error) {
-	if v.raw == nil {
-		return []byte("null"), nil
-	}
-	return json.Marshal(v.raw)
-}
 
 // LibrarySnapshot 返回按 viewer/skeleton 投影后的曲库。
 // 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
 // 可选 compact 仅在 skeleton 模式下生效：去掉前端列表页不用的重复字段
 // （artists[].albums / album_ids、专辑的 track_ids / merged_ids），显著减小大库首屏 JSON。
-func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryView {
+func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *readmodel.LibraryView {
 	small := skel && len(compact) > 0 && compact[0]
 	if skel {
 		// 列表页只走专用骨架构建，不再先拼十万首完整 TrackView 再剥掉；
@@ -36,15 +23,15 @@ func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *Li
 				return obj
 			}
 			if out, ok := s.lib.getRaw(rev, viewer, true, small); ok {
-				view := libraryViewFromObj(out)
+				view := readmodel.LibraryViewFromObj(out)
 				s.lib.put(rev, viewer, true, small, view, out)
 				return view
 			}
 			out := map[string]any(raw)
 			if viewer {
-				out = viewerSkeletonObj(out, small)
+				out = readmodel.ViewerSkeletonObj(out, small)
 			}
-			view := libraryViewFromObj(out)
+			view := readmodel.LibraryViewFromObj(out)
 			s.lib.put(rev, viewer, true, small, view, out)
 			return view
 		}
@@ -59,7 +46,7 @@ func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *Li
 	if !ok {
 		out = projectLibraryRaw(raw, viewer, skel, small)
 	}
-	view := libraryViewFromObj(out)
+	view := readmodel.LibraryViewFromObj(out)
 	s.lib.put(rev, viewer, skel, small, view, out)
 	return view
 }
@@ -69,28 +56,28 @@ func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *Li
 // 大库不必为了一次响应构造十万级类型化 TrackView/AlbumView/ArtistView；
 // Go 侧需要类型化字段时仍走 LibrarySnapshot。缓存键与 LibrarySnapshot 共享，
 // 先到者构建原始投影，后到的类型化视图直接复用，不再重复复制/脱敏。
-func (s *CatalogService) LibraryRaw(viewer, skel bool, compact ...bool) LibraryRawView {
+func (s *CatalogService) LibraryRaw(viewer, skel bool, compact ...bool) readmodel.LibraryRawView {
 	small := skel && len(compact) > 0 && compact[0]
 	if skel {
 		if raw, rev, ok := store.LibraryCache().SkeletonWithRevision(small); ok {
 			if out, ok := s.lib.getRaw(rev, viewer, true, small); ok {
-				return LibraryRawView{raw: out}
+				return readmodel.NewLibraryRawView(out)
 			}
 			out := map[string]any(raw)
 			if viewer {
-				out = viewerSkeletonObj(out, small)
+				out = readmodel.ViewerSkeletonObj(out, small)
 			}
 			s.lib.putRaw(rev, viewer, true, small, out)
-			return LibraryRawView{raw: out}
+			return readmodel.NewLibraryRawView(out)
 		}
 	}
 	raw, rev := store.LibraryCache().GetWithRevision()
 	if out, ok := s.lib.getRaw(rev, viewer, skel, small); ok {
-		return LibraryRawView{raw: out}
+		return readmodel.NewLibraryRawView(out)
 	}
 	out := projectLibraryRaw(raw, viewer, skel, small)
 	s.lib.putRaw(rev, viewer, skel, small, out)
-	return LibraryRawView{raw: out}
+	return readmodel.NewLibraryRawView(out)
 }
 
 // projectLibraryRaw 把 store 里的原始曲库按 viewer/skel 投影成只读 JSON 数据。
@@ -100,11 +87,11 @@ func projectLibraryRaw(raw map[string]any, viewer, skel, small bool) map[string]
 	switch {
 	case skel && viewer:
 		// 骨架 + 只读访客合并处理：一次复制同时脱敏与剥离曲目。
-		return viewerSkeletonObj(raw, small)
+		return readmodel.ViewerSkeletonObj(raw, small)
 	case skel:
-		return skeletonObj(raw, small)
+		return readmodel.SkeletonObj(raw, small)
 	case viewer:
-		return libraryForViewerObj(raw)
+		return readmodel.LibraryForViewerObj(raw)
 	default:
 		out := make(map[string]any, len(raw))
 		for k, v := range raw {
@@ -115,48 +102,48 @@ func projectLibraryRaw(raw map[string]any, viewer, skel, small bool) map[string]
 }
 
 // Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
-func (s *CatalogService) Album(id string, viewer bool) (*AlbumView, bool) {
+func (s *CatalogService) Album(id string, viewer bool) (*readmodel.AlbumView, bool) {
 	lib := store.LibraryCache().Get()
-	al := albumByIDObj(lib, id)
+	al := readmodel.AlbumByIDObj(lib, id)
 	if al == nil {
 		return nil, false
 	}
 	if viewer {
-		al = viewerAlbumObj(al)
+		al = readmodel.ViewerAlbumObj(al)
 	}
-	view := albumViewFromObj(al)
+	view := readmodel.AlbumViewFromObj(al)
 	return &view, true
 }
 
 // Tracks 返回全部曲目（可按访客脱敏）。
-func (s *CatalogService) Tracks(viewer bool) []TrackView {
+func (s *CatalogService) Tracks(viewer bool) []readmodel.TrackView {
 	src := s.repo().ListTracks()
-	out := make([]TrackView, 0, len(src))
+	out := make([]readmodel.TrackView, 0, len(src))
 	for _, t := range src {
 		if viewer {
-			out = append(out, TrackForViewer(t))
+			out = append(out, readmodel.TrackForViewer(t))
 			continue
 		}
-		out = append(out, trackViewFromObj(codec.Obj(t)))
+		out = append(out, readmodel.TrackViewFromObj(codec.Obj(t)))
 	}
 	return out
 }
 
 // Track 按 id 读取单首曲目（可按访客脱敏），供 /api/track 兼容入口使用。
-func (s *CatalogService) Track(id string, viewer bool) (TrackView, bool) {
+func (s *CatalogService) Track(id string, viewer bool) (readmodel.TrackView, bool) {
 	t, ok := s.repo().GetTrack(id)
 	if !ok {
-		return TrackView{}, false
+		return readmodel.TrackView{}, false
 	}
 	if viewer {
-		return TrackForViewer(t), true
+		return readmodel.TrackForViewer(t), true
 	}
-	return trackViewFromObj(codec.Obj(t)), true
+	return readmodel.TrackViewFromObj(codec.Obj(t)), true
 }
 
 // TrackPageView 是服务端分页读取的类型化结果。
 type TrackPageView struct {
-	Tracks         []TrackView
+	Tracks         []readmodel.TrackView
 	Total          int
 	Page           int
 	PageSize       int
@@ -173,16 +160,16 @@ func (s *CatalogService) TracksPage(viewer bool, q store.TrackPageQuery) (TrackP
 		return TrackPageView{}, err
 	}
 	out := TrackPageView{
-		Tracks: make([]TrackView, 0, len(res.Tracks)),
+		Tracks: make([]readmodel.TrackView, 0, len(res.Tracks)),
 		Total:  res.Total, Page: res.Page, PageSize: res.PageSize,
 		HasMore: res.HasMore, Skipped: res.Skipped, LosslessCounts: res.LosslessCounts,
 	}
 	for _, t := range res.Tracks {
 		if viewer {
-			out.Tracks = append(out.Tracks, TrackForViewer(t))
+			out.Tracks = append(out.Tracks, readmodel.TrackForViewer(t))
 			continue
 		}
-		out.Tracks = append(out.Tracks, trackViewFromObj(codec.Obj(t)))
+		out.Tracks = append(out.Tracks, readmodel.TrackViewFromObj(codec.Obj(t)))
 	}
 	return out, nil
 }

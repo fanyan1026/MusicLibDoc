@@ -182,7 +182,7 @@ func loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key stri
 	store.RemoveInitialPasswordFile()
 	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
 	setupWarn, setupWarnCode := firstSetupPortWarning(body)
-	return wantUser, setupWarn, setupWarnCode, app.BroadMusicDirWarnings(map[string]any{"music_dirs": dirs}), nil
+	return wantUser, setupWarn, setupWarnCode, app.New().Config.BroadMusicDirWarnings(map[string]any{"music_dirs": dirs}), nil
 }
 
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”
@@ -250,7 +250,7 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 	if !core.ValidPort(port) {
 		return false, nil
 	}
-	if err := app.WritePortValue(port); err != nil {
+	if err := app.New().Config.WritePortValue(port); err != nil {
 		return false, err
 	}
 	return true, nil

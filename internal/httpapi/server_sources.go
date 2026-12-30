@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 )
 
@@ -19,10 +18,10 @@ func (s *Server) sources(r *http.Request) (httpkit.Response, error) {
 			"probe_requires_post", "平台探测已改为 POST /api/sources/probe", nil).
 			WithHeader("Allow", http.MethodPost)
 	}
-	return httpkit.Response{Body: app.SourcesSnapshot()}, nil
+	return httpkit.Response{Body: s.appSvc().Diag.SourcesSnapshot()}, nil
 }
 
 // sourcesProbe 是平台连通性探测：会并发打多个平台，只接受 POST。
 func (s *Server) sourcesProbe(r *http.Request) (httpkit.Response, error) {
-	return httpkit.Response{Body: app.SourcesProbe(r.Context())}, nil
+	return httpkit.Response{Body: s.appSvc().Diag.SourcesProbe(r.Context())}, nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -23,7 +24,7 @@ func TestTrackForViewerStripsAbsolutePaths(t *testing.T) {
 		"album_dir":           "/music/album",
 		"cover_embedded_path": "/cache/cover.jpg",
 	}
-	out := app.TrackForViewer(codec.TrackFromObj(in))
+	out := readmodel.TrackForViewer(codec.TrackFromObj(in))
 	if out.Path != "" || out.LrcPath != "" || out.AlbumDir != "" || out.CoverEmbeddedPath != "" {
 		t.Fatalf("访客投影仍包含敏感字段：%+v", out)
 	}
@@ -70,7 +71,7 @@ func TestLibraryForViewerStripsAlbumPaths(t *testing.T) {
 	if len(out.Albums) != 1 || len(out.Artists) != 1 || len(out.Artists[0].Albums) != 1 || len(out.Orphans) != 1 {
 		t.Fatalf("投影后条目数不对：%+v", out)
 	}
-	checkNoPath := func(label string, a app.AlbumView) {
+	checkNoPath := func(label string, a readmodel.AlbumView) {
 		if a.Dir != "" || a.Path != "" {
 			t.Fatalf("%s 仍包含 dir/path：%+v", label, a)
 		}

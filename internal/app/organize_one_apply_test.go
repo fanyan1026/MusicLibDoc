@@ -82,7 +82,7 @@ func TestApplyOrganizeOneValidation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, fail := ApplyOrganizeOne(tc.cmd)
+			_, fail := New().Organize.ApplyOne(tc.cmd)
 			if fail == nil || fail.Code != tc.code {
 				t.Fatalf("want %s, got %+v", tc.code, fail)
 			}
@@ -101,7 +101,7 @@ func TestApplyOrganizeOneIntegrityFailure(t *testing.T) {
 	root, inbox, cfg := organizeOneCfg(t)
 	src := filepath.Join(inbox, "a.mp3")
 	writeTestFile(t, src, "audio")
-	_, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	_, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: filepath.Join(root, "out", "a.mp3"), Config: cfg,
 		CheckIntegrity: func(string) IngestIntegrityResult {
 			return IngestIntegrityResult{
@@ -126,7 +126,7 @@ func TestApplyOrganizeOnePlacesAndWarns(t *testing.T) {
 	writeTestFile(t, src, "\xff\xfb\x90\x64\x00\x00\x00\x00")
 	dst := filepath.Join(root, "out", "a.mp3")
 	rescan := ""
-	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	res, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: dst, Config: cfg,
 		CheckIntegrity: func(string) IngestIntegrityResult {
 			return IngestIntegrityResult{OK: true, Warning: &IngestIntegrityWarning{Text: "时长偏短", Code: "duration_short"}}
@@ -166,11 +166,11 @@ func TestApplyOrganizeOneAllowsSymlinkedAlbumSource(t *testing.T) {
 	store.SetAllowedSymlinkTargetsForTest([]string{realAlbum})
 	t.Cleanup(func() { store.SetAllowedSymlinkTargetsForTest(nil) })
 	src := filepath.Join(logicalAlbum, "song.flac")
-	if !IntakeSourceAllowed(cfg, src) {
+	if !New().Organize.SourceAllowed(cfg, src) {
 		t.Fatal("库内软链专辑里的普通源文件应允许手动入库")
 	}
 	dst := filepath.Join(root, "out", "song.flac")
-	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	res, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: dst, Config: cfg, DeleteSource: true,
 		CheckIntegrity: func(string) IngestIntegrityResult { return IngestIntegrityResult{OK: true} },
 	})

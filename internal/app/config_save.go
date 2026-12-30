@@ -74,7 +74,7 @@ func (s *ConfigService) SaveConfig(cmd ConfigSaveCommand) (ConfigSaveOutcome, *C
 
 // WritePortValue 立即把端口值写入数据目录（首设等场景复用）：
 // 先写唯一临时文件预检，再原子 rename 成正式 port 文件。
-func WritePortValue(port int) error {
+func (s *ConfigService) WritePortValue(port int) error {
 	portConfigMu.Lock()
 	defer portConfigMu.Unlock()
 	tmp, err := configStagePort(port)
@@ -299,7 +299,7 @@ func broadMusicDirWarningItems(body map[string]any) []broadMusicWarning {
 // BroadMusicDirWarnings 对 fnOS 整池挂载根（/volN，及指向它的软链别名）给出
 // 非阻塞告警：普通挂载点仍允许作为音乐根，但整池根覆盖入库/改名/删源可能
 // 触及池内其它应用数据。自动授权路径已在 AuthorizedPaths 拒绝池根。
-func BroadMusicDirWarnings(body map[string]any) []string {
+func (s *ConfigService) BroadMusicDirWarnings(body map[string]any) []string {
 	items := broadMusicDirWarningItems(body)
 	if len(items) == 0 {
 		return nil

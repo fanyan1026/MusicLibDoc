@@ -65,7 +65,7 @@ func (s *MediaService) spectrumCachePut(key string, val SpectrumResponse) {
 
 // TrackSpectrum 返回单曲某一段的频谱曲线与判定。
 func (s *MediaService) TrackSpectrum(rec model.Track, ffmpegPath, ffprobePath string, seg int) (SpectrumResponse, error) {
-	key := fmt.Sprintf("%s|%s|%d", rec.ID, TrackAudioSig(rec), seg)
+	key := fmt.Sprintf("%s|%s|%d", rec.ID, trackAudioSig(rec), seg)
 	if v, hit := s.spectrumCacheGet(key); hit {
 		v.Cached = true
 		return v, nil
@@ -74,15 +74,15 @@ func (s *MediaService) TrackSpectrum(rec model.Track, ffmpegPath, ffprobePath st
 	if err != nil {
 		return SpectrumResponse{}, err
 	}
-	out := SpectrumPayload(sp, rec)
+	out := spectrumPayload(sp, rec)
 	s.spectrumCachePut(key, out)
 	return out, nil
 }
 
-// SpectrumPayload 把判定结果和谱面压成前端直接用的结构。
+// spectrumPayload 把判定结果和谱面压成前端直接用的结构。
 // 已入库的判定优先展示（避免每次开窗都因采样段不同而换结论），
 // 曲线本身仍是这次现算的。
-func SpectrumPayload(sp lossless.Spectrum, rec model.Track) SpectrumResponse {
+func spectrumPayload(sp lossless.Spectrum, rec model.Track) SpectrumResponse {
 	out := SpectrumResponse{
 		Rate:      sp.Rate,
 		NyquistHz: sp.NyquistHz,
@@ -104,9 +104,9 @@ func SpectrumPayload(sp lossless.Spectrum, rec model.Track) SpectrumResponse {
 	return out
 }
 
-// TrackAudioSig 与 jobs.audioSig 同构：大小 + 纳秒级 mtime。秒级精度会漏掉
+// trackAudioSig 与 jobs.audioSig 同构：大小 + 纳秒级 mtime。秒级精度会漏掉
 // 同一秒内的覆盖写，导致无损缓存命中旧文件结论。
-func TrackAudioSig(rec model.Track) string {
+func trackAudioSig(rec model.Track) string {
 	path := rec.Path
 	if path == "" {
 		return ""

@@ -14,7 +14,7 @@ import (
 func intakeSourceAllowed(cfg store.Obj, root, src string) bool {
 	cmdCfg, _ := organizeOneConfigFromSnapshot(store.ConfigFromObj(cfg))
 	cmdCfg.Root = strings.TrimSpace(root)
-	return app.IntakeSourceAllowed(cmdCfg, src)
+	return app.New().Organize.SourceAllowed(cmdCfg, src)
 }
 
 // 回归：手动入库的源路径必须在待整理/音乐目录内，

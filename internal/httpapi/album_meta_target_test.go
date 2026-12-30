@@ -21,16 +21,16 @@ func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
 		{"album_id": "c", "title": "5"},
 	})
 	// b 与 c 都是 2 首：数量相同按 id 字典序，取 b，保证裂成两等份时结果确定。
-	if got := app.AlbumMetaTargetID(recs, "a"); got != "b" {
+	if got := app.New().Tracks.AlbumMetaTargetID(recs, "a"); got != "b" {
 		t.Fatalf("应取数量最多且 id 最小的 b，实际 %q", got)
 	}
 	// 明显多数的一侧优先。
 	recs = append(recs, codec.TrackFromObj(map[string]any{"album_id": "c", "title": "6"}))
-	if got := app.AlbumMetaTargetID(recs, "a"); got != "c" {
+	if got := app.New().Tracks.AlbumMetaTargetID(recs, "a"); got != "c" {
 		t.Fatalf("c 有 3 首应成为主目标，实际 %q", got)
 	}
 	// 没有任何新 id 时退回原 albumID，不能返回空串。
-	if got := app.AlbumMetaTargetID(nil, "old-id"); got != "old-id" {
+	if got := app.New().Tracks.AlbumMetaTargetID(nil, "old-id"); got != "old-id" {
 		t.Fatalf("没有曲目时应回退原 albumID，实际 %q", got)
 	}
 }
@@ -108,7 +108,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 		OvAlbumChanged:  true,
 		OvArtistChanged: true,
 	}
-	app.ApplyOverrideMetaFallback(&meta, req, res, "new")
+	app.New().Tracks.ApplyOverrideMetaFallback(&meta, req, res, "new")
 	if meta.Name != "新专辑" || meta.Artist != "新艺人" {
 		t.Fatalf("新卡应补上名称与艺人：%+v", meta)
 	}
@@ -119,7 +119,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	// body 级已给了名称时，不该被单曲展示值反覆盖。
 	meta = model.Album{}
 	req = app.AlbumMetaEditRequest{AlbumName: "手填专辑", AlbumArtist: "手填艺人"}
-	app.ApplyOverrideMetaFallback(&meta, req, res, "new")
+	app.New().Tracks.ApplyOverrideMetaFallback(&meta, req, res, "new")
 	if meta.Name != "" {
 		t.Fatalf("body 已有专辑名时不该兜底覆盖：%+v", meta)
 	}
@@ -129,7 +129,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 
 	// 目标专辑里没有匹配置信字段时保持空，不能把别的卡名字混进来。
 	meta = model.Album{}
-	app.ApplyOverrideMetaFallback(&meta, app.AlbumMetaEditRequest{}, app.AlbumMetaEditResult{
+	app.New().Tracks.ApplyOverrideMetaFallback(&meta, app.AlbumMetaEditRequest{}, app.AlbumMetaEditResult{
 		Recs:           []model.Track{{AlbumID: "new"}},
 		OvAlbumChanged: true,
 	}, "new")
@@ -142,7 +142,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 func albumTagLockFromTestBody(meta *model.Album, body map[string]any) bool {
 	locked, ok := body["tag_locked"].(bool)
 	if !ok {
-		return app.ApplyAlbumTagLock(meta, nil)
+		return app.New().Tracks.ApplyAlbumTagLock(meta, nil)
 	}
-	return app.ApplyAlbumTagLock(meta, &locked)
+	return app.New().Tracks.ApplyAlbumTagLock(meta, &locked)
 }

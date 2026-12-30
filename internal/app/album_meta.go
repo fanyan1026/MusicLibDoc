@@ -72,7 +72,7 @@ type AlbumMetaSaveOptions struct {
 	TagLocked *bool
 }
 
-func NewAlbumMetaEditResult(n int) AlbumMetaEditResult {
+func newAlbumMetaEditResult(n int) AlbumMetaEditResult {
 	return AlbumMetaEditResult{
 		Recs:        make([]model.Track, 0, n),
 		Bases:       make([]model.Track, 0, n),
@@ -84,7 +84,7 @@ func NewAlbumMetaEditResult(n int) AlbumMetaEditResult {
 func (res *AlbumMetaEditResult) CollectOne(t model.Track, out AlbumMetaOneOut, pins *TagPins) {
 	pins.Add(out.Pin)
 	if out.Fail != nil {
-		AppendTagFail(&res.Failed, &res.FailedItems, t, out.Fail)
+		appendTagFail(&res.Failed, &res.FailedItems, t, out.Fail)
 		return
 	}
 	if out.Skipped {
@@ -97,18 +97,18 @@ func (res *AlbumMetaEditResult) CollectOne(t model.Track, out AlbumMetaOneOut, p
 	res.Bases = append(res.Bases, t)
 }
 
-// ApplyAlbumMetaEdits 逐首写入专辑/单曲覆盖；alive 为可选的租约/取消检查
+// runAlbumMetaEdits 逐首写入专辑/单曲覆盖；alive 为可选的租约/取消检查
 // 回调，每首写盘前检查，失效时中止并返回已写入与未处理数量。
-func ApplyAlbumMetaEdits(req AlbumMetaEditRequest, alive ...func() bool) AlbumMetaEditResult {
+func runAlbumMetaEdits(req AlbumMetaEditRequest, alive ...func() bool) AlbumMetaEditResult {
 	return applyAlbumMetaEdits(req.AlbumTracks, func(t model.Track) AlbumMetaOneOut {
-		return AlbumMetaOne(t, req)
+		return albumMetaOne(t, req)
 	}, alive...)
 }
 
 // applyAlbumMetaEdits 的正常路径把 pins 交给结果由 handler 释放；panic 时
 // 由 defer 回收已收集的 pins，避免封面 GC 因泄漏的 pin 一直跳过缓存。
 func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOneOut, alive ...func() bool) (res AlbumMetaEditResult) {
-	res = NewAlbumMetaEditResult(len(tracks))
+	res = newAlbumMetaEditResult(len(tracks))
 	isAlive := func() bool { return len(alive) == 0 || alive[0] == nil || alive[0]() }
 	completed := false
 	defer func() {
@@ -128,16 +128,16 @@ func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOn
 	return res
 }
 
-func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
+func albumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 	ov, hasOv := req.Overrides[t.ID]
-	updates, cover, ovAlbum, ovArtist, fail := AlbumMetaUpdates(t, ov, hasOv, req)
+	updates, cover, ovAlbum, ovArtist, fail := albumMetaUpdates(t, ov, hasOv, req)
 	if fail != nil {
 		return AlbumMetaOneOut{Fail: fail}
 	}
 	if len(updates) == 0 && len(cover) == 0 {
 		return AlbumMetaOneOut{Skipped: true}
 	}
-	path, fail := TagWriteTarget(t)
+	path, fail := tagWriteTarget(t)
 	if fail != nil {
 		return AlbumMetaOneOut{Fail: fail}
 	}
@@ -152,18 +152,18 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 	var pin func()
 	if len(cover) > 0 {
 		var coverFail *TagEditFail
-		rec, pin, coverFail = TagEditWriteCover(rec, path, cover)
+		rec, pin, coverFail = tagEditWriteCover(rec, path, cover)
 		if coverFail != nil {
 			return AlbumMetaOneOut{Rec: rec, Pin: pin, Fail: coverFail}
 		}
 	}
-	if fail := TagWriteTags(path, updates, cover); fail != nil {
+	if fail := tagWriteTags(path, updates, cover); fail != nil {
 		if pin != nil {
 			pin()
 		}
 		return AlbumMetaOneOut{Fail: fail}
 	}
-	rec = ApplyTagEditFields(rec, updates)
+	rec = applyTagEditFields(rec, updates)
 	return AlbumMetaOneOut{
 		Rec: rec, Pin: pin,
 		TagsChanged: updates["album"] != "" || updates["album_artist"] != "",
@@ -171,7 +171,7 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 	}
 }
 
-func AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req AlbumMetaEditRequest) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *TagEditFail) {
+func albumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req AlbumMetaEditRequest) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *TagEditFail) {
 	updates = map[string]string{}
 	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
@@ -196,15 +196,15 @@ func AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req Albu
 		updates["album_artist"] = v
 		ovArtist = true
 	}
-	if v := strings.TrimSpace(ov.TrackNo); v != "" && !SameTrackNo(t.TrackNo, v) {
+	if v := strings.TrimSpace(ov.TrackNo); v != "" && !sameTrackNo(t.TrackNo, v) {
 		updates["track"] = v
 	}
-	cover, fail = DecodeCoverRaw(ov.CoverData)
+	cover, fail = decodeCoverRaw(ov.CoverData)
 	return updates, cover, ovAlbum, ovArtist, fail
 }
 
-// DecodeCoverRaw 解码 data URL 或裸 base64 封面并归一化。
-func DecodeCoverRaw(raw string) ([]byte, *TagEditFail) {
+// decodeCoverRaw 解码 data URL 或裸 base64 封面并归一化。
+func decodeCoverRaw(raw string) ([]byte, *TagEditFail) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, nil
@@ -232,13 +232,13 @@ func (s *TracksService) SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEdi
 }
 
 func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) error {
-	meta, oldMeta, metaChanged := BuildAlbumMeta(req, opts)
-	targetMetaID := AlbumMetaTargetID(res.Recs, req.AlbumID)
+	meta, oldMeta, metaChanged := buildAlbumMeta(req, opts)
+	targetMetaID := albumMetaTargetID(res.Recs, req.AlbumID)
 	if targetMetaID != req.AlbumID {
 		metaChanged = true
 	}
 	metaChanged = metaChanged || res.OvAlbumChanged || res.OvArtistChanged
-	ApplyOverrideMetaFallback(&meta, req, res, targetMetaID)
+	applyOverrideMetaFallback(&meta, req, res, targetMetaID)
 	if !metaChanged {
 		return nil
 	}
@@ -247,14 +247,14 @@ func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditReques
 			return err
 		}
 	}
-	SaveExtraAlbumMetas(res.Recs, targetMetaID, req.AlbumID)
+	saveExtraAlbumMetas(res.Recs, targetMetaID, req.AlbumID)
 	if targetMetaID != req.AlbumID {
 		cleanupOldAlbumMeta(repo, req.AlbumID, oldMeta)
 	}
 	return nil
 }
 
-func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.Album, changed bool) {
+func buildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.Album, changed bool) {
 	metas := albummeta.LoadAlbumMeta()
 	if m, ok := metas[req.AlbumID]; ok {
 		meta = m.Clone()
@@ -271,26 +271,26 @@ func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, 
 		meta.Manual = true
 		meta.SetExtra("state", "auto")
 	}
-	if ApplyAlbumTagLock(&meta, opts.TagLocked) {
+	if applyAlbumTagLock(&meta, opts.TagLocked) {
 		changed = true
 	}
 	return meta, oldMeta, changed
 }
 
-func ApplyOverrideMetaFallback(meta *model.Album, req AlbumMetaEditRequest, res AlbumMetaEditResult, targetMetaID string) {
+func applyOverrideMetaFallback(meta *model.Album, req AlbumMetaEditRequest, res AlbumMetaEditResult, targetMetaID string) {
 	if req.AlbumName == "" && res.OvAlbumChanged {
-		if v := FirstFieldForAlbum(res.Recs, targetMetaID, "album_name"); v != "" {
+		if v := firstFieldForAlbum(res.Recs, targetMetaID, "album_name"); v != "" {
 			meta.Name = v
 		}
 	}
 	if req.AlbumArtist == "" && res.OvArtistChanged {
-		if v := FirstFieldForAlbum(res.Recs, targetMetaID, "album_artist"); v != "" {
+		if v := firstFieldForAlbum(res.Recs, targetMetaID, "album_artist"); v != "" {
 			meta.Artist = v
 		}
 	}
 }
 
-func ApplyAlbumTagLock(meta *model.Album, locked *bool) bool {
+func applyAlbumTagLock(meta *model.Album, locked *bool) bool {
 	if locked == nil {
 		return false
 	}
@@ -305,7 +305,7 @@ func ApplyAlbumTagLock(meta *model.Album, locked *bool) bool {
 	return false
 }
 
-func AlbumMetaTargetID(recs []model.Track, albumID string) string {
+func albumMetaTargetID(recs []model.Track, albumID string) string {
 	counts := map[string]int{}
 	for _, rec := range recs {
 		counts[rec.AlbumID]++
@@ -319,7 +319,7 @@ func AlbumMetaTargetID(recs []model.Track, albumID string) string {
 	return best
 }
 
-func FirstFieldForAlbum(recs []model.Track, albumID, field string) string {
+func firstFieldForAlbum(recs []model.Track, albumID, field string) string {
 	for _, rec := range recs {
 		if rec.AlbumID != albumID {
 			continue
@@ -340,7 +340,7 @@ func FirstFieldForAlbum(recs []model.Track, albumID, field string) string {
 	return ""
 }
 
-func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
+func saveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 	seen := map[string]bool{targetMetaID: true, oldID: true}
 	for _, rec := range recs {
 		aid := rec.AlbumID
@@ -389,4 +389,29 @@ func albumMetaHasPlatform(meta model.Album) bool {
 
 func albumMetaWithoutPlatform(meta model.Album) model.Album {
 	return model.Album{Name: meta.Name, Artist: meta.Artist, TagLocked: meta.TagLocked}
+}
+
+// DecodeCoverRaw 把请求里的 base64/data-uri 封面解码为字节并限制大小。
+func (s *TracksService) DecodeCoverRaw(raw string) ([]byte, *TagEditFail) {
+	return decodeCoverRaw(raw)
+}
+
+// AlbumMetaUpdates 计算专辑元数据编辑需要写给曲目的字段更新。
+func (s *TracksService) AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req AlbumMetaEditRequest) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *TagEditFail) {
+	return albumMetaUpdates(t, ov, hasOv, req)
+}
+
+// ApplyOverrideMetaFallback 在目标专辑元数据丢失时按单曲覆盖回退。
+func (s *TracksService) ApplyOverrideMetaFallback(meta *model.Album, req AlbumMetaEditRequest, res AlbumMetaEditResult, targetMetaID string) {
+	applyOverrideMetaFallback(meta, req, res, targetMetaID)
+}
+
+// ApplyAlbumTagLock 应用专辑标签锁定开关并返回是否发生变化。
+func (s *TracksService) ApplyAlbumTagLock(meta *model.Album, locked *bool) bool {
+	return applyAlbumTagLock(meta, locked)
+}
+
+// AlbumMetaTargetID 计算专辑元数据写入的目标 id。
+func (s *TracksService) AlbumMetaTargetID(recs []model.Track, albumID string) string {
+	return albumMetaTargetID(recs, albumID)
 }

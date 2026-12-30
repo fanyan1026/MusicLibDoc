@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 // 视图投影：把曲库对象裁剪成前端可见字段（脱敏 + 骨架）。
 // 对外只暴露类型化视图（LibraryView / AlbumView / TrackView），map[string]any 只在本文件
@@ -483,3 +483,22 @@ func albumByIDObj(lib map[string]any, id string) map[string]any {
 	}
 	return nil
 }
+
+// ViewerSkeletonObj 返回只读访客可见的骨架投影。
+func ViewerSkeletonObj(lib map[string]any, compact ...bool) map[string]any {
+	return viewerSkeletonObj(lib, compact...)
+}
+
+// SkeletonObj 返回管理员骨架投影（剥离曲目列表）。
+func SkeletonObj(lib map[string]any, compact ...bool) map[string]any {
+	return skeletonObj(lib, compact...)
+}
+
+// LibraryForViewerObj 返回只读访客可见的完整曲库投影。
+func LibraryForViewerObj(lib map[string]any) map[string]any { return libraryForViewerObj(lib) }
+
+// ViewerAlbumObj 返回只读访客可见的单张专辑投影。
+func ViewerAlbumObj(a map[string]any) map[string]any { return viewerAlbumObj(a) }
+
+// AlbumByIDObj 在曲库原始对象中按 id 查找专辑。
+func AlbumByIDObj(lib map[string]any, id string) map[string]any { return albumByIDObj(lib, id) }

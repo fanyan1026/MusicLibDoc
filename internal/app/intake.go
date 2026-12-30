@@ -65,17 +65,30 @@ type IntakeMoveResult struct {
 	OldKept bool
 }
 
-// RevertIntake 撤销入库；confirmLegacy 为 true 时允许用户已二次确认的旧账本
-// （缺少 size/mtime）撤销，指纹不符的记录仍然拒绝。
-func RevertIntake(id string, confirmLegacy ...bool) (IntakeRevertResult, *IntakeError) {
-	confirm := len(confirmLegacy) > 0 && confirmLegacy[0]
-	return revertIntake(id, confirm, nil)
+// IntakeRevertCommand 是撤销一条入库记录的命令；Alive 可选，失效时中止写操作。
+type IntakeRevertCommand struct {
+	ID            string
+	ConfirmLegacy bool
+	Alive         func() bool
 }
 
-// RevertIntakeWithLease 与 RevertIntake 相同，但把手动写入租约检查传进
-// 文件搬运/内容比对过程；槽位失效时中止并返回 409，不继续写账本。
-func RevertIntakeWithLease(id string, confirmLegacy bool, alive func() bool) (IntakeRevertResult, *IntakeError) {
-	return revertIntake(id, confirmLegacy, alive)
+// IntakeMarkCommand 是人工确认/取消确认一条入库记录的命令。
+type IntakeMarkCommand struct {
+	ID     string
+	Review string
+}
+
+// IntakeMoveCommand 是最近入库里改目标路径的命令；Alive 可选，失效时中止。
+type IntakeMoveCommand struct {
+	ID    string
+	Dst   string
+	Alive func() bool
+}
+
+// Revert 撤销入库；ConfirmLegacy 为 true 时允许用户已二次确认的旧账本
+// （缺少 size/mtime）撤销，指纹不符的记录仍然拒绝。
+func (s *IntakeService) Revert(cmd IntakeRevertCommand) (IntakeRevertResult, *IntakeError) {
+	return revertIntake(cmd.ID, cmd.ConfirmLegacy, cmd.Alive)
 }
 
 func intakeLeaseExpiredError() *IntakeError {
@@ -269,7 +282,11 @@ func intakeLooseLibraryPath(path string, policy *store.RootPolicy) bool {
 	return fi.Mode().IsRegular()
 }
 
-func ForgetIntake(id string) *IntakeError {
+func (s *IntakeService) Forget(id string) *IntakeError {
+	return forgetIntake(id)
+}
+
+func forgetIntake(id string) *IntakeError {
 	if id == "" {
 		return &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
 	}
@@ -295,7 +312,11 @@ func ForgetIntake(id string) *IntakeError {
 	return nil
 }
 
-func MarkIntake(id, review string) *IntakeError {
+func (s *IntakeService) Mark(cmd IntakeMarkCommand) *IntakeError {
+	return markIntake(cmd.ID, cmd.Review)
+}
+
+func markIntake(id, review string) *IntakeError {
 	if id == "" {
 		return &IntakeError{Status: 400, Code: "intake_record_id_missing", Msg: "缺少记录 id"}
 	}
@@ -333,8 +354,12 @@ func firstLeaseAlive(alive []func() bool) func() bool {
 	return nil
 }
 
-func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *IntakeError) {
-	aliveFn := firstLeaseAlive(alive)
+func (s *IntakeService) Move(cmd IntakeMoveCommand) (IntakeMoveResult, *IntakeError) {
+	return moveIntake(cmd.ID, cmd.Dst, cmd.Alive)
+}
+
+func moveIntake(id, dst string, alive func() bool) (IntakeMoveResult, *IntakeError) {
+	aliveFn := alive
 	if id == "" || dst == "" {
 		return IntakeMoveResult{}, &IntakeError{Status: 400, Code: "intake_move_fields_missing", Msg: "缺少记录 id 或新路径"}
 	}
@@ -379,7 +404,7 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 		if outcomeHasNoteCode(out, "manual_write_lease_expired") {
 			return IntakeMoveResult{}, intakeLeaseExpiredError()
 		}
-		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out)}, nil
+		return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: outcomeResponse(out)}, nil
 	}
 	return finishIntakeMove(led, id, e, dst, root, out, ticket)
 }
@@ -387,7 +412,7 @@ func MoveIntake(id, dst string, alive ...func() bool) (IntakeMoveResult, *Intake
 // finishIntakeMove 处理「文件已经落到新路径」之后的一步：清理空目录、写账本、
 // 给意图收尾。账本没写成或状态已变都要如实返回错误，让用户刷新核对。
 func finishIntakeMove(led *intake.Ledger, id string, e intake.Entry, dst, root string, out organize.Outcome, ticket *intent.Entry) (IntakeMoveResult, *IntakeError) {
-	sidecars := RepathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
+	sidecars := repathedSidecars(e.Sidecars, e.Dst, out.Sidecars)
 	organize.PruneEmptyDirs(filepath.Dir(e.Dst), root)
 	oldKept := intakeSourceStillExists(e.Dst)
 	note, parts := intakeMoveNotes(e, out, dst)
@@ -403,7 +428,7 @@ func finishIntakeMove(led *intake.Ledger, id string, e intake.Entry, dst, root s
 			Msg: "文件已移动到新路径，但账本状态已变化（可能被并发撤销或忽略）；请刷新列表核对"}
 	}
 	intentSettle(ticket, true, "")
-	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: OutcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true, OldKept: oldKept}, nil
+	return IntakeMoveResult{OldDst: e.Dst, Dst: dst, Outcome: outcomeResponse(out), Sidecars: len(sidecars), Placed: true, NeedScan: true, OldKept: oldKept}, nil
 }
 
 // intakeSourceStillExists 判断改路径落位后旧位置是否仍留有文件。
@@ -445,7 +470,7 @@ func intakeMoveDstStatError(serr error, dst string) *IntakeError {
 
 func intakeMoveDst(e intake.Entry, root, dst string) (string, *IntakeError) {
 	dst = filepath.Clean(dst)
-	if !PathWithin(root, dst) {
+	if !pathWithin(root, dst) {
 		return "", &IntakeError{Status: 400, Code: "intake_path_outside_root", Msg: "新路径必须落在「目标音乐库」目录里"}
 	}
 	if strings.EqualFold(dst, filepath.Clean(e.Dst)) {
@@ -519,7 +544,11 @@ func intakeMoveNotes(e intake.Entry, out organize.Outcome, dst string) (string, 
 	return note, parts
 }
 
-func RepathedSidecars(old []string, oldDst string, placed []string) []string {
+func (s *IntakeService) RepathedSidecars(old []string, oldDst string, placed []string) []string {
+	return repathedSidecars(old, oldDst, placed)
+}
+
+func repathedSidecars(old []string, oldDst string, placed []string) []string {
 	base := strings.TrimSuffix(filepath.Base(oldDst), filepath.Ext(oldDst))
 	out := make([]string, 0, len(old)+len(placed))
 	for _, sc := range old {
@@ -533,7 +562,11 @@ func RepathedSidecars(old []string, oldDst string, placed []string) []string {
 
 // PathWithin 判断 p 是否落在 root 内（含 root 自身），保持字面路径语义、不解析软链。
 // 交给 store.RelateLexical 统一处理 CIFS/Unicode 归一化挂载上的同目录别名。
-func PathWithin(root, p string) bool {
+func (s *IntakeService) PathWithin(root, p string) bool {
+	return pathWithin(root, p)
+}
+
+func pathWithin(root, p string) bool {
 	switch store.RelateLexical(p, root) {
 	case store.PathInside, store.PathSame:
 		return true
@@ -550,7 +583,11 @@ func outcomeHasNoteCode(out organize.Outcome, code string) bool {
 	return false
 }
 
-func OutcomeResponse(out organize.Outcome) OutcomeReply {
+func (s *IntakeService) OutcomeResponse(out organize.Outcome) OutcomeReply {
+	return outcomeResponse(out)
+}
+
+func outcomeResponse(out organize.Outcome) OutcomeReply {
 	resp := OutcomeReply{Status: out.Status, Note: out.Note}
 	switch len(out.Notes) {
 	case 0:

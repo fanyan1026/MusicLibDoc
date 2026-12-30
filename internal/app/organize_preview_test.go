@@ -18,7 +18,7 @@ func TestOrganizePreviewItemsFiltersAndProjects(t *testing.T) {
 		},
 		{Src: "/secret/b.mp3", Dst: "/lib/b.mp3"},
 	}
-	got := OrganizePreviewItems(items, func(p string) bool { return p != "/secret/b.mp3" })
+	got := New().Organize.PreviewItems(items, func(p string) bool { return p != "/secret/b.mp3" })
 	if len(got) != 1 {
 		t.Fatalf("ACL 过滤后应剩 1 条，got %d", len(got))
 	}
@@ -47,7 +47,7 @@ func TestOrganizePreviewSummaryCountsTruncation(t *testing.T) {
 			{Src: "/in/c.mp3", Conflict: "unknown"},
 		},
 	}
-	got := OrganizePreviewSummary(res)
+	got := New().Organize.PreviewSummary(res)
 	if got.Total != 3 || got.Ready != 1 || got.Conflicts != 1 || got.Uncertain != 1 {
 		t.Fatalf("汇总计数错误：%+v", got)
 	}
@@ -73,7 +73,7 @@ func TestOrganizePreviewJSONContract(t *testing.T) {
 			t.Fatalf("预览条目缺少字段 %q：%v", key, item)
 		}
 	}
-	summary, _ := json.Marshal(OrganizePreviewSummary(&organize.CollectResult{Total: 5, Limit: 2}))
+	summary, _ := json.Marshal(New().Organize.PreviewSummary(&organize.CollectResult{Total: 5, Limit: 2}))
 	var sum map[string]interface{}
 	if err := json.Unmarshal(summary, &sum); err != nil || sum["inbox_total"] != float64(5) || sum["truncated"] != true {
 		t.Fatalf("汇总字段协议变化：%s %v", summary, err)
@@ -98,14 +98,14 @@ func TestBuildOrganizePreviewMasksViewerPaths(t *testing.T) {
 		}},
 		Warnings: []string{"无法进入 /vol1/1000/inbox/secret"},
 	}
-	viewer := BuildOrganizePreview(res, true)
+	viewer := New().Organize.BuildPreview(res, true)
 	if viewer.Inbox != "inbox" || viewer.Root != "music" || len(viewer.Items) != 1 {
 		t.Fatalf("访客路径应脱敏为名称：%+v", viewer)
 	}
 	if strings.Contains(viewer.Items[0].Reason, "/vol1") || strings.Contains(viewer.Warnings[0], "/vol1") {
 		t.Fatalf("访客备注/警告仍泄漏绝对路径：%+v", viewer)
 	}
-	admin := BuildOrganizePreview(res, false)
+	admin := New().Organize.BuildPreview(res, false)
 	if admin.Inbox != res.Inbox || admin.Root != res.Root || admin.Items[0].Reason != res.Items[0].Reason {
 		t.Fatalf("管理员预览不应被脱敏：%+v", admin)
 	}
@@ -113,31 +113,31 @@ func TestBuildOrganizePreviewMasksViewerPaths(t *testing.T) {
 
 func TestApplyOrganizeTagRejectsInvalidInput(t *testing.T) {
 	dir := t.TempDir()
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Inbox: dir}); fail == nil || fail.Code != "missing_src_path" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Inbox: dir}); fail == nil || fail.Code != "missing_src_path" {
 		t.Fatalf("空路径应拒绝：%+v", fail)
 	}
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Src: filepath.Join(dir, "x.mp3")}); fail == nil || fail.Code != "organize_inbox_unset" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Src: filepath.Join(dir, "x.mp3")}); fail == nil || fail.Code != "organize_inbox_unset" {
 		t.Fatalf("未配置待整理目录应拒绝：%+v", fail)
 	}
 	outside := filepath.Join(t.TempDir(), "x.mp3")
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Src: outside, Inbox: dir}); fail == nil || fail.Code != "organize_path_not_allowed" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Src: outside, Inbox: dir}); fail == nil || fail.Code != "organize_path_not_allowed" {
 		t.Fatalf("目录外路径应拒绝：%+v", fail)
 	}
 	txt := filepath.Join(dir, "x.txt")
 	if err := os.WriteFile(txt, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Src: txt, Inbox: dir, Updates: map[string]string{"title": "x"}}); fail == nil || fail.Code != "unsupported_audio_format" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Src: txt, Inbox: dir, Updates: map[string]string{"title": "x"}}); fail == nil || fail.Code != "unsupported_audio_format" {
 		t.Fatalf("非音频应拒绝：%+v", fail)
 	}
 	mp3 := filepath.Join(dir, "x.mp3")
 	if err := os.WriteFile(mp3, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Src: mp3, Inbox: dir}); fail == nil || fail.Code != "organize_tags_empty" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Src: mp3, Inbox: dir}); fail == nil || fail.Code != "organize_tags_empty" {
 		t.Fatalf("空更新应拒绝：%+v", fail)
 	}
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{Src: filepath.Join(dir, "missing.mp3"), Inbox: dir, Updates: map[string]string{"title": "x"}}); fail == nil || fail.Code != "file_not_regular" {
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{Src: filepath.Join(dir, "missing.mp3"), Inbox: dir, Updates: map[string]string{"title": "x"}}); fail == nil || fail.Code != "file_not_regular" {
 		t.Fatalf("不存在文件应拒绝：%+v", fail)
 	}
 }
@@ -161,7 +161,7 @@ func TestOrganizeTagRejectsSymlinkEscape(t *testing.T) {
 		t.Skipf("当前系统不允许创建目录软链: %v", err)
 	}
 	nested := filepath.Join(inbox, "linkdir", "secret.mp3")
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{
 		Src: nested, Inbox: inbox, Updates: map[string]string{"title": "x"},
 	}); fail == nil || fail.Code != "organize_path_not_allowed" {
 		t.Fatalf("经软链目录指向 inbox 外的路径应拒绝：%+v", fail)
@@ -175,7 +175,7 @@ func TestOrganizeTagRejectsSymlinkEscape(t *testing.T) {
 	if err := os.Symlink(target, fileLink); err != nil {
 		t.Skipf("当前系统不允许创建文件软链: %v", err)
 	}
-	if _, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	if _, fail := New().Organize.ApplyTag(OrganizeTagCommand{
 		Src: fileLink, Inbox: inbox, Updates: map[string]string{"title": "x"},
 	}); fail == nil || fail.Code != "organize_path_not_allowed" {
 		t.Fatalf("软链文件应拒绝：%+v", fail)

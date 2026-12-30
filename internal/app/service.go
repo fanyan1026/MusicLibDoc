@@ -1,18 +1,14 @@
 package app
 
-// 应用服务层：HTTP 只做「读参数、写响应」，读模型（缓存 + 视图投影）在这里收口。
+// 应用服务层：HTTP 只做「读参数、写响应」，用例编排在这里收口。
 //
-// 为什么需要这一层：httpapi 里 81 个 handler 都是包级函数，直接调 store / scan /
-// jobs 的包级全局，想加一层缓存或换一种取数方式，只能在 handler 里挨个改。
-// 服务层把「一次请求要算出什么」和「怎么取出来」分开：handler 调方法，方法内部
-// 决定走缓存还是回源；以后要换实现，改的是这里的实现，不是 27 个 handler 文件。
-//
-// 本片已包含「曲库」读（library / album / tracks / track / top-dirs，见
-// library.go）、写（单曲/批量改标记，见 tracks.go），以及批量标签编辑写用例
-// （EditTracksTags / SaveAlbumMetaEdit，见 tracks_tags_edit.go）。其余任务编排、
-// 下载、整理端点按域逐步迁入，HTTP 只保留解码、租约适配与响应编码。
+// 按域拆成 8 个窄服务（Catalog/Tracks/Lyrics/Organize/Intake/Media/Config/Diag），
+// 共享仓储访问由 serviceCore 提供；视图 DTO 与纯投影/脱敏在 internal/readmodel，
+// 视图构建与缓存留在 CatalogService。HTTP handler 通过 s.appSvc().<Service>.<Method>
+// 调用，不再调用 app 包级命令函数。入口与依赖清单见 docs/APP_API.md。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -26,6 +22,7 @@ type Service struct {
 	Tracks   *TracksService
 	Lyrics   *LyricsService
 	Organize *OrganizeService
+	Intake   *IntakeService
 	Media    *MediaService
 	Config   *ConfigService
 	Diag     *DiagService
@@ -67,6 +64,11 @@ type OrganizeService struct {
 	organizePreview organizePreviewCacheState
 }
 
+// IntakeService：最近入库读取、撤销/忽略/确认/移动、账本维护与入库整理标签用例。
+type IntakeService struct {
+	*serviceCore
+}
+
 // MediaService：封面缓存 GC、播放缓存、无损检测与频谱用例。
 type MediaService struct {
 	*serviceCore
@@ -102,6 +104,7 @@ func NewWithTracks(tracks library.TrackRepository) *Service {
 		Tracks:   &TracksService{serviceCore: core, catalog: catalog},
 		Lyrics:   &LyricsService{serviceCore: core},
 		Organize: &OrganizeService{serviceCore: core},
+		Intake:   &IntakeService{serviceCore: core},
 		Media:    &MediaService{serviceCore: core},
 		Config:   &ConfigService{serviceCore: core},
 		Diag:     &DiagService{serviceCore: core},
@@ -120,7 +123,7 @@ type libCache struct {
 	viewer  bool
 	skel    bool
 	compact bool
-	obj     *LibraryView
+	obj     *readmodel.LibraryView
 	// raw 是 HTTP 序列化实际使用的投影结果。HTTP 的 LibraryView.MarshalJSON
 	// 直接输出 raw，不读类型化字段；大库首屏若只为响应就构造整套 AlbumView/
 	// ArtistView/TrackView，等于白做一遍全库投影。所以 HTTP 只取 raw，类型化
@@ -133,7 +136,7 @@ func (c *libCache) matchesLocked(rev string, viewer, skel, compact bool) bool {
 	return c.valid && c.rev == rev && c.viewer == viewer && c.skel == skel && c.compact == compact
 }
 
-func (c *libCache) get(rev string, viewer, skel, compact bool) (*LibraryView, bool) {
+func (c *libCache) get(rev string, viewer, skel, compact bool) (*readmodel.LibraryView, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if !c.matchesLocked(rev, viewer, skel, compact) || c.obj == nil {
@@ -157,7 +160,7 @@ func (c *libCache) putRaw(rev string, viewer, skel, compact bool, raw map[string
 	c.mu.Unlock()
 }
 
-func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView, raw map[string]any) {
+func (c *libCache) put(rev string, viewer, skel, compact bool, obj *readmodel.LibraryView, raw map[string]any) {
 	c.mu.Lock()
 	c.rev, c.viewer, c.skel, c.compact, c.obj, c.raw, c.valid = rev, viewer, skel, compact, obj, raw, true
 	c.mu.Unlock()

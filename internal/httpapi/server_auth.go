@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -11,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
@@ -69,7 +69,7 @@ func configForClient(cfg map[string]any) map[string]any {
 // 不必再做第二次整份深拷贝。
 func configForClientInPlace(cp map[string]any) map[string]any {
 	shownPort, savedPort, restartRequired := listenPortView()
-	return app.ProjectClientConfig(cp, shownPort, savedPort, restartRequired)
+	return readmodel.ProjectClientConfig(cp, shownPort, savedPort, restartRequired)
 }
 
 // configForViewer 只给只读访客前端启动所需的最小配置，管理员名单、通知、
@@ -81,11 +81,11 @@ func configForViewer(cfg map[string]any) map[string]any {
 // configForViewerInPlace 接收已经脱敏且归调用方所有的配置副本，
 // 访客配置投影可以在其上原地裁剪。
 func configForViewerInPlace(cp map[string]any) map[string]any {
-	return app.ProjectViewerConfig(cp)
+	return readmodel.ProjectViewerConfig(cp)
 }
 
 func maskAutoScrapeParts(parts []interface{}) []interface{} {
-	return app.MaskAutoScrapeParts(parts)
+	return readmodel.MaskAutoScrapeParts(parts)
 }
 
 func CurrentSession(r *http.Request) (session, bool) {

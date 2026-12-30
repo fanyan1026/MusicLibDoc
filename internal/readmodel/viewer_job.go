@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 // 访客任务快照读模型：只保留只读访客可见的任务状态字段。
 // 任务快照里的 logs/summary/events/message 可能带音乐目录绝对路径和错误详情，

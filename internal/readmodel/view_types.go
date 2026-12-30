@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 // 曲库/曲目视图的只读类型化模型。
 //
@@ -441,3 +441,12 @@ func orphanViewFromObj(o map[string]any) OrphanView {
 		Extra: extraFields(o, orphanKnown), raw: o,
 	}
 }
+
+// LibraryViewFromObj 把曲库原始快照转成只读类型化视图。
+func LibraryViewFromObj(o map[string]any) *LibraryView { return libraryViewFromObj(o) }
+
+// AlbumViewFromObj 把单张专辑原始对象转成只读类型化视图。
+func AlbumViewFromObj(o map[string]any) AlbumView { return albumViewFromObj(o) }
+
+// TrackViewFromObj 把单曲原始对象转成只读类型化视图。
+func TrackViewFromObj(o map[string]any) TrackView { return trackViewFromObj(o) }

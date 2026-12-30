@@ -22,7 +22,7 @@ func TestOrganizeOneSuccessSettlesIntent(t *testing.T) {
 	writeTestFile(t, src, "\xff\xfb\x90\x64\x00\x00\x00\x00")
 	dst := filepath.Join(root, "out", "a.mp3")
 
-	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	res, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: dst, Config: cfg,
 		CheckIntegrity: func(string) IngestIntegrityResult { return IngestIntegrityResult{OK: true} },
 	})
@@ -63,7 +63,7 @@ func TestOrganizeOneUnknownRecordsFailureWithoutLeftover(t *testing.T) {
 		return organize.Outcome{Status: organize.ExecUnknown, TargetMayBeNew: true, Note: "提交时目标已存在，结果不明"}
 	}
 
-	if _, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	if _, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: dst, Config: cfg,
 		CheckIntegrity: func(string) IngestIntegrityResult { return IngestIntegrityResult{OK: true} },
 	}); fail != nil {
@@ -93,7 +93,7 @@ func TestRevertIntakeSettlesIntent(t *testing.T) {
 	root, inbox, cfg := organizeOneCfg(t)
 	src := filepath.Join(inbox, "r.mp3")
 	writeTestFile(t, src, "\xff\xfb\x90\x64\x00\x00\x00\x00")
-	res, fail := ApplyOrganizeOne(OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out", "r.mp3"), Config: cfg})
+	res, fail := New().Organize.ApplyOne(OrganizeOneCommand{Src: src, Dst: filepath.Join(root, "out", "r.mp3"), Config: cfg})
 	if fail != nil {
 		t.Fatalf("入库失败：%+v", fail)
 	}
@@ -116,7 +116,7 @@ func TestRevertIntakeSettlesIntent(t *testing.T) {
 	if !ok {
 		t.Fatalf("账本里找不到刚落的文件：%s", res.Dst)
 	}
-	if _, rfail := RevertIntake(rec.ID); rfail != nil {
+	if _, rfail := New().Intake.Revert(IntakeRevertCommand{ID: rec.ID}); rfail != nil {
 		t.Fatalf("撤销失败：%+v", rfail)
 	}
 

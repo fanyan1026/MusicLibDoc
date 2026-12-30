@@ -157,7 +157,7 @@ func (s *Server) lrcOffset(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	offsetMS, uerr := app.ParseLyricsOffsetMS(body["offset_ms"])
+	offsetMS, uerr := s.appSvc().Lyrics.ParseOffsetMS(body["offset_ms"])
 	if uerr != nil {
 		return httpkit.Response{}, useCaseError(uerr)
 	}

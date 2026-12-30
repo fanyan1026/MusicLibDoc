@@ -18,10 +18,10 @@ import (
 
 func TestIntakePathHelpers(t *testing.T) {
 	root := filepath.Join("vol", "music")
-	if !PathWithin(root, filepath.Join(root, "a", "b.flac")) {
+	if !New().Intake.PathWithin(root, filepath.Join(root, "a", "b.flac")) {
 		t.Fatal("库内路径应通过")
 	}
-	if PathWithin(root, filepath.Join("vol", "other", "a.flac")) {
+	if New().Intake.PathWithin(root, filepath.Join("vol", "other", "a.flac")) {
 		t.Fatal("库外路径不应通过")
 	}
 	if !sameCleanPath(" /vol/a ", "/vol/a") {
@@ -31,7 +31,7 @@ func TestIntakePathHelpers(t *testing.T) {
 		t.Fatal("空路径不应相同")
 	}
 	old := []string{"/old/a.lrc", "/old/cover.jpg"}
-	got := RepathedSidecars(old, "/old/a.flac", []string{"/new/a.lrc"})
+	got := New().Intake.RepathedSidecars(old, "/old/a.flac", []string{"/new/a.lrc"})
 	if len(got) != 2 || got[0] != "/old/cover.jpg" || got[1] != "/new/a.lrc" {
 		t.Fatalf("sidecar 重排不对：%v", got)
 	}
@@ -53,11 +53,11 @@ func TestIntakeNotesAndOutcome(t *testing.T) {
 	if note == "" || len(parts) != 3 || parts[len(parts)-1].Code != "c" {
 		t.Fatalf("移动备注不对：%q %v", note, parts)
 	}
-	resp := OutcomeResponse(out)
+	resp := New().Intake.OutcomeResponse(out)
 	if resp.Status != organize.ExecPlaced || resp.NoteCode == nil || *resp.NoteCode != "c" {
 		t.Fatalf("outcome 响应不对：%+v", resp)
 	}
-	multi := OutcomeResponse(organize.Outcome{Status: organize.ExecPlaced,
+	multi := New().Intake.OutcomeResponse(organize.Outcome{Status: organize.ExecPlaced,
 		Notes: []organize.NotePart{{Text: "a", Code: "a"}, {Text: "b", Code: "b"}}})
 	if len(multi.NoteParts) != 2 {
 		t.Fatalf("多段备注应输出 note_parts：%+v", multi)
@@ -65,7 +65,7 @@ func TestIntakeNotesAndOutcome(t *testing.T) {
 }
 
 func TestOutcomeReplyJSONContract(t *testing.T) {
-	oneRaw, err := json.Marshal(OutcomeResponse(organize.Outcome{
+	oneRaw, err := json.Marshal(New().Intake.OutcomeResponse(organize.Outcome{
 		Status: "placed", Note: "完成",
 		Notes: []organize.NotePart{{Text: "细节", Code: "", Params: map[string]any{"n": 1}}},
 	}))
@@ -83,7 +83,7 @@ func TestOutcomeReplyJSONContract(t *testing.T) {
 	if params["n"] != float64(1) {
 		t.Fatalf("单条说明参数协议变化：%v", one)
 	}
-	multiRaw, _ := json.Marshal(OutcomeResponse(organize.Outcome{
+	multiRaw, _ := json.Marshal(New().Intake.OutcomeResponse(organize.Outcome{
 		Status: "placed", Note: "多段",
 		Notes: []organize.NotePart{{Text: "a", Code: "a", Params: map[string]any{"n": 1}}, {Text: "b", Code: "b"}},
 	}))
@@ -182,7 +182,7 @@ func TestMoveIntakeReportsOldSourceKeptWhenLeaseExpiresAfterCommit(t *testing.T)
 		_, err := os.Stat(newPath)
 		return err != nil
 	}
-	res, fail := MoveIntake(e.ID, newPath, alive)
+	res, fail := New().Intake.Move(IntakeMoveCommand{ID: e.ID, Dst: newPath, Alive: alive})
 	if fail != nil {
 		t.Fatalf("改路径落位后租约超时不应报失败：%+v", fail)
 	}
@@ -250,7 +250,7 @@ func TestMoveIntakeLedgerFailureStillReturnsMovedPaths(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(blocker, "held"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, fail := MoveIntake(e.ID, newPath)
+	res, fail := New().Intake.Move(IntakeMoveCommand{ID: e.ID, Dst: newPath})
 	if fail == nil || fail.Code != "intake_move_ledger_failed" {
 		t.Fatalf("应返回账本保存失败：res=%+v fail=%+v", res, fail)
 	}
@@ -269,25 +269,25 @@ func TestMoveIntakeLedgerFailureStillReturnsMovedPaths(t *testing.T) {
 }
 
 func TestIntakeCommandValidation(t *testing.T) {
-	if _, fail := RevertIntake(""); fail == nil || fail.Code != "intake_record_id_missing" {
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: ""}); fail == nil || fail.Code != "intake_record_id_missing" {
 		t.Fatalf("撤销缺 id 应失败：%#v", fail)
 	}
-	if fail := ForgetIntake(""); fail == nil || fail.Code != "intake_record_id_missing" {
+	if fail := New().Intake.Forget(""); fail == nil || fail.Code != "intake_record_id_missing" {
 		t.Fatalf("忽略缺 id 应失败：%#v", fail)
 	}
-	if fail := MarkIntake("x", "bad"); fail == nil || fail.Code != "intake_review_invalid" {
+	if fail := New().Intake.Mark(IntakeMarkCommand{ID: "x", Review: "bad"}); fail == nil || fail.Code != "intake_review_invalid" {
 		t.Fatalf("非法 review 应失败：%#v", fail)
 	}
-	if _, fail := MoveIntake("", ""); fail == nil || fail.Code != "intake_move_fields_missing" {
+	if _, fail := New().Intake.Move(IntakeMoveCommand{ID: "", Dst: ""}); fail == nil || fail.Code != "intake_move_fields_missing" {
 		t.Fatalf("移动缺字段应失败：%#v", fail)
 	}
 }
 
 func TestOrganizeHelpers(t *testing.T) {
-	if IntakeTagTarget("") || IntakeTagTarget(".") {
+	if New().Intake.TagTarget("") || New().Intake.TagTarget(".") {
 		t.Fatal("空路径不应命中入库账本")
 	}
-	_ = IntakeTagTarget("/vol/music/a.flac")
+	_ = New().Intake.TagTarget("/vol/music/a.flac")
 }
 
 // 改路径的目标检查要和整理阶段一样区分 ENOTDIR：父路径被普通文件占住是
@@ -370,7 +370,7 @@ func TestRevertIntakeRejectsSupersededOldRecordAfterUnresolvedOverwrite(t *testi
 	}, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := RevertIntake(old.ID); fail == nil || fail.Code != "intake_record_handled" {
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: old.ID}); fail == nil || fail.Code != "intake_record_handled" {
 		t.Fatalf("旧记录已作废，撤销应被拒绝：%+v", fail)
 	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != newContent {
@@ -427,7 +427,7 @@ func TestRevertIntakeKeepsMtimeAndAdvancesLedgerAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := time.Now().Unix()
-	if _, fail := RevertIntake(e.ID); fail != nil {
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: e.ID}); fail != nil {
 		t.Fatalf("撤销入库失败：%+v", fail)
 	}
 	got, ok := led.FindByID(e.ID)
@@ -485,14 +485,14 @@ func TestRevertIntakeLegacyNeedsConfirmThenSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := RevertIntake(e.ID); fail == nil || fail.Status != 409 || fail.Code != "revert_needs_confirm" ||
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: e.ID}); fail == nil || fail.Status != 409 || fail.Code != "revert_needs_confirm" ||
 		fail.Params["confirmable"] != true {
 		t.Fatalf("旧账本首次撤销应返回可确认的 409，实际 %+v", fail)
 	}
 	if _, err := os.Stat(dst); err != nil {
 		t.Fatalf("首次撤销被拒后文件不应移动：%v", err)
 	}
-	if _, fail := RevertIntake(e.ID, true); fail != nil {
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: e.ID, ConfirmLegacy: true}); fail != nil {
 		t.Fatalf("旧账本确认后撤销应成功：%+v", fail)
 	}
 	if _, err := os.Stat(src); err != nil {

@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 import (
 	"encoding/json"

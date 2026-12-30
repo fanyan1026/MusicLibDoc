@@ -12,19 +12,19 @@ import (
 )
 
 func TestOrganizeTagBatchValidation(t *testing.T) {
-	if _, _, fail := OrganizeTagBatchList(nil); fail == nil {
+	if _, _, fail := New().Organize.TagBatchList(nil); fail == nil {
 		t.Fatal("空 srcs 应失败")
 	}
-	if _, fail := OrganizeTagBatchFrom(OrganizeTagBatchInput{}); fail == nil || fail.Code != "organize_tags_empty" {
+	if _, fail := New().Organize.TagBatchFrom(OrganizeTagBatchInput{}); fail == nil || fail.Code != "organize_tags_empty" {
 		t.Fatalf("空标签应失败：%#v", fail)
 	}
-	if _, fail := OrganizeTagBatchCover("不是 base64"); fail == nil || fail.Code != "cover_invalid_base64" {
+	if _, fail := organizeTagBatchCover("不是 base64"); fail == nil || fail.Code != "cover_invalid_base64" {
 		t.Fatalf("非法封面应失败：%#v", fail)
 	}
-	if _, fail := OrganizeTagBatchCover("data:image/jpeg;base64,"); fail == nil || fail.Code != "cover_empty" {
+	if _, fail := organizeTagBatchCover("data:image/jpeg;base64,"); fail == nil || fail.Code != "cover_empty" {
 		t.Fatalf("空封面应失败：%#v", fail)
 	}
-	if _, fail := ApplyOrganizeTagBatch(context.Background(), "", nil, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}); fail == nil || fail.Code != "organize_files_empty" {
+	if _, fail := New().Organize.ApplyTagBatch(context.Background(), "", nil, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}); fail == nil || fail.Code != "organize_files_empty" {
 		t.Fatalf("空文件列表应失败：%#v", fail)
 	}
 	if fail := organizeTagBatchOne("/vol/inbox", "/vol/out/a.flac"); fail == nil || fail.Code != "batch_outside_unsorted" {
@@ -37,7 +37,7 @@ func TestOrganizeTagBatchValidation(t *testing.T) {
 
 func TestOrganizeTagBatchCover(t *testing.T) {
 	raw := "data:image/jpeg;base64," + strings.Repeat("A", 16)
-	if _, fail := OrganizeTagBatchCover(raw); fail == nil {
+	if _, fail := organizeTagBatchCover(raw); fail == nil {
 		t.Fatal("伪造图片应失败")
 	}
 }
@@ -54,7 +54,7 @@ func TestOrganizeTagBatchStopsWhenRequestCanceled(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	res, fail := ApplyOrganizeTagBatch(ctx, inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}})
+	res, fail := New().Organize.ApplyTagBatch(ctx, inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}})
 	if fail != nil {
 		t.Fatalf("取消不是校验错误：%#v", fail)
 	}
@@ -80,7 +80,7 @@ func TestOrganizeTagBatchAliveAborts(t *testing.T) {
 		srcs = append(srcs, p)
 	}
 	calls := 0
-	res, fail := ApplyOrganizeTagBatch(context.Background(), inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}, func() bool {
+	res, fail := New().Organize.ApplyTagBatch(context.Background(), inbox, srcs, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}, func() bool {
 		calls++
 		return calls <= len(srcs) // 校验阶段放行，进入写盘阶段前租约失效
 	})
@@ -97,7 +97,7 @@ func TestOrganizeTagLeaseExpiresAfterWrite(t *testing.T) {
 	src := filepath.Join(inbox, "a.flac")
 	writeTestFLAC(t, src)
 	calls := 0
-	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	res, fail := New().Organize.ApplyTag(OrganizeTagCommand{
 		Src: src, Inbox: inbox, Updates: map[string]string{"album": "x"},
 		Alive: func() bool { calls++; return calls <= 2 },
 	})
@@ -110,7 +110,7 @@ func TestOrganizeTagLeaseExpiredBeforeWrite(t *testing.T) {
 	inbox := t.TempDir()
 	src := filepath.Join(inbox, "a.flac")
 	writeTestFLAC(t, src)
-	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	res, fail := New().Organize.ApplyTag(OrganizeTagCommand{
 		Src: src, Inbox: inbox, Updates: map[string]string{"album": "x"},
 		Alive: func() bool { return false },
 	})
@@ -149,7 +149,7 @@ func TestOrganizeTagPartialWhenLeaseExpiresBeforeIndexSync(t *testing.T) {
 	}
 	calls := 0
 	syncCalled := false
-	res, fail := ApplyOrganizeTag(OrganizeTagCommand{
+	res, fail := New().Organize.ApplyTag(OrganizeTagCommand{
 		Src: src, Updates: map[string]string{"album": "x"},
 		SyncIndex: func() error { syncCalled = true; return nil },
 		Alive:     func() bool { calls++; return calls <= 2 },
@@ -170,7 +170,7 @@ func TestOrganizeTagBatchLastFileLeaseExpiryNotCanceled(t *testing.T) {
 	src := filepath.Join(inbox, "a.flac")
 	writeTestFLAC(t, src)
 	calls := 0
-	res, fail := ApplyOrganizeTagBatch(context.Background(), inbox, []string{src},
+	res, fail := New().Organize.ApplyTagBatch(context.Background(), inbox, []string{src},
 		OrganizeTagBatch{Updates: map[string]string{"album": "x"}}, func() bool {
 			calls++
 			return calls <= 2
@@ -192,11 +192,11 @@ func TestOrganizeTagBatchWithInbox(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
-	gotInbox, srcs, fail := OrganizeTagBatchList([]interface{}{"a.flac", "a.flac", "b.flac"})
+	gotInbox, srcs, fail := New().Organize.TagBatchList([]interface{}{"a.flac", "a.flac", "b.flac"})
 	if fail != nil || gotInbox != inbox || len(srcs) != 2 {
 		t.Fatalf("批量列表不对：%q %v %v", gotInbox, srcs, fail)
 	}
-	tb, fail := OrganizeTagBatchFrom(OrganizeTagBatchInput{Album: "新专辑"})
+	tb, fail := New().Organize.TagBatchFrom(OrganizeTagBatchInput{Album: "新专辑"})
 	if fail != nil || tb.Updates["album"] != "新专辑" {
 		t.Fatalf("批量标签不对：%#v %v", tb, fail)
 	}

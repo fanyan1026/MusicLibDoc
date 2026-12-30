@@ -4,11 +4,11 @@ package httpapi
 
 import (
 	"context"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"io"
 	"net/http"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -91,14 +91,14 @@ func WithGatewayPrefix(h http.Handler, prefix string) http.Handler {
 // 空路径保持为空，避免把 "" 变成 "."。取 Base 走 pathBaseName：Linux 上
 // filepath.Base 不认 `\`，Windows 路径会原样漏出去。
 func viewerPath(r *http.Request, p string) string {
-	return app.ViewerPath(GatewayViewer(r), p)
+	return readmodel.ViewerPath(GatewayViewer(r), p)
 }
 
 // viewerDetailParams 给只读访客的错误响应构造不含底层错误与绝对路径的 params。
 // 固定只带 detail_code=internal_error，由前端按 detail.<code> 本地化通用说明；
 // 模板需要 {detail}/{detail_text} 时由 trApiParams 用 detail_code 填充。
 func viewerDetailParams(params model.NoteParams) model.NoteParams {
-	return app.ViewerDetailParams(params)
+	return readmodel.ViewerDetailParams(params)
 }
 
 // maskViewerPaths 返回脱敏后的**新对象**，不再就地修改入参。
@@ -108,7 +108,7 @@ func viewerDetailParams(params model.NoteParams) model.NoteParams {
 // 请求就会看到被脱敏成 basename 的路径。改成返回副本，把约束写进签名里。
 // 只做一层浅拷贝即可：这里只会改顶层的字符串字段，不会碰嵌套结构。
 func maskViewerPaths(r *http.Request, o map[string]any, keys ...string) map[string]any {
-	return app.MaskViewerPaths(GatewayViewer(r), o, keys...)
+	return readmodel.MaskViewerPaths(GatewayViewer(r), o, keys...)
 }
 
 // etagUser 给缓存 ETag 提供「用户维度」后缀。

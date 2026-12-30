@@ -14,14 +14,14 @@ func TestTagEditUpdatesAndApplyFields(t *testing.T) {
 		"title": "旧标题", "track_no": "1", "dir_album": "旧专辑"}
 	req := TagEditRequest{AlbumName: "新专辑", AlbumArtist: "新艺人", Artist: "新歌手",
 		Title: "新标题", Track: "02", PerTrack: map[string]TagTrackEdit{"t1": {Title: "逐首标题", Track: "3"}}}
-	updates := TagEditUpdates(codec.TrackFromObj(rec), req)
+	updates := tagEditUpdates(codec.TrackFromObj(rec), req)
 	want := map[string]string{"album": "新专辑", "album_artist": "新艺人", "artist": "新歌手", "title": "逐首标题", "track": "3"}
 	for k, v := range want {
 		if updates[k] != v {
 			t.Fatalf("updates[%s]=%q，期望 %q（%v）", k, updates[k], v, updates)
 		}
 	}
-	rec = codec.Obj(ApplyTagEditFields(codec.TrackFromObj(rec), updates))
+	rec = codec.Obj(applyTagEditFields(codec.TrackFromObj(rec), updates))
 	if core.Str(rec["album"]) != "新专辑" || core.Str(rec["album_name"]) != "新专辑" || rec["is_single"] != false {
 		t.Fatalf("专辑字段回填不对：%v", rec)
 	}
@@ -37,15 +37,15 @@ func TestTagEditUpdatesAndApplyFields(t *testing.T) {
 }
 
 func TestTagEditNoopAndFailures(t *testing.T) {
-	if TagEditUpdates(codec.TrackFromObj(map[string]any{"id": "t1"}), TagEditRequest{}) == nil {
+	if tagEditUpdates(codec.TrackFromObj(map[string]any{"id": "t1"}), TagEditRequest{}) == nil {
 		t.Fatal("无改动应返回空 map")
 	}
-	result := NewTagEditResult(2)
+	result := newTagEditResult(2)
 	if result.Total != 2 || result.Failed == nil || result.FailedItems == nil {
 		t.Fatalf("初始化结果不对：%#v", result)
 	}
 	f := &TagEditFail{Code: "x", Msg: "失败", Params: TagEditFailParams{Detail: "d"}}
-	AppendTagFail(&result.Failed, &result.FailedItems, codec.TrackFromObj(map[string]any{"name": "曲目"}), f)
+	appendTagFail(&result.Failed, &result.FailedItems, codec.TrackFromObj(map[string]any{"name": "曲目"}), f)
 	if len(result.Failed) != 1 || len(result.FailedItems) != 1 || result.FailedItems[0].Params.Name != "曲目" || result.FailedItems[0].Params.Detail != "d" {
 		t.Fatalf("失败记账不对：%#v", result)
 	}
@@ -57,19 +57,19 @@ func TestTagEditNoopAndFailures(t *testing.T) {
 	if !called {
 		t.Fatal("pin 未执行")
 	}
-	if _, fail := TagWriteTarget(codec.TrackFromObj(map[string]any{})); fail == nil || fail.Code != "tags_unsupported_format" {
+	if _, fail := tagWriteTarget(codec.TrackFromObj(map[string]any{})); fail == nil || fail.Code != "tags_unsupported_format" {
 		t.Fatalf("不支持格式应失败：%#v", fail)
 	}
-	if _, fail := TagWriteTarget(codec.TrackFromObj(map[string]any{"tag_writable": true})); fail == nil || fail.Code != "path_empty" {
+	if _, fail := tagWriteTarget(codec.TrackFromObj(map[string]any{"tag_writable": true})); fail == nil || fail.Code != "path_empty" {
 		t.Fatalf("空路径应失败：%#v", fail)
 	}
 }
 
 func TestTagEditOneSkipsAndDryRun(t *testing.T) {
-	if _, _, fail, skipped := TagEditOne(codec.TrackFromObj(map[string]any{"id": "t1"}), TagEditRequest{}); fail != nil || !skipped {
+	if _, _, fail, skipped := tagEditOne(codec.TrackFromObj(map[string]any{"id": "t1"}), TagEditRequest{}); fail != nil || !skipped {
 		t.Fatalf("无改动应 skip：fail=%v skipped=%v", fail, skipped)
 	}
-	if _, _, fail, skipped := TagEditOne(codec.TrackFromObj(map[string]any{"id": "t1", "tag_writable": false}),
+	if _, _, fail, skipped := tagEditOne(codec.TrackFromObj(map[string]any{"id": "t1", "tag_writable": false}),
 		TagEditRequest{Title: "新标题", DryRun: true}); fail == nil || skipped {
 		t.Fatalf("不可写格式应 fail：%v", fail)
 	}
@@ -97,8 +97,8 @@ func TestSameTrackNo(t *testing.T) {
 		a, b string
 		want bool
 	}{{"1", "01", true}, {"1", "1", true}, {"1", "2", false}, {"", "", true}} {
-		if got := SameTrackNo(c.a, c.b); got != c.want {
-			t.Fatalf("SameTrackNo(%q,%q)=%v，期望 %v", c.a, c.b, got, c.want)
+		if got := sameTrackNo(c.a, c.b); got != c.want {
+			t.Fatalf("sameTrackNo(%q,%q)=%v，期望 %v", c.a, c.b, got, c.want)
 		}
 	}
 }

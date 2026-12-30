@@ -40,7 +40,11 @@ type OrganizeTagBatchErrorItem struct {
 	Error     string          `json:"error"`
 }
 
-func OrganizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
+func (s *OrganizeService) TagBatchList(raw interface{}) (string, []string, *TagEditFail) {
+	return organizeTagBatchList(raw)
+}
+
+func organizeTagBatchList(raw interface{}) (string, []string, *TagEditFail) {
 	inbox := ""
 	if cfg := store.LoadConfigSnapshot(); cfg != nil {
 		inbox = strings.TrimSpace(cfg.Organize.Inbox)
@@ -80,7 +84,11 @@ type OrganizeTagBatchInput struct {
 	CoverData   string `json:"cover_data"`
 }
 
-func OrganizeTagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEditFail) {
+func (s *OrganizeService) TagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEditFail) {
+	return organizeTagBatchFrom(input)
+}
+
+func organizeTagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEditFail) {
 	tb := OrganizeTagBatch{Updates: map[string]string{}}
 	for k, v := range map[string]string{
 		"artist": input.Artist, "album_artist": input.AlbumArtist, "album": input.Album,
@@ -97,7 +105,7 @@ func OrganizeTagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEd
 	if raw == "" {
 		return tb, nil
 	}
-	cover, fail := OrganizeTagBatchCover(raw)
+	cover, fail := organizeTagBatchCover(raw)
 	if fail != nil {
 		return tb, fail
 	}
@@ -105,7 +113,7 @@ func OrganizeTagBatchFrom(input OrganizeTagBatchInput) (OrganizeTagBatch, *TagEd
 	return tb, nil
 }
 
-func OrganizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
+func organizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
 	if i := strings.Index(raw, ","); strings.HasPrefix(raw, "data:") && i >= 0 {
 		raw = raw[i+1:]
 	}
@@ -124,10 +132,10 @@ func OrganizeTagBatchCover(raw string) ([]byte, *TagEditFail) {
 	return norm, nil
 }
 
-// ApplyOrganizeTagBatch 更新一组待整理文件的标签。alive 为可选的租约/取消
+// ApplyTagBatch 更新一组待整理文件的标签。alive 为可选的租约/取消
 // 检查回调（手动写入槽位心跳超时后返回 false），失效时中止循环并如实返回
 // 已写入与未处理数量，不能继续写盘最后报成功。
-func ApplyOrganizeTagBatch(ctx context.Context, inbox string, srcs []string, tb OrganizeTagBatch, alive ...func() bool) (OrganizeTagBatchResult, *TagEditFail) {
+func (s *OrganizeService) ApplyTagBatch(ctx context.Context, inbox string, srcs []string, tb OrganizeTagBatch, alive ...func() bool) (OrganizeTagBatchResult, *TagEditFail) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -197,7 +205,7 @@ func writeOrganizeTagBatchOne(src string, tb OrganizeTagBatch) error {
 
 func appendOrganizeTagBatchError(res *OrganizeTagBatchResult, src string, err error) {
 	name := filepath.Base(src)
-	detail := TagDetail(err)
+	detail := tagDetail(err)
 	detail.Name = name
 	res.Errors = append(res.Errors, name+"："+err.Error())
 	res.Items = append(res.Items, OrganizeTagBatchErrorItem{
@@ -220,7 +228,7 @@ func organizeTagInInboxWithPolicy(inbox, src string, policy *store.RootPolicy) b
 	if strings.TrimSpace(inbox) == "" || policy == nil {
 		return false
 	}
-	return PathWithin(inbox, src) && policy.CheckStrict(src).Allow
+	return pathWithin(inbox, src) && policy.CheckStrict(src).Allow
 }
 
 func organizeTagBatchOne(inbox, src string) *TagEditFail {
@@ -266,8 +274,8 @@ type OrganizeTagApplyResult struct {
 	Aborted   string
 }
 
-// ApplyOrganizeTag 校验来源/格式并写标签；返回写盘与索引同步状态。
-func ApplyOrganizeTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditFail) {
+// ApplyTag 校验来源/格式并写标签；返回写盘与索引同步状态。
+func (s *OrganizeService) ApplyTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditFail) {
 	if cmd.Alive != nil && !cmd.Alive() {
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 	}
@@ -276,7 +284,7 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditF
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "missing_src_path", Msg: "缺少文件路径"}
 	}
 	inbox := strings.TrimSpace(cmd.Inbox)
-	libTarget := IntakeTagTarget(src)
+	libTarget := intakeTagTarget(src)
 	if inbox == "" && !libTarget {
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 400, Code: "organize_inbox_unset", Msg: "待整理目录未设置"}
 	}
@@ -304,7 +312,7 @@ func ApplyOrganizeTag(cmd OrganizeTagCommand) (OrganizeTagApplyResult, *TagEditF
 	}
 	if err := media.WriteAudioTags(src, cmd.Updates, nil, false); err != nil {
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 500, Code: "tag_write_failed",
-			Msg: "写标签失败：" + err.Error(), Params: TagDetail(err)}
+			Msg: "写标签失败：" + err.Error(), Params: tagDetail(err)}
 	}
 	res := OrganizeTagApplyResult{InLibrary: libTarget, Written: true}
 	if cmd.Alive != nil && !cmd.Alive() {

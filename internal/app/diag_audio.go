@@ -95,7 +95,7 @@ func diagAudioStat(out map[string]any, path string) bool {
 	if err != nil {
 		out["step"] = "stat_failed"
 		out["stat_error"] = err.Error()
-		out["diagnosis"] = DiagnoseStatFailure(path)
+		out["diagnosis"] = diagnoseStatFailure(path)
 		return false
 	}
 	out["stat_ok"] = true
@@ -159,7 +159,9 @@ func isFlacBadPicture(path string) bool {
 //
 // 做法：从父目录向上找第一个 stat 成功的目录，尝试 os.Open + Readdirnames(1)。
 // 列得出 → 目录可读，文件确实不存在；列不出（EACCES）→ 权限问题。
-func DiagnoseStatFailure(path string) string {
+func (s *DiagService) DiagnoseStatFailure(path string) string { return diagnoseStatFailure(path) }
+
+func diagnoseStatFailure(path string) string {
 	dir := filepath.Dir(path)
 	for i := 0; i < 32; i++ {
 		st, err := os.Stat(dir) // #nosec G703 -- dir 来自曲库索引记录的父目录，非请求可控

@@ -4,6 +4,7 @@ package app
 // HTTP 层只解析查询/请求体、调用服务并映射任务启动结果与错误。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -121,7 +122,7 @@ func (s *OrganizeService) CueList(in CueListInput) (CueListResponse, *UseCaseErr
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 RootPolicy 白名单校验
 		if in.Viewer {
-			masked := ViewerPath(true, dir)
+			masked := readmodel.ViewerPath(true, dir)
 			return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + masked, Params: model.NoteParams{"dir": masked}}
 		}
 		return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + dir, Params: model.NoteParams{"dir": dir}}
@@ -134,7 +135,7 @@ func (s *OrganizeService) CueList(in CueListInput) (CueListResponse, *UseCaseErr
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if in.Viewer {
-			return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
+			return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析", Params: readmodel.ViewerDetailParams(model.NoteParams{"dir": readmodel.ViewerPath(true, dir)})}
 		}
 		return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析：" + dir + "：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
 	}
@@ -142,13 +143,13 @@ func (s *OrganizeService) CueList(in CueListInput) (CueListResponse, *UseCaseErr
 	walked, werr := cueWalkItems(walkRoot, logicalRoot, base, in.ACL)
 	if werr != nil {
 		if in.Viewer {
-			return CueListResponse{}, &UseCaseError{Status: 500, Code: "cue_dir_read_failed", Message: "目录读取失败", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
+			return CueListResponse{}, &UseCaseError{Status: 500, Code: "cue_dir_read_failed", Message: "目录读取失败", Params: readmodel.ViewerDetailParams(model.NoteParams{"dir": readmodel.ViewerPath(true, dir)})}
 		}
 		return CueListResponse{}, &UseCaseError{Status: 500, Code: "cue_dir_read_failed", Message: "读取 CUE 目录失败：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
 	}
 	items := maskCueItems(in.Viewer, walked)
 	sort.Slice(items, func(i, j int) bool { return items[i].Cue < items[j].Cue })
-	return CueListResponse{OK: true, Dir: ViewerPath(in.Viewer, dir), Inbox: ViewerPath(in.Viewer, inbox), Items: items}, nil
+	return CueListResponse{OK: true, Dir: readmodel.ViewerPath(in.Viewer, dir), Inbox: readmodel.ViewerPath(in.Viewer, inbox), Items: items}, nil
 }
 
 // cueOutBase 是建议落点的基目录：优先待整理目录，没有就用当前目录。
@@ -319,19 +320,19 @@ func maskCueItems(viewer bool, items []CueItemView) []CueItemView {
 			// os.ReadFile 的 PathError 会带完整 cue 路径；Error 自由文本、ErrorParams
 			// 的 file/files/detail 等任意键都可能带绝对路径，统一走访客脱敏，
 			// 不能只替换 detail 或只依赖 rawCue 一个 hint。
-			it.Error = MaskViewerNoteText(true, it.Error, rawCue)
+			it.Error = readmodel.MaskViewerNoteText(true, it.Error, rawCue)
 			if len(it.ErrorParams) > 0 {
-				it.ErrorParams = MaskViewerNoteParams(true, it.ErrorParams, rawCue)
+				it.ErrorParams = readmodel.MaskViewerNoteParams(true, it.ErrorParams, rawCue)
 			}
-			it.Cue = ViewerPath(true, it.Cue)
-			it.Dir = ViewerPath(true, it.Dir)
-			it.Audio = ViewerPath(true, it.Audio)
-			it.OutDir = ViewerPath(true, it.OutDir)
+			it.Cue = readmodel.ViewerPath(true, it.Cue)
+			it.Dir = readmodel.ViewerPath(true, it.Dir)
+			it.Audio = readmodel.ViewerPath(true, it.Audio)
+			it.OutDir = readmodel.ViewerPath(true, it.OutDir)
 		}
 		if it.Files != nil {
 			names := make([]string, len(*it.Files))
 			for j, f := range *it.Files {
-				names[j] = ViewerPath(viewer, f)
+				names[j] = readmodel.ViewerPath(viewer, f)
 			}
 			it.Files = &names
 		}

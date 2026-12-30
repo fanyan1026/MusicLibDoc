@@ -26,11 +26,15 @@ type OrganizeOneConfig struct {
 	MusicDirs []string
 }
 
-// IntakeSourceAllowed 判断手动入库的源路径是否在允许范围内：
+// SourceAllowed 判断手动入库的源路径是否在允许范围内：
 // 待整理目录、目标音乐库、以及配置的所有音乐目录。
 // 与试听/标签等入口统一走 loose：库内专辑目录软链到另一卷时源文件仍允许，
 // 但末级文件软链会被 RootPolicy 拒绝，避免沿软链读写库外文件。
-func IntakeSourceAllowed(cfg OrganizeOneConfig, src string) bool {
+func (s *OrganizeService) SourceAllowed(cfg OrganizeOneConfig, src string) bool {
+	return intakeSourceAllowed(cfg, src)
+}
+
+func intakeSourceAllowed(cfg OrganizeOneConfig, src string) bool {
 	allowed := append([]string{}, cfg.MusicDirs...)
 	if root := strings.TrimSpace(cfg.Root); root != "" {
 		allowed = append(allowed, root)
@@ -93,8 +97,12 @@ func organizeOneLeaseFail() *OrganizeOneFail {
 	return &OrganizeOneFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
 }
 
-// ApplyOrganizeOne 执行一次手动入库；校验失败时不会碰文件。
-func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneFail) {
+// ApplyOne 执行一次手动入库；校验失败时不会碰文件。
+func (s *OrganizeService) ApplyOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneFail) {
+	return applyOrganizeOne(cmd)
+}
+
+func applyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneFail) {
 	if cmd.Alive != nil && !cmd.Alive() {
 		return nil, organizeOneLeaseFail()
 	}
@@ -108,14 +116,14 @@ func ApplyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 		return nil, &OrganizeOneFail{Status: 400, Code: "organize_target_root_unset", Msg: "目标音乐库目录未设置，无法入库"}
 	}
 	dst = filepath.Clean(dst)
-	if !PathWithin(root, dst) {
+	if !pathWithin(root, dst) {
 		return nil, &OrganizeOneFail{Status: 400, Code: "organize_target_outside_root", Msg: "目标路径必须落在「目标音乐库」目录里"}
 	}
 	fi, fail := checkOrganizeOneSource(src, dst)
 	if fail != nil {
 		return nil, fail
 	}
-	if !IntakeSourceAllowed(cmd.Config, src) {
+	if !intakeSourceAllowed(cmd.Config, src) {
 		return nil, &OrganizeOneFail{Status: 400, Code: "organize_source_outside_roots",
 			Msg: "源文件必须位于待整理目录或音乐目录内"}
 	}

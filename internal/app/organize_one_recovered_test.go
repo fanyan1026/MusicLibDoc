@@ -35,20 +35,20 @@ func TestRevertAndMoveRejectUncertainRecovered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := RevertIntake(e.ID); fail == nil || fail.Code != "intake_path_locked" || fail.Status != 409 {
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: e.ID}); fail == nil || fail.Code != "intake_path_locked" || fail.Status != 409 {
 		t.Fatalf("uncertain 撤销应返回 409 intake_path_locked：%+v", fail)
 	}
-	if _, fail := MoveIntake(e.ID, filepath.Join(dir, "music", "other.flac")); fail == nil || fail.Code != "intake_path_locked" || fail.Status != 409 {
+	if _, fail := New().Intake.Move(IntakeMoveCommand{ID: e.ID, Dst: filepath.Join(dir, "music", "other.flac")}); fail == nil || fail.Code != "intake_path_locked" || fail.Status != 409 {
 		t.Fatalf("uncertain 改路径应返回 409 intake_path_locked：%+v", fail)
 	}
-	if fail := MarkIntake(e.ID, intake.ReviewOK); fail != nil {
+	if fail := New().Intake.Mark(IntakeMarkCommand{ID: e.ID, Review: intake.ReviewOK}); fail != nil {
 		t.Fatalf("uncertain 仍应允许确认：%+v", fail)
 	}
 	got, _ := led.FindByID(e.ID)
 	if got.Status != intake.StatusUnknown || got.Review != intake.ReviewOK {
 		t.Fatalf("确认后应保持 unknown + review ok：%+v", got)
 	}
-	if fail := ForgetIntake(e.ID); fail != nil {
+	if fail := New().Intake.Forget(e.ID); fail != nil {
 		t.Fatalf("uncertain 仍应允许忽略：%+v", fail)
 	}
 	got, _ = led.FindByID(e.ID)
@@ -88,7 +88,7 @@ func TestApplyOrganizeOneUnknownRecordsUnresolvedAndSupersedesOld(t *testing.T) 
 			}},
 		}
 	}
-	res, fail := ApplyOrganizeOne(OrganizeOneCommand{
+	res, fail := New().Organize.ApplyOne(OrganizeOneCommand{
 		Src: src, Dst: dst,
 		Config:         OrganizeOneConfig{Root: root, Inbox: inbox},
 		Overwrite:      true,

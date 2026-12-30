@@ -1,4 +1,4 @@
-package app
+package readmodel
 
 // 只读访客脱敏的回归测试：顶层键删掉不等于脱敏完成——
 // issues[].detail 里带着绝对路径，专辑里内嵌的 tracks 也带着整份曲目记录。

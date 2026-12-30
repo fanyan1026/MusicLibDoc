@@ -48,7 +48,7 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.ApplyOrganizeOne(app.OrganizeOneCommand{
+	res, fail := s.appSvc().Organize.ApplyOne(app.OrganizeOneCommand{
 		Src: strings.TrimSpace(core.Str(body["src"])), Dst: strings.TrimSpace(core.Str(body["dst"])),
 		DeleteSource: deleteSource, Overwrite: overwrite, Config: cmdCfg,
 		CheckIntegrity: func(src string) app.IngestIntegrityResult {

@@ -32,7 +32,6 @@ LAYERS = {
     # 路径解析原语：供业务包通过统一入口解析符号链接，不直接调用 filepath.EvalSymlinks
     "internal/pathguard": 0,
     "internal/filetx": 0,
-    "internal/pathguard": 1,
     "internal/config": 1,
     "internal/jobruntime": 0,
     # 文件/清单/音频原语
@@ -84,6 +83,8 @@ LAYERS = {
     "internal/albummeta": 5,
     "internal/fix": 5,
     "internal/organize": 5,
+    # 纯读模型投影：可依赖 model/core/codec/intake/organize/provider，禁止回引应用/存储/任务/传输
+    "internal/readmodel": 5,
     "internal/jobs": 6,
     "internal/app": 6,
     # 传输
@@ -106,6 +107,7 @@ FORBIDDEN = {
     "internal/lyrics": {"internal/store", "internal/scan", "internal/jobs", "internal/httpapi"},
     "internal/jobs": {"internal/httpapi"},
     "internal/app": {"internal/jobs", "internal/scan"},
+    "internal/readmodel": {"internal/app", "internal/httpapi", "internal/jobs", "internal/store", "internal/scan"},
 }
 
 
