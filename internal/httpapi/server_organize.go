@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
-	"time"
 
 	"net/http"
 
@@ -78,54 +76,11 @@ type organizeTagsBatchResponse struct {
 	ErrorItems []app.OrganizeTagBatchErrorItem `json:"error_items"`
 }
 
-// organizePreviewCache 缓存待整理预览的 Collect 结果：Collect 会遍历待整理目录并逐首
-// 读标签，页面重复打开/任务收尾刷新没必要反复扫盘。缓存存未脱敏的 CollectResult，
-// 响应时再按当前请求脱敏，因此 key 必须带用户身份与访客标记，避免把管理员路径发给访客。
-// 短 TTL 兜底目录内容变化；配置、曲库版本或地区缓存变化会直接换 key。
-var (
-	organizePreviewCache struct {
-		mu  sync.Mutex
-		key string
-		at  time.Time
-		res *organize.CollectResult
-	}
-	organizePreviewTTL = 5 * time.Second
-)
-
+// organizePreviewCacheKey 组合影响待整理预览结果的请求身份与配置/数据版本。
+// 缓存内容由 app.Service 持有，响应脱敏仍在 HTTP 进行，因此 key 必须带访客标记。
 func organizePreviewCacheKey(r *http.Request) string {
 	return fmt.Sprintf("dv=%d|rc=%d|cfgv=%d|user=%s|viewer=%t",
 		store.DataVersion(), organize.RegionCacheVersion(), store.ConfigSnapshotVersion(), etagUser(r), GatewayViewer(r))
-}
-
-// invalidateOrganizePreview 清空预览缓存（整理任务启动后调用，避免短时间命中旧规划）。
-func invalidateOrganizePreview() {
-	organizePreviewCache.mu.Lock()
-	organizePreviewCache.key = ""
-	organizePreviewCache.res = nil
-	organizePreviewCache.mu.Unlock()
-}
-
-// collectOrganizePreviewCached 命中未过期的同 key 缓存就直接返回，否则扫盘并写缓存。
-func collectOrganizePreviewCached(orgCfg organize.Config, r *http.Request) (*organize.CollectResult, error) {
-	cacheKey := organizePreviewCacheKey(r)
-	organizePreviewCache.mu.Lock()
-	cached := organizePreviewCache.res
-	hit := cached != nil && organizePreviewCache.key == cacheKey &&
-		time.Since(organizePreviewCache.at) < organizePreviewTTL
-	organizePreviewCache.mu.Unlock()
-	if hit {
-		return cached, nil
-	}
-	res, err := organize.Collect(orgCfg, organize.DefaultLimit)
-	if err != nil {
-		return nil, err
-	}
-	organizePreviewCache.mu.Lock()
-	organizePreviewCache.key = cacheKey
-	organizePreviewCache.at = time.Now()
-	organizePreviewCache.res = res
-	organizePreviewCache.mu.Unlock()
-	return res, nil
 }
 
 // organizePreview 只算路径，不碰磁盘。
@@ -141,7 +96,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
 	orgCfg.Allowed = func(p string) bool { return aclAllows(r, p) }
 
-	res, err := collectOrganizePreviewCached(orgCfg, r)
+	res, err := s.App.CollectOrganizePreview(orgCfg, organizePreviewCacheKey(r))
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			return httpkit.Response{}, httpkit.NewHandlerError(400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
@@ -256,7 +211,7 @@ func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
 			}
 		}
 	}
-	invalidateOrganizePreview()
+	s.App.InvalidateOrganizePreview()
 	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
@@ -317,7 +272,7 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	invalidateOrganizePreview()
+	s.App.InvalidateOrganizePreview()
 	return httpkit.Response{Body: organizeTagsResponse{
 		OK: !res.Partial, Src: viewerPath(r, src), InLibrary: res.InLibrary,
 		Written: res.Written, Partial: res.Partial, Aborted: res.Aborted,
@@ -368,7 +323,7 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	invalidateOrganizePreview()
+	s.App.InvalidateOrganizePreview()
 	return httpkit.Response{Body: organizeTagsBatchResponse{
 		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
 		Skipped: res.Skipped, Errors: res.Errors, ErrorItems: res.Items,

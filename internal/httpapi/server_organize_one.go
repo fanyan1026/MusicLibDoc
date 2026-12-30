@@ -69,7 +69,7 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 		}
 		return httpkit.Response{}, httpkit.NewHandlerError(status, fail.Code, fail.Msg, fail.Params)
 	}
-	invalidateOrganizePreview()
+	s.App.InvalidateOrganizePreview()
 	return httpkit.Response{Body: buildOrganizeOneResponse(*res)}, nil
 }
 

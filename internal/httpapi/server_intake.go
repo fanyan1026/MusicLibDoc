@@ -58,7 +58,7 @@ func (s *Server) intakeRevert(r *http.Request) (httpkit.Response, error) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
-	invalidateOrganizePreview()
+	s.App.InvalidateOrganizePreview()
 	return httpkit.Response{Body: intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
 		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)}}, nil
 }

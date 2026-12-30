@@ -29,6 +29,8 @@ type Service struct {
 	spectrumOrder []string
 	spectroOnce   sync.Once
 	spectroSem    chan struct{}
+
+	organizePreview organizePreviewCacheState
 }
 
 // New 造一个服务实例；httpapi 的 Server 持有一个，测试可以各造各的。
