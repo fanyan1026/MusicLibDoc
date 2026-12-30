@@ -27,7 +27,7 @@ type StatusStats struct {
 
 // statusStatsCache 让 /api/status 这种高频轮询接口不必每次都在 dbRead 读锁里跑完整
 // 遍历：统计结果随曲库版本号缓存，只有数据真的变了才重算。TrackHasInfo →
-// scan.IssueList 每首都分配一次切片，万级曲库把这段压在读锁里会拖慢写者
+// trackissue.List 每首都分配一次切片，万级曲库把这段压在读锁里会拖慢写者
 // （保存标签、扫描）。
 var statusStatsCache struct {
 	mu      sync.Mutex

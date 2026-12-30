@@ -196,7 +196,7 @@ func selectTagEditTargetsOrErr(req TagEditRequest, repo library.TrackRepository)
 	return nil, &TagEditFail{Status: 404, Code: "directory_empty", Msg: "该目录下没有曲目（或目录不在曲库中）"}
 }
 
-// trackAlbumDirClean 与 scan.AlbumDirOf 同口径：优先 album_dir，空时退回 path 父目录。
+// trackAlbumDirClean 与 artistmeta.AlbumDirOf 同口径：优先 album_dir，空时退回 path 父目录。
 func trackAlbumDirClean(t model.Track) string {
 	ad := t.AlbumDir
 	if ad == "" && t.Path != "" {

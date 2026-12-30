@@ -93,7 +93,7 @@ FORBIDDEN = {
     "internal/playback": {"internal/store", "internal/scan", "internal/jobs", "internal/httpapi"},
     "internal/lyrics": {"internal/store", "internal/scan", "internal/jobs", "internal/httpapi"},
     "internal/jobs": {"internal/httpapi"},
-    "internal/app": {"internal/jobs"},
+    "internal/app": {"internal/jobs", "internal/scan"},
 }
 
 

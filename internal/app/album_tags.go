@@ -13,7 +13,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -279,7 +278,7 @@ func SameTrackNo(a, b string) bool {
 
 func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
 	rec.ClearCoverRef()
-	coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
+	coverPath, coverBytes := coverlib.PickEmbeddedCover(path, cover)
 	if coverPath == "" {
 		return rec, nil, nil
 	}
