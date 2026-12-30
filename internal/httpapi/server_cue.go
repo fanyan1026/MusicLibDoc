@@ -12,9 +12,12 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func cueHandlerError(e *app.CueError) *httpkit.HandlerError {
+func useCaseError(e *app.UseCaseError) error {
 	if e == nil {
 		return nil
+	}
+	if e.Status == 0 {
+		return httpkit.ErrAborted
 	}
 	return httpkit.NewHandlerError(e.Status, e.Code, e.Message, e.Params)
 }
@@ -27,7 +30,7 @@ func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
 		ACL:    func(p string) bool { return aclAllows(r, p) },
 	})
 	if cerr != nil {
-		return httpkit.Response{}, cueHandlerError(cerr)
+		return httpkit.Response{}, useCaseError(cerr)
 	}
 	return httpkit.Response{Body: res}, nil
 }
@@ -65,7 +68,7 @@ func (s *Server) cueSplit(r *http.Request) (httpkit.Response, error) {
 	}
 	plan, cerr := s.App.CueSplitPlan(app.CueSplitInput{Cue: cuePath, Audio: audio, OutDir: out})
 	if cerr != nil {
-		return httpkit.Response{}, cueHandlerError(cerr)
+		return httpkit.Response{}, useCaseError(cerr)
 	}
 	// 先抢任务槽位再建目录：抢不到返回 409 时不能在待整理目录里留下空壳。
 	// 目录本身由 cue.Split 在真正开切时创建。
@@ -88,7 +91,7 @@ func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
 	tracks, cerr := s.App.CueTagPlan(cuePath)
 	if cerr != nil {
-		return httpkit.Response{}, cueHandlerError(cerr)
+		return httpkit.Response{}, useCaseError(cerr)
 	}
 	job := s.manager().StartCueTag(cuePath)
 	if job == nil {

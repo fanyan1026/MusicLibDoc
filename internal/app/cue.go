@@ -18,15 +18,15 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// CueError 携带稳定的 HTTP 状态码、错误码、消息与参数，由传输层直接映射。
-type CueError struct {
+// UseCaseError 携带稳定的 HTTP 状态码、错误码、消息与参数，由传输层直接映射。
+type UseCaseError struct {
 	Status  int
 	Code    string
 	Message string
 	Params  model.NoteParams
 }
 
-func (e *CueError) Error() string {
+func (e *UseCaseError) Error() string {
 	if e == nil {
 		return ""
 	}
@@ -102,7 +102,7 @@ type CueListResponse struct {
 
 // CueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
 // 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存。
-func (s *Service) CueList(in CueListInput) (CueListResponse, *CueError) {
+func (s *Service) CueList(in CueListInput) (CueListResponse, *UseCaseError) {
 	cfg := store.LoadConfigSnapshot()
 	dir := strings.TrimSpace(in.Dir)
 	inbox := ""
@@ -113,38 +113,38 @@ func (s *Service) CueList(in CueListInput) (CueListResponse, *CueError) {
 		dir = inbox
 	}
 	if dir == "" {
-		return CueListResponse{}, &CueError{Status: 400, Code: "cue_inbox_unset", Message: "没有待整理目录：请先在设置里指定，或带上 dir 参数"}
+		return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_inbox_unset", Message: "没有待整理目录：请先在设置里指定，或带上 dir 参数"}
 	}
 	policy := cueRootPolicy(cfg)
 	if !policy.CheckLoose(dir).Allow {
-		return CueListResponse{}, &CueError{Status: 403, Code: "cue_dir_outside_library", Message: "目录不在音乐目录或待整理目录内"}
+		return CueListResponse{}, &UseCaseError{Status: 403, Code: "cue_dir_outside_library", Message: "目录不在音乐目录或待整理目录内"}
 	}
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() { // #nosec G703 -- dir 已通过 RootPolicy 白名单校验
 		if in.Viewer {
 			masked := ViewerPath(true, dir)
-			return CueListResponse{}, &CueError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + masked, Params: model.NoteParams{"dir": masked}}
+			return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + masked, Params: model.NoteParams{"dir": masked}}
 		}
-		return CueListResponse{}, &CueError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + dir, Params: model.NoteParams{"dir": dir}}
+		return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_not_found", Message: "目录不存在：" + dir, Params: model.NoteParams{"dir": dir}}
 	}
 	// 目录边界与存在性通过后再按当前使用用户做 ACL：只读访客对该目录无权时不应枚举其下 CUE。
 	if in.ACL != nil && !in.ACL(dir) {
-		return CueListResponse{}, &CueError{Status: 403, Code: "cue_dir_access_denied", Message: "当前用户无权访问该目录"}
+		return CueListResponse{}, &UseCaseError{Status: 403, Code: "cue_dir_access_denied", Message: "当前用户无权访问该目录"}
 	}
 	logicalRoot := filepath.Clean(dir)
 	walkRoot, werr := store.ResolveWalkRoot(dir)
 	if werr != nil {
 		if in.Viewer {
-			return CueListResponse{}, &CueError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
+			return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
 		}
-		return CueListResponse{}, &CueError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析：" + dir + "：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
+		return CueListResponse{}, &UseCaseError{Status: 400, Code: "cue_dir_resolve_failed", Message: "目录无法解析：" + dir + "：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
 	}
 	base := cueOutBase(inbox, dir)
 	walked, werr := cueWalkItems(walkRoot, logicalRoot, base, in.ACL)
 	if werr != nil {
 		if in.Viewer {
-			return CueListResponse{}, &CueError{Status: 500, Code: "cue_dir_read_failed", Message: "目录读取失败", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
+			return CueListResponse{}, &UseCaseError{Status: 500, Code: "cue_dir_read_failed", Message: "目录读取失败", Params: ViewerDetailParams(model.NoteParams{"dir": ViewerPath(true, dir)})}
 		}
-		return CueListResponse{}, &CueError{Status: 500, Code: "cue_dir_read_failed", Message: "读取 CUE 目录失败：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
+		return CueListResponse{}, &UseCaseError{Status: 500, Code: "cue_dir_read_failed", Message: "读取 CUE 目录失败：" + werr.Error(), Params: model.NoteParams{"dir": dir, "detail": werr.Error()}}
 	}
 	items := maskCueItems(in.Viewer, walked)
 	sort.Slice(items, func(i, j int) bool { return items[i].Cue < items[j].Cue })
@@ -419,12 +419,12 @@ type CueSplitPlan struct {
 }
 
 // CueSplitPlan 校验路径、解析 cue、判断多 FILE 写法并计算默认输出目录。
-func (s *Service) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *CueError) {
+func (s *Service) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *UseCaseError) {
 	cuePath := strings.TrimSpace(in.Cue)
 	audio := strings.TrimSpace(in.Audio)
 	out := strings.TrimSpace(in.OutDir)
 	if cuePath == "" || audio == "" {
-		return CueSplitPlan{}, &CueError{Status: 400, Code: "cue_path_missing", Message: "缺少 cue 或整轨音频路径"}
+		return CueSplitPlan{}, &UseCaseError{Status: 400, Code: "cue_path_missing", Message: "缺少 cue 或整轨音频路径"}
 	}
 	cfg := store.LoadConfigSnapshot()
 	policy := cueRootPolicy(cfg)
@@ -434,12 +434,12 @@ func (s *Service) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *CueError) {
 	// 只解析一次 cue：多 FILE 判断和默认专辑名都用这一份结果。
 	sh, perr := cue.ParseFile(cuePath)
 	if perr != nil {
-		return CueSplitPlan{}, &CueError{Status: 400, Code: "cue_parse_failed", Message: "解析 cue 失败：" + perr.Error(), Params: cueParseDetail(perr)}
+		return CueSplitPlan{}, &UseCaseError{Status: 400, Code: "cue_parse_failed", Message: "解析 cue 失败：" + perr.Error(), Params: cueParseDetail(perr)}
 	}
 	// 多 FILE 的 cue 每个文件本身就是一轨，切了只是白转一道码必须转一遍，
 	// 正确的处理是补标签 + 改名。
 	if sh.OneTrackPerFile() {
-		return CueSplitPlan{}, &CueError{Status: 400, Code: "cue_multi_file_no_split", Message: "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」"}
+		return CueSplitPlan{}, &UseCaseError{Status: 400, Code: "cue_multi_file_no_split", Message: "这条 cue 是多 FILE 写法（一轨一个文件），不需要分割，请用「补标签 + 改名」"}
 	}
 	if out == "" {
 		out = defaultCueOutDir(cfg, cuePath, sh.Album)
@@ -447,22 +447,22 @@ func (s *Service) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *CueError) {
 	// 输出路径必须是绝对路径：相对路径可能以 "-" 开头，传给 ffmpeg 时会被
 	// 当成选项而不是输出文件名。正常配置本就要求绝对路径，这里兜底拒绝。
 	if !filepath.IsAbs(out) {
-		return CueSplitPlan{}, &CueError{Status: 400, Code: "cue_output_not_absolute", Message: "输出目录必须是绝对路径"}
+		return CueSplitPlan{}, &UseCaseError{Status: 400, Code: "cue_output_not_absolute", Message: "输出目录必须是绝对路径"}
 	}
 	if !policy.CheckLoose(out).Allow {
-		return CueSplitPlan{}, &CueError{Status: 403, Code: "cue_output_outside_library", Message: "输出目录不在音乐目录或待整理目录内"}
+		return CueSplitPlan{}, &UseCaseError{Status: 403, Code: "cue_output_outside_library", Message: "输出目录不在音乐目录或待整理目录内"}
 	}
 	return CueSplitPlan{OutDir: out}, nil
 }
 
 // checkCueSourcePaths 校验 cue 与整轨音频都在允许目录内且确实存在。
-func checkCueSourcePaths(policy *store.RootPolicy, cuePath, audio string) *CueError {
+func checkCueSourcePaths(policy *store.RootPolicy, cuePath, audio string) *UseCaseError {
 	for _, p := range []string{cuePath, audio} {
 		if !policy.CheckLoose(p).Allow {
-			return &CueError{Status: 403, Code: "cue_path_outside_library", Message: "路径不在音乐目录或待整理目录内"}
+			return &UseCaseError{Status: 403, Code: "cue_path_outside_library", Message: "路径不在音乐目录或待整理目录内"}
 		}
 		if st, err := os.Stat(p); err != nil || st.IsDir() {
-			return &CueError{Status: 400, Code: "cue_file_not_found", Message: "文件不存在：" + p, Params: model.NoteParams{"path": p}}
+			return &UseCaseError{Status: 400, Code: "cue_file_not_found", Message: "文件不存在：" + p, Params: model.NoteParams{"path": p}}
 		}
 	}
 	return nil
@@ -485,24 +485,24 @@ func defaultCueOutDir(cfg *store.Config, cuePath, album string) string {
 }
 
 // CueTagPlan 校验「一轨一个文件」cue 并返回曲目数。
-func (s *Service) CueTagPlan(cuePath string) (int, *CueError) {
+func (s *Service) CueTagPlan(cuePath string) (int, *UseCaseError) {
 	cuePath = strings.TrimSpace(cuePath)
 	if cuePath == "" {
-		return 0, &CueError{Status: 400, Code: "cue_path_missing", Message: "缺少 cue 路径"}
+		return 0, &UseCaseError{Status: 400, Code: "cue_path_missing", Message: "缺少 cue 路径"}
 	}
 	cfg := store.LoadConfigSnapshot()
 	if !cueRootPolicy(cfg).CheckLoose(cuePath).Allow {
-		return 0, &CueError{Status: 403, Code: "cue_path_outside_library", Message: "路径不在音乐目录或待整理目录内"}
+		return 0, &UseCaseError{Status: 403, Code: "cue_path_outside_library", Message: "路径不在音乐目录或待整理目录内"}
 	}
 	if st, err := os.Stat(cuePath); err != nil || st.IsDir() {
-		return 0, &CueError{Status: 400, Code: "cue_file_not_found", Message: "文件不存在：" + cuePath, Params: model.NoteParams{"path": cuePath}}
+		return 0, &UseCaseError{Status: 400, Code: "cue_file_not_found", Message: "文件不存在：" + cuePath, Params: model.NoteParams{"path": cuePath}}
 	}
 	sh, perr := cue.ParseFile(cuePath)
 	if perr != nil {
-		return 0, &CueError{Status: 400, Code: "cue_parse_failed", Message: "解析 cue 失败：" + perr.Error(), Params: cueParseDetail(perr)}
+		return 0, &UseCaseError{Status: 400, Code: "cue_parse_failed", Message: "解析 cue 失败：" + perr.Error(), Params: cueParseDetail(perr)}
 	}
 	if !sh.OneTrackPerFile() {
-		return 0, &CueError{Status: 400, Code: "cue_not_multi_file", Message: "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签"}
+		return 0, &UseCaseError{Status: 400, Code: "cue_not_multi_file", Message: "这条 cue 不是「一轨一个文件」的写法，应当用分割而不是补标签"}
 	}
 	return len(sh.Tracks), nil
 }

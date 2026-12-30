@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -22,13 +21,6 @@ const VERSION = core.Version
 func diagnoseStatFailure(path string) string {
 	return app.DiagnoseStatFailure(path)
 }
-
-// HTTP 层里的等待窗口：缓存维护长轮询、网络探测拨号，
-// 以及按文件名兜底找路径的索引缓存。
-const (
-	coverGCStatusWait = 20 * time.Second
-	coverGCStatusPoll = 200 * time.Millisecond
-)
 
 // Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。
 // 测试可以自己 NewServer() 再换 App 里的实现，不必依赖包级全局。
