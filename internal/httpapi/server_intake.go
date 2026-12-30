@@ -15,49 +15,21 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
-// intakeAlbumKey 与前端「同目录即同一张专辑」的判定保持一致。
-func intakeAlbumKey(p string) string {
-	return filepath.ToSlash(filepath.Dir(p))
-}
-
-// intakePage 按 offset/limit 切页；limit=0 表示从 offset 起全部。
-func intakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
-	if offset > len(all) {
-		offset = len(all)
-	}
-	if len(all) == 0 || offset == len(all) {
-		return []intake.Entry{}, false
-	}
-	end := len(all)
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	return all[offset:end], end < len(all)
-}
-
 // intakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
 // 账本只记事实（谁、从哪来、到哪去）；「现在处理到哪一步」一律从曲库现读，
 // 不维护第二套状态机，避免状态漂移。
 func (s *Server) intakeRecent(r *http.Request) (httpkit.Response, error) {
-	led, err := intake.Default()
+	q := parseIntakeQuery(r)
+	view, err := s.App.IntakeRecent(app.IntakeListQuery{
+		Limit: q.limit, Offset: q.offset, Scope: q.scope, Source: q.source, Status: q.status,
+	}, GatewayViewer(r))
 	if err != nil {
 		if GatewayViewer(r) {
 			return httpkit.Response{}, httpkit.NewHandlerError(500, "intake_ledger_unavailable", "入库账本不可用", viewerDetailParams(nil))
 		}
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "intake_ledger_unavailable", "入库账本不可用："+err.Error(), causeDetail(err))
 	}
-	q := parseIntakeQuery(r)
-	entries, total, albumCounts, hasMore := intakeSelect(led, q)
-	tracks := intakeTracksByPath()
-	items := make([]intakeItemView, 0, len(entries))
-	for _, e := range entries {
-		items = append(items, intakeItem(r, e, albumCounts, tracks))
-	}
-	return httpkit.Response{Body: intakeRecentResponse{
-		Items: items, Queue: len(led.Queue(0)),
-		Confirmed: len(led.Confirmed(0)), Total: total, Truncated: hasMore,
-		Offset: q.offset, HasMore: hasMore,
-	}}, nil
+	return httpkit.Response{Body: view}, nil
 }
 
 // intakeRevert 撤销一条入库：文件从库里搬回原处，并清理空的专辑目录。
@@ -194,22 +166,14 @@ func intakeMovePlacedReply(res app.IntakeMoveResult, dstView string) intakeMoveP
 	}
 }
 
-type intakeRecentResponse struct {
-	Items     []intakeItemView `json:"items"`
-	Queue     int              `json:"queue"`
-	Confirmed int              `json:"confirmed"`
-	Total     int              `json:"total"`
-	Truncated bool             `json:"truncated"`
-	Offset    int              `json:"offset"`
-	HasMore   bool             `json:"has_more"`
-}
+// intakeRecentResponse 的历史响应结构已由 app.IntakeRecentView 承载。
 
 type intakeRevertResponse struct {
-	OK            bool                 `json:"ok"`
-	SidecarsMoved int                  `json:"sidecars_moved"`
-	SidecarsKept  int                  `json:"sidecars_kept"`
-	Note          string               `json:"note,omitempty"`
-	NoteParts     []intakeNotePartView `json:"note_parts,omitempty"`
+	OK            bool                     `json:"ok"`
+	SidecarsMoved int                      `json:"sidecars_moved"`
+	SidecarsKept  int                      `json:"sidecars_kept"`
+	Note          string                   `json:"note,omitempty"`
+	NoteParts     []app.IntakeNotePartView `json:"note_parts,omitempty"`
 }
 
 type intakeForgetResponse struct {

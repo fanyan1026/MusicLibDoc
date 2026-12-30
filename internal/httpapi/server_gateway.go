@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -91,10 +92,7 @@ func WithGatewayPrefix(h http.Handler, prefix string) http.Handler {
 // 空路径保持为空，避免把 "" 变成 "."。取 Base 走 pathBaseName：Linux 上
 // filepath.Base 不认 `\`，Windows 路径会原样漏出去。
 func viewerPath(r *http.Request, p string) string {
-	if p == "" || !GatewayViewer(r) {
-		return p
-	}
-	return pathBaseName(p)
+	return app.ViewerPath(GatewayViewer(r), p)
 }
 
 // viewerDetailParams 给只读访客的错误响应构造不含底层错误与绝对路径的 params。
