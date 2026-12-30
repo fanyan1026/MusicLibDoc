@@ -1,6 +1,8 @@
 # 架构说明
 
 > 文档分工：本文只描述运行时分层、依赖方向和主要数据流；模块规范、门禁口径与当前模块清单以 [MODULES.md](MODULES.md) 为准；重构状态、验证基线与例外以 [REFACTORING.md](REFACTORING.md) 为准；历史决策见 [adr/](adr/)，`docs/archive/` 仅作历史追溯，不作为现状依据。
+>
+> 2026-12-30 起的结构规范化目标（单一持久化聚合 `codec.TrackRecord`、核心 `library.Track`、上下文状态、`app.TrackView` 读模型、HTTP 按用例下沉、全局状态显式注入）以 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 与 `REFACTORING.md` §4.6 为准；下表中若仍与这些契约不一致，属于迁移中现状，按 `REFACTORING.md` 推进，不再以旧边界阻止规范化。
 
 ## 总览
 
@@ -58,8 +60,9 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/seed` | 歌手地区、别名清单 | `naming` |
 | 1 文件/清单/原语 | `internal/avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 标准库 |
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
-| 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等类型化模型与 Obj 互转 | `core` |
+| 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等领域类型与值对象；codec/持久化形状按迁移计划迁往 `internal/model/codec`，见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `core` |
 | 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
+| 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：当前承接 `Track` 三方合并；按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 收口 `TrackRecord`、出现位、JSON/SQLite 形状与 Album/Library/Issue 旧转换 | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
 | 2 状态/媒体/仓储 | `internal/store/path` | 音乐根分类、真实路径边界、RootPolicy 与软链白名单；白名单快照与版本由子包持有 | 低层 0：`core`、`atomicfs` |
 | 2 状态/媒体/仓储 | `internal/store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复；宿主依赖经 `Hooks` 注入 | 低层 0/1：`core`、`model`、`atomicfs`、`envkeys` |
 | 2 状态/媒体/仓储 | `internal/media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
@@ -84,7 +87,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
-依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。`provider.Runtime` 由 `store` 类型化配置快照构造（`provider.NewRuntime(store.LoadConfigSnapshot())`），任务取消上下文、检索预算与每轮诊断通过运行时浅拷贝派生，不再向配置 map 注入 `__mld_request_ctx`/`_diag` 魔法键，也不再维护全局上下文注册表；扫描配置由 `scan.ConfigFromSnapshot(store.LoadConfigSnapshot())` 投影，扫描与任务层不再传递原始配置 map。
+依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`internal/model/codec` 声明显式层级并按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 只依赖领域/状态类型，不反向依赖流程包；`model` 不依赖 `codec`。过渡期内 `model` 根包可能仍有旧 codec 入口，以 `REFACTORING.md` 的迁移状态为准。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。`provider.Runtime` 由 `store` 类型化配置快照构造（`provider.NewRuntime(store.LoadConfigSnapshot())`），任务取消上下文、检索预算与每轮诊断通过运行时浅拷贝派生，不再向配置 map 注入 `__mld_request_ctx`/`_diag` 魔法键，也不再维护全局上下文注册表；扫描配置由 `scan.ConfigFromSnapshot(store.LoadConfigSnapshot())` 投影，扫描与任务层不再传递原始配置 map。
 
 `internal/httpapi` 不持有包级服务实例：`type Server struct { App *app.Service; tracks library.TrackRepository; jobs *jobs.Manager }`；生产入口用 `httpapi.HandlerWithManager(webFS, jobsManager)` 注入同一个 `Manager`，`NewServer()`/`Handler(assets)` 只是使用默认依赖的测试/兜底构造器。
 

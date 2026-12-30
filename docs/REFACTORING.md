@@ -45,7 +45,7 @@
 
 ## 4. 剩余架构债与明确接受项
 
-这些是已知现状，不是当前发布阻塞项；没有真实变更驱动时不要为了“清零”扩大改造范围。
+这些是已知现状与后续改造对象。2026-12-30 起按 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 推进彻底规范化收口，不因麻烦、收益小、内部规定或旧门禁而搁浅；每个阶段仍保持 JSON/SQLite/前端协议与判定结果不变、可独立回滚，并把依赖真实 NAS/SMB 与浏览器手工验收的未完成项单独标出。
 
 ### 4.1 动态 map 与类型边界
 
@@ -66,7 +66,7 @@
 - `internal/store/path` 已从 `internal/store` 拆出：迁入 `root_policy.go`、`safe_path.go`、`safe_finalpath_*.go` 与路径策略测试；`store` 保留 `RootClass`/`RootPolicy`/`PathRelation` 等类型别名、常量与公开函数门面，以及读取配置快照的 `RootPolicyForConfig`/`RootPolicyForRoots`。白名单快照与版本由 `path` 子包持有，只依赖 `core`/`atomicfs`，禁止反向 import `store`；配置同步后由 `store` 递增 `ConfigSnapshotVersion`，原有判定与调用入口不变。
 - `internal/store` 的 `config*` 与 `authorized.go` 暂不拆，等出现独立依赖或测试节奏后再评估；不为凑足五个子包硬拆。
 - `internal/jobs` 暂不搬任务族（`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知、入库账本共变），也不预造任务上下文/调度器接口：任务核心逻辑直接使用 `*Job`，提交经 `Manager.SubmitTask`，避免单实现接口增加转发样板。新增任务族优先独立类型/文件族，不向 `jobs_manager.go` 堆调度逻辑；仍不把 `*jobs.Job` 全部字段变成跨包公共面，出现独立依赖、独立测试节奏和独立变更频率后再评估 `jobs/tasks/xxx`。
-- `internal/httpapi` 保持单包，继续按域文件组织并减少 `WriteErrC` 样板，只有出现独立依赖与独立测试节奏的域才评估拆子包。
+- `internal/httpapi` 保持单包，继续按域文件组织并减少 `WriteErrC` 样板，只有出现独立依赖与独立测试节奏的域才评估拆子包；规范化阶段按 `§4.6` 把业务用例下沉到 `app` 的窄服务，`httpapi` 只保留鉴权、解码、调用用例、错误映射与响应编码/流式传输。
 - 拆分边界纪律：依赖单向（子域不得反向 import `store`/`jobs`）；公共面克制（新增导出 API 要有明确消费者，不为拆包先造接口）；文件族纪律（`config*`、`repo*`、路径族只走公开入口，不互相调用未导出 helper）；先搬已有自然接口的模块（`store/repo` 已有 `Repo` 接口），无接口的 `jobs` 任务族先留缝不搬。
 
 ### 4.3 遍历
@@ -97,6 +97,23 @@
 
 - 已完成：`internal/httpapi/server_diag.go` 的 `cookieCheck` 创建 `provider.Runtime` 时绑定 `r.Context()`，客户端断开立即中断平台探测；`internal/fix/fix_audio.go` 的 `ActReplaceLyric` 通过 `RunActionWithOptions(ctx, ...)` 接收任务上下文并绑定到平台检索运行时，任务取消不再等待 20 秒检索预算；两项均已补回归测试（`TestCookieCheckBindsRequestContext`、`TestReplaceLyricBoundsSearchByContext`）。
 - 已完成：仅测试使用的旧 map 解析辅助函数已移出生产文件（`jobs_integrity.go` 的 `integrityConfigFromOrg` 移到 `integrity_metadata_test.go`，`organize/region_config.go` 与 `notify/config.go` 的 `configFromMap` 及配套旧口径解析移到对应 `_test.go`），`internal/store/config_patch_types_test.go` 已更名为 `config_patch_validate_test.go`。第 4.5 节已无剩余低风险项。
+
+### 4.6 规范化结构收口（2026-12-30 起）
+
+> 契约：字段所有权与读模型边界见 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)；codec 包与兼容测试契约见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md)。本阶段以“彻底规范化、后续维护方便、便于加功能”为首要目标，门禁脚本只是护栏，不能反过来决定设计；外部 JSON/SQLite/前端协议与判定结果保持不变。
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| R1 | 仓库内契约文档：所有权矩阵（28 持久化领域 + 48 上下文/派生 + 3 codec/瞬时）、codec/read-model 契约、文档同步 | 已落地文档；`docs/TRACK_OWNERSHIP.md`、`docs/TRACK_CODEC_CONTRACT.md`、`ARCHITECTURE.md`/`MODULES.md`/`REFACTORING.md` 已更新 |
+| R2a | 建立 `internal/model/codec`，迁入 `Track` 三方合并；`library.MergeTrackSave` 保留薄兼容入口委托；新增合并契约测试 | 已完成（本地验证 `go test ./internal/model/codec ./internal/library` 通过）；不修改 300 处 `model.Track{...}` 字面量 |
+| R2b | `TrackRecord` 持久化聚合、`present` 出现位、`Obj/FromObj`、`MarshalJSON`、`Clone` 迁入 codec；仓储 JSON/SQLite 往返切换并通过黄金/往返契约测试 | 未开始 |
+| R2c | 状态 setter 与出现位分离，补 `Lossless` 等统一状态 helper；清理 `model` 根包旧 codec 入口（确认无调用方后删除） | 未开始 |
+| R3 | HTTP 业务下沉为 `app` 窄用例服务（按域提交）；全局状态/`init()` 函数钩子改显式装配（`bootstrap.Deps`/组件构造参数，按组件注入、不造 mega Runtime）；文件写入继续走 `filetx`/repo 事务 | 未开始 |
+| R4 | 读模型落地：HTTP/任务页用 `app.TrackView`/`LibraryRawView`，scan 只产出数据、不构建展示视图；视图构建与缓存从 scan 迁到 app | 未开始 |
+| R5 | `library.Track` 字段分组/收窄（仅在出现独立生命周期/写入方时做），状态物理类型可落叶子包 `model/state`，流程包保留类型别名与状态变更入口 | 未开始 |
+| R6 | `scan` 跨族边界、`store` cache/dirprobe、`jobs` 窄依赖与最终依赖收口（含依赖门禁按新边界同步） | 未开始 |
+
+验收要求（不得以门禁替代）：Track JSON 黄金测试（空值/缺失键/未知键/数值字符串混用/嵌套形状/`disc_no`）、SQLite 旧数据往返、`present`/merge/`MarshalJSON` 契约测试、HTTP 路由/响应快照、文件写入事务/回滚/并发测试、10 万级曲库扫描与编解码/首屏性能基准；真实 NAS/SMB 冒烟与浏览器手工验收单列为未完成项，不把未实测项算作完成。
 
 ## 5. 明确不做
 

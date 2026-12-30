@@ -36,6 +36,8 @@ LAYERS = {
     "internal/avio": 1,
     "internal/lyrics": 1,
     "internal/model": 1,
+    # 持久化 codec 边界：可依赖 model 与核心领域/叶子状态类型，不依赖流程/编排包
+    "internal/model/codec": 2,
     # 状态与媒体
     "internal/store": 2,
     "internal/media": 2,
