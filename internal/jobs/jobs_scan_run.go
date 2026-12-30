@@ -24,16 +24,6 @@ func jobConfig(j *Job) (*store.Config, *provider.Runtime) {
 	return jobConfigFromSnapshot(j, store.LoadConfigSnapshot())
 }
 
-// jobConfigForTask 与 jobConfig 相同，但只依赖 TaskContext 所提供的上下文。
-func jobConfigForTask(ctx TaskContext) (*store.Config, *provider.Runtime) {
-	snap := store.LoadConfigSnapshot()
-	rt := provider.NewRuntime(snap)
-	if ctx != nil {
-		rt = rt.WithContext(ctx.Context())
-	}
-	return snap, rt
-}
-
 // jobConfigFromSnapshot 与 jobConfig 相同，但复用调用方已读取的同一份配置
 // 快照，避免任务内各阶段看到不同版本的配置。
 func jobConfigFromSnapshot(j *Job, snap *store.Config) (*store.Config, *provider.Runtime) {
@@ -156,7 +146,7 @@ func (m *Manager) startScan(full, force, forceRecovery bool, title string, bi st
 		j.Request = RequestParams{"full": full, "force": force, "force_recovery": forceRecovery, "bi": bi}
 	})
 	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi, started: time.Now().Unix()}
-	return scheduleTask(m, j, r)
+	return m.SubmitTask(j, r)
 }
 
 // Run 实现 jobruntime.Task：槽位释放必须幂等，完成时为了让自动刮削

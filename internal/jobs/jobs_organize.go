@@ -89,7 +89,7 @@ func (m *Manager) StartOrganize(deleteSource bool, title string, override json.R
 		attachScanLease(j, scanLease, scanMeta)
 	})
 	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override)}
-	return scheduleTask(m, j, r)
+	return m.SubmitTask(j, r)
 }
 
 // Run 实现 jobruntime.Task：幂等释放槽位后执行整理。

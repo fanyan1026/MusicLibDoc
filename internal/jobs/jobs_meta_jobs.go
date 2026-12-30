@@ -348,11 +348,9 @@ type resolveTask struct {
 	force bool
 }
 
-func (t resolveTask) Run(j *Job) { t.run(j) }
-
-func (t resolveTask) run(ctx TaskContext) {
+func (t resolveTask) Run(ctx *Job) {
 	ids, force := t.ids, t.force
-	_, rt := jobConfigForTask(ctx)
+	_, rt := jobConfig(ctx)
 	// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
 	// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
 	ctx.SetTotal(len(ids))
@@ -362,12 +360,12 @@ func (t resolveTask) run(ctx TaskContext) {
 			ctx.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
 				"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 		},
-		func() bool { return ctx.StopRequested() },
+		func() bool { return ctx.stopRequested() },
 		func(albumID string, meta model.Album) {
 			ctx.AddLiveItem(resolveLiveItem(albumID, meta))
 		})
 	ctx.Tick(len(ids), "")
-	if ctx.StopRequested() {
+	if ctx.stopRequested() {
 		ctx.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
 		ctx.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
 		ctx.SetStatus("cancelled")
@@ -384,11 +382,9 @@ type candidatesTask struct {
 	req CandidatesRequest
 }
 
-func (t candidatesTask) Run(j *Job) { t.run(j) }
-
-func (t candidatesTask) run(ctx TaskContext) {
+func (t candidatesTask) Run(ctx *Job) {
 	req := t.req
-	_, rt := jobConfigForTask(ctx)
+	_, rt := jobConfig(ctx)
 	res, err := albummeta.CandidatesPayload(rt, albummeta.CandidateQuery{
 		TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
 	})
@@ -412,13 +408,11 @@ func (t candidatesTask) run(ctx TaskContext) {
 
 type artistAliasesTask struct{}
 
-func (t artistAliasesTask) Run(j *Job) { t.run(j) }
-
-func (t artistAliasesTask) run(ctx TaskContext) {
-	_, rt := jobConfigForTask(ctx)
+func (t artistAliasesTask) Run(ctx *Job) {
+	_, rt := jobConfig(ctx)
 	ctx.SetStage("查询", "正在逐个查询网易云歌手别名…")
 	res := match.SuggestOnlineArtistAliasesWithCfg(rt, ctx.Context())
-	if ctx.StopRequested() {
+	if ctx.stopRequested() {
 		ctx.SetStatus("cancelled")
 		return
 	}
@@ -432,11 +426,9 @@ type albumVersionsTask struct {
 	req AlbumVersionsRequest
 }
 
-func (t albumVersionsTask) Run(j *Job) { t.run(j) }
-
-func (t albumVersionsTask) run(ctx TaskContext) {
+func (t albumVersionsTask) Run(ctx *Job) {
 	req := t.req
-	_, rt := jobConfigForTask(ctx)
+	_, rt := jobConfig(ctx)
 	res := albummeta.AlbumVersionsForAPI(rt, req.AlbumID, req.AlbumName,
 		req.Artist, req.Platforms)
 	ctx.SetSummary(res)

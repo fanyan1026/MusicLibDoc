@@ -128,7 +128,7 @@ func (l *Library) Clone() *Library {
 func cloneAlbumMap(src map[string]Album) map[string]Album {
 	out := make(map[string]Album, len(src))
 	for id, a := range src {
-		out[id] = albumFromObj(CloneValue(a.objExact()).(map[string]any))
+		out[id] = a.Clone()
 	}
 	return out
 }

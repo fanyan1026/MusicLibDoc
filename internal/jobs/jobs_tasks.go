@@ -32,7 +32,7 @@ func (m *Manager) StartAuto(req AutoRequest, title string) *Job {
 	})
 	// 全自动按 0-100 的百分比上报；不设置 total 会让前端一直按 0% 渲染。
 	j.SetTotal(100)
-	return scheduleTask(m, j, autoTask{req: req})
+	return m.SubmitTask(j, autoTask{req: req})
 }
 
 // autoTask 是全自动任务族对 jobruntime.Task 的实现：Run 在任务真正开始时

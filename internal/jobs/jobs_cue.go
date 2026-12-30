@@ -50,7 +50,7 @@ func (m *Manager) StartCueSplit(cuePath, audioPath, outDir string, resume bool) 
 		j.addSlotLease(lease)
 		attachScanLease(j, scanLease, scanMeta)
 	})
-	return scheduleTask(m, j, cueSplitTask{cuePath: cuePath, audioPath: audioPath, outDir: outDir, resume: resume})
+	return m.SubmitTask(j, cueSplitTask{cuePath: cuePath, audioPath: audioPath, outDir: outDir, resume: resume})
 }
 
 // StartCueTag 启动一次「多 FILE cue 补标签 + 改名」。
@@ -66,7 +66,7 @@ func (m *Manager) StartCueTag(cuePath string) *Job {
 		j.addSlotLease(lease)
 		attachScanLease(j, scanLease, scanMeta)
 	})
-	return scheduleTask(m, j, cueTagTask{cuePath: cuePath})
+	return m.SubmitTask(j, cueTagTask{cuePath: cuePath})
 }
 
 type cueSplitTask struct {

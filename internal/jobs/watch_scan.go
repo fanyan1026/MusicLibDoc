@@ -58,7 +58,7 @@ func (m *Manager) startWatchScan(dirs []string) *Job {
 		attachScanLease(j, scanLease, scanMeta)
 	})
 	r := &watchRun{j: j, dirs: dirs}
-	return scheduleTask(m, j, r)
+	return m.SubmitTask(j, r)
 }
 
 // Run 实现 jobruntime.Task：幂等释放槽位，写库完成后先放开槽位让 StartAuto 抢到。

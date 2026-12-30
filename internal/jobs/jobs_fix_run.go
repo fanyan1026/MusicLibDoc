@@ -75,7 +75,7 @@ func (m *Manager) StartFix(req FixRequest, title string) *Job {
 		overwrite:    req.Overwrite,
 		force:        req.Force,
 	}
-	return scheduleTask(m, j, r)
+	return m.SubmitTask(j, r)
 }
 
 // Run 实现 jobruntime.Task：调度器只调用 Run，槽位释放、配置读取与收尾
