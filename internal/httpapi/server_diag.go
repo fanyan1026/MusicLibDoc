@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -21,20 +22,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
 )
-
-type dirProbeResponse struct {
-	Results  []store.DirProbe `json:"results"`
-	At       string           `json:"at"`
-	Probed   bool             `json:"probed"`
-	Running  bool             `json:"running"`
-	Checked  int64            `json:"checked"`
-	Warnings []string         `json:"warnings"`
-}
-
-type dirProbeRefreshResponse struct {
-	OK             bool `json:"ok"`
-	AlreadyRunning bool `json:"already_running"`
-}
 
 type okResponse struct {
 	OK bool `json:"ok"`
@@ -53,21 +40,9 @@ func (s *Server) dirProbe(r *http.Request) (httpkit.Response, error) {
 	}
 	// 一次拿到 results + at + running：三者分开读时，体检完成或清理的瞬间
 	// 会出现「未体检 + 已有结果」或「空结果 + 有时间」，前端会停止轮询或显示旧结果。
-	results, at, running := store.DirProbeSnapshot(dirProbeFailedJSONCap)
-	// pending 的目录检查结果只在真正渲染体检区的 GET 请求里消费：
-	// refreshDirProbe 启动前也会 GET 一次状态，若无条件消费，提示会被吞掉；
-	// HEAD 只是探活，同样不能有副作用。
-	var warns []string
-	if r.Method == http.MethodGet && r.URL.Query().Get("consume_warnings") == "1" {
-		warns = store.TakePendingDirWarnings()
-	}
-	// 每个根只回传前 200 条失败目录，避免整库只读时 JSON 体积失控；
-	// 真实总数和截断标记一起返回，完整清单走 /api/dirprobe/failed。
-	return httpkit.Response{Body: dirProbeResponse{
-		Results: results, At: at.Format("2006-01-02 15:04:05"),
-		Probed: !at.IsZero() || len(results) > 0, Running: running,
-		Checked: store.DirProbeChecked(), Warnings: warns,
-	}}, nil
+	// pending 告警只在真正渲染体检区的 GET 请求里消费；HEAD 探活不能有副作用。
+	consume := r.Method == http.MethodGet && r.URL.Query().Get("consume_warnings") == "1"
+	return httpkit.Response{Body: s.App.DirProbeSnapshot(consume)}, nil
 }
 
 func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
@@ -79,45 +54,24 @@ func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 405, "method_get_only", "请用 GET", nil)
 		return
 	}
-	var b strings.Builder
-	total := 0
-	for _, p := range store.DirProbeResults() {
-		if len(p.Failed) == 0 {
-			continue
-		}
-		fmt.Fprintf(&b, "== %s（%d 个失败目录，体检时间 %s）==\n", p.Dir, len(p.Failed), p.At)
-		for _, f := range p.Failed {
-			b.WriteString(f.Dir)
-			if f.Reason != "" {
-				b.WriteString("  —  " + f.Reason)
-			}
-			b.WriteString("\n")
-		}
-		b.WriteString("\n")
-		total += len(p.Failed)
-	}
-	if total == 0 {
-		b.WriteString("没有失败目录。\n")
-	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="dirprobe-failed.txt"`)
 	w.WriteHeader(200)
-	_, _ = w.Write([]byte(b.String()))
+	_, _ = w.Write([]byte(s.App.DirProbeFailedReport()))
 }
 
 func (s *Server) dirProbeRefresh(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
-	started := store.StartDirProbe()
-	return httpkit.Response{Body: dirProbeRefreshResponse{OK: true, AlreadyRunning: !started}}, nil
+	return httpkit.Response{Body: app.DirProbeRefreshResponse{OK: true, AlreadyRunning: s.App.RefreshDirProbe()}}, nil
 }
 
 func (s *Server) dirProbeCancel(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
-	store.CancelDirProbe()
+	s.App.CancelDirProbe()
 	return httpkit.Response{Body: okResponse{OK: true}}, nil
 }
 

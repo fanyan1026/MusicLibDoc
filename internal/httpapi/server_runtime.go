@@ -149,11 +149,6 @@ func listenPortView() (shownPort, savedPort int, restartRequired bool) {
 // GatewayPrefix 按飞牛规则由 appName 生成；appName 已统一为 MusicLibDoc。
 const GatewayPrefix = "/app/MusicLibDoc"
 
-// dirProbeFailedJSONCap 是 /api/dirprobe 每个音乐根回传的失败目录上限。
-// 整库只读时子目录可能上千，全量 JSON 会让设置页首屏明显变慢；
-// 完整清单由 /api/dirprobe/failed 以纯文本提供。
-const dirProbeFailedJSONCap = 200
-
 type session struct {
 	User     string
 	Expire   time.Time
