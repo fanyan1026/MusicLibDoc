@@ -387,6 +387,13 @@ func (r *sqliteRepo) saveChange(_ *model.Library, ch *Change) error {
 	if ch == nil || ch.Empty() {
 		return nil
 	}
+	if r.loadSkipped > 0 {
+		for kind := range ch.DropTables {
+			if isTableKey(kind) {
+				return fmt.Errorf("曲库加载时有 %d 条损坏记录被跳过，已拒绝清空数据表以免永久丢失；请先备份 data/tracks.sqlite 并修复损坏记录后重启再试", r.loadSkipped)
+			}
+		}
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
