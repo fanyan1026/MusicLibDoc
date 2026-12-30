@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
@@ -31,23 +32,31 @@ func (s *Server) losslessStart(r *http.Request) (httpkit.Response, error) {
 	if err := boolFieldsError(body, "force"); err != nil {
 		return httpkit.Response{}, err
 	}
-	if jobs.LosslessJobBusy() {
-		return httpkit.Response{}, httpkit.NewHandlerError(409, "lossless_busy", "已有无损检测在运行，等它结束再试", nil)
-	}
 	force, _ := body["force"].(bool)
 	limit := 0
 	if v, ok := body["limit"]; ok {
 		limit = int(core.NumOr(v, 0))
 	}
 	albumIDs := core.ParseStringList(body["album_ids"])
-	j := s.manager().StartLosslessAlbums(force, limit, albumIDs)
-	if j == nil {
-		return httpkit.Response{}, httpkit.NewHandlerError(409, "lossless_busy", "已有无损检测、扫描或写入任务在运行，等它结束再试", nil)
+	var started *jobs.Job
+	snap, uerr := s.App.LosslessStart(force, limit, albumIDs, app.LosslessStartDeps{
+		Busy: jobs.LosslessJobBusy,
+		Start: func(force bool, limit int, albumIDs []string) *model.JobSnapshot {
+			started = s.manager().StartLosslessAlbums(force, limit, albumIDs)
+			if started == nil {
+				return nil
+			}
+			v := started.Snapshot()
+			return &v
+		},
+	})
+	if uerr != nil {
+		return httpkit.Response{}, useCaseError(uerr)
 	}
 	// 动作码与统一审计登记表共用同一项，避免同一次操作出现两个码。
 	a := auditmeta.ForPath("/api/lossless")
-	auditDetail(r, a.Label, a.Code, j.ID, j.Title)
-	return httpkit.Response{Body: j.Snapshot()}, nil
+	auditDetail(r, a.Label, a.Code, started.ID, started.Title)
+	return httpkit.Response{Body: snap}, nil
 }
 
 // trackSpectrum 返回单曲某一段的频谱曲线与判定。

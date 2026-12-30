@@ -4,7 +4,6 @@ package httpapi
 // 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,7 +15,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -277,80 +275,16 @@ func (s *Server) coverGCStatus(r *http.Request) (httpkit.Response, error) {
 }
 
 func (s *Server) cache(r *http.Request) (httpkit.Response, error) {
-	files, size := playCache.Stats()
-	nf, nb, lf, lb, coverFileErrs, coverDirErr := media.CoverStoreStats()
-	coverErrText := ""
-	switch {
-	case coverDirErr != nil:
-		// 不把原始错误串下发（会带 data/covers 等本地路径），详情只进日志。
-		coverErrText = "封面缓存目录不可读，详见服务端日志"
-	case coverFileErrs > 0:
-		// 目录本身可读，只是个别缓存文件 Info() 失败：不能误报成“目录不可读”。
-		coverErrText = "部分缓存文件读取失败，详见服务端日志"
-	}
-	return httpkit.Response{Body: mediaCacheResponse{
-		Files: files, Bytes: size, Dir: "playcache",
-		CoverFiles: nf, CoverBytes: nb,
-		// 旧版嵌入封面 + 专辑目录派生缩略图（均可重建，不是音乐文件）。
-		CoverLegacyFiles: lf, CoverLegacyBytes: lb,
-		// 目录读不了时计数为 0 不代表空缓存：前端要显示错误并保留清理按钮。
-		CoverReadable:    coverDirErr == nil,
-		CoverFileErrors:  coverFileErrs,
-		CoverStatsError:  coverErrText,
-		CoverLimitBytes:  scan.CoverCacheLimitBytes(),
-		CoverLimitIsSoft: true, // 软上限：只回收无引用旧图，被引用的封面不会删
-		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
-		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。
-		JobBusy: jobs.ScanSlotHeld(),
-	}}, nil
+	out := s.App.MediaCache(app.MediaCacheDeps{PlayCache: playCache, SlotHeld: jobs.ScanSlotHeld})
+	return httpkit.Response{Body: out}, nil
 }
 
 func (s *Server) cacheClear(r *http.Request) (httpkit.Response, error) {
 	if r.Method != "POST" {
 		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "只支持 POST", nil).WithHeader("Allow", "POST")
 	}
-	files, size, skipped, failed := playCache.Clear()
-	msg := fmt.Sprintf("已清理 %d 个试听缓存文件，释放 %s", files, playback.HumanBytes(size))
-	if skipped > 0 {
-		msg += fmt.Sprintf("；跳过 %d 个刚使用中的缓存文件", skipped)
-	}
-	if len(failed) > 0 {
-		msg += fmt.Sprintf("；%d 个文件删除失败", len(failed))
-	}
-	code := "play_cache_clear_done"
-	if len(failed) > 0 {
-		code = "play_cache_clear_done_warn"
-	}
-	return httpkit.Response{Body: cacheClearResponse{OK: true, Files: files, Bytes: size, Skipped: skipped, Failed: failed, Message: msg,
-		MessageCode:   code,
-		MessageParams: model.NoteParams{"files": files, "size": playback.HumanBytes(size), "skipped": skipped, "failed": len(failed)}}}, nil
-}
-
-type mediaCacheResponse struct {
-	Files            int    `json:"files"`
-	Bytes            int64  `json:"bytes"`
-	Dir              string `json:"dir"`
-	CoverFiles       int    `json:"cover_files"`
-	CoverBytes       int64  `json:"cover_bytes"`
-	CoverLegacyFiles int    `json:"cover_legacy_files"`
-	CoverLegacyBytes int64  `json:"cover_legacy_bytes"`
-	CoverReadable    bool   `json:"cover_readable"`
-	CoverFileErrors  int    `json:"cover_file_errors"`
-	CoverStatsError  string `json:"cover_stats_error"`
-	CoverLimitBytes  int64  `json:"cover_limit_bytes"`
-	CoverLimitIsSoft bool   `json:"cover_limit_is_soft"`
-	JobBusy          bool   `json:"job_busy"`
-}
-
-type cacheClearResponse struct {
-	OK            bool             `json:"ok"`
-	Files         int              `json:"files"`
-	Bytes         int64            `json:"bytes"`
-	Skipped       int              `json:"skipped"`
-	Failed        []string         `json:"failed"`
-	Message       string           `json:"message"`
-	MessageCode   string           `json:"message_code"`
-	MessageParams model.NoteParams `json:"message_params"`
+	out := s.App.ClearPlayCache(app.MediaCacheDeps{PlayCache: playCache})
+	return httpkit.Response{Body: out}, nil
 }
 
 // registerMediaRoutes routes: 音频流、封面、播放缓存与封面 GC。
