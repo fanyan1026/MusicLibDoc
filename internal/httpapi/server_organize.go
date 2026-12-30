@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"net/http"
-	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -329,29 +328,9 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
 func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, repo library.TrackRepository) error {
-	var cur model.Track
-	found := false
-	srcClean := filepath.Clean(src)
-	repo.Each(func(t model.Track) {
-		if !found && filepath.Clean(t.Path) == srcClean {
-			cur, found = t.Clone(), true
-		}
+	return app.NewWithTracks(repo).SyncLibraryIndexAfterOrganizeTag(src, func(cur model.Track) model.Track {
+		return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
 	})
-	if !found {
-		// 账本命中但曲库索引里没有（文件刚移入、还没扫描）：没有可同步的记录。
-		return nil
-	}
-	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
-	freshList := []model.Track{fresh}
-	reid := app.RecomputeAlbumGroupsWithRepo(repo, freshList)
-	fresh = freshList[0]
-	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
-		return err
-	}
-	if len(reid) > 0 {
-		app.MigrateAlbumMetaAfterReidWithRepo(repo, reid, fresh.Album, fresh.AlbumArtist != cur.AlbumArtist, []model.Track{fresh})
-	}
-	return nil
 }
 
 const maxOrganizeTagBatch = app.MaxOrganizeTagBatch
