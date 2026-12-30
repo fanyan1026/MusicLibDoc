@@ -59,7 +59,8 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 标准库 |
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
 | 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等类型化模型与 Obj 互转 | `core` |
-| 2 状态/媒体/仓储 | `internal/store` | 路径、配置、会话码、操作审计、缓存与锁；曲库仓储门面与类型别名 | 低层 0/1 + 同层 `internal/store/repo` |
+| 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
+| 2 状态/媒体/仓储 | `internal/store/path` | 音乐根分类、真实路径边界、RootPolicy 与软链白名单；白名单快照与版本由子包持有 | 低层 0：`core`、`atomicfs` |
 | 2 状态/媒体/仓储 | `internal/store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复；宿主依赖经 `Hooks` 注入 | 低层 0/1：`core`、`model`、`atomicfs`、`envkeys` |
 | 2 状态/媒体/仓储 | `internal/media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面缩略图、M4A box 重排 | `core`、`store`、`tagio` |
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |

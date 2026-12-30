@@ -1,6 +1,6 @@
 //go:build !windows
 
-package store
+package path
 
 import "path/filepath"
 

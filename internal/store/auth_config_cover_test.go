@@ -9,7 +9,6 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -437,73 +436,6 @@ func TestAtomicWriteAndLockPath(t *testing.T) {
 	_ = key2
 	if strings.Contains(key1, "."+string(os.PathSeparator)+"..") {
 		t.Fatalf("归一化不该保留相对段：%s", key1)
-	}
-}
-
-func TestValidMusicDir(t *testing.T) {
-	dir := t.TempDir()
-	cases := []struct {
-		p    string
-		want bool
-	}{
-		{"", false},
-		{"   ", false},
-		{"relative/path", false},
-		{string(os.PathSeparator), false},
-		{filepath.VolumeName(dir) + string(os.PathSeparator), false},
-		{dir, true},
-	}
-	for _, c := range cases {
-		if got := validMusicDirSyntax(c.p); got != c.want {
-			t.Fatalf("validMusicDirSyntax(%q) = %v want %v", c.p, got, c.want)
-		}
-	}
-	if !ValidMusicDir(dir) {
-		t.Fatal("已存在的目录应有效")
-	}
-	if ValidMusicDir(filepath.Join(dir, "missing")) {
-		t.Fatal("不存在的目录应无效")
-	}
-	// 语法有效但被当成文件：仍要返回 false
-	f := filepath.Join(dir, "file.flac")
-	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if ValidMusicDir(f) {
-		t.Fatal("普通文件不是音乐目录")
-	}
-	// 指向根目录/卷根的软链不能靠字面路径通过校验。
-	// Windows 上不要在临时目录里建指向盘根的软链：Go 1.27 RemoveAll 清理临时目录
-	// 时会沿目录链接递归，可能对整盘做删除遍历；Windows 分支直接验证根路径本身。
-	rootPath := string(os.PathSeparator)
-	volRoot := filepath.VolumeName(dir) + string(os.PathSeparator)
-	if ValidMusicDir(rootPath) || ValidMusicDir(volRoot) {
-		t.Fatal("根目录/卷根不能作为音乐目录")
-	}
-	if runtime.GOOS == "windows" {
-		if strings.TrimSpace(filepath.VolumeName(dir)) == "" {
-			t.Fatal("临时目录应带盘符")
-		}
-	} else {
-		link := filepath.Join(dir, "root-link")
-		if err := os.Symlink(string(os.PathSeparator), link); err == nil {
-			t.Cleanup(func() { _ = os.Remove(link) })
-			if ValidMusicDir(link) {
-				t.Fatal("指向根目录的软链不能作为音乐目录")
-			}
-		}
-		// 指向普通目录的软链仍应是合法音乐目录（真实挂载点/存储池目录不能被误拒）。
-		target := filepath.Join(dir, "real-music")
-		if err := os.MkdirAll(target, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		normalLink := filepath.Join(dir, "music-link")
-		if err := os.Symlink(target, normalLink); err == nil {
-			t.Cleanup(func() { _ = os.Remove(normalLink) })
-			if !ValidMusicDir(normalLink) {
-				t.Fatal("指向普通目录的软链应仍是合法音乐目录")
-			}
-		}
 	}
 }
 

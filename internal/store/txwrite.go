@@ -22,6 +22,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	storepath "github.com/fanyan1026/MusicLibDoc/internal/store/path"
 )
 
 // 会派生事务状态后缀的明细码。门禁会读这两个声明，断言每个
@@ -292,7 +293,7 @@ func (g *sweepGate) recordSweepResultLocked(key string, at time.Time, failed boo
 
 func sweepGateKey(dir string) string {
 	var key string
-	if abs, ok := absCleanPath(dir); ok {
+	if abs, ok := storepath.AbsCleanPath(dir); ok {
 		key = abs
 	} else {
 		key = filepath.Clean(dir)

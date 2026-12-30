@@ -62,7 +62,8 @@
 ### 4.2 大包
 
 - `internal/store/repo` 已从 `internal/store` 拆出：迁入 `repo*.go`、`db.go`、`db_state.go` 与 `tracks_typed.go` 及其仓储测试；`store` 保留 `Repo`/`Change`/`SQLiteStats` 等类型别名与 `OpenRepo`、`DbRead`、`DbChange`、`TrackPage`、扫描断点、`RepairLibraryDB` 门面，曲库路径、日志、原子写与损坏留档命名由 `store` 通过 `repo.Hooks` 注入。子包禁止反向 import `store`，原有导出入口、行为与 JSON/SQLite 契约不变。
-- `internal/store` 的 `config*` 暂不拆，等 `repo`/路径策略稳定后再评估；下一刀是 `internal/store/path`（`RootPolicy`、`safe_*` 与白名单），把独立安全不变量从配置/仓储中分离。
+- `internal/store/path` 已从 `internal/store` 拆出：迁入 `root_policy.go`、`safe_path.go`、`safe_finalpath_*.go` 与路径策略测试；`store` 保留 `RootClass`/`RootPolicy`/`PathRelation` 等类型别名、常量与公开函数门面，以及读取配置快照的 `RootPolicyForConfig`/`RootPolicyForRoots`。白名单快照与版本由 `path` 子包持有，只依赖 `core`/`atomicfs`，禁止反向 import `store`；配置同步后由 `store` 递增 `ConfigSnapshotVersion`，原有判定与调用入口不变。
+- `internal/store` 的 `config*` 与 `authorized.go` 暂不拆，等出现独立依赖或测试节奏后再评估；不为凑足五个子包硬拆。
 - `internal/jobs` 暂不搬任务族（`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知、入库账本共变），下一步先设计 `TaskContext`/`Scheduler` 窄接口留缝，让任务族只依赖进度上报、任务上下文与子任务提交，不把 `*jobs.Job` 全部字段变成跨包公共面；出现独立依赖、独立测试节奏和独立变更频率后再评估 `jobs/tasks/xxx`，不在接口未收口前硬搬。
 - `internal/httpapi` 保持单包，继续按域文件组织并减少 `WriteErrC` 样板，只有出现独立依赖与独立测试节奏的域才评估拆子包。
 - 拆分边界纪律：依赖单向（子域不得反向 import `store`/`jobs`）；公共面克制（新增导出 API 要有明确消费者，不为拆包先造接口）；文件族纪律（`config*`、`repo*`、路径族只走公开入口，不互相调用未导出 helper）；先搬已有自然接口的模块（`store/repo` 已有 `Repo` 接口），无接口的 `jobs` 任务族先留缝不搬。
@@ -99,7 +100,7 @@
 ## 5. 明确不做
 
 - 不追求 `Obj` / `map[string]any` 数量归零；只守住“领域内部不再扩散动态 map”的边界。
-- 不为行数硬拆 `store` / `jobs` / `httpapi`；`store/repo` 与后续 `store/path` 按独立模块边界拆分并保留门面，不引入通用 Repository、DI、`utils` 或微服务。
+- 不为行数硬拆 `store` / `jobs` / `httpapi`；`store/repo` 与 `store/path` 按独立模块边界拆分并保留门面，不引入通用 Repository、DI、`utils` 或微服务。
 - 不为统一而把所有遍历塞进 `fswalk`、把所有 rename 塞进 `filetx`；以语义是否需要同一套不变量为准。
 - 不新增更重的 `Codec` 接口或任务调度框架；现有注册表与 `jobruntime` 原语够用。
 - 不为了性能或简化删掉路径、事务、ACL 与并发校验；先测量，再优化实现。
@@ -110,7 +111,8 @@
 
 - [x] 第 4.3 节两处遍历已迁 `fswalk`，`primitive_calls_allowlist.json` 中的 walk 例外从 4 条降为 2 条（CUE 与诊断 CLI）
 - [x] `internal/store/doc.go` 包契约已补齐，门禁、全量测试、race 已在本地通过
-- [x] `internal/store/repo` 已拆出（保留 store 类型别名/门面与 Hooks 注入），全量测试、store/repo 竞态测试、门禁已在本地通过；下一刀 `internal/store/path` 与 `jobs` 的 `TaskContext`/`Scheduler` 窄接口待继续
+- [x] `internal/store/repo` 已拆出（保留 store 类型别名/门面与 Hooks 注入），全量测试、`store/...` 竞态测试、门禁已在本地通过
+- [x] `internal/store/path` 已拆出（`RootPolicy`、`safe_*` 与白名单；保留 store 类型别名/门面，白名单版本联动配置快照），全量测试、`store/...` 竞态测试、门禁已在本地通过；下一步 `jobs` 的 `TaskContext`/`Scheduler` 窄接口设计
 - [ ] 将本地提交推送到 `origin/main`，确认远端 CI 通过
 - [ ] 在真实 NAS 上做一轮冒烟验证：
   - 全量扫描与断点续扫

@@ -1,7 +1,8 @@
-package store
+package path
 
 // 音乐目录边界校验：判断某个路径是否落在配置的音乐目录内。
-// 放在 store 是因为 main 与 internal/fix 都需要同一份实现，不能各复制一套。
+// 放在 store/path 是因为 main 与 internal/fix 都需要同一份实现，不能各复制一套；
+// 该子包只依赖 atomicfs/core，不得反向依赖 store。
 
 import (
 	"errors"
@@ -145,11 +146,11 @@ func relatePaths(path, root string, resolveLinks bool) PathRelation {
 	if path == "" || root == "" {
 		return PathUnknown
 	}
-	p, ok := absCleanPath(path)
+	p, ok := AbsCleanPath(path)
 	if !ok {
 		return PathUnknown
 	}
-	r, ok := absCleanPath(root)
+	r, ok := AbsCleanPath(root)
 	if !ok {
 		return PathUnknown
 	}
@@ -180,7 +181,7 @@ func relatePaths(path, root string, resolveLinks bool) PathRelation {
 	return relateByAncestor(p, r)
 }
 
-func absCleanPath(path string) (string, bool) {
+func AbsCleanPath(path string) (string, bool) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", false

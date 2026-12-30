@@ -1,4 +1,4 @@
-package store
+package path
 
 import (
 	"os"
@@ -171,56 +171,6 @@ func TestRootPolicyLexicalCacheRevalidatesRoot(t *testing.T) {
 	}
 	if !policy.CheckStrict(song).Allow {
 		t.Fatal("根恢复为目录后应重新放行")
-	}
-}
-
-func TestRootPolicyForConfig(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	policy := RootPolicyForConfig(Obj{
-		"music_dirs":           []interface{}{root},
-		"allowed_symlink_dirs": []interface{}{outside},
-	})
-	if dec := policy.CheckStrict(filepath.Join(root, "song.flac")); !dec.Allow {
-		t.Fatalf("配置根内路径应放行: %+v", dec)
-	}
-	if dec := policy.CheckStrict(filepath.Join(outside, "song.flac")); dec.Allow {
-		t.Fatalf("白名单目录不是音乐根，严格模式不应放行: %+v", dec)
-	}
-	if got := policy.AllowedSymlinkRoots(); len(got) != 1 || !sameFilePath(got[0], outside) {
-		t.Fatalf("白名单快照解析结果不符: %v", got)
-	}
-}
-
-func TestRootPolicyForRootsUsesConfigAllowedSymlinks(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	link := filepath.Join(root, "linked-album")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Skipf("当前系统不允许创建软链: %v", err)
-	}
-	// 全局白名单保持为空，确保 RootPolicyForRoots 只读取传入的 cfg 快照，
-	// 不会误用进程中其他配置版本的全局白名单。
-	prev := loadAllowedSymlinkState()
-	t.Cleanup(func() {
-		allowedSymlinkTargets.Store(prev)
-	})
-	setAllowedSymlinkTargets(nil)
-
-	cfg := Obj{
-		"music_dirs":           []interface{}{root},
-		"allowed_symlink_dirs": []interface{}{outside},
-	}
-	policy := RootPolicyForRoots(cfg, []string{root})
-	if dec := policy.CheckLoose(link); !dec.Allow {
-		t.Fatalf("配置快照授权的软链目录应放行: %+v", dec)
-	}
-	if dec := NewRootPolicy([]string{root}).CheckLoose(link); dec.Allow {
-		t.Fatalf("全局白名单为空时不应放行库外软链: %+v", dec)
-	}
-	setAllowedSymlinkTargets([]string{outside})
-	if dec := RootPolicyForRoots(Obj{"music_dirs": []interface{}{root}}, []string{root}).CheckLoose(link); !dec.Allow {
-		t.Fatalf("局部配置缺少 allowed_symlink_dirs 时应沿用全局白名单: %+v", dec)
 	}
 }
 

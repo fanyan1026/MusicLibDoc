@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	storepath "github.com/fanyan1026/MusicLibDoc/internal/store/path"
 )
 
 type configSig struct {
@@ -112,14 +113,14 @@ func cachedRootPolicy() (*RootPolicy, bool) {
 	if e == nil || e.path != cfgPath() || !configFileSig().equal(e.sig) {
 		return nil, false
 	}
-	allowed := loadAllowedSymlinkState()
-	if e.rootPolicy == nil || e.allowedVersion != allowed.version {
+	allowedTargets, allowedVersion := storepath.AllowedSymlinkSnapshot()
+	if e.rootPolicy == nil || e.allowedVersion != allowedVersion {
 		// 白名单可能由配置加载/保存或测试钩子单独替换；根列表仍来自同一份
 		// 已校验配置快照，只重建策略，不重新读盘或克隆整份配置。
-		e.rootPolicy = newRootPolicyWithAllowedSnapshot(
-			core.ParseStringList(e.cfg["music_dirs"]), allowed.targets,
+		e.rootPolicy = storepath.NewRootPolicyWithResolvedSymlinks(
+			core.ParseStringList(e.cfg["music_dirs"]), allowedTargets,
 		)
-		e.allowedVersion = allowed.version
+		e.allowedVersion = allowedVersion
 	}
 	return e.rootPolicy, true
 }
@@ -129,15 +130,15 @@ func cachedRootPolicy() (*RootPolicy, bool) {
 // 重复编译根列表与白名单。
 func storeConfigCacheAt(cfg Obj, sig configSig) {
 	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
-	allowed := loadAllowedSymlinkState()
-	policy := newRootPolicyWithAllowedSnapshot(core.ParseStringList(cfg["music_dirs"]), allowed.targets)
+	allowedTargets, allowedVersion := storepath.AllowedSymlinkSnapshot()
+	policy := storepath.NewRootPolicyWithResolvedSymlinks(core.ParseStringList(cfg["music_dirs"]), allowedTargets)
 	entry := &configCacheEntry{
 		path:           cfgPath(),
 		sig:            sig,
 		cfg:            cfg,
 		typed:          ConfigFromObj(cfg),
 		rootPolicy:     policy,
-		allowedVersion: allowed.version,
+		allowedVersion: allowedVersion,
 	}
 	cfgCacheMu.Lock()
 	cfgCache = entry

@@ -1,4 +1,4 @@
-// Package store 负责配置、路径安全策略、操作审计、目录探测与曲库仓储门面，
+// Package store 负责配置、路径策略门面、操作审计、目录探测与曲库仓储门面，
 // 是进程内的状态与持久化模块化单体。
 //
 // # 职责与公开入口
@@ -10,35 +10,39 @@
 //     与函数门面，配方依赖（曲库路径、日志、原子写、损坏留档命名）通过
 //     repo.Hooks 注入。公开入口：Repo / OpenRepo / DbRead / DbChange /
 //     TrackPage / TxWrite。
-//   - 路径边界：RootPolicy、安全路径拼接与根目录归属判断。
-//     公开入口：RootPolicy / ResolveWalkRoot / 路径校验函数。
+//   - 路径边界：子包 internal/store/path 实现 RootPolicy、安全路径拼接、根目录
+//     归属判断与软链白名单；本包保留类型别名、常量与公开门面，并持有读取配置
+//     快照的 RootPolicyForConfig / RootPolicyForRoots。公开入口：RootPolicy /
+//     ResolveWalkRoot / 路径校验函数。
 //   - 支撑设施：操作审计、目录可写/可读探测、会话与配置缓存、锁与写事务。
 //     公开入口：AppendAudit / ProbeDir / TxWrite。
 //
 // # 文件族与子包
 //
 // 本包以文件前缀和测试前缀维持内部边界，并已把有独立接口与独立测试的
-// 曲库仓储拆为子包 internal/store/repo：
+// 曲库仓储拆为子包 internal/store/repo，把路径策略拆为子包 internal/store/path：
 //
 //	config*.go                配置类型、校验、补丁、保存、缓存与恢复
 //	repo_facade.go            曲库仓储类型别名、门面转发与 Hooks 注入
-//	root_policy.go / safe_*.go / pathlock.go / authorized.go
-//	                          路径边界、RootPolicy 与访问授权
+//	path_facade.go            路径策略类型别名、常量、门面与配置策略构造
+//	pathlock.go / authorized.go
+//	                          路径锁与配置目录访问授权
 //	audit.go                  操作审计 JSONL
 //	dirprobe.go               目录可读/可写探测
 //	cache.go / txwrite.go     缓存与写入事务
 //	provider_keys.go          平台配置键常量
 //	testing.go                仅测试辅助导出
 //
-// internal/store/repo 负责曲库持久化及其测试；子包不得反向 import store，
-// 对外层依赖只能通过 Hooks 或函数参数传入。跨族只调用对方的公开入口，不直接
-// 依赖对方未导出的内部状态；config 暂不拆，路径策略随后按独立模块评估拆分。
+// internal/store/repo 负责曲库持久化，internal/store/path 负责路径边界与白名单；
+// 子包不得反向 import store，对外层依赖只能通过 Hooks 或函数参数传入。跨族只
+// 调用对方的公开入口，不直接依赖对方未导出的内部状态；config 与 authorized.go
+// 暂不拆，等待独立依赖与测试节奏证据。
 //
 // # 允许依赖
 //
 // 仅依赖标准库、SQLite 驱动、第 0/1 层低层包（core、model、auditmeta、
 // tagio、storage、atomicfs、filetx、fswalk、envkeys）与同层子包
-// internal/store/repo。禁止反向依赖 scan、jobs、library、media、provider、
+// internal/store/repo、internal/store/path（后者仅依赖 core、atomicfs）。禁止反向依赖 scan、jobs、library、media、provider、
 // app、httpapi。
 //
 // # 公共不变量

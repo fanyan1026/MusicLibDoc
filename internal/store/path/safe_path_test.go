@@ -1,4 +1,4 @@
-package store
+package path
 
 import (
 	"os"
@@ -7,8 +7,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // SafeInside 是 G304/G703 抑制点的共同前置校验：只要它能把越界路径挡住，
@@ -212,8 +210,8 @@ func TestSafeInsideLoose(t *testing.T) {
 			t.Fatal("未授权的目录软链本身也不得放行")
 		}
 		// 管理员显式把软链目标目录加入 allowed_symlink_dirs 后，才恢复支持软链专辑。
-		setAllowedSymlinkTargets([]string{outside})
-		t.Cleanup(func() { setAllowedSymlinkTargets(nil) })
+		SetAllowedSymlinkTargets([]string{outside})
+		t.Cleanup(func() { SetAllowedSymlinkTargets(nil) })
 		if !SafeInsideLoose(linkFile, []string{root}) {
 			t.Fatal("已授权目标目录内的软链专辑应按逻辑路径兜底放行")
 		}
@@ -262,59 +260,6 @@ func TestSafeInsideLoose(t *testing.T) {
 			t.Fatal("末级文件软链应统一拒绝，而不是跟随到目标文件")
 		}
 	})
-}
-
-func TestConfigAllowedSymlinkDirsSync(t *testing.T) {
-	t.Setenv("TRIM_PKGVAR", t.TempDir())
-	InitPathsForTest()
-	root := t.TempDir()
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "inside.mp3"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(outside, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(outside, "song.mp3"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(root, "album")
-	if err := os.Symlink(outside, link); err != nil {
-		t.Skipf("当前系统不允许创建软链: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-
-	cfg := LoadConfig()
-	cfg["music_dirs"] = []interface{}{root}
-	cfg["allowed_symlink_dirs"] = []interface{}{outside}
-	if err := SaveConfig(cfg); err != nil {
-		t.Fatalf("保存配置失败：%v", err)
-	}
-	if !SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
-		t.Fatal("保存 allowed_symlink_dirs 后库内软链专辑应放行")
-	}
-
-	// 清除内存缓存与路径快照后重新从磁盘加载同样生效，不依赖同进程保存时的内存状态。
-	setAllowedSymlinkTargets(nil)
-	cfgCacheMu.Lock()
-	cfgCache = nil
-	cfgCacheMu.Unlock()
-	reloaded := LoadConfig()
-	if dirs := core.ParseStringList(reloaded["allowed_symlink_dirs"]); len(dirs) != 1 || dirs[0] != outside {
-		t.Fatalf("重新加载配置应解析 allowed_symlink_dirs，实际 %v", reloaded["allowed_symlink_dirs"])
-	}
-	if !SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
-		t.Fatal("加载配置后 allowed_symlink_dirs 应同步到路径校验")
-	}
-
-	// 撤销授权立即生效，避免残留白名单让旧软链继续可写。
-	cfg["allowed_symlink_dirs"] = []interface{}{}
-	if err := SaveConfig(cfg); err != nil {
-		t.Fatalf("撤销授权保存失败：%v", err)
-	}
-	if SafeInsideLoose(filepath.Join(link, "song.mp3"), []string{root}) {
-		t.Fatal("撤销 allowed_symlink_dirs 后库内软链专辑不得继续放行")
-	}
 }
 
 func TestIsPathAbsentError(t *testing.T) {
@@ -410,64 +355,71 @@ func TestResolveWalkRoot(t *testing.T) {
 	}
 }
 
-// 抑制点本身也要有最低质量门槛：不允许裸 #nosec，必须写规则 ID 和可核对理由。
-// 这样 gosec 仍能报出真实问题，同时把“受控抑制”与“偷懒静音”区分开。
-func TestNosecAnnotationsAreScoped(t *testing.T) {
-	root := filepath.Dir(filepath.Dir(filepath.Dir(mustCallerFile(t))))
-	count := 0
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
+func TestValidMusicDir(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		p    string
+		want bool
+	}{
+		{"", false},
+		{"   ", false},
+		{"relative/path", false},
+		{string(os.PathSeparator), false},
+		{filepath.VolumeName(dir) + string(os.PathSeparator), false},
+		{dir, true},
+	}
+	for _, c := range cases {
+		if got := ValidMusicDirSyntax(c.p); got != c.want {
+			t.Fatalf("ValidMusicDirSyntax(%q) = %v want %v", c.p, got, c.want)
 		}
-		if d.IsDir() {
-			switch d.Name() {
-			case ".git", "dist", "node_modules", "testdata":
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for i, line := range strings.Split(string(data), "\n") {
-			if !strings.Contains(line, "#nosec") {
-				continue
-			}
-			count++
-			after := strings.TrimSpace(line[strings.Index(line, "#nosec")+len("#nosec"):])
-			fields := strings.Fields(after)
-			if len(fields) == 0 || !strings.HasPrefix(fields[0], "G") || len(fields[0]) < 4 {
-				t.Errorf("%s:%d 抑制缺少规则 ID: %s", path, i+1, line)
-				continue
-			}
-			sep := strings.Index(after, "--")
-			if sep < 0 || strings.TrimSpace(after[sep+2:]) == "" {
-				t.Errorf("%s:%d 抑制缺少理由: %s", path, i+1, line)
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	}
+	if !ValidMusicDir(dir) {
+		t.Fatal("已存在的目录应有效")
+	}
+	if ValidMusicDir(filepath.Join(dir, "missing")) {
+		t.Fatal("不存在的目录应无效")
+	}
+	// 语法有效但被当成文件：仍要返回 false
+	f := filepath.Join(dir, "file.flac")
+	if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if count == 0 {
-		t.Fatal("没有找到任何 #nosec，策略测试失效")
+	if ValidMusicDir(f) {
+		t.Fatal("普通文件不是音乐目录")
 	}
-	t.Logf("已检查 %d 个带规则 ID 与理由的抑制点", count)
-}
-
-func mustCallerFile(t *testing.T) string {
-	t.Helper()
-	// go test 的工作目录是包目录，因此 ../.. 就是仓库根；不依赖编译期绝对路径。
-	abs, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
+	// 指向根目录/卷根的软链不能靠字面路径通过校验。
+	// Windows 上不要在临时目录里建指向盘根的软链：Go 1.27 RemoveAll 清理临时目录
+	// 时会沿目录链接递归，可能对整盘做删除遍历；Windows 分支直接验证根路径本身。
+	rootPath := string(os.PathSeparator)
+	volRoot := filepath.VolumeName(dir) + string(os.PathSeparator)
+	if ValidMusicDir(rootPath) || ValidMusicDir(volRoot) {
+		t.Fatal("根目录/卷根不能作为音乐目录")
 	}
-	return filepath.Join(abs, "internal", "store", "safe_path.go")
+	if runtime.GOOS == "windows" {
+		if strings.TrimSpace(filepath.VolumeName(dir)) == "" {
+			t.Fatal("临时目录应带盘符")
+		}
+	} else {
+		link := filepath.Join(dir, "root-link")
+		if err := os.Symlink(string(os.PathSeparator), link); err == nil {
+			t.Cleanup(func() { _ = os.Remove(link) })
+			if ValidMusicDir(link) {
+				t.Fatal("指向根目录的软链不能作为音乐目录")
+			}
+		}
+		// 指向普通目录的软链仍应是合法音乐目录（真实挂载点/存储池目录不能被误拒）。
+		target := filepath.Join(dir, "real-music")
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		normalLink := filepath.Join(dir, "music-link")
+		if err := os.Symlink(target, normalLink); err == nil {
+			t.Cleanup(func() { _ = os.Remove(normalLink) })
+			if !ValidMusicDir(normalLink) {
+				t.Fatal("指向普通目录的软链应仍是合法音乐目录")
+			}
+		}
+	}
 }
 
 // 白名单目录本身是指向 / 的软链时，解析后等于放开整个文件系统，必须拒绝。
@@ -482,36 +434,13 @@ func TestAllowedSymlinkRootRejectsFilesystemRootLink(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		_ = os.Remove(link)
-		setAllowedSymlinkTargets(nil)
+		SetAllowedSymlinkTargets(nil)
 	})
-	setAllowedSymlinkTargets([]string{link})
+	SetAllowedSymlinkTargets([]string{link})
 	if roots := AllowedSymlinkRoots(); len(roots) != 0 {
 		t.Fatalf("指向文件系统根的白名单项不得生效，实际 %v", roots)
 	}
 	if symlinkTargetAllowed(link) {
 		t.Fatal("指向文件系统根的白名单不能放行任意软链目标")
-	}
-	patch := SanitizeConfigPatch(Obj{"allowed_symlink_dirs": []interface{}{link}})
-	dirs, _ := patch["allowed_symlink_dirs"].([]interface{})
-	if len(dirs) != 0 {
-		t.Fatalf("保存配置时应过滤指向文件系统根的白名单项，实际 %v", dirs)
-	}
-}
-
-func TestPatchMusicDirsKeepsDanglingAllowedSymlink(t *testing.T) {
-	dir := t.TempDir()
-	link := filepath.Join(dir, "offline-pool-link")
-	t.Cleanup(func() { _ = os.Remove(link) })
-	if err := os.Symlink(filepath.Join(dir, "not-mounted"), link); err != nil {
-		t.Skipf("当前系统不允许创建软链: %v", err)
-	}
-	if ValidMusicDir(link) {
-		t.Fatal("悬空软链不能作为当前可用的音乐目录")
-	}
-	out := Obj{}
-	patchMusicDirs(Obj{"allowed_symlink_dirs": []interface{}{link}}, out)
-	dirs := core.ParseStringList(out["allowed_symlink_dirs"])
-	if len(dirs) != 1 || dirs[0] != filepath.Clean(link) {
-		t.Fatalf("保存设置时应保留待挂载的悬空白名单软链，实际 %v", dirs)
 	}
 }

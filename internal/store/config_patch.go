@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	storepath "github.com/fanyan1026/MusicLibDoc/internal/store/path"
 )
 
 func patchMusicDirs(body, out Obj) {
@@ -18,7 +19,7 @@ func patchMusicDirs(body, out Obj) {
 		for _, x := range core.ParseStringList(v) {
 			// 只做语法校验：已保存的目录在 NAS 离线时 stat 会失败，若在这里
 			// 用 validMusicDir 过滤，保存任意设置都会把离线目录静默删掉。
-			if validMusicDirSyntax(x) {
+			if storepath.ValidMusicDirSyntax(x) {
 				dirs = append(dirs, filepath.Clean(strings.TrimSpace(x)))
 			}
 		}
@@ -174,7 +175,7 @@ func patchOrganizeBasics(raw, o Obj) {
 			p := strings.TrimSpace(v)
 			if p == "" {
 				o[k] = ""
-			} else if validMusicDirSyntax(p) {
+			} else if storepath.ValidMusicDirSyntax(p) {
 				o[k] = filepath.Clean(p)
 			}
 		}

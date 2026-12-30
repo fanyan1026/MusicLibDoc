@@ -89,13 +89,13 @@ jobs:
         # 状态机/扫描槽位/缓存并发只靠普通测试发现不了数据竞争。
         # Windows runner 没有 cgo 工具链，race 只在 Linux 跑。
         if: runner.os == 'Linux'
-        run: go test -race -count=1 -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi
+        run: go test -race -count=1 -shuffle=on ./internal/jobs ./internal/scan ./internal/store/... ./internal/httpapi
 
       - name: Benchmark smoke
         # 只验证核心热路径基准仍可编译并跑通一轮，不作为阈值阻断；
         # 完整性能对比在目标 NAS 和目标平台上单独执行。
         if: runner.os == 'Linux'
-        run: go test -run '^$' -bench 'Benchmark(Walk1000x10|RootPolicyCheckLoose|ProbeGateRun)$' -benchtime=1x ./internal/fswalk ./internal/store ./internal/playback
+        run: go test -run '^$' -bench 'Benchmark(Walk1000x10|RootPolicyCheckLoose|ProbeGateRun)$' -benchtime=1x ./internal/fswalk ./internal/store/... ./internal/playback
 
       - name: Version consistency
         # 不能直接写 python3：windows runner 上 python3 往往是应用商店的占位符

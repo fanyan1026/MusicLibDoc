@@ -1,4 +1,4 @@
-package store
+package path
 
 // 音乐根分类与路径访问策略的唯一入口。
 // 调用方通过 ClassifyRoot / RootPolicy 获取结构化结论，不再各自组合
@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 // RootClass 描述一个配置根目录当前可用的程度。
@@ -105,7 +104,7 @@ func ClassifyRoot(p string) RootState {
 	if !exists {
 		return RootState{Class: RootOffline, Reason: RootReasonOffline}
 	}
-	if !validMusicDirSyntax(real) {
+	if !ValidMusicDirSyntax(real) {
 		return RootState{Reason: RootReasonRoot}
 	}
 	info, err := os.Stat(real)
@@ -152,10 +151,10 @@ func unsafeRootPath(p string) bool {
 	return ClassifyRoot(p).Class == RootInvalid
 }
 
-// validMusicDirSyntax 只校验路径写法是否合法，不触碰磁盘。已保存的音乐目录
+// ValidMusicDirSyntax 只校验路径写法是否合法，不触碰磁盘。已保存的音乐目录
 // 在 NAS 挂载/存储池离线时 os.Stat 会失败，若仍用它过滤配置，用户改一个无关
 // 设置就会把这些目录从 config.json 里静默删掉。
-func validMusicDirSyntax(p string) bool {
+func ValidMusicDirSyntax(p string) bool {
 	_, ok := cleanAbsoluteRoot(p)
 	return ok
 }
@@ -234,7 +233,7 @@ type RootPolicy struct {
 
 func newPolicyDir(d string) *policyDir {
 	pr := &policyDir{raw: d}
-	pr.abs, pr.usable = absCleanPath(d)
+	pr.abs, pr.usable = AbsCleanPath(d)
 	return pr
 }
 
@@ -257,33 +256,6 @@ func NewRootPolicy(musicDirs []string) *RootPolicy {
 // NewRootPolicyWithSymlinks 从原始配置值编译策略，供配置快照与测试使用。
 func NewRootPolicyWithSymlinks(musicDirs, allowed []string) *RootPolicy {
 	return newRootPolicyWithAllowedSnapshot(musicDirs, compileAllowedSymlinkTargets(allowed))
-}
-
-// RootPolicyForConfig 从配置快照编译策略，作为调用方迁移到 RootPolicy 的入口。
-func RootPolicyForConfig(cfg Obj) *RootPolicy {
-	if cfg == nil {
-		return NewRootPolicy(nil)
-	}
-	return NewRootPolicyWithSymlinks(
-		core.ParseStringList(cfg["music_dirs"]),
-		core.ParseStringList(cfg["allowed_symlink_dirs"]),
-	)
-}
-
-// RootPolicyForRoots 用配置快照里的软链白名单和调用方指定的音乐根编译策略。
-// 适用于待整理目录、撤销源目录等“根集合比 music_dirs 更宽或更窄”的入口：
-// 白名单必须跟随同一份 cfg 快照，不能退回全局当前值。cfg 为空时保留旧的
-// 全局白名单兼容语义。
-func RootPolicyForRoots(cfg Obj, musicDirs []string) *RootPolicy {
-	if cfg == nil {
-		return NewRootPolicy(musicDirs)
-	}
-	rawAllowed, ok := cfg["allowed_symlink_dirs"]
-	if !ok {
-		// 测试或旧调用方可能只传了 music_dirs 的局部配置；保持旧的全局白名单语义。
-		return NewRootPolicy(musicDirs)
-	}
-	return NewRootPolicyWithSymlinks(musicDirs, core.ParseStringList(rawAllowed))
 }
 
 // CheckStrict 是 SafeInside 的结构化版本。
@@ -337,7 +309,7 @@ type pathCheck struct {
 
 func (c *pathCheck) absPath() (string, bool) {
 	if !c.absDone {
-		c.abs, c.absOK = absCleanPath(c.raw)
+		c.abs, c.absOK = AbsCleanPath(c.raw)
 		c.absDone = true
 	}
 	return c.abs, c.absOK
@@ -499,12 +471,24 @@ func compileAllowedSymlinkTargets(dirs []string) []string {
 	return clean
 }
 
-func setAllowedSymlinkTargets(dirs []string) {
+func SetAllowedSymlinkTargets(dirs []string) {
 	next := allowedSymlinkState{targets: compileAllowedSymlinkTargets(dirs)}
 	prev := loadAllowedSymlinkState()
 	next.version = prev.version + 1
 	allowedSymlinkTargets.Store(next)
-	configSnapshotVersion.Add(1)
+}
+
+// AllowedSymlinkSnapshot 返回当前编译后的白名单目标快照与单调版本号。
+// store 配置缓存用它判断根策略是否需要重建，并把它计入配置快照版本。
+func AllowedSymlinkSnapshot() ([]string, uint64) {
+	st := loadAllowedSymlinkState()
+	return append([]string(nil), st.targets...), st.version
+}
+
+// NewRootPolicyWithResolvedSymlinks 用已经解析/清洗过的白名单目标构建策略，
+// 不再重复调用 compileAllowedSymlinkTargets，供配置缓存按快照复用。
+func NewRootPolicyWithResolvedSymlinks(musicDirs, resolvedAllowed []string) *RootPolicy {
+	return newRootPolicyWithAllowedSnapshot(musicDirs, resolvedAllowed)
 }
 
 func loadAllowedSymlinkState() allowedSymlinkState {

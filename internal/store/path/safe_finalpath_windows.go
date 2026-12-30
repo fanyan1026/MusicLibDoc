@@ -1,6 +1,6 @@
 //go:build windows
 
-package store
+package path
 
 // Windows 上 filepath.EvalSymlinks 只展开符号链接，不展开 NTFS junction
 // （目录联接）；junction 会被当成普通目录返回字面路径，SafeInside 就会把

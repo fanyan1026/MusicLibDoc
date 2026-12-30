@@ -62,7 +62,7 @@ func TestConfigRootPolicyForRootsUsesSnapshotWhitelist(t *testing.T) {
 	if !decision.Allow {
 		t.Fatalf("expected path under extra root to be allowed, got %q", decision.Reason)
 	}
-	if got := len(policy.allowedSymlinks); got != 1 {
-		t.Fatalf("allowed symlink targets = %d, want 1 from snapshot whitelist", got)
+	if got := len(policy.AllowedSymlinkRoots()); got != 1 {
+		t.Fatalf("allowed symlink roots = %d, want 1 from snapshot whitelist", got)
 	}
 }
