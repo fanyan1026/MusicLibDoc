@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -89,7 +90,7 @@ func MusicBrainzArtistInfoCtx(ctx context.Context, cfg *Runtime, name string) (M
 	if err := json.Unmarshal(body, &search); err != nil {
 		return res, err
 	}
-	target := ArtistNormKeySafe(name)
+	target := artistkey.Key(name)
 	if target == "" {
 		return res, nil
 	}
@@ -110,7 +111,7 @@ func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 	bestScore := 0
 	for _, a := range artists {
 		info := fill(a)
-		if ArtistNormKeySafe(a.Name) == target {
+		if artistkey.Key(a.Name) == target {
 			if exact == nil || (exact.Country == "" && info.Country != "") {
 				cp := info
 				exact = &cp
@@ -119,7 +120,7 @@ func pickMBArtist(artists []MBArtistHit, target string) MBArtistInfo {
 		}
 		aliasMatch := false
 		for _, al := range a.Aliases {
-			if ArtistNormKeySafe(al.Name) == target {
+			if artistkey.Key(al.Name) == target {
 				aliasMatch = true
 				break
 			}

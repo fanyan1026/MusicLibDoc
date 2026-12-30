@@ -18,6 +18,7 @@ MODULE = "github.com/fanyan1026/MusicLibDoc/"
 LAYERS = {
     # 纯算法 / 平台原语
     "internal/core": 0,
+    "internal/artistkey": 0,
     "internal/naming": 0,
     "internal/atomicfs": 0,
     "internal/auditmeta": 0,

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -153,16 +154,16 @@ func neteaseArtistLookupCtx(ctx context.Context, cfg *Runtime, name string) (*ne
 	if err := json.Unmarshal(body, &res); err != nil {
 		return nil, err
 	}
-	target := ArtistNormKeySafe(name)
+	target := artistkey.Key(name)
 	best := -1
 	bestScore := 99
 	for i, a := range res.Result.Artists {
 		score := 99
-		if ArtistNormKeySafe(a.Name) == target {
+		if artistkey.Key(a.Name) == target {
 			score = 0
 		} else {
 			for _, alias := range append(append([]string{}, a.Alias...), a.Alia...) {
-				if ArtistNormKeySafe(alias) == target {
+				if artistkey.Key(alias) == target {
 					score = 1
 					break
 				}

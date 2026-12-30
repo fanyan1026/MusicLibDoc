@@ -89,10 +89,6 @@ var (
 	// 数字在前的分盘目录（2CD / 1Disc / 3DVD），老库常见。
 	discDirNumFirstRe = regexp.MustCompile(`(?i)^\s*\d{1,2}\s*(?:cd|disc|disk|dvd)\s*$`)
 	discInNameRe      = regexp.MustCompile(`(?i)(?:[\s\-_\[\(（]|^)(?:cd|disc|disk|dvd)\s*[-_.]?\s*(\d{1,2})(?:[\s\-_\]\)）]|$)`)
-	// 分组键只留「字母 + ASCII 数字」，不能写死 a-z/汉字：俄、韩、假名、泰文的
-	// 专辑/歌手名会被整段清空，key 恒为空就全部塌进同一个分组（「其他」歌手、
-	// 一张「同名专辑」），这类用户看到的是全部曲目糊在一起。
-	groupKeyRe = regexp.MustCompile(`[^\p{L}0-9]+`)
 )
 
 func init() {

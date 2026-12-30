@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/seed"
@@ -81,32 +82,9 @@ func parseArtist(raw string) ArtistInfo {
 	return ArtistInfo{main, core.NormKey(main), raw, feat, Kind, 0}
 }
 
-// ArtistNormKey 先做繁转简再按分组规则归一，保证「張學友」和「张学友」落到同一个 key。
-// 再统一常见乐队后缀和英文冠词：「黑豹 / 黑豹乐队」「Beyond / The Beyond」
-// 会落到同一个 key。中英文名、艺名这种字面完全无关的写法没有可靠规律，
-// 只能靠 config.json 里的 artist_aliases 手工合并。
+// ArtistNormKey 保留扫描层原有函数名，归一规则统一由 artistkey.Key 提供。
 func ArtistNormKey(s string) string {
-	s = strings.TrimSpace(s)
-	k := groupKey(core.ToSimplified(s))
-	for {
-		changed := false
-		if strings.HasPrefix(k, "the") && len([]rune(k)) > 3 {
-			k = strings.TrimPrefix(k, "the")
-			changed = true
-		}
-		for _, suffix := range []string{"乐队组合", "乐团组合", "合唱团", "乐队", "乐团", "组合", "band", "group", "orchestra"} {
-			// 去掉后缀后至少留两个字符：否则「信乐团」会归一成「信」，
-			// 与苏见信的艺名「信」撞车，乐团和主唱再也分不开。
-			if strings.HasSuffix(k, suffix) && len([]rune(k)) > len([]rune(suffix))+1 {
-				k = strings.TrimSuffix(k, suffix)
-				changed = true
-			}
-		}
-		if !changed {
-			break
-		}
-	}
-	return k
+	return artistkey.Key(s)
 }
 
 var (

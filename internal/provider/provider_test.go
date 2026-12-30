@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
@@ -69,13 +70,13 @@ func TestPickMBArtistPrefersExactOverAlias(t *testing.T) {
 		}{{Name: "周杰伦"}}, Score: 100},
 		{Name: "周杰伦", Score: 95},
 	}
-	got := pickMBArtist(artists, ArtistNormKeySafe("周杰伦"))
+	got := pickMBArtist(artists, artistkey.Key("周杰伦"))
 	if got.Country != "" {
 		t.Fatalf("主名精确命中应压过带国家码的别名命中：%+v", got)
 	}
 	// 主名精确有国家码时必须返回主名结果。
 	artists[1].Country = "TW"
-	got = pickMBArtist(artists, ArtistNormKeySafe("周杰伦"))
+	got = pickMBArtist(artists, artistkey.Key("周杰伦"))
 	if got.Country != "TW" {
 		t.Fatalf("应返回主名精确命中的国家码，实际 %+v", got)
 	}

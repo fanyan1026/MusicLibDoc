@@ -69,8 +69,6 @@ func wireBootstrapHooks() {
 		return fix.ManualOf(&rec)
 	}
 
-	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
-	provider.ArtistNormKey = scan.ArtistNormKey
 }
 
 // albumSongsMeta 返回平台专辑详情里的类型化曲目表；无详情返回 nil。

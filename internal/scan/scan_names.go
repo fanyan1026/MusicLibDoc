@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -212,7 +213,7 @@ func TrackID(path string) string {
 }
 
 func groupKey(s string) string {
-	return groupKeyRe.ReplaceAllString(strings.ToLower(s), "")
+	return artistkey.GroupKey(s)
 }
 
 func splitDisc(name string) (string, int) {

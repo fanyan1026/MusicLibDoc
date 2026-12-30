@@ -1,7 +1,6 @@
 package provider
 
-// 封面地址与歌手归一这两条纯函数此前 0%：neteaseCoverURL 是「专辑封面能不能
-// 自动补上」的唯一路径，ArtistNormKeySafe 决定了没有注入归一函数时会不会 panic。
+// 封面地址纯函数此前 0%：neteaseCoverURL 是「专辑封面能不能自动补上」的唯一路径。
 
 import (
 	"context"
@@ -78,20 +77,6 @@ func TestNeteaseCoverURLAllHostsDown(t *testing.T) {
 
 	if got := neteaseCoverURL(runtimeFromObj(map[string]any{}), "1"); got != "" {
 		t.Fatalf("全部入口不可用应返回空串：%q", got)
-	}
-}
-
-func TestArtistNormKeySafeFallback(t *testing.T) {
-	orig := ArtistNormKey
-	ArtistNormKey = nil
-	t.Cleanup(func() { ArtistNormKey = orig })
-
-	if got := ArtistNormKeySafe("  The  Beatles "); got != "the  beatles" {
-		t.Fatalf("未注入时应回落到小写去首尾空白：%q", got)
-	}
-	ArtistNormKey = func(s string) string { return "norm:" + s }
-	if got := ArtistNormKeySafe("abc"); got != "norm:abc" {
-		t.Fatalf("注入后必须走注入函数：%q", got)
 	}
 }
 

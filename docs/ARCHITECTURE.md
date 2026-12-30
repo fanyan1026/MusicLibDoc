@@ -46,6 +46,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 层 | 位置 | 职责 | 允许依赖 |
 |---|---|---|---|
 | 0 纯算法/常量 | `internal/core` | 歌词解析、繁简转换、拼音相似度、匹配打分、通用取值 | 仅标准库 |
+| 0 纯算法/常量 | `internal/artistkey` | 艺人分组归一化（繁转简、乐队后缀、英文冠词与分组键），供扫描与平台适配共享 | `core` |
 | 0 纯算法/常量 | `internal/naming` | 专辑名清理、数字转换、艺人归一 | 仅标准库 |
 | 0 纯算法/常量 | `internal/atomicfs` | no-replace 改名、目录标识与遍历去重等文件系统原语 | 仅标准库/平台包 |
 | 0 纯算法/常量 | `internal/fswalk` | 目录遍历、目录软链跟进/白名单回调、目录身份去重与跳过策略 | `atomicfs` |
@@ -70,8 +71,8 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
 | 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
-| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口、曲库视图 | `core`、`model`、`store`、`media`、`naming`、`seed` |
-| 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`naming`、`store` |
+| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口、曲库视图 | `core`、`artistkey`、`model`、`store`、`media`、`naming`、`seed` |
+| 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
 | 3 扫描/匹配/处理 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
 | 3 扫描/匹配/处理 | `internal/lossless` | PCM 判据、频谱分析与真假无损判定 | `core`、`avio` |
