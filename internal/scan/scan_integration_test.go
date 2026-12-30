@@ -25,8 +25,8 @@ func wireScanHooks(t *testing.T) {
 	Logf = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
 	ManualOf = func(rec model.Track) *model.Manual { return nil }
 	ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
-	ApplyVerdict = func(rec model.Track, rules string) bool { return false }
-	ApplyCompare = func(rec model.Track, rules string) bool { return false }
+	ApplyVerdict = func(rec *model.Track, rules string) bool { return false }
+	ApplyCompare = func(rec *model.Track, rules string) bool { return false }
 	TrackList = func() []model.Track { return nil }
 	LoadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
@@ -180,7 +180,7 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 // 并清掉已经不存在的旧封面引用，不能把整条记录当成删除。
 func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	wireScanHooks(t)
-	ApplyVerdict = func(rec model.Track, rules string) bool {
+	ApplyVerdict = func(rec *model.Track, rules string) bool {
 		panic("test inspect panic")
 	}
 	dir := t.TempDir()
@@ -292,7 +292,7 @@ func TestEmbeddedCoverMemoRejectsDeletedFile(t *testing.T) {
 	t.Cleanup(CoverExistsClear)
 
 	// 无效音频不会生成新封面，关键是绝不能直接返回 memo 里的已删除路径。
-	if got := ensureEmbeddedCoverFromAudio(map[string]any{"path": audio}); got == stale {
+	if got := ensureEmbeddedCoverFromAudio(model.Track{Path: audio}); got == stale {
 		t.Fatal("memo 中的文件已删除时不得继续返回旧路径")
 	}
 	embeddedCoverMemo.Store("memo-key", "memo-value")

@@ -27,9 +27,9 @@ var (
 	// ApplyManual 把人工标记重新挂回扫描结果。
 	ApplyManual func(rec model.Track, manual, recManual *model.Manual) model.Track
 	// ApplyVerdict 把联网核对结论重新挂回 issues。
-	ApplyVerdict func(rec model.Track, rules string) bool
+	ApplyVerdict func(rec *model.Track, rules string) bool
 	// ApplyCompare 把歌词比对结论重新挂回 issues。
-	ApplyCompare func(rec model.Track, rules string) bool
+	ApplyCompare func(rec *model.Track, rules string) bool
 	// TrackList 读取完整曲目列表（曲库存取仍在 main）。
 	TrackList func() []model.Track
 	// TrackListReadOnly 与 TrackList 字段一致，但返回的切片刻意共享只读存储。

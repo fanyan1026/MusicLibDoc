@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 音轨号前缀剥离的实现和用例都在 core（core/trackname.go），这里只剩版本后缀。
@@ -39,17 +41,17 @@ func TestDuplicateLyricsIgnoresSameSongFormatDiff(t *testing.T) {
 	if err := os.WriteFile(lrcB, []byte(lyric), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tracks := []map[string]any{
-		{"id": "1", "title": "绿洲", "name": "06. S.H.E - 绿洲.flac", "lrc_path": lrcA},
-		{"id": "2", "title": "绿洲", "name": "6 - 绿洲.flac", "lrc_path": lrcB},
+	tracks := []model.Track{
+		{ID: "1", Title: "绿洲", Name: "06. S.H.E - 绿洲.flac", LrcPath: lrcA},
+		{ID: "2", Title: "绿洲", Name: "6 - 绿洲.flac", LrcPath: lrcB},
 	}
 	if hits := duplicateLyrics(tracks); len(hits) != 0 {
 		t.Fatalf("同一首歌的格式差异不应报警，得到 %+v", hits)
 	}
 
 	// 旧库里 title 被写坏成歌手名时，靠文件名兜底也应判为同曲。
-	tracks[0]["title"] = "S.H.E"
-	tracks[1]["title"] = "S.H.E"
+	tracks[0].Title = "S.H.E"
+	tracks[1].Title = "S.H.E"
 	if hits := duplicateLyrics(tracks); len(hits) != 0 {
 		t.Fatalf("title 写坏时应靠文件名兜底，得到 %+v", hits)
 	}
@@ -66,9 +68,9 @@ func TestDuplicateLyricsKeepsRealMismatch(t *testing.T) {
 	if err := os.WriteFile(lrcB, []byte(lyric), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tracks := []map[string]any{
-		{"id": "1", "title": "雨天", "name": "01 孫燕姿 - 雨天.flac", "lrc_path": lrcA},
-		{"id": "2", "title": "第一天", "name": "09 孫燕姿 - 第一天.flac", "lrc_path": lrcB},
+	tracks := []model.Track{
+		{ID: "1", Title: "雨天", Name: "01 孫燕姿 - 雨天.flac", LrcPath: lrcA},
+		{ID: "2", Title: "第一天", Name: "09 孫燕姿 - 第一天.flac", LrcPath: lrcB},
 	}
 	hits := duplicateLyrics(tracks)
 	if len(hits) != 2 {
@@ -78,16 +80,17 @@ func TestDuplicateLyricsKeepsRealMismatch(t *testing.T) {
 
 func TestSameSongItem(t *testing.T) {
 	cases := []struct {
-		a, b map[string]any
+		a, b model.Track
 		want bool
 	}{
-		{map[string]any{"title": "绿洲", "name": "06. S.H.E - 绿洲.flac"}, map[string]any{"title": "绿洲", "name": "6 - 绿洲.flac"}, true},
-		{map[string]any{"title": "晴天 (Live)", "name": "01 - 晴天.flac"}, map[string]any{"title": "晴天", "name": "晴天.flac"}, true},
-		{map[string]any{"title": "雨天", "name": "雨天.flac"}, map[string]any{"title": "第一天", "name": "第一天.flac"}, false},
+		{model.Track{Title: "绿洲", Name: "06. S.H.E - 绿洲.flac"}, model.Track{Title: "绿洲", Name: "6 - 绿洲.flac"}, true},
+		{model.Track{Title: "晴天 (Live)", Name: "01 - 晴天.flac"}, model.Track{Title: "晴天", Name: "晴天.flac"}, true},
+		{model.Track{Title: "雨天", Name: "雨天.flac"}, model.Track{Title: "第一天", Name: "第一天.flac"}, false},
 	}
 	for _, c := range cases {
-		if got := sameSongItem(dupItemOf(c.a), dupItemOf(c.b)); got != c.want {
-			t.Errorf("sameSongItem(dupItemOf) %v, %v=%v，应为 %v", c.a["title"], c.b["title"], got, c.want)
+		a, b := c.a, c.b
+		if got := sameSongItem(dupItemOf(&a), dupItemOf(&b)); got != c.want {
+			t.Errorf("sameSongItem(dupItemOf) %v, %v=%v，应为 %v", a.Title, b.Title, got, c.want)
 		}
 	}
 }

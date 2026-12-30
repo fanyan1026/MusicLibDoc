@@ -8,31 +8,34 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func visibleIssues(t map[string]any) []map[string]any {
+func visibleIssues(t model.Track) []map[string]any {
 	renameOn := renameAudioOn()
 	var out []map[string]any
-	for _, i := range issueListRaw(t) {
-		extra := issueExtraRaw(i)
+	for _, i := range IssueList(t) {
+		extra := GetExtra(i)
 		if b, _ := extra["hidden"].(bool); b {
 			continue
 		}
 		if b, _ := extra["rename_only"].(bool); b && !renameOn {
 			continue
 		}
-		if core.Str(i["label"]) == "" {
-			// 复制一份再补 label：库里这条 issue 可能正被别的请求读，原地改会撞 map 并发
-			cp := core.CopyObj(i)
-			cp["label"] = issueLabels[core.Str(i["code"])]
-			out = append(out, cp)
-			continue
+		view := map[string]any{
+			"code": i.Code, "level": i.Level, "detail": i.Detail, "fix": i.Fix,
 		}
-		out = append(out, i)
+		for k, v := range i.Extra {
+			view[k] = v
+		}
+		if core.Str(view["label"]) == "" {
+			view["label"] = issueLabels[i.Code]
+		}
+		out = append(out, view)
 	}
 	return out
 }
-func albumStats(tracks []map[string]any) map[string]any {
+func albumStats(tracks []model.Track) map[string]any {
 	stat := map[string]any{"tracks": len(tracks), "ok": 0, "bad": 0, "warn": 0, "missing": 0, "no_timeline": 0,
 		"encoding": 0, "timeline": 0, "filename": 0, "tag": 0, "issues": 0, "instrumental": 0,
 		"verified": 0, "verify_bad": 0, "info": 0}
@@ -41,7 +44,7 @@ func albumStats(tracks []map[string]any) map[string]any {
 		stat[k] = v + 1
 	}
 	for _, t := range tracks {
-		switch core.Str(t["status"]) {
+		switch t.Status {
 		case "ok":
 			inc("ok")
 		case "bad":
@@ -49,12 +52,12 @@ func albumStats(tracks []map[string]any) map[string]any {
 		case "warn":
 			inc("warn")
 		}
-		if b, _ := t["instrumental"].(bool); b {
+		if t.Instrumental {
 			inc("instrumental")
 		}
-		if v, ok := t["verify"].(map[string]any); ok && core.Str(v["status"]) != "" {
+		if t.Verify != nil && t.Verify.Status != "" {
 			inc("verified")
-			st := core.Str(v["status"])
+			st := t.Verify.Status
 			if st == "wrong" || st == "warn" {
 				inc("verify_bad")
 			}
@@ -102,7 +105,7 @@ type albumIdentityKey struct {
 // 部分没有，扫描时 album_id 按「艺人 + 专辑显示名」算就分成两组；但用户已经
 // 给两组选了同一个平台版本（meta.id 相同）。此时按标签再分组没有意义，
 // 直接在这里合并视图，不改音频文件、不改 album_id 的扫描口径。
-func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]map[string]any, albumMeta map[string]any) ([]string, map[string][]map[string]any, map[string][]string) {
+func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]model.Track, albumMeta map[string]any) ([]string, map[string][]model.Track, map[string][]string) {
 	groups := map[albumIdentityKey][]string{}
 	var order []albumIdentityKey
 	for _, id := range albumOrder {
@@ -115,9 +118,9 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]map[string]any, 
 		if pid == "" {
 			continue
 		}
-		dir := strings.TrimSpace(core.Str(ts[0]["album_dir"]))
+		dir := strings.TrimSpace(ts[0].AlbumDir)
 		if dir == "" {
-			dir = filepath.Dir(core.Str(ts[0]["path"]))
+			dir = filepath.Dir(ts[0].Path)
 		}
 		if dir == "" {
 			continue
@@ -163,7 +166,7 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]map[string]any, 
 		return albumOrder, byAlbum, nil
 	}
 	nextOrder := make([]string, 0, len(albumOrder))
-	nextBy := make(map[string][]map[string]any, len(byAlbum))
+	nextBy := make(map[string][]model.Track, len(byAlbum))
 	for _, id := range albumOrder {
 		target := alias[id]
 		if target == "" {
@@ -181,7 +184,7 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]map[string]any, 
 // 专辑卡、曲目行、歌手节点。状态集中的好处是各步骤之间只靠字段传递，
 // 不必把十几个局部变量沿函数体往下带。
 type libraryBuild struct {
-	tracks    []map[string]any
+	tracks    []model.Track
 	orphans   []string
 	albumMeta map[string]any
 	aliases   map[string]string
@@ -191,7 +194,7 @@ type libraryBuild struct {
 
 	artistsMap map[string]any
 	albumsMap  map[string]any
-	byAlbum    map[string][]map[string]any
+	byAlbum    map[string][]model.Track
 	albumOrder []string
 	mergedIDs  map[string][]string
 }
@@ -201,18 +204,18 @@ type libraryBuildOptions struct {
 	compact  bool
 }
 
-func buildLibrary(tracks []map[string]any, orphans []string, albumMeta map[string]any) map[string]any {
+func buildLibrary(tracks []model.Track, orphans []string, albumMeta map[string]any) map[string]any {
 	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{})
 }
 
 // buildSkeletonLibrary 直接构建列表页骨架：完整视图的专辑/歌手字段与统计口径
 // 不变，但跳过每首曲目的 trackView（尤其是 viewTitle 的磁盘兜底与 issue 列表），
 // compact 时也不生成前端列表页不用的 id 副本。十万级库首屏无需构建完整逐曲视图。
-func buildSkeletonLibrary(tracks []map[string]any, orphans []string, albumMeta map[string]any, compact bool) map[string]any {
+func buildSkeletonLibrary(tracks []model.Track, orphans []string, albumMeta map[string]any, compact bool) map[string]any {
 	return buildLibraryWithOptions(tracks, orphans, albumMeta, libraryBuildOptions{skeleton: true, compact: compact})
 }
 
-func buildLibraryWithOptions(tracks []map[string]any, orphans []string, albumMeta map[string]any, opts libraryBuildOptions) map[string]any {
+func buildLibraryWithOptions(tracks []model.Track, orphans []string, albumMeta map[string]any, opts libraryBuildOptions) map[string]any {
 	lb := &libraryBuild{
 		tracks:     tracks,
 		orphans:    orphans,
@@ -223,7 +226,7 @@ func buildLibraryWithOptions(tracks []map[string]any, orphans []string, albumMet
 		compact:    opts.compact,
 		artistsMap: map[string]any{},
 		albumsMap:  map[string]any{},
-		byAlbum:    map[string][]map[string]any{},
+		byAlbum:    map[string][]model.Track{},
 	}
 	defer lb.coverRefs.release()
 	if lb.albumMeta == nil {
@@ -255,7 +258,7 @@ func buildLibraryWithOptions(tracks []map[string]any, orphans []string, albumMet
 // groupAlbums 按 album_id 聚合曲目，并记住首次出现的顺序。
 func (lb *libraryBuild) groupAlbums() {
 	for _, t := range lb.tracks {
-		aid := core.Str(t["album_id"])
+		aid := t.AlbumID
 		if aid == "" {
 			continue
 		}
@@ -284,7 +287,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 		lb.artistsMap[artistID] = map[string]any{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
 	}
 	meta := lb.metaOf(albumID)
-	dir := core.Str(first["album_dir"])
+	dir := first.AlbumDir
 	artistName := name
 	if core.Str(meta["artist"]) != "" {
 		artistName = core.Str(meta["artist"])
@@ -304,13 +307,13 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
-	aa := albumArtistOfRaw(ts, lb.aliases)
+	aa := AlbumArtistOf(ts, lb.aliases)
 	// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
 	// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
 	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
-	existing := strings.TrimSpace(core.Str(first["album_artist"]))
+	existing := strings.TrimSpace(first.AlbumArtist)
 	name := ""
-	badTag := existing != "" && looksLikeAlbumAsArtist(existing, core.Str(first["album_dir"]))
+	badTag := existing != "" && looksLikeAlbumAsArtist(existing, first.AlbumDir)
 	if existing != "" && !badTag {
 		name = canonicalArtistName(parseArtist(existing).Main, lb.aliases)
 	}
@@ -320,7 +323,7 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 			name = canonicalArtistName(parseArtist(real).Main, lb.aliases)
 		}
 		if name == "" {
-			if fromDir := inferArtistFromAlbumDir(core.Str(first["album_dir"])); fromDir != "" {
+			if fromDir := inferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
 				name = canonicalArtistName(parseArtist(fromDir).Main, lb.aliases)
 			}
 		}
@@ -328,7 +331,7 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	if name == "" {
 		name = aa.Main
 	}
-	kind := core.Str(first["album_artist_kind"])
+	kind := core.Str(first.Extra["album_artist_kind"])
 	if kind == "" {
 		kind = aa.Kind
 	}
@@ -366,7 +369,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	}
 	a["stats"] = albumStats(tr)
 	single, _ := a["single"].(bool)
-	a["cover"] = coverURL(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
+	a["cover"] = coverURLForTracks(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
 	if !lb.compact {
 		a["track_ids"] = trackIDs(tr)
 	}
@@ -375,11 +378,11 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 }
 
 // albumDirName 是专辑目录兜底名。
-func albumDirName(ts []map[string]any) string {
+func albumDirName(ts []model.Track) string {
 	first := ts[0]
-	dirName := core.Str(first["album_name"])
+	dirName := core.Str(first.Extra["album_name"])
 	if dirName == "" {
-		dirName = core.Str(first["album"])
+		dirName = first.Album
 	}
 	if dirName == "" {
 		dirName = "未知专辑"
@@ -450,14 +453,14 @@ func fillAlbumMetaFields(a, meta map[string]any, dirName string, merged []string
 }
 
 // sortAlbumTracks 按碟号、曲号、文件名稳定排序，且不改动原切片。
-func sortAlbumTracks(ts []map[string]any) []map[string]any {
-	tr := append([]map[string]any{}, ts...)
+func sortAlbumTracks(ts []model.Track) []model.Track {
+	tr := append([]model.Track{}, ts...)
 	sort.SliceStable(tr, func(i, j int) bool {
-		di, dj := core.NumOr(tr[i]["disc"], 0), core.NumOr(tr[j]["disc"], 0)
+		di, dj := core.NumOr(tr[i].Disc, 0), core.NumOr(tr[j].Disc, 0)
 		if di != dj {
 			return di < dj
 		}
-		ti, tj := core.Str(tr[i]["track_no"]), core.Str(tr[j]["track_no"])
+		ti, tj := tr[i].TrackNo, tr[j].TrackNo
 		if ti != tj {
 			// 曲号字符串在 1000 以上是 4 位、999 以下是 3 位，直接按字典序会把
 			// "1000" 排在 "999" 前；能解析成整数时按数值比较。
@@ -468,26 +471,26 @@ func sortAlbumTracks(ts []map[string]any) []map[string]any {
 			}
 			return ti < tj
 		}
-		return core.Str(tr[i]["name"]) < core.Str(tr[j]["name"])
+		return tr[i].Name < tr[j].Name
 	})
 	return tr
 }
 
 // discCount 统计专辑里有几种碟号（碟号为空的曲目不计）。
-func discCount(tr []map[string]any) int {
+func discCount(tr []model.Track) int {
 	discs := map[float64]bool{}
 	for _, x := range tr {
-		if d := core.NumOr(x["disc"], 0); d != 0 {
+		if d := core.NumOr(x.Disc, 0); d != 0 {
 			discs[d] = true
 		}
 	}
 	return len(discs)
 }
 
-func trackIDs(tr []map[string]any) []interface{} {
+func trackIDs(tr []model.Track) []interface{} {
 	ids := make([]interface{}, 0, len(tr))
 	for _, x := range tr {
-		ids = append(ids, core.Str(x["id"]))
+		ids = append(ids, x.ID)
 	}
 	return ids
 }

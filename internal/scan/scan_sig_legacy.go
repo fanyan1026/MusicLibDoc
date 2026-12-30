@@ -287,15 +287,6 @@ func MigrateAutoBaselines(rec *model.Track, oldSig, newSig interface{}) bool {
 	}, oldSig, newSig)
 }
 
-func migrateAutoBaselinesRaw(rec map[string]any, oldSig, newSig interface{}) bool {
-	if rec == nil {
-		return false
-	}
-	return migrateAutoBaselinesBy(func(k string) any { return rec[k] }, func(k string, v any) {
-		rec[k] = v
-	}, oldSig, newSig)
-}
-
 func migrateAutoBaselinesBy(get func(string) any, set func(string, any), oldSig, newSig interface{}) bool {
 	newKey := SigKey(newSig)
 	if newKey == "" {

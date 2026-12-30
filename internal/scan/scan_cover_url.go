@@ -18,12 +18,13 @@ func CoverURL(albumID, dir string, top bool, tracks []model.Track) string {
 	return coverURLForCandidates(albumID, dir, top, coverEmbeddedInputsOfTracks(tracks), legacyCoverRefByID)
 }
 
-func coverURL(albumID, dir string, top bool, tracks []map[string]any, refs *legacyCoverRefBatch) string {
+// coverURLForTracks 是视图构建批量写库路径使用的封面 URL 入口。
+func coverURLForTracks(albumID, dir string, top bool, tracks []model.Track, refs *legacyCoverRefBatch) string {
 	save := legacyCoverRefByID
 	if refs != nil {
 		save = refs.save
 	}
-	return coverURLForCandidates(albumID, dir, top, coverEmbeddedInputsOfRaw(tracks), save)
+	return coverURLForCandidates(albumID, dir, top, coverEmbeddedInputsOfTracks(tracks), save)
 }
 
 func coverURLForCandidates(albumID, dir string, top bool, tracks []coverEmbeddedInput, save func(id, path string) bool) string {
@@ -54,15 +55,15 @@ func coverURLForCandidates(albumID, dir string, top bool, tracks []coverEmbedded
 // CoverFromEmbedded 从专辑曲目中取第一首有内嵌封面的 track，落地成缓存并返回路径。
 // 单曲请求立即回写引用；buildLibrary 传入 batch，整份视图只批量写库一次。
 func CoverFromEmbedded(tracks []model.Track) string {
-	return coverFromEmbeddedCandidates(coverEmbeddedInputsOfTracks(tracks), legacyCoverRefByID)
+	return coverFromEmbeddedTracks(tracks, nil)
 }
 
-func coverFromEmbedded(tracks []map[string]any, refs *legacyCoverRefBatch) string {
+func coverFromEmbeddedTracks(tracks []model.Track, refs *legacyCoverRefBatch) string {
 	save := legacyCoverRefByID
 	if refs != nil {
 		save = refs.save
 	}
-	return coverFromEmbeddedCandidates(coverEmbeddedInputsOfRaw(tracks), save)
+	return coverFromEmbeddedCandidates(coverEmbeddedInputsOfTracks(tracks), save)
 }
 
 type coverEmbeddedInput struct {
@@ -79,18 +80,6 @@ func coverEmbeddedInputsOfTracks(tracks []model.Track) []coverEmbeddedInput {
 			ID: t.ID, Path: t.Path,
 			EmbeddedPath: core.Str(t.Extra["cover_embedded_path"]),
 			Embedded:     t.Extra["cover_embedded"],
-		})
-	}
-	return out
-}
-
-func coverEmbeddedInputsOfRaw(tracks []map[string]any) []coverEmbeddedInput {
-	out := make([]coverEmbeddedInput, 0, len(tracks))
-	for _, t := range tracks {
-		out = append(out, coverEmbeddedInput{
-			ID: core.Str(t["id"]), Path: core.Str(t["path"]),
-			EmbeddedPath: core.Str(t["cover_embedded_path"]),
-			Embedded:     t["cover_embedded"],
 		})
 	}
 	return out

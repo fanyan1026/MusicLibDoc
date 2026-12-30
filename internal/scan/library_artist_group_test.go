@@ -2,36 +2,38 @@ package scan
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func artistGroupTracks(dir, albumID, artistTag string, n int) []map[string]any {
-	out := make([]map[string]any, 0, n)
+func artistGroupTracks(dir, albumID, artistTag string, n int) []model.Track {
+	out := make([]model.Track, 0, n)
 	for i := 0; i < n; i++ {
-		out = append(out, map[string]any{
-			"id":                  albumID + "-" + string(rune('a'+i)),
-			"album_id":            albumID,
-			"path":                filepath.Join(dir, string(rune('a'+i))+".flac"),
-			"name":                string(rune('a'+i)) + ".flac",
-			"title":               string(rune('a' + i)),
-			"artist":              artistTag,
-			"artist_main":         artistTag,
-			"album_artist":        artistTag,
-			"album":               "Forever 新歌+精选",
-			"album_name":          "Forever 新歌+精选",
-			"album_dir":           dir,
-			"track_no":            i + 1,
-			"status":              "ok",
-			"issues":              []interface{}{},
-			"tag_writable":        true,
-			"lrc_path":            "",
-			"inline_key":          "",
-			"instrumental":        false,
-			"cover_embedded_path": "",
+		out = append(out, model.Track{
+			ID:          albumID + "-" + string(rune('a'+i)),
+			AlbumID:     albumID,
+			Path:        filepath.Join(dir, string(rune('a'+i))+".flac"),
+			Name:        string(rune('a'+i)) + ".flac",
+			Title:       string(rune('a' + i)),
+			Artist:      artistTag,
+			AlbumArtist: artistTag,
+			Album:       "Forever 新歌+精选",
+			AlbumDir:    dir,
+			TrackNo:     strconv.Itoa(i + 1),
+			Status:      "ok",
+			Issues:      []model.Issue{},
+			Extra: map[string]any{
+				"artist_main":         artistTag,
+				"album_name":          "Forever 新歌+精选",
+				"tag_writable":        true,
+				"inline_key":          "",
+				"cover_embedded_path": "",
+			},
 		})
 	}
 	return out
@@ -80,8 +82,8 @@ func TestBuildLibraryFixesTrackArtistRaw(t *testing.T) {
 	store.InitPathsForTest()
 	dir := filepath.Join("C:\\music", "中文歌单", "S.H.E", "2006 - Forever 新歌+精选", "2CD", "S.H.E_Forever 新歌+精选")
 	tracks := artistGroupTracks(dir, "aid-forever", "2006 - Forever 新歌+精选 2CD", 2)
-	tracks[0]["artist_raw"] = "2006 - Forever 新歌+精选 2CD"
-	tracks[1]["artist_raw"] = "S.H.E feat. 某人"
+	tracks[0].Extra["artist_raw"] = "2006 - Forever 新歌+精选 2CD"
+	tracks[1].Extra["artist_raw"] = "S.H.E feat. 某人"
 	meta := map[string]any{"id": "37155", "source": "网易云", "name": "Forever 新歌+精选", "artist": "S.H.E", "state": "auto", "manual": true}
 	lib := buildLibrary(tracks, nil, map[string]any{"aid-forever": meta})
 	albums, _ := lib["albums"].([]map[string]any)
@@ -108,9 +110,9 @@ func TestBuildLibraryDirNameDropsFallbackMarker(t *testing.T) {
 	store.InitPathsForTest()
 	dir := filepath.Join("C:\\music", "中文歌手", "S.H.E", "2012 - 花又开好了")
 	tracks := artistGroupTracks(dir, "aid-huayou", "S.H.E", 4)
-	for _, x := range tracks {
-		x["album"] = "未分类专辑（花又开好了）"
-		x["album_name"] = "未分类专辑（花又开好了）"
+	for i := range tracks {
+		tracks[i].Album = "未分类专辑（花又开好了）"
+		tracks[i].SetExtra("album_name", "未分类专辑（花又开好了）")
 	}
 	meta := map[string]any{"id": "2103001", "source": "网易云", "name": "花又开好了", "artist": "S.H.E", "state": "auto", "manual": true}
 	lib := buildLibrary(tracks, nil, map[string]any{"aid-huayou": meta})
@@ -132,12 +134,12 @@ func TestBuildLibraryRestoresArtistAsTitle(t *testing.T) {
 	store.InitPathsForTest()
 	dir := filepath.Join("C:\\music", "欧美歌手", "Taylor Swift", "2023 - 1989 (Taylor's Version)")
 	tracks := artistGroupTracks(dir, "aid-1989", "Taylor Swift", 2)
-	tracks[0]["name"] = "01 - Welcome To New York (Taylor's Version) - Taylor Swift.flac"
-	tracks[0]["title"] = "Taylor Swift"
-	tracks[0]["tag_artist"] = "Taylor Swift"
-	tracks[1]["name"] = "02 - Blank Space (Taylor's Version) - Taylor Swift.flac"
-	tracks[1]["title"] = "Blank Space (Taylor's Version)"
-	tracks[1]["tag_artist"] = "Taylor Swift"
+	tracks[0].Name = "01 - Welcome To New York (Taylor's Version) - Taylor Swift.flac"
+	tracks[0].Title = "Taylor Swift"
+	tracks[0].SetExtra("tag_artist", "Taylor Swift")
+	tracks[1].Name = "02 - Blank Space (Taylor's Version) - Taylor Swift.flac"
+	tracks[1].Title = "Blank Space (Taylor's Version)"
+	tracks[1].SetExtra("tag_artist", "Taylor Swift")
 
 	old := readAudioTitleForView
 	defer func() { readAudioTitleForView = old }()

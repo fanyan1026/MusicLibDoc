@@ -72,13 +72,13 @@ func TestNormTrackNo(t *testing.T) {
 }
 
 func TestSortAlbumTracksNumericTrackNo(t *testing.T) {
-	got := sortAlbumTracks([]map[string]any{
-		{"name": "c", "track_no": "1000", "disc": 1},
-		{"name": "a", "track_no": "999", "disc": 1},
-		{"name": "b", "track_no": "010", "disc": 1},
+	got := sortAlbumTracks([]model.Track{
+		{Name: "c", TrackNo: "1000", Disc: "1"},
+		{Name: "a", TrackNo: "999", Disc: "1"},
+		{Name: "b", TrackNo: "010", Disc: "1"},
 	})
-	if got[0]["track_no"] != "010" || got[1]["track_no"] != "999" || got[2]["track_no"] != "1000" {
-		t.Fatalf("曲号应按数值排序（999 在 1000 前），实际 %v/%v/%v", got[0]["track_no"], got[1]["track_no"], got[2]["track_no"])
+	if got[0].TrackNo != "010" || got[1].TrackNo != "999" || got[2].TrackNo != "1000" {
+		t.Fatalf("曲号应按数值排序（999 在 1000 前），实际 %v/%v/%v", got[0].TrackNo, got[1].TrackNo, got[2].TrackNo)
 	}
 }
 

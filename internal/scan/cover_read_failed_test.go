@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -35,7 +36,7 @@ func TestEnsureEmbeddedCoverRetriesAfterReadFailureTTL(t *testing.T) {
 		calls++
 		return nil, errors.New("permission denied")
 	}
-	tr := map[string]any{"id": "t4", "path": audioPath}
+	tr := model.Track{ID: "t4", Path: audioPath}
 
 	if got := ensureEmbeddedCoverFromAudio(tr); got != "" {
 		t.Fatalf("读音频失败应返回空，got %q", got)
@@ -80,7 +81,7 @@ func TestEnsureEmbeddedCoverTTLWithoutStat(t *testing.T) {
 		calls++
 		return nil, errors.New("permission denied")
 	}
-	tr := map[string]any{"id": "t5", "path": audioPath}
+	tr := model.Track{ID: "t5", Path: audioPath}
 
 	if got := ensureEmbeddedCoverFromAudio(tr); got != "" || calls != 1 {
 		t.Fatalf("首次失败应尝试一次，calls=%d got=%q", calls, got)

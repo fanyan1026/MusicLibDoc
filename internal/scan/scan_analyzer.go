@@ -35,52 +35,52 @@ func newTrackAnalyzer(cfg Config, full bool, prev map[string]model.Track, legacy
 	}
 }
 
-// oldTrackOf 查一首歌的旧记录与它原来所在的别名路径（没有旧记录时 old 为 nil）。
-func (a *trackAnalyzer) oldTrackOf(j scanJob) (id string, old map[string]any, aliasFrom string) {
+// oldTrackOf 查一首歌的旧记录与它原来所在的别名路径（没有旧记录时 hasOld=false）。
+func (a *trackAnalyzer) oldTrackOf(j scanJob) (id string, old model.Track, hasOld bool, aliasFrom string) {
 	id = TrackID(j.path)
-	old, aliasFrom = a.lookupOld(id)
-	return id, old, aliasFrom
+	old, hasOld, aliasFrom = a.lookupOld(id)
+	return id, old, hasOld, aliasFrom
 }
 
 // trackSigOf 按本次扫描模式算曲目签名：复用路径只 stat 不读整首标签，歌词签名在
 // 大小与 mtime 未变时沿用旧 MD5。
-func (a *trackAnalyzer) trackSigOf(j scanJob, old map[string]any) (string, []interface{}, []interface{}) {
+func (a *trackAnalyzer) trackSigOf(j scanJob, old model.Track, hasOld bool) (string, []interface{}, []interface{}) {
 	lp := a.pair[j.path]
 	var lrcSig []interface{}
-	if a.full {
+	if a.full || !hasOld {
 		lrcSig = lrcSigArrWith(lp, a.statMemo)
 	} else {
-		lrcSig = lrcSigArrCachedWith(lp, old, a.statMemo)
+		lrcSig = lrcSigArrCachedWith(lp, old, true, a.statMemo)
 	}
 	return lp, lrcSig, trackSigWith(j.path, lrcSig, a.cfg, a.statMemo)
 }
 
 // reuseOldTrack 判断这条旧记录能否原样沿用（增量模式下路径、规则版本与签名都没变）。
-// 能复用时直接返回克隆的旧记录并打上 reused 标记；不复用返回 nil。
-func (a *trackAnalyzer) reuseOldTrack(j scanJob, old map[string]any, sig []interface{}) map[string]any {
-	if a.full || old == nil || core.Str(old["path"]) != j.path || core.Str(old["rules"]) != RulesVer {
-		return nil
+// 能复用时直接返回克隆的旧记录并打上 reused 标记；不复用返回 false。
+func (a *trackAnalyzer) reuseOldTrack(j scanJob, old model.Track, hasOld bool, sig []interface{}) (model.Track, bool) {
+	if a.full || !hasOld || old.Path != j.path || core.Str(old.Extra["rules"]) != RulesVer {
+		return model.Track{}, false
 	}
-	oldSig, ok := old["sig"]
+	oldSig, ok := old.Extra["sig"]
 	if !ok {
-		return nil
+		return model.Track{}, false
 	}
 	legacy := false
 	if !SameSig(oldSig, sig) {
 		if !legacySigMatches(oldSig, sig) {
-			return nil
+			return model.Track{}, false
 		}
 		legacy = true
 	}
-	rec := core.CloneObj(old)
+	rec := old.Clone()
 	// 复用记录也要带上本次签名：旧库是秒级签名时，本次会把它升级成纳秒格式。
-	rec["sig"] = sig
+	rec.SetExtra("sig", sig)
 	// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；不迁移的话升级后
 	// 旧基线失配：已放弃重试的曲目重新入队、重试次数重置。旧秒级签名迁移、
 	// 已是新纳秒签名但基线仍是旧文本渲染（int64/float64）两种情况都要处理。
-	migrated := migrateAutoBaselinesRaw(rec, oldSig, sig)
+	migrated := MigrateAutoBaselines(&rec, oldSig, sig)
 	if legacy || migrated {
-		id := core.Str(old["id"])
+		id := old.ID
 		if id == "" {
 			id = TrackID(j.path)
 		}
@@ -88,8 +88,8 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old map[string]any, sig []inter
 			a.markDirty(id)
 		}
 	}
-	rec["reused"] = true
-	return rec
+	rec.SetExtra("reused", true)
+	return rec, true
 }
 
 // fastReuse 是 worker 里的免解析快路径：能在不读标签/封面的前提下判定复用，
@@ -100,23 +100,23 @@ func (a *trackAnalyzer) fastReuse(j scanJob) (rec model.Track, aliasFrom string,
 	if a.full {
 		return model.Track{}, "", false
 	}
-	_, old, aliasFrom := a.oldTrackOf(j)
-	if old == nil {
+	_, old, hasOld, aliasFrom := a.oldTrackOf(j)
+	if !hasOld {
 		return model.Track{}, "", false
 	}
-	_, _, sig := a.trackSigOf(j, old)
-	reused := a.reuseOldTrack(j, old, sig)
-	if reused == nil {
+	_, _, sig := a.trackSigOf(j, old, true)
+	reused, ok := a.reuseOldTrack(j, old, true, sig)
+	if !ok {
 		return model.Track{}, "", false
 	}
-	return model.TrackFromObj(reused), aliasFrom, true
+	return reused, aliasFrom, true
 }
 
 // buildTrack 解析并合并旧记录状态，产出本次扫描的曲目记录。
-func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, aliasFrom string) (model.Track, string, bool) {
-	lp, lrcSig, sig := a.trackSigOf(j, old)
-	if rec := a.reuseOldTrack(j, old, sig); rec != nil {
-		return model.TrackFromObj(rec), aliasFrom, true
+func (a *trackAnalyzer) buildTrack(j scanJob, id string, old model.Track, hasOld bool, aliasFrom string) (model.Track, string, bool) {
+	lp, lrcSig, sig := a.trackSigOf(j, old, hasOld)
+	if rec, ok := a.reuseOldTrack(j, old, hasOld, sig); ok {
+		return rec, aliasFrom, true
 	}
 	// 按文件大小申请全局内存预算：M4A / WAV / APE 仍可能整文件读入，
 	// 仅靠 4 个 worker 挡不住大文件并发峰值。
@@ -126,56 +126,56 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old map[string]any, ali
 		return model.Track{}, "", false
 	}
 	defer a.budget.release(weight)
-	rec := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, lrcSig), a.statMemo)
-	if rec == nil {
+	rec, ok := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, hasOld, lrcSig), a.statMemo)
+	if !ok {
 		return model.Track{}, "", false
 	}
-	if audioReadFailedRaw(rec) && old != nil {
+	if AudioReadFailed(rec) && hasOld {
 		// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
 		// 有旧记录就沿用它，避免把有效标题/歌手/专辑/标签/时长/封面覆盖成假值；
 		// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。本次的读取失败
 		// 问题必须带到旧记录上，否则用户在体检里看不到文件已经读不了。
 		readIssues := readFailureIssues(rec)
-		oldMtime := rec["mtime"]
-		rec = core.CloneObj(old)
-		rec["path"] = j.path
-		if oldMtime != nil {
-			rec["mtime"] = oldMtime
+		newMtime, hasMtime := rec.Extra["mtime"]
+		rec = old.Clone()
+		rec.Path = j.path
+		if hasMtime {
+			rec.SetExtra("mtime", newMtime)
 		}
 		// 旧封面必须仍在磁盘上且是非空普通文件；否则清掉引用，
 		// 让前端回退到重新探测/内嵌封面，而不是指向一个 404 路径。
-		dropInvalidCoverRef(rec)
+		dropInvalidCoverRef(&rec)
 		// 音频/扩展名读取问题是互斥状态，旧记录里的另一种读失败 issue 不能和
 		// 本次结果并存（例如上次 ext_format_mismatch、本次 audio_read_failed）。
-		dropIssueRaw(rec, "audio_read_failed")
-		dropIssueRaw(rec, "ext_format_mismatch")
+		DropIssue(&rec, "audio_read_failed")
+		DropIssue(&rec, "ext_format_mismatch")
 		for _, is := range readIssues {
-			addIssueRaw(rec, core.Str(is["code"]), core.Str(is["level"]), core.Str(is["detail"]), core.Str(is["fix"]), issueExtraRaw(is))
+			AddIssue(&rec, is.Code, is.Level, is.Detail, is.Fix, GetExtra(is))
 		}
 	}
 	// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
-	clearAudioReadErrorRaw(rec)
-	rec["sig"] = sig
-	rec["rules"] = RulesVer
-	rec["reused"] = false
-	if old != nil {
-		inheritOldTrackState(rec, old)
+	ClearAudioReadError(&rec)
+	rec.SetExtra("sig", sig)
+	rec.SetExtra("rules", RulesVer)
+	rec.SetExtra("reused", false)
+	if hasOld {
+		inheritOldTrackState(&rec, old)
 	}
 	if aliasFrom != "" {
 		// 记录必须改用主路径的 ID，否则写库时仍落在旧别名 ID 上，下次扫描
 		// 找不到对应记录，人工字段还是会丢。上面按旧记录合并只覆盖了
 		// 核对结论等状态，其余随曲目保存的状态在这里补齐。
-		rec["id"] = id
-		inheritAliasState(rec, old)
+		rec.ID = id
+		inheritAliasState(&rec, old)
 	}
-	return applyManualTrack(model.TrackFromObj(rec), old), aliasFrom, true
+	return applyManualTrack(rec, old, hasOld), aliasFrom, true
 }
 
 // readFailureIssues 提取本次读取失败产生的问题，供沿用旧记录时补回。
-func readFailureIssues(rec map[string]any) []map[string]any {
-	var out []map[string]any
-	for _, is := range issueListRaw(rec) {
-		switch core.Str(is["code"]) {
+func readFailureIssues(rec model.Track) []model.Issue {
+	var out []model.Issue
+	for _, is := range IssueList(rec) {
+		switch is.Code {
 		case "audio_read_failed", "ext_format_mismatch":
 			out = append(out, is)
 		}
@@ -184,20 +184,20 @@ func readFailureIssues(rec map[string]any) []map[string]any {
 }
 
 // inheritOldTrackState 搬运旧记录里与解析结果无关的人工/核对状态。
-func inheritOldTrackState(rec, old map[string]any) {
-	if ov, ok := old["verify"]; ok {
-		rec["verify"] = ov
-		applyVerdictRaw(rec, RulesVer)
+func inheritOldTrackState(rec *model.Track, old model.Track) {
+	if old.Verify != nil {
+		rec.Verify = old.Verify.Clone()
+		applyVerdict(rec, RulesVer)
 	}
-	if oc, ok := old["compare"]; ok {
-		rec["compare"] = oc
-		applyCompareRaw(rec, RulesVer)
+	if oc, ok := old.Extra["compare"]; ok {
+		rec.SetExtra("compare", model.CloneValue(oc))
+		applyCompare(rec, RulesVer)
 	}
-	if _, ok := old["edited_at"]; ok {
-		rec["edited_at"] = old["edited_at"]
+	if v, ok := old.Extra["edited_at"]; ok {
+		rec.SetExtra("edited_at", model.CloneValue(v))
 	}
-	if ov, ok := old["lyric_review"]; ok {
-		rec["lyric_review"] = ov
+	if v, ok := old.Extra["lyric_review"]; ok {
+		rec.SetExtra("lyric_review", model.CloneValue(v))
 	}
 }
 
@@ -205,26 +205,26 @@ func inheritOldTrackState(rec, old map[string]any) {
 // applyManual / 旧记录合并同样可能 panic，必须整段兜住。
 func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 	id := TrackID(j.path)
-	old, aliasFrom := a.lookupOld(id)
+	old, hasOld, aliasFrom := a.lookupOld(id)
 	defer func() {
 		if r := recover(); r != nil {
 			scanLogf(a.logf, "ERROR", fmt.Sprintf("Check failed %s: %v", j.path, r))
-			if old != nil {
+			if hasOld {
 				// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，
 				// 避免全库扫描把一首畸形文件从曲库里静默抹掉。
-				oldRec := core.CloneObj(old)
-				oldRec["path"] = j.path
+				oldRec := old.Clone()
+				oldRec.Path = j.path
 				if aliasFrom != "" {
-					oldRec["id"] = id
+					oldRec.ID = id
 				}
-				dropInvalidCoverRef(oldRec)
-				rec = model.TrackFromObj(oldRec)
+				dropInvalidCoverRef(&oldRec)
+				rec = oldRec
 				return
 			}
 			rec = model.Track{}
 		}
 	}()
-	built, aliasFrom, ok := a.buildTrack(j, id, old, aliasFrom)
+	built, aliasFrom, ok := a.buildTrack(j, id, old, hasOld, aliasFrom)
 	if !ok {
 		return model.Track{}, aliasFrom
 	}
@@ -235,14 +235,15 @@ func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 // 扫描统一到主路径后 ID 变了，必须把别名旧记录当作这首歌的旧记录，否则
 // 人工标记、核对结论会随别名记录一起被删掉。复用判定要求路径相同，
 // 所以这里不会被误复用。
-func (a *trackAnalyzer) lookupOld(id string) (map[string]any, string) {
+// 返回的是深拷贝，调用方可以安全修改，不会污染曲库内存里的旧记录。
+func (a *trackAnalyzer) lookupOld(id string) (model.Track, bool, string) {
 	if t, ok := a.prev[id]; ok {
-		return t.Obj(), ""
+		return t.Clone(), true, ""
 	}
 	if lg, ok := a.legacy[id]; ok {
-		return lg.rec, lg.id
+		return lg.rec.Clone(), true, lg.id
 	}
-	return nil, ""
+	return model.Track{}, false, ""
 }
 
 // transHintOf 把旧记录上的「官方译文」来源标记转成 inspect 提示。
@@ -253,16 +254,16 @@ func (a *trackAnalyzer) lookupOld(id string) (map[string]any, string) {
 // 或第三方工具/同步盘覆盖歌词之后，旧标记就与正文脱钩了，继续沿用会把原词
 // 当译文处理（双语整理会直接改坏原词）。所以只有歌词签名与旧记录一致时才
 // 沿用，否则丢弃，让内容判定重新跑一遍。
-func transHintOf(old map[string]any, lrcSig []interface{}) InspectHint {
-	if old == nil {
+func transHintOf(old model.Track, hasOld bool, lrcSig []interface{}) InspectHint {
+	if !hasOld {
 		return InspectHint{}
 	}
-	v, ok := old["lrc_trans"].(bool)
+	v, ok := old.Extra["lrc_trans"].(bool)
 	if !ok {
 		return InspectHint{}
 	}
 	// 旧记录缺歌词签名（早期库）时无法判断正文有没有变，保守沿用原标记。
-	if sig, ok := old["sig"].([]interface{}); ok && len(sig) >= 2 {
+	if sig, ok := old.Extra["sig"].([]interface{}); ok && len(sig) >= 2 {
 		if prev, ok := sig[1].([]interface{}); ok {
 			// 只比正文 md5：touch 或只改 mtime 不算换了歌词，重扫得到的是同样的
 			// 结论，没必要把平台给出的证据丢掉。

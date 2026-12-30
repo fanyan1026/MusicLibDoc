@@ -2,36 +2,38 @@ package scan
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-func testAlbumTracks(dir, albumID, albumName string, n int) []map[string]any {
-	out := make([]map[string]any, 0, n)
+func testAlbumTracks(dir, albumID, albumName string, n int) []model.Track {
+	out := make([]model.Track, 0, n)
 	for i := 0; i < n; i++ {
 		path := filepathJoin(dir, string(rune('a'+i))+".flac")
-		out = append(out, map[string]any{
-			"id":                  albumID + "-" + string(rune('a'+i)),
-			"album_id":            albumID,
-			"path":                path,
-			"name":                string(rune('a'+i)) + ".flac",
-			"title":               string(rune('a' + i)),
-			"artist":              "Avril Lavigne",
-			"artist_main":         "Avril Lavigne",
-			"album_artist":        "Avril Lavigne",
-			"album":               albumName,
-			"album_name":          albumName,
-			"album_dir":           dir,
-			"track_no":            i + 1,
-			"status":              "ok",
-			"issues":              []interface{}{},
-			"tag_writable":        true,
-			"lrc_path":            "",
-			"inline_key":          "",
-			"instrumental":        false,
-			"cover_embedded_path": "",
+		out = append(out, model.Track{
+			ID:          albumID + "-" + string(rune('a'+i)),
+			AlbumID:     albumID,
+			Path:        path,
+			Name:        string(rune('a'+i)) + ".flac",
+			Title:       string(rune('a' + i)),
+			Artist:      "Avril Lavigne",
+			AlbumArtist: "Avril Lavigne",
+			Album:       albumName,
+			AlbumDir:    dir,
+			TrackNo:     strconv.Itoa(i + 1),
+			Status:      "ok",
+			Issues:      []model.Issue{},
+			Extra: map[string]any{
+				"artist_main":         "Avril Lavigne",
+				"album_name":          albumName,
+				"tag_writable":        true,
+				"inline_key":          "",
+				"cover_embedded_path": "",
+			},
 		})
 	}
 	return out

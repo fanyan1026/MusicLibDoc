@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 type DupHit struct {
@@ -15,17 +16,18 @@ type DupHit struct {
 }
 
 // duplicateLyrics 对整库按歌词指纹分组、再逐组判定是否共用同一份歌词。
-func duplicateLyrics(tracks []map[string]any) []DupHit {
-	groups := map[string][]map[string]any{}
-	for _, t := range tracks {
-		if core.Str(t["lrc_path"]) == "" {
+func duplicateLyrics(tracks []model.Track) []DupHit {
+	groups := map[string][]*model.Track{}
+	for i := range tracks {
+		t := &tracks[i]
+		if t.LrcPath == "" {
 			continue
 		}
-		fp := core.Str(t["lrc_fp"])
+		fp := core.Str(t.Extra["lrc_fp"])
 		if fp == "" {
 			// 老记录没有指纹（或指纹判定为空）：读一次并回写到记录上，
 			// 随本次写库持久化，下次扫描不再读。
-			raw, err := os.ReadFile(core.Str(t["lrc_path"]))
+			raw, err := os.ReadFile(t.LrcPath)
 			if err != nil {
 				continue
 			}
@@ -33,7 +35,7 @@ func duplicateLyrics(tracks []map[string]any) []DupHit {
 			if fp == "" {
 				continue
 			}
-			t["lrc_fp"] = fp
+			t.SetExtra("lrc_fp", fp)
 		}
 		groups[fp] = append(groups[fp], t)
 	}
@@ -49,14 +51,14 @@ func duplicateLyrics(tracks []map[string]any) []DupHit {
 
 // dupItem 是分组内一首曲目的判重输入：歌名/文件名只规范化一次。
 type dupItem struct {
-	t     map[string]any
+	t     *model.Track
 	id    string
 	title audioName
 	name  audioName
 }
 
 // dupHitsForGroup 判定「共用同一份歌词」的一个分组。
-func dupHitsForGroup(items []map[string]any) []DupHit {
+func dupHitsForGroup(items []*model.Track) []DupHit {
 	its := make([]dupItem, len(items))
 	for i, t := range items {
 		its[i] = dupItemOf(t)
@@ -75,7 +77,7 @@ func dupHitsForGroup(items []map[string]any) []DupHit {
 			if sameSongItem(t, x) {
 				continue
 			}
-			others = append(others, core.Str(x.t["name"]))
+			others = append(others, x.t.Name)
 		}
 		if len(others) == 0 {
 			continue
@@ -93,11 +95,11 @@ func sameSongItem(a, b dupItem) bool {
 
 // dupItemOf 把一条曲目记录转成判重输入：歌名/文件名只规范化一次。
 // 热路径（dupHitsForGroup）与测试都走这里，避免每对比较重新规范化。
-func dupItemOf(t map[string]any) dupItem {
+func dupItemOf(t *model.Track) dupItem {
 	return dupItem{
-		t: t, id: core.Str(t["id"]),
-		title: audioNameOf(core.Str(t["title"])),
-		name:  audioNameOf(core.Str(t["name"])),
+		t: t, id: t.ID,
+		title: audioNameOf(t.Title),
+		name:  audioNameOf(t.Name),
 	}
 }
 

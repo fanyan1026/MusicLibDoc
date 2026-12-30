@@ -167,7 +167,7 @@ func UnderSkipped(path string, skipped []string) bool {
 
 // legacyTrack 是旧库里按软链别名路径保存的一条记录。
 type legacyTrack struct {
-	rec map[string]any
+	rec model.Track
 	id  string
 }
 
@@ -205,7 +205,7 @@ func legacyAliasTracks(cfg Config, roots []string, prevTracks map[string]model.T
 				if _, dup := out[id]; dup {
 					continue
 				}
-				out[id] = legacyTrack{rec: t.Obj(), id: key}
+				out[id] = legacyTrack{rec: t.Clone(), id: key}
 			}
 		}
 	}
@@ -222,13 +222,40 @@ var aliasStateKeys = []string{
 }
 
 // inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。
-func inheritAliasState(rec, legacy map[string]any) {
-	for _, k := range aliasStateKeys {
-		if _, has := rec[k]; has {
-			continue
+func inheritAliasState(rec *model.Track, legacy model.Track) {
+	if rec == nil {
+		return
+	}
+	copyExtra := func(k string) {
+		if _, has := rec.Extra[k]; has {
+			return
 		}
-		if v, ok := legacy[k]; ok {
-			rec[k] = v
+		if v, ok := legacy.Extra[k]; ok {
+			rec.SetExtra(k, model.CloneValue(v))
+		}
+	}
+	for _, k := range aliasStateKeys {
+		switch k {
+		case "manual":
+			if _, has := rec.Extra["manual"]; !has {
+				if v, ok := legacy.Extra["manual"]; ok {
+					rec.SetExtra("manual", model.CloneValue(v))
+				}
+				rec.Manual = legacy.Manual
+			}
+		case "perfect":
+			// 新记录本身没有 perfect 键；旧记录带有效标记时补上。
+			if !rec.Perfect && legacy.Perfect {
+				rec.Perfect = true
+			}
+		case "instrumental":
+			// inspect 总会给出本曲的 instrumental 判定，别名旧值不能覆盖。
+		case "verify":
+			if rec.Verify == nil && legacy.Verify != nil {
+				rec.Verify = legacy.Verify.Clone()
+			}
+		default:
+			copyExtra(k)
 		}
 	}
 }
@@ -280,15 +307,18 @@ func audioSigWith(path string, memo *statMemo) []interface{} {
 // dropInvalidCoverRef 清掉已经失效的旧封面引用。
 // 全库扫描读音频失败会沿用旧记录，但旧记录里的 cover_embedded_path 可能已经
 // 被用户删掉或变成目录；继续保留会让 /api/cover 永久 404，而不是回退到内嵌封面。
-func dropInvalidCoverRef(rec map[string]any) {
-	path := core.Str(rec["cover_embedded_path"])
+func dropInvalidCoverRef(rec *model.Track) {
+	if rec == nil {
+		return
+	}
+	path := core.Str(rec.Extra["cover_embedded_path"])
 	if path != "" {
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
 			return
 		}
 	}
-	delete(rec, "cover_embedded_path")
-	delete(rec, "cover_hash")
+	rec.DeleteExtra("cover_embedded_path")
+	rec.DeleteExtra("cover_hash")
 }
 
 func LrcSigArr(path string) []interface{} {
@@ -321,11 +351,11 @@ func LrcSigArrCached(path string, old model.Track) []interface{} {
 	return lrcSigArrCachedCore(path, old.Extra["sig"], nil)
 }
 
-func lrcSigArrCachedWith(path string, old map[string]any, memo *statMemo) []interface{} {
-	if path == "" || old == nil || core.Str(old["lrc_path"]) != path {
+func lrcSigArrCachedWith(path string, old model.Track, hasOld bool, memo *statMemo) []interface{} {
+	if path == "" || !hasOld || old.LrcPath != path {
 		return lrcSigArrWith(path, memo)
 	}
-	return lrcSigArrCachedCore(path, old["sig"], memo)
+	return lrcSigArrCachedCore(path, old.Extra["sig"], memo)
 }
 
 func lrcSigArrCachedCore(path string, storedSig any, memo *statMemo) []interface{} {

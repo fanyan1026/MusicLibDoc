@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -136,7 +135,7 @@ func (c *scanCtx) markAssignDirty(id string) {
 }
 
 // runPool 起 worker 池解析全部音频，返回曲目与别名迁移表；stopped 供调用方合并。
-func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shouldStop func() bool) ([]map[string]any, map[string]string, bool) {
+func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shouldStop func() bool) ([]model.Track, map[string]string, bool) {
 	// 逐曲目处理期间复用 stat：一首会在内存预算、签名、mtime、歌词签名里反复
 	// 查同一个文件。缓存挂在本次扫描的 analyzer 上，发现阶段刻意不开，保证每首
 	// 签名取自处理时刻；并发扫描各有各的缓存。
@@ -158,13 +157,12 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 		}
 		count++
 		if j.rec.ID != "" {
-			recObj := j.rec.Obj()
-			tracks = append(tracks, recObj)
+			tracks = append(tracks, j.rec)
 			if c.cp != nil {
-				c.cp.record(j.path, recObj, j.aliasFrom)
+				c.cp.record(j.path, j.rec, j.aliasFrom)
 			}
 			if j.aliasFrom != "" {
-				aliasCarried[core.Str(recObj["id"])] = j.aliasFrom
+				aliasCarried[j.rec.ID] = j.aliasFrom
 			}
 		}
 		if progress != nil {
@@ -187,15 +185,15 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 }
 
 // initResumePool 把断点恢复的曲目先放进结果，其余文件留给 worker 池处理。
-func (c *scanCtx) initResumePool(audio []string, total int) ([]map[string]any, []string, map[string]string) {
-	tracks := make([]map[string]any, 0, total)
+func (c *scanCtx) initResumePool(audio []string, total int) ([]model.Track, []string, map[string]string) {
+	tracks := make([]model.Track, 0, total)
 	aliasCarried := map[string]string{}
 	pending := make([]string, 0, len(audio))
 	for _, a := range audio {
-		if rt, ok := c.resume[a]; ok && rt.rec != nil {
+		if rt, ok := c.resume[a]; ok {
 			tracks = append(tracks, rt.rec)
 			if rt.aliasFrom != "" {
-				aliasCarried[core.Str(rt.rec["id"])] = rt.aliasFrom
+				aliasCarried[rt.rec.ID] = rt.aliasFrom
 			}
 			continue
 		}

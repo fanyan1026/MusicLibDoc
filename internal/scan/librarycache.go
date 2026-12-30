@@ -10,32 +10,24 @@ import (
 
 var LibraryCache = store.LibraryCache()
 
-// loadTracksRaw 取曲目列表并转成视图构建器内部的 raw 记录。
-// TrackListReadOnly 存在时用浅共享编码（Obj(true)），与旧视图构建路径一致。
-func loadTracksRaw() []map[string]any {
-	var tracks []model.Track
-	readOnly := false
+// loadTracksForView 取曲目列表。视图构建只读曲目，直接使用类型化切片；
+// 有只读共享入口时优先用它，避免十万首曲目每次构建都整表深拷贝。
+func loadTracksForView() []model.Track {
 	if TrackListReadOnly != nil {
-		tracks = TrackListReadOnly()
-		readOnly = true
-	} else if TrackList != nil {
-		tracks = TrackList()
+		return TrackListReadOnly()
 	}
-	if tracks == nil {
-		return nil
+	if TrackList != nil {
+		return TrackList()
 	}
-	out := make([]map[string]any, len(tracks))
-	for i, t := range tracks {
-		out[i] = t.Obj(readOnly)
-	}
-	return out
+	return nil
 }
 
-func albumMetaRaw() map[string]any {
-	if LoadAlbumMeta == nil {
+// albumMetaView 把专辑元数据投影成视图输出载荷。这里是视图/JSON 边界，
+// 曲目与扫描主链本身全部使用 model.Track / model.Album。
+func albumMetaView(tbl map[string]model.Album) map[string]any {
+	if tbl == nil {
 		return nil
 	}
-	tbl := LoadAlbumMeta()
 	out := make(map[string]any, len(tbl))
 	for id, a := range tbl {
 		out[id] = a.Obj()
@@ -43,16 +35,23 @@ func albumMetaRaw() map[string]any {
 	return out
 }
 
+func currentAlbumMetaView() map[string]any {
+	if LoadAlbumMeta == nil {
+		return nil
+	}
+	return albumMetaView(LoadAlbumMeta())
+}
+
 func init() {
 	store.LibraryBuilder = func() store.LibraryPayload {
-		tracks := loadTracksRaw()
+		tracks := loadTracksForView()
 		orphans := []string{}
 		store.DbRead(func(lib *model.Library) {
 			if lib.Orphans != nil {
 				orphans = append([]string{}, lib.Orphans...)
 			}
 		})
-		return store.LibraryPayload(buildLibrary(tracks, orphans, albumMetaRaw()))
+		return store.LibraryPayload(buildLibrary(tracks, orphans, currentAlbumMetaView()))
 	}
 	store.SkeletonLibraryBuilder = func(compact bool) store.LibraryPayload {
 		// 单测/启动早期可能只注入了 LibraryBuilder 或尚未注入曲库读取回调：
@@ -63,7 +62,7 @@ func init() {
 		if LoadAlbumMeta == nil {
 			return nil
 		}
-		tracks := loadTracksRaw()
+		tracks := loadTracksForView()
 		if tracks == nil {
 			return nil
 		}
@@ -73,6 +72,6 @@ func init() {
 				orphans = append([]string{}, lib.Orphans...)
 			}
 		})
-		return store.LibraryPayload(buildSkeletonLibrary(tracks, orphans, albumMetaRaw(), compact))
+		return store.LibraryPayload(buildSkeletonLibrary(tracks, orphans, currentAlbumMetaView(), compact))
 	}
 }

@@ -4,41 +4,38 @@ package scan
 import (
 	"sort"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // naiveSameSong 是判重的参考实现：每对都重新规范化（旧实现写法）。
-func naiveSameSong(a, b map[string]any) bool {
-	ta, tb := asStr(a["title"]), asStr(b["title"])
+func naiveSameSong(a, b model.Track) bool {
+	ta, tb := a.Title, b.Title
 	if ta != "" && tb != "" && SameAudioName(ta, tb) {
 		return true
 	}
-	na, nb := asStr(a["name"]), asStr(b["name"])
+	na, nb := a.Name, b.Name
 	return na != "" && nb != "" && SameAudioName(na, nb)
 }
 
-func asStr(v interface{}) string {
-	s, _ := v.(string)
-	return s
-}
-
-func naiveDupHits(tracks []map[string]any) []DupHit {
+func naiveDupHits(tracks []model.Track) []DupHit {
 	var out []DupHit
 	for _, t := range tracks {
 		var others []string
 		for _, x := range tracks {
-			if asStr(x["id"]) == asStr(t["id"]) {
+			if x.ID == t.ID {
 				continue
 			}
 			if naiveSameSong(t, x) {
 				continue
 			}
-			others = append(others, asStr(x["name"]))
+			others = append(others, x.Name)
 		}
 		if len(others) == 0 {
 			continue
 		}
 		sort.Strings(others)
-		out = append(out, DupHit{asStr(t["id"]), others})
+		out = append(out, DupHit{t.ID, others})
 	}
 	return out
 }
@@ -58,11 +55,11 @@ func TestDuplicateLyricsMatchesNaive(t *testing.T) {
 		{"1", "01.flac"},
 		{"", ""},
 	}
-	tracks := make([]map[string]any, 0, len(names))
+	tracks := make([]model.Track, 0, len(names))
 	for i, n := range names {
-		tracks = append(tracks, map[string]any{
-			"id": string(rune('a' + i)), "title": n.title, "name": n.name,
-			"lrc_path": "x.lrc", "lrc_fp": "same",
+		tracks = append(tracks, model.Track{
+			ID: string(rune('a' + i)), Title: n.title, Name: n.name,
+			LrcPath: "x.lrc", Extra: map[string]any{"lrc_fp": "same"},
 		})
 	}
 	got := duplicateLyrics(tracks)

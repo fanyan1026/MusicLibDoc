@@ -79,23 +79,23 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 		RulesVer, "std",
 	}
 	id := TrackID(audio)
-	old := map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
-		"auto_sig": SigText(oldSig), "auto_try_sig": SigKey(oldSig)}
+	old := model.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
+		"auto_sig": SigText(oldSig), "auto_try_sig": SigKey(oldSig)})
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: cfg, markDirty: func(id string) { dirty[id] = true }}
-	rec := c.reuseOldTrack(scanJob{path: audio}, old, curSig)
-	if rec == nil {
+	rec, ok := c.reuseOldTrack(scanJob{path: audio}, old, true, curSig)
+	if !ok {
 		t.Fatal("秒级旧签名应对应未变更文件，必须复用")
 	}
-	if !SameSig(rec["sig"], curSig) {
-		t.Fatalf("复用后应把签名升级为纳秒格式：%v", rec["sig"])
+	if !SameSig(rec.Extra["sig"], curSig) {
+		t.Fatalf("复用后应把签名升级为纳秒格式：%v", rec.Extra["sig"])
 	}
-	if coreStr(rec["title"]) != "旧标题" {
-		t.Fatalf("复用应保留旧记录字段：%v", rec)
+	if rec.Title != "旧标题" {
+		t.Fatalf("复用应保留旧记录字段：%+v", rec)
 	}
 	wantKey := SigKey(curSig)
-	if coreStr(rec["auto_sig"]) != wantKey || coreStr(rec["auto_try_sig"]) != wantKey {
-		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec["auto_sig"], rec["auto_try_sig"], wantKey)
+	if coreStr(rec.Extra["auto_sig"]) != wantKey || coreStr(rec.Extra["auto_try_sig"]) != wantKey {
+		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec.Extra["auto_sig"], rec.Extra["auto_try_sig"], wantKey)
 	}
 	if !dirty[id] {
 		t.Fatal("签名升级必须标脏，否则新签名不会落库，下次还要再迁移")
@@ -110,8 +110,8 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	if err := json.Unmarshal(rawOld, &oldFromDB); err != nil {
 		t.Fatal(err)
 	}
-	oldDB := map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldFromDB, "title": "旧标题"}
-	if rec := c.reuseOldTrack(scanJob{path: audio}, oldDB, curSig); rec == nil {
+	oldDB := model.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldFromDB, "title": "旧标题"})
+	if _, ok := c.reuseOldTrack(scanJob{path: audio}, oldDB, true, curSig); !ok {
 		t.Fatal("数据库 float64 旧签名也应能迁移")
 	}
 
@@ -120,7 +120,7 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 		[]interface{}{int64(6), curSig[0].([]interface{})[1]},
 		curSig[1], RulesVer, "std",
 	}
-	if c.reuseOldTrack(scanJob{path: audio}, old, changed) != nil {
+	if _, ok := c.reuseOldTrack(scanJob{path: audio}, old, true, changed); ok {
 		t.Fatal("大小变化的文件不能复用旧签名")
 	}
 }
@@ -281,17 +281,17 @@ func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
 	}
 	db := jsonRoundTripForSig(t, mem)
 	path := filepath.Join("/music", "a.flac")
-	old := map[string]any{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
-		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"}
+	old := model.TrackFromObj(map[string]any{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
+		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"})
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: Config{BiMode: "std"}, markDirty: func(id string) { dirty[id] = true }}
-	rec := c.reuseOldTrack(scanJob{path: path}, old, mem)
-	if rec == nil {
+	rec, ok := c.reuseOldTrack(scanJob{path: path}, old, true, mem)
+	if !ok {
 		t.Fatal("同名新签名应复用旧记录")
 	}
 	want := SigKey(mem)
-	if rec["auto_sig"] != want || rec["auto_try_sig"] != want {
-		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec["auto_sig"], rec["auto_try_sig"])
+	if rec.Extra["auto_sig"] != want || rec.Extra["auto_try_sig"] != want {
+		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec.Extra["auto_sig"], rec.Extra["auto_try_sig"])
 	}
 	if !dirty[TrackID(path)] {
 		t.Fatal("基线迁移后必须标脏，否则无法落库")

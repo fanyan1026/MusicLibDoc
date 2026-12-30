@@ -12,7 +12,7 @@ import (
 // writerInput 是结果收口阶段的全部输入。Writer 只组装 ScanResult，不写曲库；
 // 真正的批量落盘由任务层拿到结果后执行。
 type writerInput struct {
-	Tracks       []map[string]any
+	Tracks       []model.Track
 	Dirty        map[string]bool
 	discovery    discovery
 	UsedLrc      map[string]bool
@@ -42,7 +42,7 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 	}
 	orphans := unpairedLrcs(in.discovery.lrc, in.UsedLrc)
 	res := ScanResult{
-		Tracks:       model.TracksFromObj(in.Tracks),
+		Tracks:       in.Tracks,
 		ChangedIDs:   changedIDs,
 		Orphans:      orphans,
 		BadRoots:     in.discovery.badRoots,
@@ -59,14 +59,15 @@ func (w scanWriter) Write(in writerInput) ScanResult {
 // finalizeScanTracks 在写库前对整个结果集做一次统一收口，并返回相对旧库
 // 需要落盘的曲目 ID 集合（未复用曲目 + 收尾阶段被改动的复用曲目），供批量
 // 写库直接生成显式变更集。
-func finalizeScanTracks(tracks []map[string]any, dirtyIn map[string]bool) map[string]bool {
+func finalizeScanTracks(tracks []model.Track, dirtyIn map[string]bool) map[string]bool {
 	dirty := make(map[string]bool, len(dirtyIn))
 	for id := range dirtyIn {
 		dirty[id] = true
 	}
-	for _, t := range tracks {
-		if b, _ := t["reused"].(bool); !b {
-			dirty[core.Str(t["id"])] = true
+	for i := range tracks {
+		t := &tracks[i]
+		if b, _ := t.Extra["reused"].(bool); !b {
+			dirty[t.ID] = true
 		}
 	}
 	stripEmbeddedCoverFields(tracks, dirty)
@@ -75,65 +76,69 @@ func finalizeScanTracks(tracks []map[string]any, dirtyIn map[string]bool) map[st
 	// 上面的离线判重（以及 assignAlbumArtists 等）是在 ApplyManual 之后才 AddIssue 的，
 	// 会把人工标记（已处理/纯音乐/非双语）抑制掉的提示又加回来——表现就是标记还在、
 	// 重新扫描后提示却复现。这里对每首带标记的曲目再统一压一次，幂等。
-	for _, t := range tracks {
-		id := core.Str(t["id"])
-		before := finalizeState(t)
-		applyManualSelfRaw(t)
-		recomputeStatusRaw(t)
-		if !dirty[id] && !reflect.DeepEqual(before, finalizeState(t)) {
+	for i := range tracks {
+		t := &tracks[i]
+		id := t.ID
+		before := finalizeState(*t)
+		applyManualSelf(t)
+		RecomputeStatus(t)
+		if !dirty[id] && !reflect.DeepEqual(before, finalizeState(*t)) {
 			dirty[id] = true
 		}
 	}
 	return dirty
 }
 
-func finalizeState(t map[string]any) []interface{} {
+func finalizeState(t model.Track) []interface{} {
 	return []interface{}{
-		core.Str(t["status"]), t["issue_count"], t["issues"], t["manual"],
-		t["instrumental"], t["perfect"], core.Str(t["lrc_path"]), core.Str(t["lrc_fp"]),
+		t.Status, t.Extra["issue_count"], t.Issues, t.Extra["manual"],
+		t.Instrumental, t.Perfect, t.LrcPath, t.Extra["lrc_fp"],
 	}
 }
 
 // stripEmbeddedCoverFields 清掉 track 里残留的 cover_embedded。旧版把 []byte
 // 直接存进 tracks.json，json roundtrip 后变 base64 string，膨胀 JSON 导致
 // Marshal 峰值内存 8GB+。新版统一用 cover_embedded_path 存文件路径。
-func stripEmbeddedCoverFields(tracks []map[string]any, dirty map[string]bool) {
-	for _, t := range tracks {
-		if _, has := t["cover_embedded"]; has {
-			dirty[core.Str(t["id"])] = true
-			delete(t, "cover_embedded")
+func stripEmbeddedCoverFields(tracks []model.Track, dirty map[string]bool) {
+	for i := range tracks {
+		t := &tracks[i]
+		if _, has := t.Extra["cover_embedded"]; has {
+			dirty[t.ID] = true
+			t.DeleteExtra("cover_embedded")
 		}
 	}
 }
 
 // pruneDuplicateLrcIssues 去掉上一轮遗留的「歌词共用」提示，本次重新判定。
-func pruneDuplicateLrcIssues(tracks []map[string]any, dirty map[string]bool) {
-	for _, t := range tracks {
-		orig := issueListRaw(t)
-		var keep []map[string]any
-		for _, i := range orig {
+func pruneDuplicateLrcIssues(tracks []model.Track, dirty map[string]bool) {
+	for i := range tracks {
+		t := &tracks[i]
+		orig := IssueList(*t)
+		var keep []model.Issue
+		for _, is := range orig {
 			reason := ""
-			if e, ok := i["extra"].(map[string]any); ok {
+			if e, ok := is.Extra["extra"].(map[string]any); ok {
 				reason = core.Str(e["reason"])
 			}
-			if core.Str(i["code"]) == "lrc_wrong" && reason == "duplicate" {
+			if is.Code == "lrc_wrong" && reason == "duplicate" {
 				continue
 			}
-			keep = append(keep, i)
+			keep = append(keep, is)
 		}
 		if len(keep) == len(orig) {
 			continue
 		}
-		dirty[core.Str(t["id"])] = true
-		setIssuesRaw(t, keep)
+		dirty[t.ID] = true
+		SetIssues(t, keep)
 	}
 }
 
 // annotateDuplicateLyrics 给共用同一份歌词正文的曲目挂提示。
-func annotateDuplicateLyrics(tracks []map[string]any, dirty map[string]bool) {
-	byID := map[string]map[string]any{}
-	for _, t := range tracks {
-		byID[core.Str(t["id"])] = t
+func annotateDuplicateLyrics(tracks []model.Track, dirty map[string]bool) {
+	byID := map[string]*model.Track{}
+	for i := range tracks {
+		t := &tracks[i]
+		byID[t.ID] = t
 	}
 	for _, hit := range duplicateLyrics(tracks) {
 		t := byID[hit.ID]
@@ -148,9 +153,9 @@ func annotateDuplicateLyrics(tracks []map[string]any, dirty map[string]bool) {
 			}
 			names = append(names, "「"+core.OrDefault(n, "未知")+"」")
 		}
-		addIssueRaw(t, "lrc_wrong", "medium",
+		AddIssue(t, "lrc_wrong", "medium",
 			"与 "+strings.Join(names, "、")+" 共用同一份歌词正文，可能不是本曲的歌词",
-			"replace_lyric", map[string]any{"reason": "duplicate"})
+			"replace_lyric", model.NoteParams{"reason": "duplicate"})
 	}
 }
 
@@ -183,29 +188,27 @@ func hasUnreadableSkipped(skipped []skippedDir) bool {
 }
 
 // scanStats 汇总本次扫描的计数。这些数字直接进前端「扫描完成」摘要。
-func scanStats(tracks []map[string]any, dis discovery, orphans []string, full bool) map[string]any {
+func scanStats(tracks []model.Track, dis discovery, orphans []string, full bool) map[string]any {
 	paired, missing, bad, warn, reused, checked, instN := 0, 0, 0, 0, 0, 0, 0
 	for _, t := range tracks {
-		if core.Str(t["lrc_path"]) != "" {
+		if t.LrcPath != "" {
 			paired++
 		}
-		if core.Str(t["lrc_path"]) == "" {
-			if b, _ := t["instrumental"].(bool); !b {
-				missing++
-			}
+		if t.LrcPath == "" && !t.Instrumental {
+			missing++
 		}
-		switch core.Str(t["status"]) {
+		switch t.Status {
 		case "bad":
 			bad++
 		case "warn":
 			warn++
 		}
-		if b, _ := t["reused"].(bool); b {
+		if b, _ := t.Extra["reused"].(bool); b {
 			reused++
 		} else {
 			checked++
 		}
-		if b, _ := t["instrumental"].(bool); b {
+		if t.Instrumental {
 			instN++
 		}
 	}

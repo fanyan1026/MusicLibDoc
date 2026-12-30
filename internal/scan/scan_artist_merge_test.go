@@ -8,25 +8,27 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func artistMergeTrack(id, dir, albumName, artist string) map[string]any {
-	return map[string]any{
-		"id":                id,
-		"album_dir":         dir,
-		"album_name":        albumName,
-		"album_display":     albumName,
-		"album_artist_tag":  artist,
-		"artist":            artist,
-		"artist_main":       artist,
-		"artist_raw":        artist,
-		"album_artist":      artist,
-		"album_artist_kind": "normal",
+func artistMergeTrack(id, dir, albumName, artist string) model.Track {
+	return model.Track{
+		ID:          id,
+		AlbumDir:    dir,
+		Artist:      artist,
+		AlbumArtist: artist,
+		Extra: map[string]any{
+			"album_name":        albumName,
+			"album_display":     albumName,
+			"album_artist_tag":  artist,
+			"artist_main":       artist,
+			"artist_raw":        artist,
+			"album_artist_kind": "normal",
+		},
 	}
 }
 
-func albumIDsOf(tracks []map[string]any) map[string]bool {
+func albumIDsOf(tracks []model.Track) map[string]bool {
 	out := map[string]bool{}
 	for _, t := range tracks {
-		out[core.Str(t["album_id"])] = true
+		out[t.AlbumID] = true
 	}
 	return out
 }
@@ -35,7 +37,7 @@ func albumIDsOf(tracks []map[string]any) map[string]bool {
 // 之前归并到同目录的真实专辑名，避免一张专辑被拆成两张卡。
 func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 	dir := "C:\\music\\Avril Lavigne\\2013 - Avril Lavigne"
-	tracks := []map[string]any{
+	tracks := []model.Track{
 		artistMergeTrack("1", dir, "25", "Avril Lavigne"),
 		artistMergeTrack("2", dir, "25", "Avril Lavigne"),
 		artistMergeTrack("3", dir, "25", "Avril Lavigne"),
@@ -47,7 +49,7 @@ func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 		t.Fatalf("同目录兜底名应归并成 1 个 album_id，实际 %d 个", got)
 	}
 	for _, t2 := range tracks {
-		if name := core.Str(t2["album_name"]); name != "25" {
+		if name := core.Str(t2.Extra["album_name"]); name != "25" {
 			t.Errorf("兜底名应被改写成真实名 25，实际 %q", name)
 		}
 	}
@@ -56,7 +58,7 @@ func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 // 一个目录里确实放了两张不同专辑时不能合并：两者都是真实名，没有兜底名。
 func TestAssignAlbumArtistsKeepsTwoRealAlbumsInSameDir(t *testing.T) {
 	dir := "C:\\music\\Various\\Compilation"
-	tracks := []map[string]any{
+	tracks := []model.Track{
 		artistMergeTrack("1", dir, "Album A", "Artist A"),
 		artistMergeTrack("2", dir, "Album A", "Artist A"),
 		artistMergeTrack("3", dir, "Album B", "Artist B"),
@@ -70,7 +72,7 @@ func TestAssignAlbumArtistsKeepsTwoRealAlbumsInSameDir(t *testing.T) {
 
 // 兜底名归并只在同目录内进行：A 目录的兜底名不会被 B 目录的真实名改写。
 func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
-	tracks := []map[string]any{
+	tracks := []model.Track{
 		artistMergeTrack("1", "C:\\music\\A\\25", "25", "Avril Lavigne"),
 		artistMergeTrack("2", "C:\\music\\A\\25", "未分类专辑（25）", "Avril Lavigne"),
 		artistMergeTrack("3", "C:\\music\\B\\Let Go", "Let Go", "Avril Lavigne"),
@@ -82,7 +84,7 @@ func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
 	}
 	byID := map[string]string{}
 	for _, tr := range tracks {
-		byID[core.Str(tr["album_id"])] = core.Str(tr["album_name"])
+		byID[tr.AlbumID] = core.Str(tr.Extra["album_name"])
 	}
 	seen := map[string]bool{}
 	for _, name := range byID {
@@ -97,7 +99,7 @@ func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
 func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 	dir := "C:\\music\\Avril Lavigne\\singles"
 	fb := "未分类专辑（singles）"
-	tracks := []map[string]any{
+	tracks := []model.Track{
 		artistMergeTrack("1", dir, fb, "Avril Lavigne"),
 		artistMergeTrack("2", dir, fb, "Avril Lavigne"),
 	}
@@ -106,7 +108,7 @@ func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 		t.Fatalf("全兜底名目录应保持 1 个 album_id，实际 %d 个", got)
 	}
 	for _, t2 := range tracks {
-		if name := core.Str(t2["album_name"]); name != fb {
+		if name := core.Str(t2.Extra["album_name"]); name != fb {
 			t.Errorf("全兜底名目录不应改写，实际 %q", name)
 		}
 	}
@@ -129,19 +131,19 @@ func TestAlbumDirOfUsesScanFallback(t *testing.T) {
 // 不能因为缺 album_dir 就单独成卡。
 func TestFallbackMergeUsesPathWhenAlbumDirEmpty(t *testing.T) {
 	dir := filepath.FromSlash("/music/Avril Lavigne/2013 - Avril Lavigne")
-	tracks := []map[string]any{
+	tracks := []model.Track{
 		artistMergeTrack("1", "", "25", "Avril Lavigne"),
 		artistMergeTrack("2", "", "", "Avril Lavigne"),
 	}
-	tracks[0]["path"] = filepath.Join(dir, "01.flac")
-	tracks[1]["path"] = filepath.Join(dir, "02.flac")
+	tracks[0].Path = filepath.Join(dir, "01.flac")
+	tracks[1].Path = filepath.Join(dir, "02.flac")
 
 	assignAlbumArtistsMark(tracks, nil)
 
-	if name := core.Str(tracks[1]["album_name"]); name != "25" {
+	if name := core.Str(tracks[1].Extra["album_name"]); name != "25" {
 		t.Fatalf("缺 album_dir 的兜底曲目应按 path 目录归并到 25，实际 %q", name)
 	}
-	if tracks[0]["album_id"] != tracks[1]["album_id"] {
-		t.Fatalf("同目录曲目应得到同一 album_id：%v vs %v", tracks[0]["album_id"], tracks[1]["album_id"])
+	if tracks[0].AlbumID != tracks[1].AlbumID {
+		t.Fatalf("同目录曲目应得到同一 album_id：%v vs %v", tracks[0].AlbumID, tracks[1].AlbumID)
 	}
 }

@@ -43,11 +43,11 @@ func init() {
 		}
 		return rec
 	}
-	scan.ApplyVerdict = func(rec model.Track, rules string) bool {
-		return fix.ApplyVerdict(&rec, rules)
+	scan.ApplyVerdict = func(rec *model.Track, rules string) bool {
+		return fix.ApplyVerdict(rec, rules)
 	}
-	scan.ApplyCompare = func(rec model.Track, rules string) bool {
-		return fix.ApplyCompare(&rec, rules)
+	scan.ApplyCompare = func(rec *model.Track, rules string) bool {
+		return fix.ApplyCompare(rec, rules)
 	}
 	// 带类型化的曲目列表与专辑规范名表供 scan / match / albummeta 共用。
 	scan.TrackList = trackListTyped

@@ -129,16 +129,18 @@ func TestNormalizeFallbackAlbumNames(t *testing.T) {
 		{"id": "2", "album_dir": "/music/x/y", "album_name": "已有专辑", "album_display": "已有专辑", "title": "x"},
 		{"id": "3", "album_dir": "/music/x/y", "album_name": "", "album_display": "", "title": "y"},
 	})
-	want := model.TracksToObj(tracks)
 	NormalizeFallbackAlbumNames(tracks)
-	normalizeFallbackAlbumNames(want)
-	for i := range tracks {
-		if got, exp := core.Str(tracks[i].Extra["album_name"]), core.Str(want[i]["album_name"]); got != exp {
-			t.Fatalf("第 %d 条专辑名不一致：%q vs %q", i, got, exp)
-		}
-		if got, exp := core.Str(tracks[i].Extra["album_display"]), core.Str(want[i]["album_display"]); got != exp {
-			t.Fatalf("第 %d 条显示名不一致：%q vs %q", i, got, exp)
-		}
+	if got := core.Str(tracks[0].Extra["album_name"]); got != "" {
+		t.Fatalf("同目录只有兜底名时不应改写，得到 %q", got)
+	}
+	if got := core.Str(tracks[2].Extra["album_name"]); got != "已有专辑" {
+		t.Fatalf("同目录兜底名应归并到真实名，得到 %q", got)
+	}
+	if got := core.Str(tracks[2].Extra["album_display"]); got != "已有专辑" {
+		t.Fatalf("同目录兜底显示名应归并到真实名，得到 %q", got)
+	}
+	if got := core.Str(tracks[1].Extra["album_name"]); got != "已有专辑" {
+		t.Fatalf("真实专辑名不应被改写，得到 %q", got)
 	}
 }
 

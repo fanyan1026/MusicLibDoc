@@ -26,7 +26,7 @@ const (
 )
 
 type resumedScanTrack struct {
-	rec       map[string]any
+	rec       model.Track
 	aliasFrom string
 }
 
@@ -70,11 +70,11 @@ func (cp *scanCheckpoint) begin(total int) []store.ScanCheckpointTrack {
 	return rows
 }
 
-func (cp *scanCheckpoint) record(path string, rec map[string]any, aliasFrom string) {
-	if cp == nil || cp.disabled || rec == nil || path == "" {
+func (cp *scanCheckpoint) record(path string, rec model.Track, aliasFrom string) {
+	if cp == nil || cp.disabled || path == "" {
 		return
 	}
-	cp.pending = append(cp.pending, store.ScanCheckpointTrack{Path: path, Rec: model.TrackFromObj(rec), AliasFrom: aliasFrom})
+	cp.pending = append(cp.pending, store.ScanCheckpointTrack{Path: path, Rec: rec.Clone(), AliasFrom: aliasFrom})
 	if len(cp.pending) >= checkpointBatchSize || time.Since(cp.lastFlush) >= checkpointFlushEvery {
 		cp.flush()
 	}
@@ -131,7 +131,7 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 		if !ok {
 			continue
 		}
-		rec := it.Rec.Obj()
+		rec := it.Rec.Clone()
 		if !c.resumeRecordValid(p, rec) {
 			continue
 		}
@@ -144,18 +144,18 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 	return len(resumed)
 }
 
-func (c *scanCtx) resumeRecordValid(path string, rec map[string]any) bool {
-	if rec == nil || core.Str(rec["path"]) != path || core.Str(rec["rules"]) != RulesVer {
+func (c *scanCtx) resumeRecordValid(path string, rec model.Track) bool {
+	if rec.Path != path || core.Str(rec.Extra["rules"]) != RulesVer {
 		return false
 	}
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	lrcSig := lrcSigArrCachedWith(c.analyzer.pair[path], rec, c.analyzer.statMemo)
-	if !SameSig(rec["sig"], trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
+	lrcSig := lrcSigArrCachedWith(c.analyzer.pair[path], rec, true, c.analyzer.statMemo)
+	if !SameSig(rec.Extra["sig"], trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
 		return false
 	}
-	if p := core.Str(rec["cover_embedded_path"]); p != "" {
+	if p := core.Str(rec.Extra["cover_embedded_path"]); p != "" {
 		st, err := os.Stat(p)
 		if err != nil || st.Size() == 0 || !c.analyzer.covers.pin(p) {
 			return false

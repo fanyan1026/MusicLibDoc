@@ -3,22 +3,24 @@ package scan
 import (
 	"reflect"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 // 骨架构建必须与完整 builder 的专辑/歌手展示字段和统计口径一致，同时
 // skeleton/compact 真正省掉逐曲视图与列表页不用的 id 副本。
 func TestBuildSkeletonLibraryMatchesFullProjection(t *testing.T) {
-	tracks := []map[string]any{
-		{"id": "t1", "title": "晴天", "artist": "周杰伦", "album_artist": "周杰伦", "artist_id": "ar1",
-			"album_id": "al1", "album": "叶惠美", "album_name": "叶惠美", "album_dir": "/music/周杰伦/叶惠美",
-			"path": "/music/周杰伦/叶惠美/01.flac", "track_no": 1, "disc": 1, "status": "ok"},
-		{"id": "t2", "title": "以父之名", "artist": "周杰伦", "album_artist": "周杰伦", "artist_id": "ar1",
-			"album_id": "al1", "album": "叶惠美", "album_name": "叶惠美", "album_dir": "/music/周杰伦/叶惠美",
-			"path": "/music/周杰伦/叶惠美/02.flac", "track_no": 2, "disc": 1, "status": "ok",
-			"issues": []interface{}{map[string]any{"code": "lrc_missing", "level": "warn"}}},
-		{"id": "t3", "title": "夜曲", "artist": "周杰伦", "album_artist": "周杰伦", "artist_id": "ar1",
-			"album_id": "al2", "album": "十一月的萧邦", "album_name": "十一月的萧邦", "album_dir": "/music/周杰伦/十一月的萧邦",
-			"path": "/music/周杰伦/十一月的萧邦/01.flac", "track_no": 1, "disc": 1, "status": "ok"},
+	tracks := []model.Track{
+		{ID: "t1", Title: "晴天", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
+			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "1", Disc: "1", Status: "ok",
+			Path: "/music/周杰伦/叶惠美/01.flac", Extra: map[string]any{"album_name": "叶惠美"}},
+		{ID: "t2", Title: "以父之名", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
+			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "2", Disc: "1", Status: "ok",
+			Path: "/music/周杰伦/叶惠美/02.flac", Extra: map[string]any{"album_name": "叶惠美"},
+			Issues: []model.Issue{{Code: "lrc_missing", Level: "warn"}}},
+		{ID: "t3", Title: "夜曲", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
+			AlbumID: "al2", Album: "十一月的萧邦", AlbumDir: "/music/周杰伦/十一月的萧邦", TrackNo: "1", Disc: "1", Status: "ok",
+			Path: "/music/周杰伦/十一月的萧邦/01.flac", Extra: map[string]any{"album_name": "十一月的萧邦"}},
 	}
 	orphans := []string{"/music/orphan.lrc"}
 	full := buildLibrary(tracks, orphans, map[string]any{})

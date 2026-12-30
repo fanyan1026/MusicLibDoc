@@ -3,7 +3,6 @@ package scan
 import (
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -14,22 +13,24 @@ import (
 //   - feat 专辑：有统一 album_artist_tag，逐首拿 artist_main 会把 feat
 //     曲目按演唱者单独拆出去。
 func TestAlbumGroupInfoMatchesScan(t *testing.T) {
-	mkTrack := func(dir, album, main string) map[string]any {
-		return map[string]any{
-			"album_dir":   dir,
-			"album":       album,
-			"album_name":  album,
-			"artist":      main,
-			"artist_main": main,
+	mkTrack := func(dir, album, main string) model.Track {
+		return model.Track{
+			AlbumDir: dir,
+			Album:    album,
+			Artist:   main,
+			Extra: map[string]any{
+				"album_name":  album,
+				"artist_main": main,
+			},
 		}
 	}
 	// 组内所有曲目共享同一 album_id / artist_id，并与 AlbumGroupInfo 一致。
-	checkGroup := func(t *testing.T, tracks []map[string]any, wantAlbumID, wantArtistID string) {
+	checkGroup := func(t *testing.T, tracks []model.Track, wantAlbumID, wantArtistID string) {
 		t.Helper()
 		albumIDs, artistIDs := map[string]bool{}, map[string]bool{}
 		for _, tr := range tracks {
-			albumIDs[core.Str(tr["album_id"])] = true
-			artistIDs[core.Str(tr["artist_id"])] = true
+			albumIDs[tr.AlbumID] = true
+			artistIDs[tr.ArtistID] = true
 		}
 		if len(albumIDs) != 1 {
 			t.Fatalf("应整组共享一个 album_id，实际裂成 %d 个: %v", len(albumIDs), albumIDs)
@@ -37,7 +38,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		if len(artistIDs) != 1 {
 			t.Fatalf("应整组共享一个 artist_id，实际裂成 %d 个: %v", len(artistIDs), artistIDs)
 		}
-		info := AlbumGroupInfoOf(model.TracksFromObj(tracks))
+		info := AlbumGroupInfoOf(tracks)
 		for id := range albumIDs {
 			if id != wantAlbumID {
 				t.Fatalf("album_id=%s，应为 %s", id, wantAlbumID)
@@ -57,7 +58,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	}
 
 	t.Run("合辑按群星整组一个id", func(t *testing.T) {
-		tracks := []map[string]any{
+		tracks := []model.Track{
 			mkTrack("/m/A", "群星合辑", "歌手甲"),
 			mkTrack("/m/A", "群星合辑", "歌手乙"),
 			mkTrack("/m/A", "群星合辑", "歌手丙"),
@@ -66,8 +67,8 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 		}
 		assignAlbumArtistsMark(tracks, nil)
 		for _, tr := range tracks {
-			if core.Str(tr["album_artist"]) != "群星" {
-				t.Fatalf("5 首不同歌手应归为群星，实际 album_artist=%q", core.Str(tr["album_artist"]))
+			if tr.AlbumArtist != "群星" {
+				t.Fatalf("5 首不同歌手应归为群星，实际 album_artist=%q", tr.AlbumArtist)
 			}
 		}
 		checkGroup(t, tracks,
@@ -76,13 +77,13 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	})
 
 	t.Run("feat曲目按album_artist_tag投票不裂卡", func(t *testing.T) {
-		tracks := []map[string]any{
+		tracks := []model.Track{
 			mkTrack("/m/B", "1989", "Taylor Swift"),
 			mkTrack("/m/B", "1989", "Taylor Swift feat. Kendrick Lamar"),
 			mkTrack("/m/B", "1989", "Taylor Swift & Max Martin"),
 		}
-		for _, tr := range tracks {
-			tr["album_artist_tag"] = "Taylor Swift"
+		for i := range tracks {
+			tracks[i].SetExtra("album_artist_tag", "Taylor Swift")
 		}
 		assignAlbumArtistsMark(tracks, nil)
 		checkGroup(t, tracks,
@@ -92,13 +93,13 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 
 	t.Run("同名组各自独立成id", func(t *testing.T) {
 		// 同目录两首不同歌手的单曲：各成一组，id 不同，互不影响投票。
-		tracks := []map[string]any{
+		tracks := []model.Track{
 			mkTrack("/m/C", "单曲一", "歌手甲"),
 			mkTrack("/m/C", "单曲二", "歌手乙"),
 		}
 		assignAlbumArtistsMark(tracks, nil)
-		id1, id2 := core.Str(tracks[0]["album_id"]), core.Str(tracks[1]["album_id"])
-		aid1, aid2 := core.Str(tracks[0]["artist_id"]), core.Str(tracks[1]["artist_id"])
+		id1, id2 := tracks[0].AlbumID, tracks[1].AlbumID
+		aid1, aid2 := tracks[0].ArtistID, tracks[1].ArtistID
 		if id1 == "" || id2 == "" || id1 == id2 {
 			t.Fatalf("不同分组的曲目应有不同 album_id，得到 %s / %s", id1, id2)
 		}

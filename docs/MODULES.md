@@ -89,7 +89,7 @@ internal/<module>/
 | `playback` | 探测、选源、FLAC 去封面、M4A faststart、试听缓存 | `Prober`、`Prepare`、`Cache` | 不依赖 `store`/`scan`/`jobs`/`httpapi` |
 | `provider` | 各平台检索、歌词、封面、Cookie 能力；`Runtime` 由 `store` 类型化配置快照构造并承载任务上下文、检索预算与每轮诊断 | `Source`、`Registry`、`Runtime`、`SearchAll`、`CheckExternalURL` | 不依赖 `scan`；不收动态配置 map，检索/封面入口使用 `model.Track` / `model.Album` |
 | `match` | 候选打分、槽位、在线别名；对外使用 `model.Track` / `AlbumMeta` / `Slot` 类型化接口 | `ChooseForTrack`、`PickLyric` | 依赖 `core`/`store`/`provider`/`scan` |
-| `scan` | 遍历、配对、并发池、单曲分析、结果收口；`Config` 由 `store` 类型化配置快照投影，不接收原始配置 map；导出接口使用 `model.Track` / `model.Issue` | `Config`、`Walker`、`Pairer`、`scanPool`、`scanWriter` | 不依赖 `organize` |
+| `scan` | 遍历、配对、并发池、单曲分析、结果收口；`Config` 由 `store` 类型化配置快照投影，不接收原始配置 map；主链内部与导出接口统一使用 `model.Track` / `model.Issue`，raw map 仅作 JSON/前端视图与签名兼容边界 | `Config`、`Walker`、`Pairer`、`scanPool`、`scanWriter` | 不依赖 `organize` |
 | `albummeta` | 平台专辑搜索/详情、匹配结果组装、标签刮削；对外使用 `model.Track` / `model.Album` / `TrackSlot` 类型化接口 | `ResolveAlbums`、`TrackSlotMap`、`ScrapeAudioTagsRange` | 依赖下层，不反向 |
 | `fix` | 歌词/标签/改名的本地修复动作 | `ActFixTags`、`ActRenameAudio` | 依赖下层，不反向 |
 | `lossless` | PCM 判据、频谱分析与真假无损判定 | `Analyze`、`SpectrumAt` | 不读文件、不调 ffmpeg 的部分可单测 |
