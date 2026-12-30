@@ -16,8 +16,6 @@ package store
 // 任何轮询接口。
 
 import (
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,30 +23,15 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
-	"github.com/fanyan1026/MusicLibDoc/internal/storage"
+	"github.com/fanyan1026/MusicLibDoc/internal/dirprobe"
 )
 
 // DirProbeFailure 记录一个不可访问的目录及可执行的中文原因。
-type DirProbeFailure struct {
-	Dir    string `json:"dir"`
-	Reason string `json:"reason"`
-}
+// 探测结果与引擎类型复用 internal/dirprobe，store 只保留状态机与配置适配。
+type DirProbeFailure = dirprobe.Failure
 
 // DirProbe 是单个音乐根的体检结果。
-type DirProbe struct {
-	Dir      string            `json:"dir"`       // 音乐根的绝对路径
-	Readable bool              `json:"readable"`  // 能否列出目录内容（扫描需要）
-	Writable bool              `json:"writable"`  // 根目录能否建/删临时文件
-	SubTotal int               `json:"sub_total"` // 发现的子目录数（不含根）
-	Checked  int               `json:"checked"`   // 实际检查过的目录数（含根）
-	Failed   []DirProbeFailure `json:"failed"`    // 不可读/不可写的目录
-	// FailedTotal 是该根真实的失败目录总数。接口只返回前 N 条时，
-	// 前端仍能显示「Total N 个」，完整清单走 /api/dirprobe/failed 下载。
-	FailedTotal     int    `json:"failed_total"`
-	FailedTruncated bool   `json:"failed_truncated,omitempty"`
-	At              string `json:"at"` // 体检完成时间
-}
+type DirProbe = dirprobe.Result
 
 var (
 	dirProbeMu      sync.Mutex
@@ -66,148 +49,19 @@ var (
 // probeLogf 把探测残留交给业务日志；storage 包本身不依赖日志实现。
 func probeLogf(msg string) { Logf("WARN", msg) }
 
-// dirProbeChild 同时记录物理路径（实际探测用）与逻辑路径（展示给用户看）。
-type dirProbeChild struct {
-	phys    string
-	logical string
-}
-
-// dirProbeWalker 收集需要写入探测的子目录。遍历、软链跟进、按文件标识去重都由
-// fswalk 统一实现；这里只把回调翻译成体检结果：逻辑路径展示、失败原因归类、
-// 排除项与软链白名单沿用体检自己的口径。
-type dirProbeWalker struct {
-	p           *DirProbe
-	policy      *RootPolicy
-	excludes    map[string]bool
-	walkRoot    string
-	logicalRoot string
-	children    []dirProbeChild
-}
-
-func (w *dirProbeWalker) addFail(dir, reason string) {
-	w.p.Failed = append(w.p.Failed, DirProbeFailure{Dir: dir, Reason: reason})
-}
-
-// logicalPath 把物理遍历路径映射回用户配置根下的逻辑路径；根是软链时两者前缀不同。
-func (w *dirProbeWalker) logicalPath(phys string) string {
-	if w.walkRoot == w.logicalRoot {
-		return phys
-	}
-	rel, err := filepath.Rel(w.walkRoot, phys)
-	if err != nil || rel == "." {
-		return w.logicalRoot
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-		return phys
-	}
-	return filepath.Join(w.logicalRoot, rel)
-}
-
-// onDirRead 只在子目录成功读取后记录；不可读目录由 onError 记失败且不计数。
-func (w *dirProbeWalker) onDirRead(e fswalk.Entry) {
-	if e.IsRoot {
-		return
-	}
-	logical := w.logicalPath(e.Path)
-	w.children = append(w.children, dirProbeChild{phys: e.Path, logical: logical})
-	w.p.SubTotal++
-}
-
-func (w *dirProbeWalker) onError(e fswalk.Entry, err error) {
-	logical := w.logicalPath(e.Path)
-	if e.Kind == fswalk.KindBrokenLink {
-		w.addFail(logical, "软链接无法解析（目标不存在或当前账号无权访问）："+err.Error())
-		return
-	}
-	w.addFail(logical, storage.DescribeFSAccessError(err, logical, false))
-}
-
-func (w *dirProbeWalker) walk() {
-	_ = fswalk.Walk(w.walkRoot, fswalk.Options{
-		FollowDirLinks: true,
-		LinkAllowed: func(phys string) bool {
-			// 体检会实际建临时文件，库内软链只能指向已配置根或白名单目标。
-			return w.policy.CheckLoose(w.logicalPath(phys)).Allow
-		},
-		SkipName: func(name string, _ bool) bool {
-			return strings.HasPrefix(name, ".") || w.excludes[name]
-		},
-		Stop: dirProbeCancel.Load,
-		OnDirRead: func(e fswalk.Entry, _ []os.DirEntry) error {
-			w.onDirRead(e)
-			return nil
-		},
-		OnError: func(e fswalk.Entry, err error) error {
-			w.onError(e, err)
-			return nil
-		},
-	})
-}
-
-// probeOneRootFull 完整体检一个音乐根：根 + 全部子目录，不设数量上限。
-// dirs 是全部已配置音乐根（含当前根），用于校验子目录软链是否仍在允许范围内。
+// probeOneRootFull 把 store 的取消标记、进度计数与根策略适配到探测引擎。
 func probeOneRootFull(root string, dirs []string, excludes map[string]bool) DirProbe {
-	p := DirProbe{Dir: root}
-	if h := storage.ProbeWithLog(root, false, probeLogf); !h.OK() {
-		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: h.Message(false)})
-		p.FailedTotal = len(p.Failed)
-		p.At = time.Now().Format("2006-01-02 15:04:05")
-		return p
-	}
-	p.Readable = true
-	dirProbeChecked.Add(1)
-	if h := storage.ProbeWithLog(root, true, probeLogf); !h.OK() {
-		p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: h.Message(true)})
-	} else {
-		p.Writable = true
-	}
-	p.Checked = 1
-
-	// 音乐根允许配成软链（如 /mnt/music -> 真实池目录）。目录探测走 os.Stat
-	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 directories、全绿」的假结论。
-	// 这里按真实路径遍历，报告时用逻辑路径显示回用户配置的根。
-	walkRoot := root
-	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
-		real, err := filepath.EvalSymlinks(root)
-		if err != nil || real == "" {
-			// 软链解析不了（目标不存在/中途断开）时不能退回 WalkDir(root)：
-			// 那样只会遍历到 1 directories，用户看到的是假的「全绿」。
-			reason := "软链接无法解析（目标不存在或当前账号无权访问），未能检查子目录"
-			if err != nil {
-				reason += "：" + err.Error()
-			}
-			p.Failed = append(p.Failed, DirProbeFailure{Dir: root, Reason: reason})
-			p.FailedTotal = len(p.Failed)
-			p.At = time.Now().Format("2006-01-02 15:04:05")
-			return p
-		}
-		walkRoot = filepath.Clean(real)
-	}
-	// 字典序：os.ReadDir 已按文件名排序，DFS 收集结果稳定可复现。排除判定与
-	// 扫描/watch 同口径：exclude_dirs 存目录名（basename），且跳过隐藏目录。
-	walker := &dirProbeWalker{
-		p: &p, policy: NewRootPolicy(dirs), excludes: excludes,
-		walkRoot: walkRoot, logicalRoot: root,
-	}
-	walker.walk()
-	for _, c := range walker.children {
-		if dirProbeCancel.Load() {
-			break
-		}
-		// 计数放在真正 Probe 之后：录取目录时先加会让取消/中途失败
-		// 时前端「已探测 N 个」大于实际检查数，看起来像体检漏跑。
-		h := storage.ProbeWithLog(c.phys, true, probeLogf)
-		p.Checked++
-		dirProbeChecked.Add(1)
-		if !h.OK() {
-			p.Failed = append(p.Failed, DirProbeFailure{
-				Dir: c.logical, Reason: storage.DescribeFSAccessError(h.Err, c.logical, true),
-			})
-		}
-	}
-	p.FailedTotal = len(p.Failed)
-	p.At = time.Now().Format("2006-01-02 15:04:05")
-	return p
+	policy := NewRootPolicy(dirs)
+	return dirprobe.ProbeRootFull(dirprobe.Options{
+		Root:     root,
+		Excludes: excludes,
+		AllowLink: func(logical string) bool {
+			return policy.CheckLoose(logical).Allow
+		},
+		Logf:      probeLogf,
+		Cancelled: dirProbeCancel.Load,
+		OnChecked: func() { dirProbeChecked.Add(1) },
+	})
 }
 
 // runFullDirProbe 同步体检所有音乐根。调用方负责放到 goroutine 里。

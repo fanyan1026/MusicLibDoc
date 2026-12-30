@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // trackAnalyzer 是单曲分析阶段。它只持有解析一首歌需要的只读输入和一个
@@ -66,20 +67,18 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old model.Track, hasOld bool, s
 		return model.Track{}, false
 	}
 	legacy := false
-	if !SameSig(oldSig, sig) {
-		if !legacySigMatches(oldSig, sig) {
+	if !tracksig.SameSig(oldSig, sig) {
+		if !tracksig.LegacySigMatches(oldSig, sig) {
 			return model.Track{}, false
 		}
 		legacy = true
 	}
 	rec := old.Clone()
 	// 复用记录也要带上本次签名：旧库是秒级签名时，本次会把它升级成纳秒格式。
+	// 自动刮削基线 auto_sig/auto_try_sig 的迁移归 jobs 合并阶段处理，扫描分析器
+	// 不再直接写 Auto* 字段。
 	rec.Sig = sig
-	// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；不迁移的话升级后
-	// 旧基线失配：已放弃重试的曲目重新入队、重试次数重置。旧秒级签名迁移、
-	// 已是新纳秒签名但基线仍是旧文本渲染（int64/float64）两种情况都要处理。
-	migrated := MigrateAutoBaselines(&rec, oldSig, sig)
-	if legacy || migrated {
+	if legacy {
 		id := old.ID
 		if id == "" {
 			id = TrackID(j.path)

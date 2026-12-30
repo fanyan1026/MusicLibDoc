@@ -63,10 +63,14 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
 | 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等领域类型与值对象；不持有持久化编解码实现，旧记录转换见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `core`、`model/presence` |
 | 1 文件/清单/原语 | `internal/model/presence` | 历史记录出现位掩码叶子包（model 与 codec 共享常量，不落库、不输出 JSON） | 标准库 |
+| 1 文件/清单/原语 | `internal/model/state` | 曲目状态值类型与匿名嵌入分组（Issue/Verify/Compare/Lossless/Manual/NoteParams 及各状态组）；不持有 Track 身份/路径，不反向依赖 model | `core`、`model/presence` |
+| 1 文件/清单/原语 | `internal/dirprobe` | 目录可读/可写探测引擎：fswalk 遍历、storage 探测与失败归类；无全局状态，日志/取消/进度/软链白名单经 Options 显式注入 | `fswalk`、`storage` |
 | 1 文件/清单/原语 | `internal/providerkeys` | 在线平台配置键静态目录（顺序、Cookie 键、缺键即关标记），供 store 与 provider 共用，无运行期全局注入 | 标准库 |
 | 1 文件/清单/原语 | `internal/albumslot` | 专辑槽位映射算法（本地曲目对齐平台曲目表、按时长精修），供 albummeta 与 match 共享 | `core`、`model` |
-| 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
+| 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁（视图构建器经缓存实例显式安装）；路径策略与曲库仓储门面及类型别名；目录体检状态机委托 `internal/dirprobe` | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
 | 2 状态/媒体/仓储 | `internal/trackissue` | 曲目问题列表读写、问题码标签映射、状态重算与重命名开关缓存 | `model`、`store` |
+| 2 状态/媒体/仓储 | `internal/tracksig` | 曲目与旧版签名规则：扫描签名、存储签名匹配、旧秒级签名迁移纯函数 | `core`、`model` |
+| 2 状态/媒体/仓储 | `internal/trackstate` | 人工标记/联网核对/歌词比对结论重新挂回曲目与占位歌词写入 | `model`、`naming`、`core`、`store`、`trackissue`、`tracksig` |
 | 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：承接 `TrackRecord`、`Track`/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、出现位桥接与三方合并；模型字段分组见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
 | 2 状态/媒体/仓储 | `internal/store/path` | 音乐根分类、真实路径边界、RootPolicy 与软链白名单；白名单快照与版本由子包持有 | 低层 0：`core`、`atomicfs` |
 | 2 状态/媒体/仓储 | `internal/store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复；宿主依赖经 `Hooks` 注入 | 低层 0/1：`core`、`model`、`atomicfs`、`envkeys` |
@@ -78,13 +82,13 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 3 扫描/匹配/处理 | `internal/artistmeta` | 歌手解析、别名归一、专辑艺人投票、专辑分组与回退专辑名归并 | `core`、`artistkey`、`model`、`seed`、`store` |
 | 3 扫描/匹配/处理 | `internal/coverlib` | 封面目录查找缓存、内容寻址哈希与容量配置、封面 URL、旧库封面引用批写、内嵌封面路径选择/按需读取与专辑封面索引、封面引用统计与 GC | `albumview`、`model`、`media`、`store` |
 | 0 基础/叶子 | `internal/scanstats` | 扫描运行累计计数与最近一次摘要（原子计数快照，供扫描流程与 /debug/metrics 共用） | 标准库 |
-| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口 | `core`、`artistkey`、`artistmeta`、`albumview`、`coverlib`、`model`、`store`、`media`、`naming`、`seed` |
+| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口 | `core`、`artistkey`、`artistmeta`、`albumview`、`coverlib`、`model`、`store`、`media`、`naming`、`seed`、`tracksig`、`trackstate` |
 | 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store`、`providerkeys` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
 | 3 扫描/匹配/处理 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
 | 3 扫描/匹配/处理 | `internal/lossless` | PCM 判据、频谱分析与真假无损判定 | `core`、`avio` |
 | 3 扫描/匹配/处理 | `internal/cue` | CUE 分轨表解析、标签与 ffmpeg 切轨 | `avio`、`media` |
-| 4 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`scan` |
+| 4 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`artistmeta`、`albumdetail` |
 | 4 匹配 | `internal/albumdetail` | 跨平台专辑详情解析与缓存（按 source+id 成功 12 小时/失败 10 分钟，空曲目按失败处理），供 match 与 albummeta 共用 | `core`、`provider` |
 | 5 业务编排 | `internal/albummeta` | 平台专辑搜索、匹配结果组装、槽位解析、标签刮削 | 低层 |
 | 5 业务编排 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 低层 |
@@ -97,7 +101,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 
 依赖方向严格单向：`cmd → httpapi → app/jobs`；`app/jobs → library`；`jobs → fix/albummeta → scan/match → media/provider → store → storage → atomicfs`，且 `library → media/store/core`。`storage` 不读配置、不碰曲库，只接收路径；诊断日志尾读/CSV 转义留在 `httpapi` 的只读接口内，不再单独建微包。跨层只通过 `bootstrap.go` 中的回调和少量注入点连接，`internal` 包不反向引用 `main`。
 
-依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`internal/model/codec` 声明显式层级并按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 只依赖领域/状态类型，不反向依赖流程包；`model` 不依赖 `codec`。过渡期内 `model` 根包可能仍有旧 codec 入口，以 `REFACTORING.md` 的迁移状态为准。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。`provider.Runtime` 由 `store` 类型化配置快照构造（`provider.NewRuntime(store.LoadConfigSnapshot())`），任务取消上下文、检索预算与每轮诊断通过运行时浅拷贝派生，不再向配置 map 注入 `__mld_request_ctx`/`_diag` 魔法键，也不再维护全局上下文注册表；扫描配置由 `scan.ConfigFromSnapshot(store.LoadConfigSnapshot())` 投影，扫描与任务层不再传递原始配置 map。
+依赖边界由门禁脚本 `tools/check_module_deps.py` 校验：`LAYERS` 声明每个包的层级，只允许依赖同层或更低层，新包不声明层也会失败，CI 每次都会执行。`internal/model/codec` 声明显式层级并按 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 只依赖领域/状态类型，不反向依赖流程包；`model` 不依赖 `codec`。过渡期内 `model` 根包可能仍有旧 codec 入口，以 `REFACTORING.md` 的迁移状态为准。`provider` 的纯字符串规则放在 `naming`，`scan` 的内置清单放在 `seed`，`app` 的曲目读写走 `library`，`jobs` 直调 `library.Tracks`。`model/state` 为状态值叶子包，`tracksig` 为签名规则纯函数包，`trackstate` 为人工标记/核对结论应用包，`dirprobe` 为目录探测引擎（均已在分层表登记）。`provider.Runtime` 由 `store` 类型化配置快照构造（`provider.NewRuntime(store.LoadConfigSnapshot())`），任务取消上下文、检索预算与每轮诊断通过运行时浅拷贝派生，不再向配置 map 注入 `__mld_request_ctx`/`_diag` 魔法键，也不再维护全局上下文注册表；扫描配置由 `scan.ConfigFromSnapshot(store.LoadConfigSnapshot())` 投影，扫描与任务层不再传递原始配置 map。
 
 `internal/httpapi` 不持有包级服务实例：`type Server struct { App *app.Service; tracks library.TrackRepository; jobs *jobs.Manager }`；生产入口用 `httpapi.HandlerWithManager(webFS, jobsManager)` 注入同一个 `Manager`，`NewServer()`/`Handler(assets)` 只是使用默认依赖的测试/兜底构造器。
 

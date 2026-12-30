@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	. "github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"testing"
 )
 
@@ -101,7 +102,7 @@ func TestTrackJSONUnmarshalNormalizesEmptyVerify(t *testing.T) {
 		t.Fatalf("空 verify 直接序列化应省略，实际 %s", out)
 	}
 	// 直接构造的零值结构体同样不能输出 verify:{}。
-	zero := Track{ID: "t1", Verify: &TrackVerify{}}
+	zero := Track{ID: "t1", Review: state.Review{Verify: &TrackVerify{}}}
 	out, err = codec.MarshalTrack(zero)
 	if err != nil {
 		t.Fatal(err)

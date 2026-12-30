@@ -13,7 +13,6 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -141,7 +140,7 @@ func planRenameAudio(out *RenamePlanResult, track *model.Track) error {
 	if !policy.CheckLoose(p).Allow {
 		return errors.New("音频路径不在音乐目录内，已拒绝重命名")
 	}
-	expected := scan.AudioRenameTarget(*track)
+	expected := AudioRenameTarget(*track)
 	if expected == "" {
 		return errors.New("缺少音频标题标签，无法生成目标文件名")
 	}

@@ -1,6 +1,9 @@
 package scan
 
-import "github.com/fanyan1026/MusicLibDoc/internal/model"
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackstate"
+)
 
 // 本文件只负责把人工标记与核对结论应用到扫描内部的 typed 曲目上。
 // 全链路只使用 model.Track，不再做 raw map 与 typed 记录之间的往返转换。
@@ -9,8 +12,8 @@ import "github.com/fanyan1026/MusicLibDoc/internal/model"
 // 生产入口不再需要注入任何函数钩子。
 
 var (
-	applyVerdictFn = ApplyVerdict
-	applyCompareFn = ApplyCompare
+	applyVerdictFn = trackstate.ApplyVerdict
+	applyCompareFn = trackstate.ApplyCompare
 )
 
 // applyManualTrack 把旧记录上的人工标记应用到本次曲目上。
@@ -22,7 +25,7 @@ func applyManualTrack(track model.Track, old model.Track, hasOld bool) model.Tra
 			oldManual = manualOf(old)
 		}
 	}
-	return *ApplyManual(&track, oldManual, recManual)
+	return *trackstate.ApplyManual(&track, oldManual, recManual)
 }
 
 // applyManualSelf 把曲目自身已有的人工标记重新应用一次。
@@ -35,7 +38,7 @@ func applyManualSelf(rec *model.Track) {
 	if manual == nil {
 		return
 	}
-	ApplyManual(rec, manual, nil)
+	trackstate.ApplyManual(rec, manual, nil)
 }
 
 func applyVerdict(rec *model.Track, rules string) {

@@ -1,6 +1,11 @@
 // Package scan 实现曲库扫描、元数据检查与封面缓存。
 package scan
 
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
+)
+
 // 扫描：音频与 LRC 配对、逐曲检测、专辑艺人裁定、离线判重。
 // 检测规则版本保持稳定，旧曲库缓存可以直接复用。
 
@@ -14,9 +19,9 @@ import (
 type Entry = core.Entry
 type pair = core.Pair
 
-const RulesVer = "1.8.38"
+const RulesVer = tracksig.RulesVer
 
-const InstrumentalLrc = "[ti:%s]\n[ar:%s]\n[al:%s]\n[by:乐库医生]\n[00:00.00]纯音乐，请欣赏\n"
+const InstrumentalLrc = naming.InstrumentalLrc
 
 // logFallback 写入运行日志；默认直接写 store 日志，测试可在同包内替换以捕获日志。
 var logFallback = store.Logf

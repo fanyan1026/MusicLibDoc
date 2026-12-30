@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // 旧库里的歌词签名经过 JSON 存盘后 mtime 是 float64。纳秒值超过 2^53，
@@ -80,22 +81,21 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	}
 	id := TrackID(audio)
 	old := codec.TrackFromObj(map[string]any{"id": id, "path": audio, "rules": RulesVer, "sig": oldSig, "title": "旧标题",
-		"auto_sig": SigText(oldSig), "auto_try_sig": SigKey(oldSig)})
+		"auto_sig": tracksig.SigText(oldSig), "auto_try_sig": tracksig.SigKey(oldSig)})
 	dirty := map[string]bool{}
 	c := &trackAnalyzer{cfg: cfg, markDirty: func(id string) { dirty[id] = true }}
 	rec, ok := c.reuseOldTrack(scanJob{path: audio}, old, true, curSig)
 	if !ok {
 		t.Fatal("秒级旧签名应对应未变更文件，必须复用")
 	}
-	if !SameSig(rec.Sig, curSig) {
+	if !tracksig.SameSig(rec.Sig, curSig) {
 		t.Fatalf("复用后应把签名升级为纳秒格式：%v", rec.Sig)
 	}
 	if rec.Title != "旧标题" {
 		t.Fatalf("复用应保留旧记录字段：%+v", rec)
 	}
-	wantKey := SigKey(curSig)
-	if rec.AutoSig != wantKey || rec.AutoTrySig != wantKey {
-		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec.AutoSig, rec.AutoTrySig, wantKey)
+	if rec.AutoSig != tracksig.SigText(oldSig) || rec.AutoTrySig != tracksig.SigKey(oldSig) {
+		t.Fatalf("扫描分析器不应改写自动刮削基线：%v / %v", rec.AutoSig, rec.AutoTrySig)
 	}
 	if !dirty[id] {
 		t.Fatal("签名升级必须标脏，否则新签名不会落库，下次还要再迁移")
@@ -146,18 +146,18 @@ func TestSigKeyStableAcrossNumberKinds(t *testing.T) {
 	if err := json.Unmarshal(raw, &db); err != nil {
 		t.Fatal(err)
 	}
-	if !SameSig(mem, db) {
+	if !tracksig.SameSig(mem, db) {
 		t.Fatal("测试前提：归一后签名应判为同一个")
 	}
-	memKey, dbKey := SigKey(mem), SigKey(db)
+	memKey, dbKey := tracksig.SigKey(mem), tracksig.SigKey(db)
 	if memKey == "" || memKey != dbKey {
 		t.Fatalf("int64 与 float64 的稳定签名键必须一致：%q vs %q", memKey, dbKey)
 	}
-	if SigKey("s1") != "s1" || SigText("s1") != "s1" {
-		t.Fatalf("字符串签名应保持原文：%q / %q", SigKey("s1"), SigText("s1"))
+	if tracksig.SigKey("s1") != "s1" || tracksig.SigText("s1") != "s1" {
+		t.Fatalf("字符串签名应保持原文：%q / %q", tracksig.SigKey("s1"), tracksig.SigText("s1"))
 	}
-	if got := SigText(mem); got != SigText(db) {
-		t.Fatalf("旧格式文本也应跨数字类型一致：%q vs %q", got, SigText(db))
+	if got := tracksig.SigText(mem); got != tracksig.SigText(db) {
+		t.Fatalf("旧格式文本也应跨数字类型一致：%q vs %q", got, tracksig.SigText(db))
 	}
 }
 
@@ -184,18 +184,18 @@ func TestSigMatchesStoredAcrossNumberRendering(t *testing.T) {
 	storedMem := fmt.Sprint(mem)
 	storedDB := fmt.Sprint(db)
 	for _, cur := range []interface{}{mem, db} {
-		for _, stored := range []string{SigKey(mem), SigText(mem), storedMem, storedDB} {
-			if !SigMatchesStored(stored, cur) {
+		for _, stored := range []string{tracksig.SigKey(mem), tracksig.SigText(mem), storedMem, storedDB} {
+			if !tracksig.SigMatchesStored(stored, cur) {
 				t.Fatalf("旧基线 %q 应匹配当前签名 %T", stored, cur)
 			}
 		}
 	}
 	for _, bad := range []string{"", "other", "[[14 1.79e+18] [14 1.79e+18 md5] " + RulesVer + " std", "[[14 x] [14 y md5] " + RulesVer + " std]"} {
-		if SigMatchesStored(bad, db) {
+		if tracksig.SigMatchesStored(bad, db) {
 			t.Fatalf("不匹配或损坏的基线不应误判命中：%q", bad)
 		}
 	}
-	if !SigMatchesStored("s1", "s1") || SigMatchesStored("s2", "s1") {
+	if !tracksig.SigMatchesStored("s1", "s1") || tracksig.SigMatchesStored("s2", "s1") {
 		t.Fatal("纯字符串签名仍应保持精确比较")
 	}
 
@@ -208,72 +208,18 @@ func TestSigMatchesStoredAcrossNumberRendering(t *testing.T) {
 	}
 	noLrcDB := jsonRoundTripForSig(t, noLrc)
 	for _, cur := range []interface{}{noLrc, noLrcDB} {
-		for _, stored := range []string{fmt.Sprint(noLrc), fmt.Sprint(noLrcDB), SigKey(noLrc), SigText(noLrc)} {
-			if !SigMatchesStored(stored, cur) {
+		for _, stored := range []string{fmt.Sprint(noLrc), fmt.Sprint(noLrcDB), tracksig.SigKey(noLrc), tracksig.SigText(noLrc)} {
+			if !tracksig.SigMatchesStored(stored, cur) {
 				t.Fatalf("无歌词旧基线 %q 应匹配当前签名 %T", stored, cur)
 			}
 		}
 	}
-	if SigMatchesStored("[[14 1798344434123456789] [0 0] "+RulesVer+" std]", noLrcDB) {
+	if tracksig.SigMatchesStored("[[14 1798344434123456789] [0 0] "+RulesVer+" std]", noLrcDB) {
 		t.Fatal("缺少空字符串元素的旧文本不应误判命中")
 	}
 }
 
-func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
-	oldSig := []interface{}{
-		[]interface{}{int64(5), int64(1700000000)},
-		[]interface{}{int64(14), int64(1700000000), "md5"},
-		RulesVer, "std",
-	}
-	newSig := []interface{}{
-		[]interface{}{int64(5), int64(1700000000123000000)},
-		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
-		RulesVer, "std",
-	}
-	oldDB := jsonRoundTripForSig(t, oldSig)
-	newDB := jsonRoundTripForSig(t, newSig)
-	newKey := SigKey(newSig)
-	oldText := fmt.Sprint(oldSig)
-
-	rec := codec.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigKey(oldSig)})
-	if !MigrateAutoBaselines(&rec, oldDB, newSig) {
-		t.Fatal("旧秒级签名等价时基线应迁移")
-	}
-	if rec.AutoSig != newKey || rec.AutoTrySig != newKey {
-		t.Fatalf("基线未改写为当前规范键：%v", rec)
-	}
-
-	// 已经升级到纳秒 sig 的库：旧基线还是秒级文本，也必须迁移。
-	rec2 := codec.TrackFromObj(map[string]any{"auto_sig": oldText, "auto_try_sig": SigText(oldSig)})
-	if !MigrateAutoBaselines(&rec2, newDB, newSig) {
-		t.Fatal("已升级库里的旧秒级基线文本也应迁移")
-	}
-	if rec2.AutoSig != newKey || rec2.AutoTrySig != newKey {
-		t.Fatalf("已升级库基线未改写：%v", rec2)
-	}
-
-	// 文件真的变了：不能把旧版本基线改写成新签名，否则变更会被跳过。
-	changed := []interface{}{
-		[]interface{}{int64(6), int64(1700000000123000000)},
-		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
-		RulesVer, "std",
-	}
-	rec3 := codec.TrackFromObj(map[string]any{"auto_sig": oldText})
-	if MigrateAutoBaselines(&rec3, oldDB, changed) {
-		t.Fatal("文件大小变化时不能迁移旧基线")
-	}
-	if rec3.AutoSig != oldText {
-		t.Fatalf("文件变化时应保留旧基线：%v", rec3.AutoSig)
-	}
-
-	// 已经是当前新签名的旧文本渲染（只是数字格式不同）应规范化为 JSON 键。
-	rec4 := codec.TrackFromObj(map[string]any{"auto_sig": fmt.Sprint(changed)})
-	if !MigrateAutoBaselines(&rec4, oldDB, changed) || rec4.AutoSig != SigKey(changed) {
-		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4.AutoSig)
-	}
-}
-
-func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
+func TestReuseOldTrackLeavesAutoBaselineToJobs(t *testing.T) {
 	mem := []interface{}{
 		[]interface{}{int64(14), int64(1798344434123456789)},
 		[]interface{}{int64(14), int64(1798344434123456791), "md5"},
@@ -282,18 +228,13 @@ func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
 	db := jsonRoundTripForSig(t, mem)
 	path := filepath.Join("/music", "a.flac")
 	old := codec.TrackFromObj(map[string]any{"id": TrackID(path), "path": path, "rules": RulesVer, "sig": db,
-		"auto_sig": fmt.Sprint(mem), "auto_try_sig": SigText(mem), "title": "旧标题"})
-	dirty := map[string]bool{}
-	c := &trackAnalyzer{cfg: Config{BiMode: "std"}, markDirty: func(id string) { dirty[id] = true }}
+		"auto_sig": fmt.Sprint(mem), "auto_try_sig": tracksig.SigText(mem), "title": "旧标题"})
+	c := &trackAnalyzer{cfg: Config{BiMode: "std"}}
 	rec, ok := c.reuseOldTrack(scanJob{path: path}, old, true, mem)
 	if !ok {
 		t.Fatal("同名新签名应复用旧记录")
 	}
-	want := SigKey(mem)
-	if rec.AutoSig != want || rec.AutoTrySig != want {
-		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec.AutoSig, rec.AutoTrySig)
-	}
-	if !dirty[TrackID(path)] {
-		t.Fatal("基线迁移后必须标脏，否则无法落库")
+	if rec.AutoSig != fmt.Sprint(mem) || rec.AutoTrySig != tracksig.SigText(mem) {
+		t.Fatalf("扫描分析器不应再直接改写自动刮削基线，交给 jobs 合并层迁移：%v / %v", rec.AutoSig, rec.AutoTrySig)
 	}
 }

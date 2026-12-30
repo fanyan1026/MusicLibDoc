@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	. "github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"reflect"
 	"testing"
 )
@@ -127,10 +128,7 @@ func TestLibraryFromObjAcceptsStringOrphansAndMissingMaps(t *testing.T) {
 func TestLibraryCloneDetachesTrackContainers(t *testing.T) {
 	lib := &Library{Tracks: map[string]Track{
 		"t1": {
-			ID:     "t1",
-			Verify: &TrackVerify{Status: "ok", Extra: map[string]any{"matched": true}},
-			Issues: []Issue{{Code: "lrc_wrong", Extra: map[string]any{"nested": "原值"}}},
-			Extra:  map[string]any{"nested": "原值"},
+			ID: "t1", Review: state.Review{Verify: &TrackVerify{Status: "ok", Extra: map[string]any{"matched": true}}}, Scan: state.Scan{Issues: []Issue{{Code: "lrc_wrong", Extra: map[string]any{"nested": "原值"}}}}, Extra: map[string]any{"nested": "原值"},
 		},
 	}}
 

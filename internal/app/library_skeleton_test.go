@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // 骨架构建必须与完整 builder 的专辑/歌手展示字段和统计口径一致，同时
@@ -12,15 +13,14 @@ import (
 func TestBuildSkeletonLibraryMatchesFullProjection(t *testing.T) {
 	tracks := []model.Track{
 		{ID: "t1", Title: "晴天", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
-			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "1", Disc: "1", Status: "ok",
-			Path: "/music/周杰伦/叶惠美/01.flac", AlbumName: "叶惠美"},
+			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "1", Disc: "1", Scan: state.Scan{Status: "ok"}, Path: "/music/周杰伦/叶惠美/01.flac", Display: state.Display{AlbumName: "叶惠美"}},
 		{ID: "t2", Title: "以父之名", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
-			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "2", Disc: "1", Status: "ok",
-			Path: "/music/周杰伦/叶惠美/02.flac", AlbumName: "叶惠美",
-			Issues: []model.Issue{{Code: "lrc_missing", Level: "warn"}}},
+			AlbumID: "al1", Album: "叶惠美", AlbumDir: "/music/周杰伦/叶惠美", TrackNo: "2", Disc: "1", Scan: state.Scan{Status: "ok",
+
+				Issues: []model.Issue{{Code: "lrc_missing", Level: "warn"}}}, Path: "/music/周杰伦/叶惠美/02.flac", Display: state.Display{AlbumName: "叶惠美"},
+		},
 		{ID: "t3", Title: "夜曲", Artist: "周杰伦", AlbumArtist: "周杰伦", ArtistID: "ar1",
-			AlbumID: "al2", Album: "十一月的萧邦", AlbumDir: "/music/周杰伦/十一月的萧邦", TrackNo: "1", Disc: "1", Status: "ok",
-			Path: "/music/周杰伦/十一月的萧邦/01.flac", AlbumName: "十一月的萧邦"},
+			AlbumID: "al2", Album: "十一月的萧邦", AlbumDir: "/music/周杰伦/十一月的萧邦", TrackNo: "1", Disc: "1", Scan: state.Scan{Status: "ok"}, Path: "/music/周杰伦/十一月的萧邦/01.flac", Display: state.Display{AlbumName: "十一月的萧邦"}},
 	}
 	orphans := []string{"/music/orphan.lrc"}
 	full := buildLibrary(tracks, orphans, map[string]any{})

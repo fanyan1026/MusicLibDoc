@@ -305,7 +305,7 @@ func AutoNeedsAction(t model.Track) bool {
 	}
 	//
 	// 只把「有自动修复动作、且未人工锁定」的 issue 算作待处理，口径与
-	// scan.RecomputeStatus 一致。info 级纯提醒（inline_only / inline_mismatch /
+	// trackissue.RecomputeStatus 一致。info 级纯提醒（inline_only / inline_mismatch /
 	// tag_mismatch 仅提醒等）没有自动修复动作、manual=true，永远清不掉；若按
 	// issues 非空就判待处理，这些曲目会被每轮扫描/实时监控反复塞进自动刮削，
 	// 任务完成又发 webhook，表现为「一直提示 N 首自动刮削」。

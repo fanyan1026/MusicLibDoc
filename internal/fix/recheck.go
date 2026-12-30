@@ -5,6 +5,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackstate"
 )
 
 // keepOldCoverOnFlushFailure 处理「复检封面读取/落盘失败」。不能简单删掉字段：
@@ -52,7 +53,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
 		keepOldCoverOnFlushFailure(&out, rec)
 		out.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-		ApplyVerdict(&out, scan.RulesVer)
+		trackstate.ApplyVerdict(&out, scan.RulesVer)
 		return out
 	}
 	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
@@ -69,7 +70,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
 	restored.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-	ApplyVerdict(&restored, scan.RulesVer)
+	trackstate.ApplyVerdict(&restored, scan.RulesVer)
 	return restored
 }
 

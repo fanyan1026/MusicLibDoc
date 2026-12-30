@@ -47,10 +47,18 @@ LAYERS = {
     "internal/albumslot": 1,
     # 出现位等纯常量叶子包：model 与 codec 共享定义，不反向依赖任何业务包
     "internal/model/presence": 1,
+    # 状态值类型与分组嵌入：只依赖 core/presence，供 model 与 codec 共用
+    "internal/model/state": 1,
     # 持久化 codec 边界：可依赖 model 与核心领域/叶子状态类型，不依赖流程/编排包
     "internal/model/codec": 2,
     # 状态与媒体
     "internal/store": 2,
+    # 目录可读/可写探测引擎：纯文件系统遍历与探测，无全局状态
+    "internal/dirprobe": 1,
+    # 曲目签名匹配纯函数：只依赖 core/model，供扫描与任务共用
+    "internal/tracksig": 2,
+    # 人工标记/核对结论重新挂回曲目：只依赖模型/问题/签名/文件事务，供扫描与修复共用
+    "internal/trackstate": 2,
     # 曲目问题列表读写、标签映射与状态重算：依赖模型与配置快照，供 scan/app 共用
     "internal/trackissue": 2,
     "internal/media": 2,

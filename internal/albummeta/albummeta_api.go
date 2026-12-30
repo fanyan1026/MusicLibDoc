@@ -13,8 +13,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -174,9 +174,9 @@ func candidateSourceFilter(req CandidateQuery) map[string]bool {
 // 过滤用 unicode.IsLetter 而不是「a-z + 汉字区间」：假名/谚文/西里尔专辑名会让
 // key 恒为空，匹配全灭；且「同名最多 3 条」的去重按空键计数，第 4 张起被跳过。
 func AlbumMetaKey(s string) string {
-	base := scan.NumeralToDigits(scan.CleanAlbumName(core.ToSimplified(s)))
+	base := naming.NumeralToDigits(naming.CleanAlbumName(core.ToSimplified(s)))
 	if base == "" {
-		base = scan.NumeralToDigits(core.ToSimplified(s))
+		base = naming.NumeralToDigits(core.ToSimplified(s))
 	}
 	var b strings.Builder
 	for _, r := range strings.ToLower(base) {
@@ -487,7 +487,7 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		}
 		meta := resolvePy(cfg, artist, hint, len(ts), titles)
 		if meta == nil {
-			album := scan.CleanAlbumName(hint)
+			album := naming.CleanAlbumName(hint)
 			failed[aid] = fmt.Sprintf("平台未找到匹配专辑（线索「%s / %s」）", artist, album)
 			failedItems[aid] = model.NoteParams{
 				"error_code":   "album_resolve_not_found",

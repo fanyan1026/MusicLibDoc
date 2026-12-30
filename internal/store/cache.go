@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// LibraryBuilder 由装配层注入，返回一次完整的曲库视图。
-var LibraryBuilder func() LibraryPayload
-
 // LibraryPayload 是曲库聚合视图的原始 JSON 数据（由 scan 层拼装，字段随前端协议
 // 演进）。它只用于 /api/library 缓存与只读投影，不是业务实体；实体读写走 model。
 type LibraryPayload map[string]any
@@ -53,16 +50,40 @@ type LibraryCacheT struct {
 	// 版本失效、2 秒漂移宽限和 Reset 失效，避免只走骨架时绕过限流。
 	skel        map[bool]skeletonCacheEntry
 	skelBuildMu sync.Mutex
+	// 构建器归属缓存实例：由组合根显式安装，不再通过包级可变变量跨包注入。
+	libraryBuilder  func() LibraryPayload
+	skeletonBuilder func(compact bool) LibraryPayload
 }
 
 var libraryCache = &LibraryCacheT{}
 
 func LibraryCache() *LibraryCacheT { return libraryCache }
 
-// SkeletonLibraryBuilder 由装配层注入：直接构建 /api/library?skeleton=1 的骨架。
-// 与完整 LibraryBuilder 分离，避免骨架请求触发十万首曲目完整 TrackView 构建；
-// 返回 nil 表示当前环境未装配（测试/启动早期），调用方回退到完整视图再裁剪。
-var SkeletonLibraryBuilder func(compact bool) LibraryPayload
+// SetBuilders 显式安装曲库视图与骨架视图构建器；nil 表示当前环境未装配。
+func (c *LibraryCacheT) SetBuilders(full func() LibraryPayload, skeleton func(compact bool) LibraryPayload) {
+	c.mu.Lock()
+	c.libraryBuilder = full
+	c.skeletonBuilder = skeleton
+	c.mu.Unlock()
+}
+
+// SetLibraryBuilder 只替换完整视图构建器，并返回旧值，供测试用后恢复。
+func (c *LibraryCacheT) SetLibraryBuilder(full func() LibraryPayload) func() LibraryPayload {
+	c.mu.Lock()
+	old := c.libraryBuilder
+	c.libraryBuilder = full
+	c.mu.Unlock()
+	return old
+}
+
+// SetSkeletonBuilder 只替换骨架视图构建器，并返回旧值，供测试用后恢复。
+func (c *LibraryCacheT) SetSkeletonBuilder(skeleton func(compact bool) LibraryPayload) func(compact bool) LibraryPayload {
+	c.mu.Lock()
+	old := c.skeletonBuilder
+	c.skeletonBuilder = skeleton
+	c.mu.Unlock()
+	return old
+}
 
 // Revision 供 HTTP 层做 ETag：曲库数据版本与失效代数任一变化都说明内容可能已变。
 // 只看 DataVersion 不够 —— 改专辑元数据走的是 Reset()，不递增 DataVersion，
@@ -79,7 +100,10 @@ func (c *LibraryCacheT) Revision() string {
 // 重建十万级骨架；Reset 立即失效。未注入 builder 或 builder 返回 nil 时 ok=false，
 // 调用方回退完整视图裁剪。
 func (c *LibraryCacheT) SkeletonWithRevision(compact bool) (LibraryPayload, string, bool) {
-	if SkeletonLibraryBuilder == nil {
+	c.mu.RLock()
+	builder := c.skeletonBuilder
+	c.mu.RUnlock()
+	if builder == nil {
 		return nil, "", false
 	}
 	if data, rev, ok := c.cachedSkeleton(compact, DataVersion()); ok {
@@ -93,10 +117,6 @@ func (c *LibraryCacheT) SkeletonWithRevision(compact bool) (LibraryPayload, stri
 	c.mu.RUnlock()
 	if data, rev, ok := c.cachedSkeleton(compact, ver); ok {
 		return data, rev, true
-	}
-	builder := SkeletonLibraryBuilder
-	if builder == nil {
-		return nil, "", false
 	}
 	data := builder(compact)
 	if data == nil {
@@ -182,7 +202,9 @@ func (c *LibraryCacheT) getSnapshot() (LibraryPayload, uint64, uint64) {
 	}
 	c.mu.RUnlock()
 
-	builder := LibraryBuilder
+	c.mu.RLock()
+	builder := c.libraryBuilder
+	c.mu.RUnlock()
 	if builder == nil {
 		// 装配层还没注入（单测或启动早期）时返回空视图，避免 nil 调用 panic。
 		return LibraryPayload{}, DataVersion(), gen

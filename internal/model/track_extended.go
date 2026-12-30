@@ -1,7 +1,6 @@
 package model
 
 import (
-	"fmt"
 	"reflect"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model/presence"
@@ -62,129 +61,6 @@ const (
 )
 
 // 导出给 model 包内 codec 使用；外部包通过字段读写，不需要接触这些标记。
-
-// LyricReviewParams 是低覆盖直取提示的结构化参数，JSON 键保持旧协议。
-type LyricReviewParams struct {
-	Coverage string `json:"coverage"`
-	TailGap  string `json:"tail_gap"`
-}
-
-// typed-boundary: 未知扩展字段透传边界：Extra 仅保存未识别的历史/插件键
-// TrackCompare 是「已有歌词比对」存疑结论。
-type TrackCompare struct {
-	Verdict string         `json:"verdict,omitempty"`
-	Sig     any            `json:"sig,omitempty"`
-	Cov     float64        `json:"cov,omitempty"`
-	Source  string         `json:"source,omitempty"`
-	At      int64          `json:"at,omitempty"`
-	Detail  string         `json:"detail,omitempty"`
-	Extra   map[string]any `json:"-"`
-	present uint16
-}
-
-const (
-	compareVerdict = presence.CompareVerdict
-	compareSig     = presence.CompareSig
-	compareCov     = presence.CompareCov
-	compareSource  = presence.CompareSource
-	compareAt      = presence.CompareAt
-	compareDetail  = presence.CompareDetail
-)
-
-// Clone 深拷贝比对结论及未知扩展字段。
-func (c *TrackCompare) Clone() *TrackCompare {
-	if c == nil {
-		return nil
-	}
-	cp := *c
-	if c.Sig != nil {
-		cp.Sig = CloneValue(c.Sig)
-	}
-	if c.Extra != nil {
-		cp.Extra = CloneValue(c.Extra).(map[string]any)
-	}
-	return &cp
-}
-
-// typed-boundary: 未知扩展字段透传边界：Extra 仅保存未识别的历史/插件键
-// TrackLossless 是落库的频谱判定结论（原 lossless 对象）。
-type TrackLossless struct {
-	Level      string         `json:"level,omitempty"`
-	CutoffHz   float64        `json:"cutoff_hz,omitempty"`
-	NyquistHz  float64        `json:"nyquist_hz,omitempty"`
-	CliffDB    float64        `json:"cliff_db,omitempty"`
-	HFDB       float64        `json:"hf_db,omitempty"`
-	EffBits    int            `json:"eff_bits,omitempty"`
-	Channel    string         `json:"channel,omitempty"`
-	Channels   int            `json:"channels,omitempty"`
-	Bits       int            `json:"bits,omitempty"`
-	Reasons    []string       `json:"reasons,omitempty"`
-	Sig        string         `json:"sig,omitempty"`
-	At         int64          `json:"at,omitempty"`
-	AnalyzedAt string         `json:"analyzed_at,omitempty"`
-	Extra      map[string]any `json:"-"`
-	present    uint16
-}
-
-const (
-	losslessLevel      = presence.LosslessLevel
-	losslessCutoff     = presence.LosslessCutoff
-	losslessNyquist    = presence.LosslessNyquist
-	losslessCliff      = presence.LosslessCliff
-	losslessHF         = presence.LosslessHF
-	losslessEffBits    = presence.LosslessEffBits
-	losslessChannel    = presence.LosslessChannel
-	losslessChannels   = presence.LosslessChannels
-	losslessBits       = presence.LosslessBits
-	losslessReasons    = presence.LosslessReasons
-	losslessSig        = presence.LosslessSig
-	losslessAt         = presence.LosslessAt
-	losslessAnalyzedAt = presence.LosslessAnalyzedAt
-	losslessAll        = presence.LosslessAll
-)
-
-// MarkComplete 标记所有标准字段都参与输出；直接构造的判定结论沿用旧 toObj 的完整字段集。
-func (v *TrackLossless) MarkComplete() {
-	if v != nil {
-		v.SetPresenceBits(losslessAll)
-	}
-}
-
-// Clone 深拷贝无损结论及未知扩展字段。
-func (v *TrackLossless) Clone() *TrackLossless {
-	if v == nil {
-		return nil
-	}
-	cp := *v
-	if v.Reasons != nil {
-		cp.Reasons = append([]string(nil), v.Reasons...)
-	}
-	if v.Extra != nil {
-		cp.Extra = CloneValue(v.Extra).(map[string]any)
-	}
-	return &cp
-}
-
-// HasReason 判断结论是否带指定线索码。
-func (v *TrackLossless) HasReason(code string) bool {
-	if v == nil {
-		return false
-	}
-	for _, r := range v.Reasons {
-		if r == code {
-			return true
-		}
-	}
-	return false
-}
-
-// IssueDetail 由存量结论重建问题描述，供扫描后复原 issue 使用。
-func (v *TrackLossless) IssueDetail() string {
-	if v != nil && v.CutoffHz > 0 {
-		return fmt.Sprintf("疑似有损转码（内容止于 %.1fkHz）", v.CutoffHz/1000)
-	}
-	return "疑似有损转码（容器内编码为有损格式）"
-}
 
 // ClearCoverEmbedded 只清掉历史内嵌封面原始数据，保留封面缓存路径。
 func (t *Track) ClearCoverEmbedded() {

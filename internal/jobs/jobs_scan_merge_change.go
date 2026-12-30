@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 // withoutScanMark 去掉只服务于本次扫描判定的内部字段，避免它们被写进曲库：
@@ -134,7 +135,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		// 当前库里的旧基线可能是秒级/旧文本格式；扫描拿到的新签名已经升级时
 		// 在这里同步改写，避免 mergeTrackState 把迁移结果又覆盖回旧文本。
-		if scan.MigrateAutoBaselines(&n, c.Sig, n.Sig) {
+		if migrateAutoBaselines(&n, c.Sig, n.Sig) {
 			markScanDirty(dirty, id)
 		}
 		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
@@ -158,7 +159,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		if trackKeepsWhole(c, n, startedAt, fileExists) {
 			kept := c.Clone()
-			if scan.MigrateAutoBaselines(&kept, c.Sig, c.Sig) {
+			if migrateAutoBaselines(&kept, c.Sig, c.Sig) {
 				next[id] = kept
 				markScanDirty(dirty, id)
 				continue
@@ -481,7 +482,7 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		}
 		// 旧秒级签名/旧文本基线迁移到新签名的规范键；只在签名等价时改写，
 		// 文件真的变了仍保留旧基线，让变更后的曲目正常进入自动刮削。
-		if scan.MigrateAutoBaselines(&n, old.Sig, n.Sig) {
+		if migrateAutoBaselines(&n, old.Sig, n.Sig) {
 			changed = true
 		}
 		if info := old.Lossless; info != nil {
@@ -493,11 +494,11 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 			if carried.Level == "fake" {
 				if n.Perfect {
 					if trackHasIssueCode(n, "fake_lossless") {
-						scan.DropIssue(&n, "fake_lossless")
+						trackissue.Drop(&n, "fake_lossless")
 						changed = true
 					}
 				} else if !trackHasIssueCodeDetail(n, "fake_lossless", carried.IssueDetail()) {
-					scan.AddIssue(&n, "fake_lossless", "major", carried.IssueDetail(), "", model.NoteParams{"cutoff_hz": carried.CutoffHz})
+					trackissue.Add(&n, "fake_lossless", "major", carried.IssueDetail(), "", model.NoteParams{"cutoff_hz": carried.CutoffHz})
 					changed = true
 				}
 			}
@@ -505,7 +506,7 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		if !changed {
 			continue
 		}
-		scan.RecomputeStatus(&n)
+		trackissue.RecomputeStatus(&n)
 		next[i] = n
 		if dirty != nil {
 			dirty[next[i].ID] = true
@@ -515,7 +516,7 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 }
 
 func trackHasIssueCode(rec model.Track, code string) bool {
-	for _, it := range scan.IssueList(rec) {
+	for _, it := range trackissue.List(rec) {
 		if it.Code == code {
 			return true
 		}
@@ -524,7 +525,7 @@ func trackHasIssueCode(rec model.Track, code string) bool {
 }
 
 func trackHasIssueCodeDetail(rec model.Track, code, detail string) bool {
-	for _, it := range scan.IssueList(rec) {
+	for _, it := range trackissue.List(rec) {
 		if it.Code == code && it.Detail == detail {
 			return true
 		}

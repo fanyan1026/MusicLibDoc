@@ -11,7 +11,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // ---------------- 联网核对 ----------------
@@ -244,7 +245,7 @@ func verifyReusable(track model.Track, logf ...fix.LogFunc) bool {
 		return false
 	}
 	curSig := fix.FileSig(track.LrcPath, logf...)
-	if curSig == "" || !scan.SameSig(v.Sig, curSig) || v.Rules != scan.RulesVer {
+	if curSig == "" || !tracksig.SameSig(v.Sig, curSig) || v.Rules != tracksig.RulesVer {
 		return false
 	}
 	st := v.Status
@@ -266,20 +267,20 @@ func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track
 	}
 	detail := res.Detail
 	out := track.Clone()
-	scan.DropIssue(&out, "lrc_wrong")
+	trackissue.Drop(&out, "lrc_wrong")
 	if status == "wrong" || status == "warn" {
 		level := "high"
 		if status == "warn" {
 			level = "medium"
 		}
-		scan.AddIssue(&out, "lrc_wrong", level, detail, "replace_lyric",
+		trackissue.Add(&out, "lrc_wrong", level, detail, "replace_lyric",
 			model.NoteParams{"reason": "content", "sim": mathRound(res.Sim, 3),
 				"source": res.Source})
 	} else {
-		scan.RecomputeStatus(&out)
+		trackissue.RecomputeStatus(&out)
 	}
 	out.SetVerify(model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
-		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf)))
+		time.Now().Unix(), tracksig.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf)))
 	return out
 }
 

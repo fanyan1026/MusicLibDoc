@@ -12,8 +12,7 @@ import (
 
 // InstallLibraryViewBuilders 把曲库视图构建器安装到 store 缓存。
 func InstallLibraryViewBuilders() {
-	store.LibraryBuilder = buildLibraryFromStore
-	store.SkeletonLibraryBuilder = buildSkeletonFromStore
+	store.LibraryCache().SetBuilders(buildLibraryFromStore, buildSkeletonFromStore)
 }
 
 func viewTracksFromStore() []model.Track {

@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
@@ -288,9 +289,8 @@ func (c *inspectCtx) buildRecord() {
 		LrcPath:     c.lrcPath,
 		LrcName:     core.LrcNameOf(c.lrcPath),
 		LrcEncoding: "",
-		LrcLines:    0,
-		Issues:      []model.Issue{},
-		Status:      "ok",
+		LrcLines:    0, Scan: state.Scan{Issues: []model.Issue{},
+			Status: "ok"},
 	}
 	c.rec.SetTagTitle(c.tagTitle)
 	c.rec.SetTagArtist(c.tagArtist)

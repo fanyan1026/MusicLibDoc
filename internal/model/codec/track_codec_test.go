@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // legacyRichTrack 覆盖历史 JSON 中常见的空值键、未知键、嵌套状态对象、
@@ -230,10 +231,8 @@ func TestTrackFastPathAndMapPathAgreeOnSemantics(t *testing.T) {
 
 func TestTrackMarshalJSONVerifiesExtraAndCompareLosslessExtra(t *testing.T) {
 	tr := model.Track{
-		ID:       "t1",
-		Verify:   &model.TrackVerify{Status: "ok", Extra: map[string]any{"legacy_v": true}},
-		Compare:  &model.TrackCompare{Verdict: "match", Extra: map[string]any{"legacy_c": "v"}},
-		Lossless: &model.TrackLossless{Level: "ok", Extra: map[string]any{"legacy_l": "v"}},
+		ID: "t1", Review: state.Review{Verify: &model.TrackVerify{Status: "ok", Extra: map[string]any{"legacy_v": true}},
+			Compare: &model.TrackCompare{Verdict: "match", Extra: map[string]any{"legacy_c": "v"}}}, LosslessState: state.LosslessState{Lossless: &model.TrackLossless{Level: "ok", Extra: map[string]any{"legacy_l": "v"}}},
 	}
 	got := normalizeJSON(t, json.RawMessage(mustMarshalTrack(t, tr)))
 	verify, _ := got["verify"].(map[string]any)

@@ -18,15 +18,17 @@ import (
 
 // libraryBuilderForTest / setLibraryViewForTest / restoreLibraryBuilder 直接替换
 // 装配层注入的曲库视图构建器：这两个函数只读曲库视图，替换后无需真实曲库。
-func libraryBuilderForTest() func() store.LibraryPayload { return store.LibraryBuilder }
+func libraryBuilderForTest() func() store.LibraryPayload {
+	return store.LibraryCache().SetLibraryBuilder(nil)
+}
 
 func restoreLibraryBuilder(b func() store.LibraryPayload) {
-	store.LibraryBuilder = b
+	store.LibraryCache().SetLibraryBuilder(b)
 	store.LibraryCache().Reset()
 }
 
 func setLibraryViewForTest(v map[string]any) {
-	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(v) }
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload(v) })
 	store.LibraryCache().Reset()
 }
 

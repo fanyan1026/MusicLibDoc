@@ -28,24 +28,35 @@ func mergeTrackTyped(base, next, cur model.Track) model.Track {
 	vb := reflect.ValueOf(base)
 	vn := reflect.ValueOf(nextCopy)
 	vo := reflect.ValueOf(&out).Elem()
+	mergeTrackFields(vb, vn, vo, true)
+	if base.PresenceBits() != nextCopy.PresenceBits() {
+		out.SetPresenceBits(nextCopy.PresenceBits())
+	}
+	out.Extra = mergeTrackExtra(base.Extra, nextCopy.Extra, curCopy.Extra, next.Extra == nil)
+	return out
+}
+
+// mergeTrackFields 按字段叶子做三方合并：匿名嵌入的状态分组只是物理归位，
+// 不能把整组当成一个值覆盖，否则同一组里并发改动的另一个字段会被 base→next
+// 的组级替换抹掉。顶层 Extra 单独按键合并，不进入这里的叶子比较。
+func mergeTrackFields(vb, vn, vo reflect.Value, top bool) {
 	typ := vb.Type()
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
-		if f.Name == "Extra" {
+		if top && f.Name == "Extra" {
 			continue
 		}
 		if !f.IsExported() {
+			continue
+		}
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			mergeTrackFields(vb.Field(i), vn.Field(i), vo.Field(i), false)
 			continue
 		}
 		if !reflect.DeepEqual(vb.Field(i).Interface(), vn.Field(i).Interface()) {
 			vo.Field(i).Set(vn.Field(i))
 		}
 	}
-	if base.PresenceBits() != nextCopy.PresenceBits() {
-		out.SetPresenceBits(nextCopy.PresenceBits())
-	}
-	out.Extra = mergeTrackExtra(base.Extra, nextCopy.Extra, curCopy.Extra, next.Extra == nil)
-	return out
 }
 
 func mergeTrackExtra(base, next, cur map[string]any, nextNil bool) map[string]any {

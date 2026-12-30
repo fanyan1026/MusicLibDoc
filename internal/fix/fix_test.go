@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func TestLrcNewline(t *testing.T) {
@@ -132,7 +133,7 @@ func TestIsPlaceholderLrc(t *testing.T) {
 }
 
 func TestDropLyricIssuesKeepsEmptySlice(t *testing.T) {
-	track := model.Track{Issues: []model.Issue{{Code: "lyric_missing"}, {Code: "tag_mismatch"}}}
+	track := model.Track{Scan: state.Scan{Issues: []model.Issue{{Code: "lyric_missing"}, {Code: "tag_mismatch"}}}}
 	dropLyricIssues(&track, false)
 	if track.Issues == nil || len(track.Issues) != 0 {
 		t.Fatalf("应保留空切片而不是 nil：%#v", track.Issues)

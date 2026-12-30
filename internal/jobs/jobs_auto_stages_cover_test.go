@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -275,7 +276,7 @@ func TestAutoRunStagesStopOnCancel(t *testing.T) {
 			name: "纯音乐",
 			prepare: func(a *autoRun) {
 				a.doInstrumental = true
-				a.source = []model.Track{{ID: "ghost", Instrumental: true}}
+				a.source = []model.Track{{ID: "ghost", ManualFlags: state.ManualFlags{Instrumental: true}}}
 			},
 			run: func(a *autoRun) bool { return a.instrumentalStage() },
 		},
@@ -485,8 +486,8 @@ func TestAutoRunInstrumentalPlaceholderGuards(t *testing.T) {
 	a := newAutoRun(newJobC("全自动", "auto", "", nil), AutoRequest{})
 	a.cfgSnap = store.ConfigFromObj(store.LoadConfig())
 	a.source = []model.Track{
-		{ID: "nopath", Instrumental: true},
-		{ID: "cleared", Instrumental: true},
+		{ID: "nopath", ManualFlags: state.ManualFlags{Instrumental: true}},
+		{ID: "cleared", ManualFlags: state.ManualFlags{Instrumental: true}},
 	}
 	if !a.instrumentalStage() {
 		t.Fatal("未被取消时该阶段应放行")

@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"testing"
 )
 
@@ -29,8 +30,8 @@ func TestCleanAlbumNameKeepsBalancedParen(t *testing.T) {
 		"2004 - Album":            "Album",
 	}
 	for in, want := range cases {
-		if got := CleanAlbumName(in); got != want {
-			t.Errorf("CleanAlbumName(%q)=%q，应为 %q", in, got, want)
+		if got := naming.CleanAlbumName(in); got != want {
+			t.Errorf("naming.CleanAlbumName(%q)=%q，应为 %q", in, got, want)
 		}
 	}
 }

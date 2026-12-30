@@ -1,9 +1,6 @@
 package scan
 
 import (
-	"crypto/sha1" // #nosec G505 -- 仅用于稳定曲目/歌手 ID，不是安全哈希；换算法会改库内主键
-	"encoding/hex"
-	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -11,37 +8,13 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 )
 
 func fileExt(p string) string { return strings.ToLower(filepath.Ext(p)) }
 
-// titleFromStem 在无标题标签时从文件名还原歌名。
-// 本项目命名格式是「音轨号 - 歌名 - 歌手」，最后一段常是歌手名；直接取
-// 最后一段会把整张 Taylor Swift 的曲目 title 都写成「Taylor Swift」。
-// 若最后一段与标签歌手/目录推断歌手一致，就取它前面的部分当歌名。
-func TitleFromStem(stem, tagArtist, dirArtist string) string {
-	return titleFromStem(stem, tagArtist, dirArtist)
-}
-
 func titleFromStem(stem, tagArtist, dirArtist string) string {
-	clean := core.StripTrackPrefix(stem)
-	parts := strings.Split(clean, " - ")
-	if len(parts) >= 2 {
-		last := strings.TrimSpace(parts[len(parts)-1])
-		if last != "" && (SameAudioName(last, tagArtist) || SameAudioName(last, dirArtist)) {
-			title := strings.TrimSpace(strings.Join(parts[:len(parts)-1], " - "))
-			if title != "" {
-				return title
-			}
-		}
-	}
-	if clean != "" {
-		return clean
-	}
-	return stem
+	return naming.TitleFromStem(stem, tagArtist, dirArtist)
 }
 
 func AudioNameKey(name string) string { return naming.AudioNameKey(name) }
@@ -54,96 +27,9 @@ func SameAudioName(a, b string) bool { return naming.SameAudioName(a, b) }
 
 func stripVersionSuffix(name string) string { return naming.StripVersionSuffix(name) }
 
-func normTrackNo(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	parts := trackSepRe.Split(s, -1)
-	s = parts[0]
-	// "1-05" 是常见的「碟号-曲号」写法，曲号应取后一段 05 而不是碟号 01。
-	if m := discTrackTagRe.FindStringSubmatch(s); m != nil {
-		s = m[1]
-	}
-	m := trackNoQuickRe.FindString(s)
-	if m == "" {
-		return ""
-	}
-	n, _ := strconv.Atoi(m)
-	if n <= 0 {
-		return ""
-	}
-	if n > 999 {
-		return fmt.Sprintf("%d", n)
-	}
-	return fmt.Sprintf("%03d", n)
-}
+func normTrackNo(raw string) string { return naming.NormTrackNo(raw) }
 
-// trackTagText 优先取音频标签原值（类型化 tag_* 字段）；记录里保存过标签探测值
-// 时，即使标签为空也不再回落到文件名/目录推导出来的显示值。
-func trackTagText(track model.Track, rawKey, legacyKey string) string {
-	switch rawKey {
-	case "tag_title":
-		if track.HasTagTitle() {
-			return strings.TrimSpace(track.TagTitle)
-		}
-	case "tag_track":
-		if track.HasTagTrack() {
-			return strings.TrimSpace(track.TagTrack)
-		}
-	case "tag_artist":
-		if track.HasTagArtist() {
-			return strings.TrimSpace(track.TagArtist)
-		}
-	}
-	switch legacyKey {
-	case "title":
-		return strings.TrimSpace(track.Title)
-	case "track_no":
-		return strings.TrimSpace(track.TrackNo)
-	case "artist":
-		return strings.TrimSpace(track.Artist)
-	}
-	return ""
-}
-
-// AudioRenameTarget 按音频元数据生成目标文件名：
-// 音轨号 - 歌名 - 歌手，缺少音轨号时退化为 歌名 - 歌手。
-func AudioRenameTarget(track model.Track) string {
-	path := track.Path
-	if path == "" {
-		return ""
-	}
-	title := trackTagText(track, "tag_title", "title")
-	if title == "" {
-		return ""
-	}
-	parts := []string{}
-	if trackNo := normTrackNo(trackTagText(track, "tag_track", "track_no")); trackNo != "" {
-		parts = append(parts, trackNo)
-	}
-	parts = append(parts, title)
-	if artist := trackTagText(track, "tag_artist", "artist"); artist != "" {
-		parts = append(parts, artist)
-	}
-	ext := filepath.Ext(path)
-	base := core.SafeFilename(strings.Join(parts, " - "))
-	// NAS 上常见的 ext4/Btrfs 文件名上限是 255 字节；元数据里的歌名/歌手
-	// 可能很长，先按 UTF-8 安全截断，避免 rename 直接 ENAMETOOLONG。
-	if max := 255 - len(ext); max > 0 && len([]byte(base)) > max {
-		runes := []rune(base)
-		for len(runes) > 0 && len([]byte(string(runes))) > max {
-			runes = runes[:len(runes)-1]
-		}
-		base = string(runes)
-	}
-	return base + ext
-}
-
-func TrackID(path string) string {
-	h := sha1.Sum([]byte(path)) // #nosec G401 -- 稳定曲目 ID，非安全用途；换算法会破坏已有曲库
-	return hex.EncodeToString(h[:])[:16]
-}
+func TrackID(path string) string { return naming.TrackID(path) }
 
 func groupKey(s string) string {
 	return artistkey.GroupKey(s)
@@ -206,11 +92,8 @@ func inferArtistFromAlbumDir(albumDir string) string {
 
 // 热路径正则：以下函数在扫描 Walk 回调里每首歌都调，预编译避免每次 MustCompile 的 map 查找+锁开销。
 var (
-	multiSpaceRe   = regexp.MustCompile(`\s{2,}`)
-	trackSepRe     = regexp.MustCompile(`[/∕／\\]`)
-	trackNoQuickRe = regexp.MustCompile(`\d{1,4}`)
-	discTrackTagRe = regexp.MustCompile(`^\s*\d{1,2}\s*-\s*(\d{1,4})\s*$`)
-	nonDigitRe     = regexp.MustCompile(`\D`)
+	multiSpaceRe = regexp.MustCompile(`\s{2,}`)
+	nonDigitRe   = regexp.MustCompile(`\D`)
 )
 
 // stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。
@@ -219,11 +102,6 @@ var (
 func AlbumDisplayName(albumTag, dirAlbum string) string {
 	return naming.AlbumDisplayName(albumTag, dirAlbum)
 }
-
-// 纯字符串规则已下沉到 internal/naming；保留导出包装供扫描内部与旧测试调用，
-// provider/albummeta 等非扫描调用方应直接依赖 naming，避免反向依赖 scan。
-func CleanAlbumName(name string) string { return naming.CleanAlbumName(name) }
-func NumeralToDigits(s string) string   { return naming.NumeralToDigits(s) }
 
 // ---------------- 歌手归一化 ----------------
 

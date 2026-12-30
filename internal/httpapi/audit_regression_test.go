@@ -46,11 +46,11 @@ func TestTrackForViewerStripsAbsolutePaths(t *testing.T) {
 
 func withLibraryView(t *testing.T, lib map[string]any) {
 	t.Helper()
-	old := store.LibraryBuilder
-	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(lib) }
+	old := store.LibraryCache().SetLibraryBuilder(nil)
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload(lib) })
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
-		store.LibraryBuilder = old
+		store.LibraryCache().SetLibraryBuilder(old)
 		store.LibraryCache().Reset()
 	})
 }

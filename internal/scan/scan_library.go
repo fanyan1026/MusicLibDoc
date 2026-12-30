@@ -1,7 +1,6 @@
 package scan
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // isDirLinkPath 判断路径本身是否是目录软链/junction（不跟随父路径，按 Lstat）。
@@ -386,8 +386,8 @@ func lrcSigArrCachedCore(path string, storedSig any, memo *statMemo) []interface
 	if len(previous) < 3 || core.Str(previous[2]) == "" {
 		return lrcSigArrWith(path, memo)
 	}
-	oldSize, ok := sigMtimeInt(previous[0])
-	if ok && oldSize == st.Size() && sigMtimeMatches(previous[1], st.ModTime().UnixNano()) {
+	oldSize, ok := tracksig.SigMtimeInt(previous[0])
+	if ok && oldSize == st.Size() && tracksig.SigMtimeMatches(previous[1], st.ModTime().UnixNano()) {
 		// 旧库/旧断点里的 mtime 可能是秒级，或经 JSON 读回后是 float64
 		// （纳秒值超过 2^53，直接和精确 int64 比较会几乎永远不相等）。
 		// 命中时把 mtime 升级成当前纳秒值，下一次增量就能按精确值比较；
@@ -397,46 +397,6 @@ func lrcSigArrCachedCore(path string, storedSig any, memo *statMemo) []interface
 		return out
 	}
 	return lrcSigArrWith(path, memo)
-}
-
-func SameSig(a, b interface{}) bool {
-	ja, _ := json.Marshal(normalizeSigNumbers(a))
-	jb, _ := json.Marshal(normalizeSigNumbers(b))
-	return string(ja) == string(jb)
-}
-
-// SigKey 返回可持久化的稳定签名键：数组签名先做 JSON 数值归一，再编码成 JSON，
-// 内存里的 int64 与 SQLite 读回的 float64 得到同一串；非数组签名（测试或旧数据
-// 里的纯字符串）保持 core.Str 原文，避免改变已有字符串签名的比较口径。
-func SigKey(v interface{}) string {
-	if _, ok := v.([]interface{}); !ok {
-		return core.Str(v)
-	}
-	raw, err := json.Marshal(normalizeSigNumbers(v))
-	if err != nil {
-		return core.Str(v)
-	}
-	return string(raw)
-}
-
-// SigText 返回旧版 core.Str 在数值归一后生成的签名文本，仅用于兼容升级前
-// 已经写进 auto_sig/auto_try_sig 的旧格式基线。
-func SigText(v interface{}) string {
-	return core.Str(normalizeSigNumbers(v))
-}
-
-// normalizeSigNumbers 把签名经过一次 JSON 往返归一：内存里的 AudioSig 用 int64，
-// 从库里/断点里读回来的数字是 float64，直接 Marshal 会因 1e+18 与整数写法不同而误判变更。
-func normalizeSigNumbers(v interface{}) interface{} {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return v
-	}
-	var out interface{}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return v
-	}
-	return out
 }
 
 // TrackSig 是曲目签名的唯一构造入口。扫描阶段和单曲复检必须用同一套元素，

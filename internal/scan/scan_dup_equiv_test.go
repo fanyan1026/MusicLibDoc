@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // naiveSameSong 是判重的参考实现：每对都重新规范化（旧实现写法）。
@@ -59,7 +60,7 @@ func TestDuplicateLyricsMatchesNaive(t *testing.T) {
 	for i, n := range names {
 		tracks = append(tracks, model.Track{
 			ID: string(rune('a' + i)), Title: n.title, Name: n.name,
-			LrcPath: "x.lrc", LrcFP: "same",
+			LrcPath: "x.lrc", Review: state.Review{LrcFP: "same"},
 		})
 	}
 	got := duplicateLyrics(tracks)

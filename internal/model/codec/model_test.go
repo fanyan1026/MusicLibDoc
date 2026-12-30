@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func TestTrackJSONContract(t *testing.T) {
 	tr := Track{
 		ID: "t1", Path: "/music/a.flac", Title: "晴天", Artist: "周杰伦",
-		Duration: 269.5,
-		Issues:   []Issue{{Code: "lrc_missing", Level: "warn"}},
+		Duration: 269.5, Scan: state.Scan{Issues: []Issue{{Code: "lrc_missing", Level: "warn"}}},
 	}
 	b, err := codec.MarshalTrack(tr)
 	if err != nil {
@@ -28,7 +28,7 @@ func TestTrackJSONContract(t *testing.T) {
 
 // 非 nil 空切片在旧 JSON 协议里要输出 []，不能被字段顺序快路径的 omitempty 吞掉。
 func TestTrackJSONPreservesExplicitEmptySlices(t *testing.T) {
-	tr := Track{ID: "t1", Issues: []Issue{}, FixedActions: []any{}, ArtistFeat: []string{}}
+	tr := Track{ID: "t1", Scan: state.Scan{Issues: []Issue{}, FixedActions: []any{}}, Display: state.Display{ArtistFeat: []string{}}}
 	b, err := codec.MarshalTrack(tr)
 	if err != nil {
 		t.Fatal(err)

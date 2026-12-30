@@ -7,6 +7,7 @@ package match
 import (
 	"context"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"sort"
 	"strings"
 	"sync"
@@ -15,7 +16,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -66,8 +66,8 @@ func collectLocalArtists() []localArtistName {
 		if name == "" {
 			continue
 		}
-		k := scan.ArtistNormKey(name)
-		if k == "" || k == scan.ArtistNormKey("群星") || k == scan.ArtistNormKey("其他") {
+		k := artistmeta.NormKey(name)
+		if k == "" || k == artistmeta.NormKey("群星") || k == artistmeta.NormKey("其他") {
 			continue
 		}
 		n := int(core.NumOr(a["album_count"], 0))
@@ -245,10 +245,10 @@ func suggestAliases(g *onlineArtistGroup) (map[string]any, bool) {
 	aliasSet := map[string]string{}
 	addAlias := func(name string) {
 		name = strings.TrimSpace(name)
-		if name == "" || scan.ArtistNormKey(name) == scan.ArtistNormKey(canonical) {
+		if name == "" || artistmeta.NormKey(name) == artistmeta.NormKey(canonical) {
 			return
 		}
-		aliasSet[scan.ArtistNormKey(name)] = name
+		aliasSet[artistmeta.NormKey(name)] = name
 	}
 	for _, l := range g.Locals {
 		addAlias(l.Name)

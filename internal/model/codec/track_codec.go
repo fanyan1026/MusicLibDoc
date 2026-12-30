@@ -364,7 +364,7 @@ func MarshalTrack(t model.Track) ([]byte, error) {
 		(t.ArtistFeat != nil && len(t.ArtistFeat) == 0)
 	if len(t.Extra) == 0 && t.ManualState == nil && t.PresenceBits() == 0 && !hasEmptySlice &&
 		t.Verify == nil {
-		return json.Marshal(trackJSON(t))
+		return json.Marshal(trackJSONOf(t))
 	}
 	return json.Marshal(trackObj(t, true))
 }
@@ -381,9 +381,6 @@ func UnmarshalTrack(data []byte) (model.Track, error) {
 	}
 	return trackFromObj(raw), nil
 }
-
-// trackJSON 是 Track 的序列化别名，避免 MarshalTrack 递归调用自身。
-type trackJSON model.Track
 
 // LibraryFromObj 把整库 map 转成类型化快照；未知顶层键进 Extra。
 func LibraryFromObj(o map[string]any) *model.Library {

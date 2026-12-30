@@ -9,6 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
@@ -101,8 +102,8 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	req := app.AlbumMetaEditRequest{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
 	res := app.AlbumMetaEditResult{
 		Recs: []model.Track{
-			{AlbumID: "new", AlbumName: "新专辑", AlbumArtist: "新艺人"},
-			{AlbumID: "other", AlbumName: "别的专辑"},
+			{AlbumID: "new", Display: state.Display{AlbumName: "新专辑"}, AlbumArtist: "新艺人"},
+			{AlbumID: "other", Display: state.Display{AlbumName: "别的专辑"}},
 		},
 		OvAlbumChanged:  true,
 		OvArtistChanged: true,

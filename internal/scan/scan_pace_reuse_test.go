@@ -11,6 +11,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 func TestIncrementalReuseSkipsPaceTokens(t *testing.T) {
@@ -100,8 +101,8 @@ func TestIncrementalLegacySecondsSigMigratesWithoutReload(t *testing.T) {
 	for _, tr := range codec.TracksToObj(inc.Tracks) {
 		sig, _ := tr["sig"].([]interface{})
 		audio, _ := sig[0].([]interface{})
-		mt, ok := sigMtimeInt(audio[1])
-		if len(audio) < 2 || !ok || mt <= legacySecMtimeMax {
+		mt, ok := tracksig.SigMtimeInt(audio[1])
+		if len(audio) < 2 || !ok || mt <= tracksig.LegacySecMtimeMax {
 			t.Fatalf("增量后签名应升级为纳秒：%v", sig)
 		}
 	}

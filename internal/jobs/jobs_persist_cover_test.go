@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -201,17 +202,17 @@ func TestHasLocalActions(t *testing.T) {
 		rename bool
 		expect bool
 	}{
-		{"下载歌词不算本地动作", model.Track{Issues: []model.Issue{{Fix: "download_lyric"}}}, false, false},
-		{"没有 fix 字段跳过", model.Track{Issues: []model.Issue{{Fix: ""}}}, false, false},
-		{"手工标记跳过", model.Track{Issues: []model.Issue{{Fix: "rename_lrc", Extra: map[string]any{"manual": true}}}}, false, false},
-		{"改名音频但未开开关", model.Track{Issues: []model.Issue{{Fix: "rename_audio"}}}, false, false},
+		{"下载歌词不算本地动作", model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: "download_lyric"}}}}, false, false},
+		{"没有 fix 字段跳过", model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: ""}}}}, false, false},
+		{"手工标记跳过", model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: "rename_lrc", Extra: map[string]any{"manual": true}}}}}, false, false},
+		{"改名音频但未开开关", model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: "rename_audio"}}}}, false, false},
 		{
 			"改名音频且开了开关",
-			model.Track{Issues: []model.Issue{{Fix: "rename_audio"}}},
+			model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: "rename_audio"}}}},
 			true,
 			true,
 		},
-		{"其它本地动作", model.Track{Issues: []model.Issue{{Fix: "standardize_bilingual"}}}, false, true},
+		{"其它本地动作", model.Track{Scan: state.Scan{Issues: []model.Issue{{Fix: "standardize_bilingual"}}}}, false, true},
 		{"没有 issues", model.Track{}, false, false},
 	}
 	for _, c := range cases {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -22,13 +23,13 @@ func newTestJob() *Job {
 
 // 任务结束时必须清掉曲库聚合视图缓存，避免 2 秒版本漂移宽限让收尾刷新读到旧数据。
 func TestJobFinishResetsLibraryCache(t *testing.T) {
-	old := store.LibraryBuilder
-	defer func() { store.LibraryBuilder = old }()
+	old := store.LibraryCache().SetLibraryBuilder(nil)
+	defer func() { store.LibraryCache().SetLibraryBuilder(old) }()
 	calls := 0
-	store.LibraryBuilder = func() store.LibraryPayload {
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload {
 		calls++
 		return store.LibraryPayload{"calls": calls}
-	}
+	})
 	store.LibraryCache().Reset()
 	_ = store.LibraryCache().Get()
 	if calls != 1 {
@@ -447,8 +448,8 @@ func TestPlainTextCreditsExcludedFromSimilarity(t *testing.T) {
 
 func TestRenamedScopeIDs(t *testing.T) {
 	recs := []model.Track{
-		{ID: "new1", PrevID: "old1"},
-		{ID: "", PrevID: "old2"},
+		{ID: "new1", Scan: state.Scan{PrevID: "old1"}},
+		{ID: "", Scan: state.Scan{PrevID: "old2"}},
 	}
 	got := renamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
 	want := []string{"new1", "old2", "keep"}

@@ -20,8 +20,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 // losslessSlot 防止重复点「检测」同时起两个任务；作为命名 Lease 槽位由任务持有，
@@ -321,9 +321,9 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	rec.SetLossless(verdictInfo(v, it.sig))
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
-		scan.AddIssue(&rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
+		trackissue.Add(&rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
 	} else {
-		scan.DropIssue(&rec, "fake_lossless")
+		trackissue.Drop(&rec, "fake_lossless")
 	}
 
 	s.mu.Lock()

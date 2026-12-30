@@ -6,6 +6,7 @@ package scan
 // 这里把导出层逐个跑一遍，并把「内部与导出必须等价」的关系直接断言掉。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +43,8 @@ func TestTitleFromStemMatchesInternal(t *testing.T) {
 	}
 	for _, c := range cases {
 		want := titleFromStem(c[0], c[1], c[1])
-		if got := TitleFromStem(c[0], c[1], c[1]); got != want {
-			t.Fatalf("TitleFromStem(%q,%q) = %q，内部实现 %q", c[0], c[1], got, want)
+		if got := naming.TitleFromStem(c[0], c[1], c[1]); got != want {
+			t.Fatalf("naming.TitleFromStem(%q,%q) = %q，内部实现 %q", c[0], c[1], got, want)
 		}
 	}
 }

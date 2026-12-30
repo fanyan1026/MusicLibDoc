@@ -17,8 +17,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 var (
@@ -233,14 +233,14 @@ func collectWatchAutoIDs(tmap []model.Track) []string {
 // normalizeAutoSig 把签名转成存库用的稳定键，保证内存 int64 与数据库读回
 // float64 写出的 auto_sig/auto_try_sig 完全一致。
 func normalizeAutoSig(sig interface{}) string {
-	return scan.SigKey(sig)
+	return tracksig.SigKey(sig)
 }
 
 // autoSigMatches 判断已存的自动刮削基线是否对应当前签名。新数据按规范 JSON
 // 键写入；旧版本已存的 fmt 文本也认（含 int64/float64 不同数字渲染），升级后
 // 不会让整库基线一次性失配。
 func autoSigMatches(stored string, sig interface{}) bool {
-	return scan.SigMatchesStored(stored, sig)
+	return tracksig.SigMatchesStored(stored, sig)
 }
 
 // watchAutoNotice 把一次实时监控事件的所有批次汇总成一条任务通知：

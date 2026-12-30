@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func TestSortTracksNumericTrackNo(t *testing.T) {
@@ -18,13 +19,13 @@ func TestSortTracksNumericTrackNo(t *testing.T) {
 }
 
 func TestIsSingleAlbum(t *testing.T) {
-	if !IsSingleAlbum(model.Track{IsSingle: true}, 3) {
+	if !IsSingleAlbum(model.Track{Display: state.Display{IsSingle: true}}, 3) {
 		t.Fatal("显式 is_single 应判为单曲")
 	}
 	if !IsSingleAlbum(model.Track{}, 1) {
 		t.Fatal("单轨且无 album_artist_tag 应判为单曲")
 	}
-	if IsSingleAlbum(model.Track{AlbumArtistTag: "周杰伦"}, 1) {
+	if IsSingleAlbum(model.Track{Display: state.Display{AlbumArtistTag: "周杰伦"}}, 1) {
 		t.Fatal("带 album_artist_tag 的单轨不应判为单曲")
 	}
 	if IsSingleAlbum(model.Track{}, 2) {

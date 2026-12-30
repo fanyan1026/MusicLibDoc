@@ -3,7 +3,7 @@ package jobs
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 	"os"
 	"path/filepath"
 	"testing"
@@ -43,7 +43,7 @@ func TestMergeScanPrefersCurrentLRCWrittenAfterScanStart(t *testing.T) {
 	if core.Str(got["status"]) != "ok" || core.NumOr(got["issue_count"], 0) != 0 {
 		t.Fatalf("扫描期间编辑后的状态应保留：%v", got)
 	}
-	if !scan.SameSig(got["sig"], []interface{}{"new-sig"}) || core.Str(got["inline_key"]) != "LYRICS" {
+	if !tracksig.SameSig(got["sig"], []interface{}{"new-sig"}) || core.Str(got["inline_key"]) != "LYRICS" {
 		t.Fatalf("编辑后的签名/内嵌歌词字段应保留：%v", got)
 	}
 }

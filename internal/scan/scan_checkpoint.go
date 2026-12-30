@@ -15,6 +15,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 const (
@@ -152,7 +153,7 @@ func (c *scanCtx) resumeRecordValid(path string, rec model.Track) bool {
 		return false
 	}
 	lrcSig := lrcSigArrCachedWith(c.analyzer.pair[path], rec, true, c.analyzer.statMemo)
-	if !SameSig(rec.Sig, trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
+	if !tracksig.SameSig(rec.Sig, trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
 		return false
 	}
 	if p := rec.CoverEmbeddedPath; p != "" {

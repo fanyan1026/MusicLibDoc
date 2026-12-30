@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // 复用曲目（签名未变）也会因为专辑重新归组而换歌手/专辑：
@@ -13,8 +14,7 @@ func TestAssignAlbumArtistsMarksChangedTracks(t *testing.T) {
 		ID: "t1", Path: "/m/a/01.flac", AlbumDir: "/m/a",
 		Artist: "歌手", AlbumArtist: "歌手",
 		// 故意写成过期值，模拟别名表/地区规则变动后的旧库状态。
-		ArtistID: "stale", AlbumID: "stale",
-		AlbumName: "专辑",
+		ArtistID: "stale", AlbumID: "stale", Display: state.Display{AlbumName: "专辑"},
 	}}
 	marked := map[string]bool{}
 	assignAlbumArtistsMark(tracks, func(id string) { marked[id] = true })
@@ -34,8 +34,7 @@ func TestAssignAlbumArtistsMarksChangedTracks(t *testing.T) {
 func TestAssignAlbumArtistsWithoutMark(t *testing.T) {
 	tracks := []model.Track{{
 		ID: "t1", Path: "/m/a/01.flac", AlbumDir: "/m/a",
-		Artist: "歌手", AlbumArtist: "歌手",
-		AlbumName: "专辑",
+		Artist: "歌手", AlbumArtist: "歌手", Display: state.Display{AlbumName: "专辑"},
 	}}
 	assignAlbumArtistsMark(tracks, nil)
 	if tracks[0].AlbumArtist == "" {

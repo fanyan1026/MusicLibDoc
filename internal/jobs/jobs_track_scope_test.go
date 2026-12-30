@@ -7,12 +7,13 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func TestRenamedScopeIDsUsesPendingRenameBeforeCallerClearsPrevID(t *testing.T) {
 	ids := []string{"old", "other"}
 	recs := []model.Track{
-		{ID: "new", PrevID: "old"},
+		{ID: "new", Scan: state.Scan{PrevID: "old"}},
 		{ID: "other"},
 	}
 	got := renamedScopeIDs(ids, recs)

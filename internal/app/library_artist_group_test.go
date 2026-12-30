@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,12 +25,9 @@ func artistGroupTracks(dir, albumID, artistTag string, n int) []model.Track {
 			AlbumArtist: artistTag,
 			Album:       "Forever 新歌+精选",
 			AlbumDir:    dir,
-			TrackNo:     strconv.Itoa(i + 1),
-			Status:      "ok",
-			Issues:      []model.Issue{},
-			ArtistMain:  artistTag,
-			AlbumName:   "Forever 新歌+精选",
-			TagWritable: true,
+			TrackNo:     strconv.Itoa(i + 1), Scan: state.Scan{Status: "ok",
+				Issues: []model.Issue{}}, Display: state.Display{ArtistMain: artistTag,
+				AlbumName: "Forever 新歌+精选"}, TagWritable: true,
 		})
 	}
 	return out

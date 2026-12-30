@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -144,7 +144,7 @@ func ActRenameAudio(track *model.Track, issue model.Issue, dryRun bool) (string,
 	// 曲目主键 = 路径哈希，必须一起换：只改 path 不改 id，下一次增量扫描会
 	// 按新路径生成新记录、把旧 id 当删除，人工标记/核对结论/歌词路径全部丢失；
 	// 与扫描并发时还会同一路径两条记录（重复展示、重复批量处理）。
-	track.ID = scan.TrackID(dest)
+	track.ID = naming.TrackID(dest)
 	stampEdited(track)
 	// 路径变了，任何按旧路径索引的记录（入库账本）都要跟着改，
 	// 否则撤销会指向一个已经不存在的文件。

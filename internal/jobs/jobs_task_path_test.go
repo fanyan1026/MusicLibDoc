@@ -243,11 +243,11 @@ func TestStartAlbumPreviewRequiresAlbumID(t *testing.T) {
 // 依赖 main 注入的目录状态，单测里直接用空视图更可控。
 func stubLibraryBuilder(t *testing.T) {
 	t.Helper()
-	old := store.LibraryBuilder
-	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload{} }
+	old := store.LibraryCache().SetLibraryBuilder(nil)
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload{} })
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
-		store.LibraryBuilder = old
+		store.LibraryCache().SetLibraryBuilder(old)
 		store.LibraryCache().Reset()
 	})
 }

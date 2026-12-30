@@ -1,7 +1,7 @@
 package app
 
 // 服务层单测：投影规则（脱敏/骨架）、投影缓存命中与失效、单专辑读取。
-// 曲库缓存用 store.LibraryBuilder 注入固定数据，不联网、不碰真实曲库。
+// 曲库缓存通过实例构建器接口注入固定数据，不联网、不碰真实曲库。
 
 import (
 	"encoding/json"
@@ -29,13 +29,13 @@ func fixtureLibrary() map[string]any {
 
 func withLibrary(t *testing.T, lib map[string]any) {
 	t.Helper()
-	old, oldSkel := store.LibraryBuilder, store.SkeletonLibraryBuilder
-	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(lib) }
+	old := store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload(lib) })
 	// 夹具只替换完整构建器；骨架构建器若继续读真实曲库，会受同包前序用例残留数据影响。
-	store.SkeletonLibraryBuilder = nil
+	oldSkel := store.LibraryCache().SetSkeletonBuilder(nil)
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
-		store.LibraryBuilder, store.SkeletonLibraryBuilder = old, oldSkel
+		store.LibraryCache().SetLibraryBuilder(old)
+		store.LibraryCache().SetSkeletonBuilder(oldSkel)
 		store.LibraryCache().Reset()
 	})
 }
@@ -89,7 +89,7 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 
 	// 曲库失效（Reset 递增代数，Revision 变化）后必须重算。
 	store.LibraryCache().Reset()
-	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(fixtureLibrary()) }
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload(fixtureLibrary()) })
 	after := s.LibrarySnapshot(false, true)
 	if first == after {
 		t.Fatal("曲库失效后应重新投影")
@@ -195,18 +195,20 @@ func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
 
 // 骨架请求必须走专用骨架构建器，不能先触发完整曲库视图构建。
 func TestLibrarySnapshotUsesSkeletonBuilder(t *testing.T) {
-	oldLib, oldSkel := store.LibraryBuilder, store.SkeletonLibraryBuilder
+	oldLib := store.LibraryCache().SetLibraryBuilder(nil)
+	oldSkel := store.LibraryCache().SetSkeletonBuilder(nil)
 	t.Cleanup(func() {
-		store.LibraryBuilder, store.SkeletonLibraryBuilder = oldLib, oldSkel
+		store.LibraryCache().SetLibraryBuilder(oldLib)
+		store.LibraryCache().SetSkeletonBuilder(oldSkel)
 		store.LibraryCache().Reset()
 	})
 	store.LibraryCache().Reset()
 	fullCalls, skelCalls, lastCompact := 0, 0, false
-	store.LibraryBuilder = func() store.LibraryPayload {
+	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload {
 		fullCalls++
 		return store.LibraryPayload(fixtureLibrary())
-	}
-	store.SkeletonLibraryBuilder = func(compact bool) store.LibraryPayload {
+	})
+	store.LibraryCache().SetSkeletonBuilder(func(compact bool) store.LibraryPayload {
 		skelCalls++
 		lastCompact = compact
 		album := map[string]any{
@@ -218,7 +220,7 @@ func TestLibrarySnapshotUsesSkeletonBuilder(t *testing.T) {
 			"artists": []map[string]any{{"id": "ar1", "name": "光良", "album_count": 1}},
 			"orphans": []map[string]any{},
 		}
-	}
+	})
 	s := New()
 	out := s.LibrarySnapshot(false, true, true)
 	if fullCalls != 0 || skelCalls != 1 || !lastCompact {

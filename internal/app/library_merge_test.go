@@ -7,6 +7,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -24,12 +25,9 @@ func testAlbumTracks(dir, albumID, albumName string, n int) []model.Track {
 			AlbumArtist: "Avril Lavigne",
 			Album:       albumName,
 			AlbumDir:    dir,
-			TrackNo:     strconv.Itoa(i + 1),
-			Status:      "ok",
-			Issues:      []model.Issue{},
-			ArtistMain:  "Avril Lavigne",
-			AlbumName:   albumName,
-			TagWritable: true,
+			TrackNo:     strconv.Itoa(i + 1), Scan: state.Scan{Status: "ok",
+				Issues: []model.Issue{}}, Display: state.Display{ArtistMain: "Avril Lavigne",
+				AlbumName: albumName}, TagWritable: true,
 		})
 	}
 	return out

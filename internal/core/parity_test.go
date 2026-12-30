@@ -10,7 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"math"
 	"os"
 	"path/filepath"
@@ -116,7 +116,7 @@ func TestParityAlbumName(t *testing.T) {
 		if got := albummeta.AlbumMetaKey(name); got != core.Str(m["key"]) {
 			t.Errorf("album_key[%d] %q got %q want %q", i, name, got, core.Str(m["key"]))
 		}
-		if got := scan.CleanAlbumName(name); got != core.Str(m["clean"]) {
+		if got := naming.CleanAlbumName(name); got != core.Str(m["clean"]) {
 			t.Errorf("clean[%d] %q got %q want %q", i, name, got, core.Str(m["clean"]))
 		}
 	}

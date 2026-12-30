@@ -11,8 +11,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 func roundTripTestSig(t *testing.T, v interface{}) interface{} {
@@ -269,12 +269,12 @@ func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {
 	oldText := fmt.Sprint([]interface{}{
 		[]interface{}{int64(5), int64(1700000000)},
 		[]interface{}{int64(14), int64(1700000000), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	})
 	newSig := []interface{}{
 		[]interface{}{int64(5), int64(1700000000123000000)},
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	}
 	newDB := roundTripTestSig(t, newSig)
 	touched := codec.TrackFromObj(map[string]any{
@@ -284,7 +284,7 @@ func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {
 	next := codec.TrackFromObj(map[string]any{"id": "t1", "path": "/m/a.flac", "sig": newDB})
 	dirty := map[string]bool{}
 	got := mergeScanWithCurrentFiles([]model.Track{touched}, []model.Track{next}, 100, nil, dirty)
-	want := scan.SigKey(newSig)
+	want := tracksig.SigKey(newSig)
 	if len(got) != 1 || got[0].AutoSig != want || got[0].AutoTrySig != want {
 		t.Fatalf("整条保留分支也应迁移旧基线：%v / %v", got[0].AutoSig, got[0].AutoTrySig)
 	}
@@ -297,12 +297,12 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	oldSig := []interface{}{
 		[]interface{}{int64(5), int64(1700000000)},
 		[]interface{}{int64(14), int64(1700000000), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	}
 	newSig := []interface{}{
 		[]interface{}{int64(5), int64(1700000000123000000)},
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	}
 	oldDB := roundTripTestSig(t, oldSig)
 	newDB := roundTripTestSig(t, newSig)
@@ -314,7 +314,7 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	nextTrack := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": newSig,
 	})
-	wantKey := scan.SigKey(newSig)
+	wantKey := tracksig.SigKey(newSig)
 
 	dirty := map[string]bool{}
 	got := carryAutoStateTracks([]model.Track{nextTrack}, []model.Track{oldTrack}, nil, dirty)
@@ -348,7 +348,7 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	changedSig := []interface{}{
 		[]interface{}{int64(6), int64(1700000000123000000)},
 		[]interface{}{int64(14), int64(1700000000123000000), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	}
 	changedTrack := codec.TrackFromObj(map[string]any{
 		"id": "t1", "path": "/m/a.flac", "sig": changedSig,
@@ -364,7 +364,7 @@ func TestMarkAutoResultCrossFormatBaselineKeepsTry(t *testing.T) {
 	sigMem := []interface{}{
 		[]interface{}{int64(14), int64(1798344434123456789)},
 		[]interface{}{int64(14), int64(1798344434123456791), "md5"},
-		scan.RulesVer, "std",
+		tracksig.RulesVer, "std",
 	}
 	sigDB := roundTripTestSig(t, sigMem)
 	oldText := fmt.Sprint(sigMem)
@@ -381,7 +381,7 @@ func TestMarkAutoResultCrossFormatBaselineKeepsTry(t *testing.T) {
 		t.Fatalf("markAutoResult 失败：%v", err)
 	}
 	rec := readDbForTest()["tracks"].(map[string]any)["t1"].(map[string]any)
-	want := scan.SigKey(sigMem)
+	want := tracksig.SigKey(sigMem)
 	if core.NumOr(rec["auto_try"], 0) != 3 || core.Str(rec["auto_sig"]) != want || core.Str(rec["auto_try_sig"]) != want {
 		t.Fatalf("旧 int64 文本基线遇到数据库 float64 签名不应重置 try：%#v", rec)
 	}

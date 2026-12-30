@@ -2,7 +2,10 @@
 // 领域内部新代码优先用这里的 struct；旧记录 map 的读写转换统一收口在 codec.go。
 package model
 
-import "github.com/fanyan1026/MusicLibDoc/internal/core"
+import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
+)
 
 // LyricConfig 是歌词复检/落库需要的曲库配置子集。
 // 放在 model 中供 jobs 与 albummeta 回调共享同一类型，避免跨包传整份配置 map。
@@ -13,7 +16,7 @@ type LyricConfig struct {
 
 // NoteParams 是可本地化备注/执行说明的结构化键值参数；键随备注码变化，
 // 但 JSON 形态固定为对象，供整理回执、入库账本与 HTTP 备注参数共享。
-type NoteParams map[string]any
+type NoteParams = state.NoteParams
 
 // JobLog 是任务过程日志的一条记录，JSON 字段名保持旧快照协议。
 type JobLog struct {
@@ -100,111 +103,38 @@ type Track struct {
 	// Disc 对应曲库里的 "disc" 字段；历史 typed 曾误用 "disc_no"，读取时兼容。
 	Disc string `json:"disc,omitempty"`
 	// Year 保留原始值类型（历史库有数值和字符串两种），避免类型化往返改写。
-	Year         any            `json:"year,omitempty"`
-	Duration     float64        `json:"duration,omitempty"`
-	LrcPath      string         `json:"lrc_path,omitempty"`
-	LrcName      string         `json:"lrc_name,omitempty"`
-	LrcEncoding  string         `json:"lrc_encoding,omitempty"`
-	LrcLines     int            `json:"lrc_lines,omitempty"`
-	Status       string         `json:"status,omitempty"`
-	Instrumental bool           `json:"instrumental,omitempty"`
-	Manual       bool           `json:"manual,omitempty"`
-	Perfect      bool           `json:"perfect,omitempty"`
-	Verify       *TrackVerify   `json:"verify,omitempty"`
-	Issues       []Issue        `json:"issues,omitempty"`
-	Extra        map[string]any `json:"-"`
+	Year     any     `json:"year,omitempty"`
+	Duration float64 `json:"duration,omitempty"`
 
-	// 专辑归组与展示字段（原 Extra 中的稳定历史字段）
-	AlbumName        string  `json:"album_name,omitempty"`
-	AlbumDisplay     string  `json:"album_display,omitempty"`
-	AlbumArtistTag   string  `json:"album_artist_tag,omitempty"`
-	AlbumArtistKind  string  `json:"album_artist_kind,omitempty"`
-	AlbumArtistShare float64 `json:"album_artist_share,omitempty"`
-	IsSingle         bool    `json:"is_single,omitempty"`
+	LrcPath     string `json:"lrc_path,omitempty"`
+	LrcName     string `json:"lrc_name,omitempty"`
+	LrcEncoding string `json:"lrc_encoding,omitempty"`
+	LrcLines    int    `json:"lrc_lines,omitempty"`
 
-	// 歌手解析字段
-	ArtistMain  string   `json:"artist_main,omitempty"`
-	ArtistRaw   string   `json:"artist_raw,omitempty"`
-	ArtistFeat  []string `json:"artist_feat,omitempty"`
-	ArtistKind  string   `json:"artist_kind,omitempty"`
-	DirArtist   string   `json:"dir_artist,omitempty"`
-	DirAlbum    string   `json:"dir_album,omitempty"`
-	DirAlbumRaw string   `json:"dir_album_raw,omitempty"`
-	DiscDir     string   `json:"disc_dir,omitempty"`
+	TagTitle    string `json:"tag_title,omitempty"`
+	TagArtist   string `json:"tag_artist,omitempty"`
+	TagAlbum    string `json:"tag_album,omitempty"`
+	TagTrack    string `json:"tag_track,omitempty"`
+	TagSource   string `json:"tag_source,omitempty"`
+	TagWritable bool   `json:"tag_writable,omitempty"`
+	InlineKey   string `json:"inline_key,omitempty"`
+	Mtime       int64  `json:"mtime,omitempty"`
+	Size        int64  `json:"size,omitempty"`
 
-	// 文件标签与封面缓存
-	TagTitle          string `json:"tag_title,omitempty"`
-	TagArtist         string `json:"tag_artist,omitempty"`
-	TagAlbum          string `json:"tag_album,omitempty"`
-	TagTrack          string `json:"tag_track,omitempty"`
-	TagSource         string `json:"tag_source,omitempty"`
-	TagWritable       bool   `json:"tag_writable,omitempty"`
-	CoverEmbeddedPath string `json:"cover_embedded_path,omitempty"`
-	CoverHash         string `json:"cover_hash,omitempty"`
-	CoverEmbedded     any    `json:"cover_embedded,omitempty"`
-	InlineKey         string `json:"inline_key,omitempty"`
-	Mtime             int64  `json:"mtime,omitempty"`
-	Size              int64  `json:"size,omitempty"`
+	Extra map[string]any `json:"-"`
 
-	// 扫描、自动刮削与复核状态
-	Sig               any                `json:"sig,omitempty"`
-	Rules             string             `json:"rules,omitempty"`
-	Reused            bool               `json:"reused,omitempty"`
-	LrcTrans          bool               `json:"lrc_trans,omitempty"`
-	LrcFP             string             `json:"lrc_fp,omitempty"`
-	EditedAt          int64              `json:"edited_at,omitempty"`
-	FlagsAt           int64              `json:"flags_at,omitempty"`
-	FixedActions      []any              `json:"fixed_actions,omitempty"`
-	AutoSig           string             `json:"auto_sig,omitempty"`
-	AutoAt            int64              `json:"auto_at,omitempty"`
-	AutoTry           int                `json:"auto_try,omitempty"`
-	AutoTrySig        string             `json:"auto_try_sig,omitempty"`
-	NotBilingual      bool               `json:"notbilingual,omitempty"`
-	NotBilingualNote  string             `json:"notbilingual_note,omitempty"`
-	PerfectNote       string             `json:"perfect_note,omitempty"`
-	InstrumentalBy    string             `json:"instrumental_by,omitempty"`
-	LyricReview       string             `json:"lyric_review,omitempty"`
-	LyricReviewCode   string             `json:"lyric_review_code,omitempty"`
-	LyricReviewParams *LyricReviewParams `json:"lyric_review_params,omitempty"`
-	Compare           *TrackCompare      `json:"compare,omitempty"`
-	Lossless          *TrackLossless     `json:"lossless,omitempty"`
-	ManualState       *Manual            `json:"-"`
-	LrcWriteError     string             `json:"lrc_write_error,omitempty"`
-	IssueCount        int                `json:"issue_count,omitempty"`
-	PrevID            string             `json:"prev_id,omitempty"`
-	present           uint64             // 解码时哪些扩展已知键曾出现，保持历史空值 key 的往返形状
-	audioReadFailed   bool               // 单曲检测的进程内瞬时信号，不落库、不输出 JSON/Obj
-}
+	// 以下按字段所有权物理分组，字段仍通过匿名嵌入提升到 Track 上，
+	// 保持单一持久化聚合与原有 JSON/SQLite/选择器形状不变。
+	state.Display
+	state.Scan
+	state.Review
+	state.ManualFlags
+	state.Auto
+	state.Cover
+	state.LosslessState
 
-// Issue 是曲目的一条检测/修复建议。
-type Issue struct {
-	Code   string         `json:"code"`
-	Level  string         `json:"level,omitempty"`
-	Detail string         `json:"detail,omitempty"`
-	Fix    string         `json:"fix,omitempty"`
-	Extra  map[string]any `json:"-"`
-}
-
-// NoteParams 把问题记录转成任务摘要/事件使用的参数对象；未知字段随 Extra 保留。
-// 该投影属于领域值对象到任务摘要载荷的固定映射，不参与持久化 codec。
-func (is Issue) NoteParams() NoteParams {
-	o := NoteParams{}
-	for k, v := range is.Extra {
-		o[k] = v
-	}
-	if is.Code != "" {
-		o["code"] = is.Code
-	}
-	if is.Level != "" {
-		o["level"] = is.Level
-	}
-	if is.Detail != "" {
-		o["detail"] = is.Detail
-	}
-	if is.Fix != "" {
-		o["fix"] = is.Fix
-	}
-	return o
+	present         uint64 // 解码时哪些扩展已知键曾出现，保持历史空值 key 的往返形状
+	audioReadFailed bool   // 单曲检测的进程内瞬时信号，不落库、不输出 JSON/Obj
 }
 
 // Meta 提取 core 歌词格式化与匹配评分算法需要的最小曲目元数据，
@@ -275,12 +205,3 @@ func (t *Track) SetAudioReadFailed(v bool) { t.audioReadFailed = v }
 
 // HasAudioReadFailed 返回本次检测是否读音频失败。
 func (t Track) HasAudioReadFailed() bool { return t.audioReadFailed }
-
-// Clone 深拷贝问题记录及其扩展字段，调用方修改副本不会污染曲库中的共享 issue。
-func (is Issue) Clone() Issue {
-	c := is
-	if is.Extra != nil {
-		c.Extra = CloneValue(is.Extra).(map[string]any)
-	}
-	return c
-}

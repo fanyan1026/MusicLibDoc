@@ -5,10 +5,10 @@ import (
 )
 
 func TestLibraryCacheRevisionChangesOnReset(t *testing.T) {
-	old := LibraryBuilder
-	defer func() { LibraryBuilder = old }()
+	old := LibraryCache().SetLibraryBuilder(nil)
+	defer func() { LibraryCache().SetLibraryBuilder(old) }()
 
-	LibraryBuilder = func() LibraryPayload { return LibraryPayload{"albums": []map[string]any{}, "n": 1} }
+	LibraryCache().SetLibraryBuilder(func() LibraryPayload { return LibraryPayload{"albums": []map[string]any{}, "n": 1} })
 
 	c := LibraryCache()
 	c.Reset()
@@ -36,13 +36,13 @@ func TestLibraryCacheRevisionChangesOnReset(t *testing.T) {
 }
 
 func TestLibraryCacheSkeletonWithRevision(t *testing.T) {
-	old := SkeletonLibraryBuilder
-	defer func() { SkeletonLibraryBuilder = old }()
+	old := LibraryCache().SetSkeletonBuilder(nil)
+	defer func() { LibraryCache().SetSkeletonBuilder(old) }()
 	calls := 0
-	SkeletonLibraryBuilder = func(compact bool) LibraryPayload {
+	LibraryCache().SetSkeletonBuilder(func(compact bool) LibraryPayload {
 		calls++
 		return LibraryPayload{"compact": compact}
-	}
+	})
 	c := LibraryCache()
 	c.Reset()
 	d1, r1, ok := c.SkeletonWithRevision(true)

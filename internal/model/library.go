@@ -4,6 +4,8 @@ import (
 	"sort"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // Library 是曲库整库快照（data/tracks.json / tracks.sqlite 的顶层结构）的类型化视图。
@@ -129,43 +131,8 @@ func cloneAlbumMap(src map[string]Album) map[string]Album {
 	return out
 }
 
-// CloneValue 深拷贝曲库记录里的可变容器。记录中混着 Obj、[]interface{}、
-// []Obj、[]string 等类型，写盘失败回滚、变更集落库都必须脱离调用方持有
-// 的原始对象，不能只拷顶层 map。
-func CloneValue(v interface{}) interface{} {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, item := range x {
-			out[k] = CloneValue(item)
-		}
-		return out
-	case []interface{}:
-		out := make([]interface{}, len(x))
-		for i, item := range x {
-			out[i] = CloneValue(item)
-		}
-		return out
-	case []map[string]any:
-		out := make([]map[string]any, len(x))
-		for i, item := range x {
-			out[i] = CloneValue(item).(map[string]any)
-		}
-		return out
-	case []string:
-		out := make([]string, len(x))
-		copy(out, x)
-		return out
-	case map[string]string:
-		out := make(map[string]string, len(x))
-		for k, item := range x {
-			out[k] = item
-		}
-		return out
-	default:
-		return v
-	}
-}
+// CloneValue 深拷贝曲库记录里的可变容器；实现已收口到 model/state 值对象包。
+func CloneValue(v interface{}) interface{} { return state.CloneValue(v) }
 
 // OrphansFromAny 把 orphans 顶层字段解析成字符串列表；原有空数组
 // （[]interface{}{} / []string{}）保持为非 nil 空切片，保证 Obj() 回写时

@@ -23,6 +23,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -161,11 +162,11 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if err := os.Chtimes(f, st.ModTime(), st.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if got := scan.LrcSigArrCached(f, old); !scan.SameSig(got, first) {
+	if got := scan.LrcSigArrCached(f, old); !tracksig.SameSig(got, first) {
 		t.Fatalf("文件属性未变时应复用旧签名，got=%v want=%v", got, first)
 	}
 	wrongPath := codec.TrackFromObj(map[string]any{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old.Sig})
-	if got := scan.LrcSigArrCached(f, wrongPath); scan.SameSig(got, first) {
+	if got := scan.LrcSigArrCached(f, wrongPath); tracksig.SameSig(got, first) {
 		t.Fatal("歌词路径变化时不能复用旧签名")
 	}
 
@@ -173,16 +174,15 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if err := os.Chtimes(f, changedTime, changedTime); err != nil {
 		t.Fatal(err)
 	}
-	if got := scan.LrcSigArrCached(f, old); scan.SameSig(got, first) {
+	if got := scan.LrcSigArrCached(f, old); tracksig.SameSig(got, first) {
 		t.Fatal("mtime 变化后应重新读取歌词并计算签名")
 	}
 }
 
 // 装配层还没注入 LibraryBuilder 时不能 panic。
 func TestLibraryCacheNilBuilder(t *testing.T) {
-	old := store.LibraryBuilder
-	store.LibraryBuilder = nil
-	defer func() { store.LibraryBuilder = old }()
+	old := store.LibraryCache().SetLibraryBuilder(nil)
+	defer func() { store.LibraryCache().SetLibraryBuilder(old) }()
 	c := &store.LibraryCacheT{}
 	if got := c.Get(); got == nil {
 		t.Fatal("未注入 builder 时应返回空视图，而不是 panic")

@@ -1,6 +1,5 @@
-package scan
-
-// 旧签名迁移与 mtime 精度比较。单独成文件，避免扫描主文件越过结构门禁。
+// Package tracksig 提供曲目签名归一、旧秒级签名兼容与旧基线文本匹配的纯函数。
+package tracksig
 
 import (
 	"encoding/json"
@@ -9,16 +8,15 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// legacySecMtimeMax 是「秒级 mtime」的上界（约公元 33658 年）。
+// LegacySecMtimeMax 是「秒级 mtime」的上界（约公元 33658 年）。
 // 当前纳秒时间戳约为 1.7e18，远大于它，两者不会混淆。
-const legacySecMtimeMax = int64(1e12)
+const LegacySecMtimeMax = int64(1e12)
 
-// sigMtimeInt 把签名里的数字转成 int64。旧库经 JSON 读回时是 float64，
+// SigMtimeInt 把签名里的数字转成 int64。旧库经 JSON 读回时是 float64，
 // 断点/内存里可能是 int64 或 json.Number。
-func sigMtimeInt(v interface{}) (int64, bool) {
+func SigMtimeInt(v interface{}) (int64, bool) {
 	switch x := v.(type) {
 	case int64:
 		return x, true
@@ -36,18 +34,18 @@ func sigMtimeInt(v interface{}) (int64, bool) {
 	return 0, false
 }
 
-// sigMtimeMatches 比较签名里的旧 mtime 与当前纳秒 mtime。
+// SigMtimeMatches 比较签名里的旧 mtime 与当前纳秒 mtime。
 // 秒级旧值只比到秒；纳秒值对来自 JSON 的 float64 按同一浮点精度比较，
 // 避免 1.7e18 被舍入后误判为文件已变。
-func sigMtimeMatches(previous interface{}, currentNano int64) bool {
+func SigMtimeMatches(previous interface{}, currentNano int64) bool {
 	if currentNano <= 0 {
 		return false
 	}
-	old, ok := sigMtimeInt(previous)
+	old, ok := SigMtimeInt(previous)
 	if !ok || old <= 0 {
 		return false
 	}
-	if old < legacySecMtimeMax {
+	if old < LegacySecMtimeMax {
 		return old == currentNano/int64(time.Second)
 	}
 	if _, fromJSON := previous.(float64); fromJSON {
@@ -56,14 +54,14 @@ func sigMtimeMatches(previous interface{}, currentNano int64) bool {
 	return old == currentNano
 }
 
-// legacySigMatches 识别 2.3.21 之前的秒级曲目签名。
+// LegacySigMatches 识别 2.3.21 之前的秒级曲目签名。
 // 2.3.21 把 AudioSig/LrcSigArr 的 mtime 从 Unix() 改成 UnixNano()，旧库里的
 // 签名因此永远对不上新签名，第一次增量会退化成逐首重读标签和歌词，还被
 // balanced/gentle 档按曲目数限速，看起来比不限速的强制全量还慢。
 // 这里只在「路径、规则版本、bi、文件大小、秒级 mtime、歌词 MD5」全部一致时
 // 承认旧签名，并把它升级成新格式；同一秒内、大小相同的重写在迁移这一轮
 // 仍可能漏掉，迁移完成后下一轮恢复纳秒精度。
-func legacySigMatches(oldSig, sig interface{}) bool {
+func LegacySigMatches(oldSig, sig interface{}) bool {
 	oldArr, ok := oldSig.([]interface{})
 	if !ok || len(oldArr) != 4 {
 		return false
@@ -87,19 +85,19 @@ func legacyAudioSigMatches(oldRaw, newRaw interface{}) bool {
 	if !ok || len(newAudio) < 2 {
 		return false
 	}
-	oldSize, ok := sigMtimeInt(oldAudio[0])
+	oldSize, ok := SigMtimeInt(oldAudio[0])
 	if !ok {
 		return false
 	}
-	newSize, ok := sigMtimeInt(newAudio[0])
+	newSize, ok := SigMtimeInt(newAudio[0])
 	if !ok || oldSize != newSize {
 		return false
 	}
-	oldMT, ok := sigMtimeInt(oldAudio[1])
-	if !ok || oldMT <= 0 || oldMT >= legacySecMtimeMax {
+	oldMT, ok := SigMtimeInt(oldAudio[1])
+	if !ok || oldMT <= 0 || oldMT >= LegacySecMtimeMax {
 		return false
 	}
-	newMT, ok := sigMtimeInt(newAudio[1])
+	newMT, ok := SigMtimeInt(newAudio[1])
 	return ok && newMT > 0 && oldMT == newMT/int64(time.Second)
 }
 
@@ -112,19 +110,19 @@ func legacyLrcSigMatches(oldRaw, newRaw interface{}) bool {
 	if !ok || len(newLrc) < 3 {
 		return false
 	}
-	oldSize, ok := sigMtimeInt(oldLrc[0])
+	oldSize, ok := SigMtimeInt(oldLrc[0])
 	if !ok {
 		return false
 	}
-	newSize, ok := sigMtimeInt(newLrc[0])
+	newSize, ok := SigMtimeInt(newLrc[0])
 	if !ok || oldSize != newSize || core.Str(oldLrc[2]) != core.Str(newLrc[2]) {
 		return false
 	}
-	oldMT, ok := sigMtimeInt(oldLrc[1])
+	oldMT, ok := SigMtimeInt(oldLrc[1])
 	if !ok {
 		return false
 	}
-	newMT, ok := sigMtimeInt(newLrc[1])
+	newMT, ok := SigMtimeInt(newLrc[1])
 	if !ok {
 		return false
 	}
@@ -134,10 +132,10 @@ func legacyLrcSigMatches(oldRaw, newRaw interface{}) bool {
 	if oldMT <= 0 || newMT <= 0 {
 		return false
 	}
-	if oldMT < legacySecMtimeMax {
+	if oldMT < LegacySecMtimeMax {
 		return oldMT == newMT/int64(time.Second)
 	}
-	return sigMtimeMatches(oldLrc[1], newMT)
+	return SigMtimeMatches(oldLrc[1], newMT)
 }
 
 // SigMatchesStored 判断 auto_sig/auto_try_sig 已存的文本是否对应当前 sig。
@@ -222,18 +220,18 @@ func matchSigByte(s string, pos *int, b byte) bool {
 	return true
 }
 
-// legacySecondsSig 从当前纳秒签名反推出等价的旧秒级签名，用于识别
+// LegacySecondsSig 从当前纳秒签名反推出等价的旧秒级签名，用于识别
 // 已经升级到新 sig 的库里残留的旧 auto_sig/auto_try_sig 文本。
-func legacySecondsSig(sig interface{}) (interface{}, bool) {
+func LegacySecondsSig(sig interface{}) (interface{}, bool) {
 	arr, ok := sig.([]interface{})
 	if !ok || len(arr) < 2 {
 		return nil, false
 	}
-	audio, ok := legacyMtimePart(arr[0])
+	audio, ok := LegacyMtimePart(arr[0])
 	if !ok {
 		return nil, false
 	}
-	lrc, ok := legacyMtimePart(arr[1])
+	lrc, ok := LegacyMtimePart(arr[1])
 	if !ok {
 		return nil, false
 	}
@@ -242,7 +240,7 @@ func legacySecondsSig(sig interface{}) (interface{}, bool) {
 	return out, true
 }
 
-func legacyMtimePart(v interface{}) (interface{}, bool) {
+func LegacyMtimePart(v interface{}) (interface{}, bool) {
 	arr, ok := v.([]interface{})
 	if !ok || len(arr) < 2 {
 		return nil, false
@@ -255,7 +253,7 @@ func legacyMtimePart(v interface{}) (interface{}, bool) {
 				out[i] = arr[i]
 				continue
 			}
-			conv, ok := legacyMtimePart(child)
+			conv, ok := LegacyMtimePart(child)
 			if !ok {
 				return nil, false
 			}
@@ -263,48 +261,56 @@ func legacyMtimePart(v interface{}) (interface{}, bool) {
 		}
 		return out, true
 	}
-	mt, ok := sigMtimeInt(arr[1])
+	mt, ok := SigMtimeInt(arr[1])
 	if !ok {
 		return nil, false
 	}
 	out := append([]interface{}{}, arr...)
-	if mt >= legacySecMtimeMax {
+	if mt >= LegacySecMtimeMax {
 		out[1] = mt / int64(time.Second)
 	}
 	return out, true
 }
 
-// MigrateAutoBaselines 把 auto_sig/auto_try_sig 迁移为 newSig 的规范键。
-// 只有旧基线确实对应当前文件时才改写：oldSig 与 newSig 等价（SameSig 或旧秒级
-// 签名 migration），或者旧基线本来就是 newSig 的旧文本渲染。文件真的变更时
-// 不能把旧基线改写成新签名，否则新版本会被当成已处理跳过。返回是否改写。
-func MigrateAutoBaselines(rec *model.Track, oldSig, newSig interface{}) bool {
-	if rec == nil {
-		return false
+// RulesVer 是扫描判定规则版本，进入曲目签名。
+const RulesVer = "1.8.38"
+
+func SameSig(a, b interface{}) bool {
+	ja, _ := json.Marshal(normalizeSigNumbers(a))
+	jb, _ := json.Marshal(normalizeSigNumbers(b))
+	return string(ja) == string(jb)
+}
+
+// SigKey 返回可持久化的稳定签名键：数组签名先做 JSON 数值归一，再编码成 JSON，
+// 内存里的 int64 与 SQLite 读回的 float64 得到同一串；非数组签名（测试或旧数据
+// 里的纯字符串）保持 core.Str 原文，避免改变已有字符串签名的比较口径。
+func SigKey(v interface{}) string {
+	if _, ok := v.([]interface{}); !ok {
+		return core.Str(v)
 	}
-	newKey := SigKey(newSig)
-	if newKey == "" {
-		return false
+	raw, err := json.Marshal(normalizeSigNumbers(v))
+	if err != nil {
+		return core.Str(v)
 	}
-	equivalent := SameSig(oldSig, newSig) || legacySigMatches(oldSig, newSig)
-	legacyNew, hasLegacy := legacySecondsSig(newSig)
-	changed := false
-	for _, field := range []*string{&rec.AutoSig, &rec.AutoTrySig} {
-		stored := *field
-		if stored == "" || stored == newKey {
-			continue
-		}
-		match := SigMatchesStored(stored, newSig)
-		if !match && equivalent && oldSig != nil {
-			match = SigMatchesStored(stored, oldSig)
-		}
-		if !match && equivalent && hasLegacy {
-			match = SigMatchesStored(stored, legacyNew)
-		}
-		if match {
-			*field = newKey
-			changed = true
-		}
+	return string(raw)
+}
+
+// SigText 返回旧版 core.Str 在数值归一后生成的签名文本，仅用于兼容升级前
+// 已经写进 auto_sig/auto_try_sig 的旧格式基线。
+func SigText(v interface{}) string {
+	return core.Str(normalizeSigNumbers(v))
+}
+
+// normalizeSigNumbers 把签名经过一次 JSON 往返归一：内存里的 AudioSig 用 int64，
+// 从库里/断点里读回来的数字是 float64，直接 Marshal 会因 1e+18 与整数写法不同而误判变更。
+func normalizeSigNumbers(v interface{}) interface{} {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return v
 	}
-	return changed
+	var out interface{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return v
+	}
+	return out
 }

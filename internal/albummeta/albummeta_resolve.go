@@ -8,8 +8,8 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -273,7 +273,7 @@ func TrackMatchCandidates(cfg *provider.Runtime, artist string, localTitles []st
 
 // resolvePy 等价 albummeta.resolve：给出 auto / auto_version / review / none 三档。
 func resolvePy(cfg *provider.Runtime, artist, albumHint string, trackCount int, localTitles []string) *model.Album {
-	hint := scan.CleanAlbumName(albumHint)
+	hint := naming.CleanAlbumName(albumHint)
 	versions := albumVersionsPy(cfg, artist, hint, localTitles, trackCount, 8, 16, nil)
 	if len(versions) == 0 {
 		return nil

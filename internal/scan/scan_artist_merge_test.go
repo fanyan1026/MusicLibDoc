@@ -6,20 +6,20 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 func artistMergeTrack(id, dir, albumName, artist string) model.Track {
 	return model.Track{
-		ID:              id,
-		AlbumDir:        dir,
-		Artist:          artist,
-		AlbumArtist:     artist,
-		AlbumName:       albumName,
-		AlbumDisplay:    albumName,
-		AlbumArtistTag:  artist,
-		ArtistMain:      artist,
-		ArtistRaw:       artist,
-		AlbumArtistKind: "normal",
+		ID:          id,
+		AlbumDir:    dir,
+		Artist:      artist,
+		AlbumArtist: artist, Display: state.Display{AlbumName: albumName,
+			AlbumDisplay:    albumName,
+			AlbumArtistTag:  artist,
+			ArtistMain:      artist,
+			ArtistRaw:       artist,
+			AlbumArtistKind: "normal"},
 	}
 }
 

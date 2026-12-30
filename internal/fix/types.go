@@ -5,7 +5,8 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackstate"
 )
 
 // Manual 是 model.Manual 的别名，保留 fix 包既有导出 API。
@@ -75,22 +76,22 @@ func dropIssue(track *model.Track, code string) {
 	if track == nil {
 		return
 	}
-	scan.DropIssue(track, code)
+	trackissue.Drop(track, code)
 }
 
 func dropLyricIssues(track *model.Track, keepInstrumental bool) {
-	scan.DropLyricIssues(track, keepInstrumental)
+	trackstate.DropLyricIssues(track, keepInstrumental)
 }
 
 func setIssuesEmpty(track *model.Track) {
-	scan.SetIssuesEmpty(track)
+	trackstate.SetIssuesEmpty(track)
 }
 
 func addIssue(track *model.Track, code, level, detail, fix string, extra map[string]any) {
 	if track == nil {
 		return
 	}
-	scan.AddIssue(track, code, level, detail, fix, model.NoteParams(extra))
+	trackissue.Add(track, code, level, detail, fix, model.NoteParams(extra))
 }
 
 // RenamePlan 是重命名动作的目标规划结果。

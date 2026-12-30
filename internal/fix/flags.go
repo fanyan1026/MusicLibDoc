@@ -7,6 +7,7 @@ package fix
 import (
 	"errors"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,8 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackstate"
 )
 
 func ManualOf(rec *model.Track) *Manual {
@@ -198,7 +199,7 @@ func writePlaceholderEx(rec *model.Track, overwrite, dryRun bool, logf ...LogFun
 	if title == "" {
 		title = base
 	}
-	text := fmt.Sprintf(scan.InstrumentalLrc, title, rec.Artist, rec.Album)
+	text := fmt.Sprintf(naming.InstrumentalLrc, title, rec.Artist, rec.Album)
 
 	if _, err := os.Stat(target); err == nil {
 		// 目标已存在：已是占位歌词则幂等跳过；不允许覆盖则跳过。
@@ -296,7 +297,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 		stampFlagsAt(rec)
 		manual.Instrumental = true
 		manual.InstrumentalAt = time.Now().Unix()
-		manual.WriteTo(rec)
+		rec.WriteManual(manual)
 		rec.Instrumental = true
 		rec.InstrumentalBy = "手动标记"
 		if !dryRun {
@@ -320,7 +321,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 	}
 	stampFlagsAt(rec)
 	manual.ClearInstrumental()
-	manual.WriteTo(rec)
+	rec.WriteManual(manual)
 	rec.Instrumental = false
 	rec.InstrumentalBy = ""
 	return true, "flag_instrumental_cleared", "已取消纯音乐标记", FlagParams{}
@@ -342,7 +343,7 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 		manual.NotBilingual = true
 		manual.NotBilingualSig = sig
 		manual.NotBilingualAt = time.Now().Unix()
-		manual.WriteTo(rec)
+		rec.WriteManual(manual)
 		rec.NotBilingual = true
 		rec.ClearNotBilingualNote()
 		dropIssue(rec, "bilingual_unmerged")
@@ -351,7 +352,7 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 	}
 	stampFlagsAt(rec)
 	manual.ClearNotBilingual()
-	manual.WriteTo(rec)
+	rec.WriteManual(manual)
 	rec.NotBilingual = false
 	rec.ClearNotBilingualNote()
 	return true, "flag_notbilingual_cleared", "已取消「非双语」标记，下次扫描会重新判定", FlagParams{}
@@ -373,7 +374,7 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 		manual.Perfect = true
 		manual.PerfectSig = sig
 		manual.PerfectAt = time.Now().Unix()
-		manual.WriteTo(rec)
+		rec.WriteManual(manual)
 		rec.Perfect = true
 		rec.ClearPerfectNote()
 		setIssuesEmpty(rec)
@@ -381,23 +382,23 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 	}
 	stampFlagsAt(rec)
 	manual.ClearPerfect()
-	manual.WriteTo(rec)
+	rec.WriteManual(manual)
 	rec.Perfect = false
 	rec.ClearPerfectNote()
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
-// ApplyManual 保留 fix 出口；实现归属 internal/scan 的扫描判定。
+// ApplyManual 保留 fix 出口；实现归属 internal/trackstate。
 func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
-	return scan.ApplyManual(rec, manual, recManual)
+	return trackstate.ApplyManual(rec, manual, recManual)
 }
 
-// ApplyVerdict 保留 fix 出口；实现归属 internal/scan 的扫描判定。
+// ApplyVerdict 保留 fix 出口；实现归属 internal/trackstate。
 func ApplyVerdict(rec *model.Track, rules string) bool {
-	return scan.ApplyVerdict(rec, rules)
+	return trackstate.ApplyVerdict(rec, rules)
 }
 
-// ApplyCompare 保留 fix 出口；实现归属 internal/scan 的扫描判定。
+// ApplyCompare 保留 fix 出口；实现归属 internal/trackstate。
 func ApplyCompare(rec *model.Track, rules string) bool {
-	return scan.ApplyCompare(rec, rules)
+	return trackstate.ApplyCompare(rec, rules)
 }

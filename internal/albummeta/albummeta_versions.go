@@ -8,8 +8,8 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -23,7 +23,7 @@ type versionCand struct {
 // albumVersionsPy 汇总各平台的同名专辑版本，按名称/歌手/曲目覆盖度打分排序，
 // 再拉详情算标题命中率，最后按曲目数区间过滤同名版本。
 func albumVersionsPy(cfg *provider.Runtime, artist, albumHint string, localTitles []string, trackCount, limit, detailTop int, platforms []string) []map[string]any {
-	hint := scan.CleanAlbumName(albumHint)
+	hint := naming.CleanAlbumName(albumHint)
 	if trackCount == 0 {
 		trackCount = len(localTitles)
 	}

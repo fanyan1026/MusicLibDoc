@@ -11,14 +11,14 @@ import (
 )
 
 func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
-	old := LibraryBuilder
-	defer func() { LibraryBuilder = old }()
+	old := LibraryCache().SetLibraryBuilder(nil)
+	defer func() { LibraryCache().SetLibraryBuilder(old) }()
 
 	var builds atomic.Int32
-	LibraryBuilder = func() LibraryPayload {
+	LibraryCache().SetLibraryBuilder(func() LibraryPayload {
 		n := builds.Add(1)
 		return LibraryPayload{"build": n}
-	}
+	})
 
 	c := LibraryCache()
 	c.Reset()
@@ -50,18 +50,18 @@ func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
 // 构建期间曲库被写过：不能把旧快照标成构建结束时的 DataVersion，否则旧数据
 // 会一直命中缓存直到 cacheMaxAge。宽限期内继续复用，宽限过后必须重建。
 func TestLibraryCacheRebuildsAfterBuildDriftGrace(t *testing.T) {
-	old := LibraryBuilder
-	defer func() { LibraryBuilder = old }()
+	old := LibraryCache().SetLibraryBuilder(nil)
+	defer func() { LibraryCache().SetLibraryBuilder(old) }()
 
 	var builds atomic.Int32
-	LibraryBuilder = func() LibraryPayload {
+	LibraryCache().SetLibraryBuilder(func() LibraryPayload {
 		n := builds.Add(1)
 		// 只在首次构建过程中模拟写入：构建开始时的版本快照已经落后。
 		if n == 1 {
 			ResetDBForTest()
 		}
 		return LibraryPayload{"build": n}
-	}
+	})
 
 	c := LibraryCache()
 	c.Reset()
@@ -96,14 +96,14 @@ func TestLibraryCacheRebuildsAfterBuildDriftGrace(t *testing.T) {
 // 写库只递增 DataVersion，不再直接 Reset 清空聚合视图与骨架缓存；宽限期内连续
 // 写入合并成一次重建，避免扫描/批量修复期间每写一次就重建十万级曲库视图。
 func TestDbChangeCoalescesLibraryCacheRebuildDuringGrace(t *testing.T) {
-	old := LibraryBuilder
-	defer func() { LibraryBuilder = old }()
+	old := LibraryCache().SetLibraryBuilder(nil)
+	defer func() { LibraryCache().SetLibraryBuilder(old) }()
 	withRepo(t, "sqlite")
 	var builds atomic.Int32
-	LibraryBuilder = func() LibraryPayload {
+	LibraryCache().SetLibraryBuilder(func() LibraryPayload {
 		builds.Add(1)
 		return LibraryPayload{"n": 1}
-	}
+	})
 	c := LibraryCache()
 	c.Reset()
 	t.Cleanup(func() { c.Reset() })

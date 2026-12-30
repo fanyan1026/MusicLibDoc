@@ -10,6 +10,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 func trackPtrFromObj(o map[string]any) *model.Track {
@@ -33,7 +34,7 @@ func TestRecheckTrackSigMatchesScanSig(t *testing.T) {
 			t.Fatalf("bi=%q 复检 sig 应为 4 元素，实际 %v (%T)", bi, fresh["sig"], fresh["sig"])
 		}
 		want := scan.TrackSig(path, scan.LrcSigArr(lrc), scan.Config{BiMode: bi})
-		if !scan.SameSig(got, want) {
+		if !tracksig.SameSig(got, want) {
 			t.Fatalf("bi=%q 复检 sig 与扫描 sig 不一致：got=%v want=%v", bi, got, want)
 		}
 	}
@@ -46,7 +47,7 @@ func TestRecheckTrackSigVariesByBi(t *testing.T) {
 	// "" 与 "std" 都归一到 std；"inter" 才是另一种模式（normalizeBiMode）。
 	sigStd := codec.Obj(RecheckTrack(codec.TrackFromObj(map[string]any{"path": path, "lrc_path": lrc}), lrc, LyricConfig{Bi: "std"}))["sig"]
 	sigInter := codec.Obj(RecheckTrack(codec.TrackFromObj(map[string]any{"path": path, "lrc_path": lrc}), lrc, LyricConfig{Bi: "inter"}))["sig"]
-	if scan.SameSig(sigStd, sigInter) {
+	if tracksig.SameSig(sigStd, sigInter) {
 		t.Fatalf("不同 bi 模式不应得到相同签名：%v", sigStd)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // AlbumGroupInfo 必须与 assignAlbumArtists 的分组口径完全一致：按
@@ -15,11 +16,10 @@ import (
 func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	mkTrack := func(dir, album, main string) model.Track {
 		return model.Track{
-			AlbumDir:   dir,
-			Album:      album,
-			Artist:     main,
-			AlbumName:  album,
-			ArtistMain: main,
+			AlbumDir: dir,
+			Album:    album,
+			Artist:   main, Display: state.Display{AlbumName: album,
+				ArtistMain: main},
 		}
 	}
 	// 组内所有曲目共享同一 album_id / artist_id，并与 AlbumGroupInfo 一致。

@@ -12,8 +12,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // albumCoverBytes 取用于写入音频的封面：优先平台封面，其次专辑目录封面。
@@ -199,7 +199,7 @@ func (s *tagScrape) plan(rec model.Track, meta model.Album) (map[string]string, 
 		// 复用扫描同一套去前缀/去歌手逻辑。
 		stem := strings.TrimSuffix(rec.Name, filepath.Ext(rec.Name))
 		if stem != "" {
-			if t := scan.TitleFromStem(stem, rec.TagArtist, rec.Artist); t != "" {
+			if t := naming.TitleFromStem(stem, rec.TagArtist, rec.Artist); t != "" {
 				updates["title"] = t
 			}
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -541,12 +542,12 @@ func TestCheckTrackWithoutPlatformCandidates(t *testing.T) {
 	}
 
 	// 纯音乐标记：默认跳过核对并说明原因。
-	out := checkTrackWithRepo(model.Track{ID: "i1", Name: "inst", Instrumental: true}, true, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
+	out := checkTrackWithRepo(model.Track{ID: "i1", Name: "inst", ManualFlags: state.ManualFlags{Instrumental: true}}, true, testRuntime(nil), 5, 2, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" || !out.Instrumental {
 		t.Fatalf("纯音乐应跳过核对：%#v", out)
 	}
 	// 关掉该开关后要真的去核对（这里本地歌词不足 3 句 → 无法核对）。
-	out = checkTrackWithRepo(model.Track{ID: "i1", Instrumental: true}, false, testRuntime(map[string]any{"verify_skip_instrumental": false}), 5, 2, 0.3, 0.55, library.Tracks)
+	out = checkTrackWithRepo(model.Track{ID: "i1", ManualFlags: state.ManualFlags{Instrumental: true}}, false, testRuntime(map[string]any{"verify_skip_instrumental": false}), 5, 2, 0.3, 0.55, library.Tracks)
 	if out.Status != "unknown" || out.Instrumental {
 		t.Fatalf("关闭开关后应走正常核对流程：%#v", out)
 	}

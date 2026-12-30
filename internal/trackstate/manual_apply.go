@@ -1,8 +1,7 @@
-package scan
+package trackstate
 
-// 人工标记、联网核对与歌词比对结论重新挂回扫描结果。
-// 这些规则直接操作曲目问题列表与状态，属于扫描判定的一部分，因此放在 scan 内；
-// internal/fix 只保留兼容包装与标记写入命令。
+// 人工标记、联网核对与歌词比对结论重新挂回曲目：
+// 只依赖模型、问题列表、签名与文件事务，供扫描与修复共用，不反向依赖流程包。
 
 import (
 	"fmt"
@@ -12,7 +11,10 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // manualMaxLyricReadBytes 与 fix 的歌词读取上限保持一致：超过上限按读取失败处理。
@@ -40,7 +42,7 @@ func DropLyricIssues(track *model.Track, keepInstrumental bool) {
 		keep = append(keep, issue)
 	}
 	track.Issues = keep
-	RecomputeStatus(track)
+	trackissue.RecomputeStatus(track)
 }
 
 // SetIssuesEmpty 清空问题列表并按空列表重算状态。
@@ -49,7 +51,7 @@ func SetIssuesEmpty(track *model.Track) {
 		return
 	}
 	track.Issues = []model.Issue{}
-	RecomputeStatus(track)
+	trackissue.RecomputeStatus(track)
 }
 
 // ApplyManual 把人工标记（纯音乐 / 非双语 / 已处理）重新挂回曲目。
@@ -79,8 +81,8 @@ func ApplyManual(rec *model.Track, manual, recManual *model.Manual) *model.Track
 		if cur != "" && cur == m.NotBilingualSig {
 			rec.NotBilingual = true
 			rec.ClearNotBilingualNote()
-			DropIssue(rec, "bilingual_unmerged")
-			DropIssue(rec, "bilingual_suspect")
+			trackissue.Drop(rec, "bilingual_unmerged")
+			trackissue.Drop(rec, "bilingual_suspect")
 		} else {
 			rec.NotBilingual = false
 			rec.NotBilingualNote = "歌词文件已变更，「非双语」标记自动失效"
@@ -99,7 +101,7 @@ func ApplyManual(rec *model.Track, manual, recManual *model.Manual) *model.Track
 			m.ClearPerfect()
 		}
 	}
-	m.WriteTo(rec)
+	rec.WriteManual(&m)
 	return rec
 }
 
@@ -113,10 +115,10 @@ func ApplyVerdict(rec *model.Track, rules string) bool {
 		return false
 	}
 	cur := manualFileSig(rec.LrcPath)
-	if cur == "" || !SameSig(v.Sig, cur) {
+	if cur == "" || !tracksig.SameSig(v.Sig, cur) {
 		return false
 	}
-	DropIssue(rec, "lrc_wrong")
+	trackissue.Drop(rec, "lrc_wrong")
 	status := v.Status
 	if status != "wrong" && status != "warn" {
 		return false
@@ -126,7 +128,7 @@ func ApplyVerdict(rec *model.Track, rules string) bool {
 		level = "high"
 	}
 	detail := core.OrDefault(v.Detail, "与平台歌词内容对不上")
-	AddIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
+	trackissue.Add(rec, "lrc_wrong", level, detail, "replace_lyric",
 		map[string]any{"reason": "content", "sim": v.Sim, "source": v.Source})
 	return true
 }
@@ -141,15 +143,15 @@ func ApplyCompare(rec *model.Track, rules string) bool {
 		return false
 	}
 	cur := manualFileSig(rec.LrcPath)
-	if cur == "" || !SameSig(c.Sig, cur) {
+	if cur == "" || !tracksig.SameSig(c.Sig, cur) {
 		return false
 	}
-	DropIssue(rec, "lrc_axis_doubt")
+	trackissue.Drop(rec, "lrc_axis_doubt")
 	if c.Verdict != "doubt" {
 		return false
 	}
 	detail := core.OrDefault(c.Detail, "本地与平台时间轴不一致，需试听确认")
-	AddIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
+	trackissue.Add(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
 		map[string]any{"reason": "axis_doubt", "cov": c.Cov, "source": c.Source, "at": float64(c.At)})
 	return true
 }
@@ -190,9 +192,26 @@ func writeManualPlaceholder(rec *model.Track) string {
 	if title == "" {
 		title = base
 	}
-	text := fmt.Sprintf(InstrumentalLrc, title, rec.Artist, rec.Album)
+	text := fmt.Sprintf(naming.InstrumentalLrc, title, rec.Artist, rec.Album)
 	if err := writePlaceholderLrc(target, text); err != nil {
 		return ""
 	}
 	return target
+}
+
+// writePlaceholderLrc 写纯音乐占位歌词：新建文件没有留底，只做写后读回校验；
+// 写入报错或内容不一致时由 TxWrite 删除半成品。
+func writePlaceholderLrc(target, text string) error {
+	return store.TxWrite(target, func() error {
+		return store.AtomicWrite(target, text)
+	}, func(p string) error {
+		got, err := os.ReadFile(p) // #nosec G304 -- p 为刚写入的占位歌词
+		if err != nil {
+			return err
+		}
+		if string(got) != text {
+			return fmt.Errorf("读回内容与写入不一致（写入 %d 字节，读回 %d 字节）", len(text), len(got))
+		}
+		return nil
+	})
 }

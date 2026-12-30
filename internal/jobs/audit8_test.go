@@ -6,6 +6,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
 )
 
 // exclude_dirs 变化必须能改变签名，否则 watch 会话不会重建。
@@ -29,7 +30,7 @@ func TestVerifySkipInstrumentalToggle(t *testing.T) {
 	if strings.Contains(off.Detail, "按曲目标记跳过") {
 		t.Fatalf("关闭跳过后仍在按纯音乐跳过：%v", off.Detail)
 	}
-	rec2 := model.Track{ID: "t2", Name: "某歌", Instrumental: true}
+	rec2 := model.Track{ID: "t2", Name: "某歌", ManualFlags: state.ManualFlags{Instrumental: true}}
 	skipped := checkTrackWithRepo(rec2, true, testRuntime(nil), 5, 2, 0.6, 0.85, library.Tracks)
 	if !strings.Contains(skipped.Detail, "按曲目标记跳过") {
 		t.Fatalf("默认应跳过并注明原因：%v", skipped.Detail)
