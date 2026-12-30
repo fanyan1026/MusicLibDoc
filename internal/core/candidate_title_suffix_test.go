@@ -28,10 +28,10 @@ func TestStripCandidateArtistSuffix(t *testing.T) {
 
 // 标题填成歌手名时，同专辑其它歌（"歌曲 - 歌手"）不应拿到虚高标题分挤进推荐。
 func TestScoreCandidateStripsArtistSuffix(t *testing.T) {
-	track := map[string]any{"title": "Taylor Swift", "artist": "Taylor Swift", "name": "Taylor Swift.flac", "duration": 232.0}
+	track := TrackMeta{Title: "Taylor Swift", Artist: "Taylor Swift", Name: "Taylor Swift.flac", Duration: 232.0}
 	wrong := &Candidate{Source: "LRCLIB", Title: "Delicate - Taylor Swift", Artist: "Taylor Swift", Duration: 232}
-	withSuffix := TitleSim(Str(track["title"]), wrong.Title)                                                                    // 未剥离：约 0.84
-	withoutSuffix := TitleSim(Str(track["title"]), stripCandidateArtistSuffix(wrong.Title, wrong.Artist, Str(track["artist"]))) // 剥离后：约 0.46
+	withSuffix := TitleSim(track.Title, wrong.Title)                                                            // 未剥离：约 0.84
+	withoutSuffix := TitleSim(track.Title, stripCandidateArtistSuffix(wrong.Title, wrong.Artist, track.Artist)) // 剥离后：约 0.46
 	if withoutSuffix >= withSuffix-0.2 {
 		t.Errorf("剥离歌手名后标题相似度未明显下降：%v -> %v", withSuffix, withoutSuffix)
 	}

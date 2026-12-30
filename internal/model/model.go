@@ -2,6 +2,8 @@
 // 领域内部新代码优先用这里的 struct；旧记录 map 的读写转换统一收口在 codec.go。
 package model
 
+import "github.com/fanyan1026/MusicLibDoc/internal/core"
+
 // LyricConfig 是歌词复检/落库需要的曲库配置子集。
 // 放在 model 中供 jobs 与 albummeta 回调共享同一类型，避免跨包传整份配置 map。
 type LyricConfig struct {
@@ -126,6 +128,18 @@ type Issue struct {
 // NoteParams 把问题记录转成任务摘要/事件使用的参数对象；未知字段随 Extra 保留。
 func (is Issue) NoteParams() NoteParams {
 	return is.obj()
+}
+
+// Meta 提取 core 歌词格式化与匹配评分算法需要的最小曲目元数据，
+// 避免为了调用纯算法把整个 Track 转回 raw map。
+func (t Track) Meta() core.TrackMeta {
+	return core.TrackMeta{
+		Name:     t.Name,
+		Title:    t.Title,
+		Artist:   t.Artist,
+		Album:    t.Album,
+		Duration: t.Duration,
+	}
 }
 
 // Clone 返回曲目记录的深拷贝，调用方修改不会污染原记录或共享容器。

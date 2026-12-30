@@ -3,6 +3,16 @@
 // 因此可以被独立测试和复用。
 package core
 
+// TrackMeta 是 core 歌词格式化与匹配评分算法需要的最小曲目元数据。
+// 由 model.Track 等上层类型显式投影，不再通过 raw map 传入。
+type TrackMeta struct {
+	Name     string
+	Title    string
+	Artist   string
+	Album    string
+	Duration float64
+}
+
 // Candidate 描述一个歌词候选。
 type Candidate struct {
 	Source   string

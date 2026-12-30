@@ -308,7 +308,6 @@ func (p *picker) judgeDirect(direct Candidate, dtext string, slot *Slot, q Quali
 
 // search 多源检索：先按时间轴排序，取第一个「能铺满且够分」的候选。
 func (p *picker) search() *PickResult {
-	trackObj := p.track.Obj()
 	cands := provider.SearchAll(p.track, p.cfg, p.limitPer)
 	syncCands := make([]Candidate, 0, len(cands))
 	for _, c := range cands {
@@ -318,7 +317,7 @@ func (p *picker) search() *PickResult {
 	}
 	var enriched []Enriched
 	if len(syncCands) > 0 {
-		enriched = core.EnrichCandidates(trackObj, syncCands, p.topN, func(c *Candidate) string { return provider.EnsureLyric(p.cfg, c) })
+		enriched = core.EnrichCandidates(p.track.Meta(), syncCands, p.topN, func(c *Candidate) string { return provider.EnsureLyric(p.cfg, c) })
 		var lowcov []Enriched
 		ranked := rankEnriched(enriched)
 		for i := range ranked {
@@ -408,7 +407,7 @@ func AnalyzeDirectLyric(text string, track model.Track, platformDuration float64
 	if duration <= 0 {
 		duration = platformDuration
 	}
-	return core.AnalyzeLyric(text, track.Obj(), duration)
+	return core.AnalyzeLyric(text, track.Meta(), duration)
 }
 
 // ChooseForTrack 组装槽位 + trusted 后调用 PickLyric（下载/重下都走这里）。

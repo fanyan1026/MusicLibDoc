@@ -124,11 +124,11 @@ type lyricJudge struct {
 }
 
 // AnalyzeLyric 等价 match.analyze_lyric。
-func AnalyzeLyric(text string, track map[string]any, candDuration float64) Quality {
+func AnalyzeLyric(text string, meta TrackMeta, candDuration float64) Quality {
 	j := &lyricJudge{p: ParseText(text), text: text, score: 55.0}
 	j.duration = candDuration
 	if j.duration <= 0 {
-		j.duration = NumOr(track["duration"], 0)
+		j.duration = meta.Duration
 	}
 	if len(j.p.Entries) == 0 || !j.p.HasTimeline {
 		// 这不是「含广告」，是「没有时间轴」：得分 0、明确淘汰原因。
@@ -440,8 +440,8 @@ func HeadKey(text string) string {
 	return strings.Join(parts, "")
 }
 
-// enrichCandidates 等价 match.enrich：为前 topN 个候选拉正文并评估，多源首句一致给共识分。
-func EnrichCandidates(track map[string]any, cands []Candidate, topN int, ensureLyric func(*Candidate) string) []Enriched {
+// EnrichCandidates 等价 match.enrich：为前 topN 个候选拉正文并评估，多源首句一致给共识分。
+func EnrichCandidates(meta TrackMeta, cands []Candidate, topN int, ensureLyric func(*Candidate) string) []Enriched {
 	if topN <= 0 {
 		topN = 4
 	}
@@ -473,8 +473,8 @@ func EnrichCandidates(track map[string]any, cands []Candidate, topN int, ensureL
 		// 用候选自己的时长会把本来合格的歌词判成覆盖不足。本地时长未知时保持 0，
 		// 交给 TimelineOK 判「无法确认」；不能拿候选时长兜底，否则串烧歌词
 		// 会被按候选自己的时长算出满覆盖并判合格。
-		duration := NumOr(track["duration"], 0)
-		q := AnalyzeLyric(text, track, duration)
+		duration := meta.Duration
+		q := AnalyzeLyric(text, meta, duration)
 		enriched = append(enriched, Enriched{Cand: c, Text: text, Quality: q})
 	}
 	heads := make([]string, len(enriched))

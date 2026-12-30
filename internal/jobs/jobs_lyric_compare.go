@@ -163,7 +163,7 @@ func finalizeLocalLyric(track model.Track, opt core.LyricWriteOptions, dryRun bo
 	if err != nil {
 		return false, err
 	}
-	out := core.FinalizeLyricText(track.Obj(), text, opt)
+	out := core.FinalizeLyricText(track.Meta(), text, opt)
 	if strings.TrimSpace(out) == strings.TrimSpace(core.NormalizeText(text)) {
 		return false, nil
 	}

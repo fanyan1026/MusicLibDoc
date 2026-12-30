@@ -28,19 +28,19 @@ func TestApplyLyricReviewMarksAndClears(t *testing.T) {
 func TestSingleTrackScoreNormalizesChineseScripts(t *testing.T) {
 	tests := []struct {
 		name  string
-		track map[string]any
+		track core.TrackMeta
 		cand  core.Candidate
 	}{
 		{
 			name: "本地繁体标签和简体文件名匹配平台简体",
-			track: map[string]any{"name": "01 恒星的恒心 - 苏打绿.flac", "title": "恆星的恆心",
-				"artist": "蘇打綠", "duration": 200.0},
+			track: core.TrackMeta{Name: "01 恒星的恒心 - 苏打绿.flac", Title: "恆星的恆心",
+				Artist: "蘇打綠", Duration: 200.0},
 			cand: core.Candidate{Title: "恒星的恒心", Artist: "苏打绿", Duration: 200.0},
 		},
 		{
 			name: "本地简体标签和繁体文件名匹配平台繁体",
-			track: map[string]any{"name": "01 恆星的恆心 - 蘇打綠.flac", "title": "恒星的恒心",
-				"artist": "苏打绿", "duration": 200.0},
+			track: core.TrackMeta{Name: "01 恆星的恆心 - 蘇打綠.flac", Title: "恒星的恒心",
+				Artist: "苏打绿", Duration: 200.0},
 			cand: core.Candidate{Title: "恆星的恆心", Artist: "蘇打綠", Duration: 200.0},
 		},
 	}
@@ -77,25 +77,22 @@ func TestTrackSlotMapNormalizesChineseScripts(t *testing.T) {
 }
 
 func TestTrackSearchVariantsAddsSimplifiedFallback(t *testing.T) {
-	track := map[string]any{
-		"title": "恆星的恆心", "name": "01 恆星的恆心.flac",
-		"artist": "蘇打綠", "album": "時光機", "duration": 200.0,
+	track := core.TrackMeta{
+		Title: "恆星的恆心", Name: "01 恆星的恆心.flac",
+		Artist: "蘇打綠", Album: "時光機", Duration: 200.0,
 	}
 	variants := core.TrackSearchVariants(track)
 	if len(variants) != 2 {
 		t.Fatalf("繁体检索参数应包含原文和简体两组，实际 %d 组", len(variants))
 	}
-	if variants[0]["title"] != "恆星的恆心" || track["title"] != "恆星的恆心" {
+	if variants[0].Title != "恆星的恆心" || track.Title != "恆星的恆心" {
 		t.Fatal("生成简体参数时不应修改原始曲目")
 	}
-	for key, want := range map[string]string{
-		"title": "恒星的恒心", "name": "01 恒星的恒心.flac", "artist": "苏打绿", "album": "时光机",
-	} {
-		if variants[1][key] != want {
-			t.Errorf("简体参数 %s = %q，应为 %q", key, variants[1][key], want)
-		}
+	want := core.TrackMeta{Title: "恒星的恒心", Name: "01 恒星的恒心.flac", Artist: "苏打绿", Album: "时光机", Duration: 200.0}
+	if variants[1] != want {
+		t.Errorf("简体检索参数 = %+v，应为 %+v", variants[1], want)
 	}
-	if got := core.TrackSearchVariants(map[string]any{"title": "恒星的恒心", "artist": "苏打绿"}); len(got) != 1 {
+	if got := core.TrackSearchVariants(core.TrackMeta{Title: "恒星的恒心", Artist: "苏打绿"}); len(got) != 1 {
 		t.Fatalf("简体曲目不应重复生成相同检索参数，实际 %d 组", len(got))
 	}
 }
@@ -257,9 +254,9 @@ func TestScoreCandidateCanonicalizesLanguageTags(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.local+"→"+tt.candidate, func(t *testing.T) {
 			cand := core.Candidate{Title: tt.candidate, Artist: "Artist", Duration: 100}
-			track := map[string]any{"title": tt.local, "artist": "Artist", "duration": 100.0}
+			track := core.TrackMeta{Title: tt.local, Artist: "Artist", Duration: 100.0}
 			same := core.ScoreCandidatePy(track, &cand)
-			track["title"] = tt.mismatch
+			track.Title = tt.mismatch
 			mismatch := core.ScoreCandidatePy(track, &cand)
 			if want := core.Round1(same * 0.7); mismatch != want {
 				t.Fatalf("同义语言标签得分 %.1f，异义标签得分 %.1f，应为 %.1f", same, mismatch, want)

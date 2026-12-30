@@ -41,9 +41,9 @@ func searchTrackVariants(track model.Track) []model.Track {
 	return []model.Track{track, simplified}
 }
 
-// titleVariantsFor 把 typed 曲目投影为 scoring 兼容形态后取标题变体。
+// titleVariantsFor 直接把 typed 曲目的最小元数据交给 core 评分 helper。
 func titleVariantsFor(track model.Track) []string {
-	return core.TitleVariants(track.Obj())
+	return core.TitleVariants(track.Meta())
 }
 
 // SearchAllOnly 与 SearchAll 相同，但 only 非空时只在指定平台里检索
@@ -77,9 +77,9 @@ func SearchAllOnly(track model.Track, cfg *Runtime, limitPer int, only map[strin
 			}
 		}
 	}
-	trackObj := track.Obj()
+	meta := track.Meta()
 	for i := range all {
-		all[i].Score = core.ScoreCandidatePy(trackObj, &all[i])
+		all[i].Score = core.ScoreCandidatePy(meta, &all[i])
 	}
 	SortCandidates(all)
 	seen := map[string]bool{}

@@ -70,7 +70,7 @@ func TestTitleSimEmptyTitleNoFreeVersionScore(t *testing.T) {
 }
 
 func TestScoreCandidatePenalizesVersionConflict(t *testing.T) {
-	track := map[string]any{"title": "晴天", "artist": "周杰伦", "duration": 269.0}
+	track := TrackMeta{Title: "晴天", Artist: "周杰伦", Duration: 269.0}
 	studio := &Candidate{Source: "LRCLIB", Title: "晴天", Artist: "周杰伦", Duration: 269}
 	live := &Candidate{Source: "LRCLIB", Title: "晴天 (Live)", Artist: "周杰伦", Duration: 269}
 	remix := &Candidate{Source: "LRCLIB", Title: "晴天 (Remix)", Artist: "周杰伦", Duration: 269}
@@ -84,7 +84,7 @@ func TestScoreCandidatePenalizesVersionConflict(t *testing.T) {
 		t.Fatalf("录音室标题对 Remix 候选应因版本冲突低于 65 分线，实际 %.1f", got)
 	}
 	// 两边都带同一版本词时不触发版本冲突惩罚。
-	liveTrack := map[string]any{"title": "晴天 (Live)", "artist": "周杰伦", "duration": 269.0}
+	liveTrack := TrackMeta{Title: "晴天 (Live)", Artist: "周杰伦", Duration: 269.0}
 	if got := ScoreCandidatePy(liveTrack, live); got < 99 {
 		t.Fatalf("同版本 Live 候选应接近满分，实际 %.1f", got)
 	}

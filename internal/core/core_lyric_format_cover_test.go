@@ -56,7 +56,7 @@ func TestEnsureMetaFillsAndKeepsUserEdit(t *testing.T) {
 }
 
 func TestFinalizeLyricTextModes(t *testing.T) {
-	track := map[string]any{"title": "歌", "artist": "人", "album": "专辑"}
+	track := TrackMeta{Title: "歌", Artist: "人", Album: "专辑"}
 	body := "[00:10.00]我们在一起的时光\n[00:10.30]We are together now\n"
 
 	// 标准模式：不动双语顺序，但补抬头
@@ -209,7 +209,7 @@ func TestHeadKeyAndVariants(t *testing.T) {
 	if key == "" || strings.Contains(key, "歌") {
 		t.Fatalf("HeadKey 只取正文前 5 句、不含抬头：%q", key)
 	}
-	tv := TitleVariants(map[string]any{"title": "Hello", "artist": "Artist"})
+	tv := TitleVariants(TrackMeta{Title: "Hello", Artist: "Artist"})
 	if len(tv) == 0 || tv[0] != "Hello" {
 		t.Fatalf("标题变体首个应是原标题：%+v", tv)
 	}
@@ -219,16 +219,16 @@ func TestHeadKeyAndVariants(t *testing.T) {
 		}
 	}
 	// 简体输入不额外派生变体
-	if got := TrackSearchVariants(map[string]any{"title": "我们的时光"}); len(got) != 1 {
+	if got := TrackSearchVariants(TrackMeta{Title: "我们的时光"}); len(got) != 1 {
 		t.Fatalf("简体不该派生变体：%+v", got)
 	}
 	// 繁体输入要补一组简体检索参数
-	got := TrackSearchVariants(map[string]any{"title": "我們的時光"})
-	if len(got) != 2 || Str(got[1]["title"]) != "我们的时光" {
+	got := TrackSearchVariants(TrackMeta{Title: "我們的時光"})
+	if len(got) != 2 || got[1].Title != "我们的时光" {
 		t.Fatalf("繁体应补简体变体：%+v", got)
 	}
 	// 变体不能改动原对象
-	if Str(got[0]["title"]) != "我們的時光" {
+	if got[0].Title != "我們的時光" {
 		t.Fatalf("原始检索参数被改写：%+v", got)
 	}
 }

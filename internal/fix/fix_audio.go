@@ -25,7 +25,7 @@ func SaveLyricWithOptions(track *model.Track, text string, dryRun bool, opt core
 	if track == nil {
 		return "", 0, errors.New("缺少曲目记录，无法保存歌词")
 	}
-	text = core.FinalizeLyricText(track.Obj(), text, opt)
+	text = core.FinalizeLyricText(track.Meta(), text, opt)
 	if !core.HasEffectiveLyricText(text) {
 		return "", 0, errors.New("候选歌词没有时间轴或有效歌词正文，已拒绝写入")
 	}

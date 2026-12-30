@@ -93,7 +93,11 @@ func TestParityScore(t *testing.T) {
 		track := m["track"].(map[string]interface{})
 		c := core.Candidate{Source: core.Str(cm["source"]), ID: core.Str(cm["id"]), Title: core.Str(cm["title"]),
 			Artist: core.Str(cm["artist"]), Album: core.Str(cm["album"]), Duration: core.NumOr(cm["duration"], 0)}
-		got := core.ScoreCandidatePy(map[string]any(track), &c)
+		meta := core.TrackMeta{
+			Name: core.Str(track["name"]), Title: core.Str(track["title"]), Artist: core.Str(track["artist"]),
+			Album: core.Str(track["album"]), Duration: core.NumOr(track["duration"], 0),
+		}
+		got := core.ScoreCandidatePy(meta, &c)
 		if knownDivergent[i] {
 			continue
 		}

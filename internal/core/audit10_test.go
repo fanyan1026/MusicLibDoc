@@ -17,7 +17,7 @@ func lrcLines(n int) string {
 // 正文里出现「翻唱/独家/首发/试听/伴奏」这类普通词不应被当成广告扣分。
 func TestAdWordsInBodyNotPenalized(t *testing.T) {
 	text := "[00:01.00]我们翻唱这首歌\n[00:03.00]独家记忆在心里\n[00:05.00]首发试听也不怕\n" + lrcLines(8)
-	q := AnalyzeLyric(text, map[string]any{"duration": 120.0}, 120)
+	q := AnalyzeLyric(text, TrackMeta{Duration: 120.0}, 120)
 	if q.Ads {
 		t.Fatalf("正文里的普通词被当成广告：%v", q.Reasons)
 	}
@@ -32,7 +32,7 @@ func TestAdWordsInBodyNotPenalized(t *testing.T) {
 // 整行推广文案即使带时间轴也要识别；无时间轴的独立行同理。
 func TestPromoLineDetected(t *testing.T) {
 	text := "[00:00.00]本歌曲来自网易云音乐\n[00:00.50]未经许可请勿翻唱\n" + lrcLines(10)
-	q := AnalyzeLyric(text, map[string]any{"duration": 60.0}, 60)
+	q := AnalyzeLyric(text, TrackMeta{Duration: 60.0}, 60)
 	if !q.Ads {
 		t.Fatal("整行推广文案应判定为广告")
 	}
@@ -44,7 +44,7 @@ func TestPromoLineDetected(t *testing.T) {
 
 // 没有时间轴是 NoTimeline，不是 Ads。
 func TestNoTimelineFlag(t *testing.T) {
-	q := AnalyzeLyric("第一句\n第二句\n第三句", map[string]any{"duration": 60.0}, 60)
+	q := AnalyzeLyric("第一句\n第二句\n第三句", TrackMeta{Duration: 60.0}, 60)
 	if q.Ads {
 		t.Fatal("无时间轴不应标成广告")
 	}
@@ -62,7 +62,7 @@ func TestEffectiveLineCount(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		fmt.Fprintf(&b, "[00:%02d.00]纯音乐\n", i*5)
 	}
-	q := AnalyzeLyric(b.String(), map[string]any{"duration": 60.0}, 60)
+	q := AnalyzeLyric(b.String(), TrackMeta{Duration: 60.0}, 60)
 	if q.Lines != 0 {
 		t.Fatalf("占位行不应计进行数：%d", q.Lines)
 	}
@@ -73,7 +73,7 @@ func TestEffectiveLineCount(t *testing.T) {
 
 // SecPerLine 是「每行多少秒」，不是行间间隔。
 func TestSecPerLine(t *testing.T) {
-	q := AnalyzeLyric(lrcLines(10), map[string]any{"duration": 60.0}, 60)
+	q := AnalyzeLyric(lrcLines(10), TrackMeta{Duration: 60.0}, 60)
 	if q.SecPerLine <= 0 || q.SecPerLine < 5.9 || q.SecPerLine > 6.1 {
 		t.Fatalf("60s/10 行应约 6s 一行，实际 %v", q.SecPerLine)
 	}

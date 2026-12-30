@@ -400,7 +400,7 @@ func (pv *trackPreview) scanLocal() {
 	pv.locked = fix.LyricLocked(&pv.track)
 	if pv.hasLrc {
 		// 传真实时长：覆盖率/时间轴判定直接决定 closeEnough 与 upgradeAxis。
-		pv.localQ = core.AnalyzeLyric(pv.local, pv.track.Obj(), pv.track.Duration)
+		pv.localQ = core.AnalyzeLyric(pv.local, pv.track.Meta(), pv.track.Duration)
 		pv.lines = LyricLineCount(pv.local)
 	}
 	pv.item.Local = &previewLocal{Text: pv.local, Lines: pv.lines,

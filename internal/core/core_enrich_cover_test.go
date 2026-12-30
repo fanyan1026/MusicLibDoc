@@ -10,7 +10,7 @@ import (
 )
 
 func TestEnrichCandidatesDedupesAndConsensus(t *testing.T) {
-	track := map[string]any{"title": "我们在一起的时光", "artist": "某人", "duration": float64(200)}
+	track := TrackMeta{Title: "我们在一起的时光", Artist: "某人", Duration: 200}
 	text := "[00:05.00]我们在一起的时光\n[00:09.00]We are together now\n" +
 		"[00:14.00]第二句中文歌词在这里\n[00:19.00]And the second line\n"
 	cands := []Candidate{
@@ -54,7 +54,7 @@ func TestEnrichCandidatesDedupesAndConsensus(t *testing.T) {
 }
 
 func TestEnrichCandidatesTopN(t *testing.T) {
-	track := map[string]any{"title": "歌", "duration": float64(120)}
+	track := TrackMeta{Title: "歌", Duration: 120}
 	cands := []Candidate{
 		{Source: "A", Title: "a", Score: 70},
 		{Source: "B", Title: "b", Score: 65},
@@ -77,7 +77,7 @@ func TestEnrichCandidatesKeepsUnknownLocalDuration(t *testing.T) {
 		fmt.Fprintf(&b, "[%02d:%02d.00]第%d句歌词\n", (i*10)/60, (i*10)%60, i+1)
 	}
 	b.WriteString("[04:55.00]最后一句\n")
-	track := map[string]any{"title": "串烧", "artist": "某人", "duration": float64(0)}
+	track := TrackMeta{Title: "串烧", Artist: "某人"}
 	cand := Candidate{Source: "A", Title: "串烧", Artist: "某人", Duration: 300, Score: 80, Text: b.String()}
 	got := EnrichCandidates(track, []Candidate{cand}, 1, nil)
 	if len(got) != 1 {
@@ -98,7 +98,7 @@ func TestEnrichCandidatesUsesInjectedFetcher(t *testing.T) {
 		return "[00:01.00]注入的正文\n[00:03.00]another line here\n"
 	}
 
-	track := map[string]any{"duration": float64(60)}
+	track := TrackMeta{Duration: 60}
 	got := EnrichCandidates(track, []Candidate{
 		{Source: "A", Title: "a", Score: 50, Duration: 60},
 		{Source: "B", Title: "b", Score: 50, Duration: 60},

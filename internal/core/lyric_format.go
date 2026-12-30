@@ -61,8 +61,8 @@ func NormalizeBiMode(v string) string {
 	}
 }
 
-// finalizeLyricText 是唯一允许在写盘前改动歌词正文的入口。
-func FinalizeLyricText(track map[string]any, text string, opt LyricWriteOptions) string {
+// FinalizeLyricText 是唯一允许在写盘前改动歌词正文的入口。
+func FinalizeLyricText(meta TrackMeta, text string, opt LyricWriteOptions) string {
 	text = NormalizeText(text)
 	switch normalizeZhMode(opt.Zh) {
 	case "t2s":
@@ -78,7 +78,7 @@ func FinalizeLyricText(track map[string]any, text string, opt LyricWriteOptions)
 		}
 	}
 	if opt.FillMeta {
-		text = ensureMetaFull(text, Str(track["title"]), Str(track["artist"]), Str(track["album"]))
+		text = ensureMetaFull(text, meta.Title, meta.Artist, meta.Album)
 	}
 	return text
 }

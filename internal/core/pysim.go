@@ -333,14 +333,14 @@ func artistSuffixRe(form string) *regexp.Regexp {
 }
 
 // trackFullTitle 等价 providers.track_full_title：从文件名还原完整曲名。
-func trackFullTitle(t map[string]any) string {
-	name := Str(t["name"])
+func trackFullTitle(meta TrackMeta) string {
+	name := meta.Name
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
 	}
 	name = audioExtRe.ReplaceAllString(name, "")
 	name = nameLeadRe.ReplaceAllString(name, "")
-	for _, a := range splitArtists(Str(t["artist"])) {
+	for _, a := range splitArtists(meta.Artist) {
 		for _, form := range []string{a, ToSimplified(a), ToTraditional(a)} {
 			name = artistSuffixRe(form).ReplaceAllString(name, "")
 		}
@@ -348,15 +348,15 @@ func trackFullTitle(t map[string]any) string {
 	if s := strings.TrimSpace(name); s != "" {
 		return s
 	}
-	return Str(t["title"])
+	return meta.Title
 }
 
 var multiSpaceRe2 = regexp.MustCompile(`\s{2,}`)
 
-// titleVariants 等价 providers.title_variants：短名 + 文件名完整名（最多 2 条）。
-func TitleVariants(t map[string]any) []string {
+// TitleVariants 等价 providers.title_variants：短名 + 文件名完整名（最多 2 条）。
+func TitleVariants(meta TrackMeta) []string {
 	var out []string
-	for _, v := range []string{Str(t["title"]), trackFullTitle(t)} {
+	for _, v := range []string{meta.Title, trackFullTitle(meta)} {
 		v = strings.TrimSpace(multiSpaceRe2.ReplaceAllString(v, " "))
 		if v == "" {
 			continue
@@ -378,28 +378,31 @@ func TitleVariants(t map[string]any) []string {
 	return out
 }
 
-// trackSearchVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
-func TrackSearchVariants(t map[string]any) []map[string]any {
-	simplified := make(map[string]any, len(t))
-	for k, v := range t {
-		simplified[k] = v
-	}
+// TrackSearchVariants 保留原始检索参数；本地含繁体时，再补一组简体参数。
+func TrackSearchVariants(meta TrackMeta) []TrackMeta {
+	simplified := meta
 	changed := false
-	for _, k := range []string{"title", "name", "artist", "album"} {
-		value := Str(t[k])
-		if value == "" {
+	for _, field := range []struct {
+		dst *string
+		src string
+	}{
+		{&simplified.Title, meta.Title},
+		{&simplified.Name, meta.Name},
+		{&simplified.Artist, meta.Artist},
+		{&simplified.Album, meta.Album},
+	} {
+		if field.src == "" {
 			continue
 		}
-		converted := ToSimplified(value)
-		if converted != value {
-			simplified[k] = converted
+		if converted := ToSimplified(field.src); converted != field.src {
+			*field.dst = converted
 			changed = true
 		}
 	}
 	if !changed {
-		return []map[string]any{t}
+		return []TrackMeta{meta}
 	}
-	return []map[string]any{t, simplified}
+	return []TrackMeta{meta, simplified}
 }
 
 var langTagRe = regexp.MustCompile(`(?i)(mandarin|english|italian|japanese|korean|cantonese|spanish|french|german|portuguese|粤语|国语|普通话|日语|韩语|英文|中文|意大利语)`)
@@ -455,31 +458,31 @@ func stripCandidateArtistSuffix(title, candArtist, localArtist string) string {
 	return title
 }
 
-// scoreCandidatePy 等价 providers.score_candidate。
+// ScoreCandidatePy 等价 providers.score_candidate。
 // 权重与语言版惩罚都按 Python：标题 .55 / 艺人 .27 / 时长 .18，分数为百分制。
-func ScoreCandidatePy(track map[string]any, c *Candidate) float64 {
+func ScoreCandidatePy(meta TrackMeta, c *Candidate) float64 {
 	full := ""
-	if Str(track["name"]) != "" {
-		full = trackFullTitle(track)
+	if meta.Name != "" {
+		full = trackFullTitle(meta)
 	}
-	base := Str(track["title"])
-	if full != "" && full != Str(track["title"]) {
+	base := meta.Title
+	if full != "" && full != meta.Title {
 		base = full
 	}
 	// 候选标题常写成 "歌曲 - 歌手"（LRCLIB/网易云常见）。比较标题时剥掉尾部的
 	// 歌手名，避免歌手名把标题分顶高：本地标题若填成 "Taylor Swift"，候选
 	// "Delicate - Taylor Swift"（同专辑另一首）会因含歌手名拿到 0.84 的虚高标题分，
 	// 进而靠歌词质量挤进推荐第一位——实测把整张专辑的歌词当成当前这首。
-	candTitle := stripCandidateArtistSuffix(c.Title, c.Artist, Str(track["artist"]))
+	candTitle := stripCandidateArtistSuffix(c.Title, c.Artist, meta.Artist)
 	titleS := TitleSim(base, candTitle)
 	artistS := 0.0
-	for _, part := range splitArtists(Str(track["artist"])) {
+	for _, part := range splitArtists(meta.Artist) {
 		if v := PSim(part, c.Artist); v > artistS {
 			artistS = v
 		}
 	}
 	var durS float64
-	dur := NumOr(track["duration"], 0)
+	dur := meta.Duration
 	if dur > 0 && c.Duration > 0 {
 		diff := dur - c.Duration
 		if diff < 0 {
@@ -502,7 +505,7 @@ func ScoreCandidatePy(track map[string]any, c *Candidate) float64 {
 	}
 	localLang := map[string]bool{}
 	candLang := map[string]bool{}
-	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(Str(track["title"])+" "+full)), -1) {
+	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(meta.Title+" "+full)), -1) {
 		localLang[canonicalLanguage(x)] = true
 	}
 	for _, x := range langTagRe.FindAllString(strings.ToLower(ToSimplified(c.Title)), -1) {

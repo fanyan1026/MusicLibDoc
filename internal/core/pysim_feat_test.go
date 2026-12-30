@@ -36,7 +36,7 @@ func TestSplitArtistsFeatWordBoundary(t *testing.T) {
 
 // 歌手名含 feat 子串时，文件名结尾的完整歌手名仍要被剥掉。
 func TestTrackFullTitleKeepsFeatLikeArtist(t *testing.T) {
-	track := map[string]any{"name": "晴天 - Feather.flac", "artist": "Feather", "title": "晴天"}
+	track := TrackMeta{Name: "晴天 - Feather.flac", Artist: "Feather", Title: "晴天"}
 	if got := trackFullTitle(track); got != "晴天" {
 		t.Fatalf("trackFullTitle 应剥掉歌手 Feather，实际 %q", got)
 	}

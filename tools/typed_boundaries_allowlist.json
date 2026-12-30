@@ -145,47 +145,11 @@
       "reason": "通用 JSON 形态 map 浅拷贝 helper：避免任务并发读写原记录，服务记录快照兼容，不承载具体领域结构",
       "review_after": "2027-12-31"
     },
-    "internal/core/lyric_format.go:FinalizeLyricText": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域歌词格式化函数直接接收曲目 raw map 读取元数据；待改为类型化曲目元数据参数",
-      "review_after": "2027-06-30"
-    },
     "internal/core/lyric_format.go:LyricOptionsFromReq": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "HTTP 请求体 JSON 边界：从 /api 歌词请求 map 解析参数并返回类型化 LyricWriteOptions",
       "review_after": "2027-12-31"
-    },
-    "internal/core/matchrules.go:AnalyzeLyric": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域歌词匹配评估函数直接接收曲目 raw map 读取时长等字段；待改为类型化曲目参数",
-      "review_after": "2027-06-30"
-    },
-    "internal/core/matchrules.go:EnrichCandidates": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域候选富化函数直接接收曲目 raw map；待改为类型化曲目参数",
-      "review_after": "2027-06-30"
-    },
-    "internal/core/pysim.go:ScoreCandidatePy": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域候选评分函数直接接收曲目 raw map；待改为类型化曲目参数",
-      "review_after": "2027-06-30"
-    },
-    "internal/core/pysim.go:TitleVariants": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域标题变体函数直接接收曲目 raw map；待改为类型化曲目参数",
-      "review_after": "2027-06-30"
-    },
-    "internal/core/pysim.go:TrackSearchVariants": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域检索参数变体函数收发 raw map；待改为类型化检索参数结构",
-      "review_after": "2027-06-30"
     },
     "internal/httpapi/server_util.go:RequestBody": {
       "kind": "json",

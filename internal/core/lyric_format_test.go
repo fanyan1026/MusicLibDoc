@@ -46,7 +46,7 @@ func TestFoldLRCOffsetKeepsMetaOrderAndPrecision(t *testing.T) {
 }
 
 func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
-	track := map[string]any{"title": "測試", "artist": "歌手", "album": "專輯"}
+	track := core.TrackMeta{Title: "測試", Artist: "歌手", Album: "專輯"}
 	in := "[ti:旧标题]\n[00:01.00]這是繁體歌詞\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "t2s", Bi: "std", FillMeta: true})
 	if strings.Contains(out, "這是") {
@@ -58,7 +58,7 @@ func TestFinalizeLyricTextZhAndMeta(t *testing.T) {
 }
 
 func TestFinalizeBilingualMerge(t *testing.T) {
-	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := core.TrackMeta{Title: "Song", Artist: "Artist", Album: "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n[00:02.00]World\n[00:02.00]美丽世界\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "merge", FillMeta: false})
 	if !strings.Contains(out, "Hello / 你好世界") || !strings.Contains(out, "World / 美丽世界") {
@@ -70,7 +70,7 @@ func TestFinalizeBilingualMerge(t *testing.T) {
 }
 
 func TestFinalizeBilingualInter(t *testing.T) {
-	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := core.TrackMeta{Title: "Song", Artist: "Artist", Album: "Album"}
 	in := "[00:01.00]Hello\n[00:01.00]你好世界\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "inter", FillMeta: false})
 	if !strings.Contains(out, "[00:01.00]Hello\n[00:01.00]你好世界") {
@@ -79,7 +79,7 @@ func TestFinalizeBilingualInter(t *testing.T) {
 }
 
 func TestFinalizeBilingualStdKeepsText(t *testing.T) {
-	track := map[string]any{"title": "Song", "artist": "Artist", "album": "Album"}
+	track := core.TrackMeta{Title: "Song", Artist: "Artist", Album: "Album"}
 	in := "[00:01.00]你好 / Hello\n"
 	out := core.FinalizeLyricText(track, in, core.LyricWriteOptions{Zh: "off", Bi: "std", FillMeta: false})
 	if !strings.Contains(out, "你好 / Hello") {
@@ -130,7 +130,7 @@ func TestEffectiveLyricTextReplacesTimelineOnlySync(t *testing.T) {
 			if got := core.HasEffectiveLyricText(tt.text); got != tt.want {
 				t.Fatalf("HasEffectiveLyricText = %v，应为 %v", got, tt.want)
 			}
-			if got := core.AnalyzeLyric(tt.text, map[string]any{}, 0).Sync; got != tt.want {
+			if got := core.AnalyzeLyric(tt.text, core.TrackMeta{}, 0).Sync; got != tt.want {
 				t.Fatalf("analyzeLyric.Sync = %v，应为 %v", got, tt.want)
 			}
 		})

@@ -108,7 +108,7 @@ func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (map[string]an
 	// 每个来源最多检索 20 条，全部拉正文，过滤掉没有歌词正文的条目。
 	const candidateLimit = 20
 	cands := provider.SearchAllOnly(probe, rt, candidateLimit, candidateSourceFilter(req))
-	enriched := core.EnrichCandidates(probe.Obj(), cands, len(cands), func(c *core.Candidate) string {
+	enriched := core.EnrichCandidates(probe.Meta(), cands, len(cands), func(c *core.Candidate) string {
 		return provider.EnsureLyric(rt, c)
 	})
 	errors, errorItems := rt.DiagSnapshotAndClear()
