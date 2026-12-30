@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
@@ -52,34 +51,6 @@ type tagEditResponse struct {
 	Partial bool   `json:"partial,omitempty"`
 	Aborted string `json:"aborted,omitempty"`
 	Skipped int    `json:"skipped,omitempty"`
-}
-
-type albumTagPreviewAlbum struct {
-	Name   string  `json:"name"`
-	Artist string  `json:"artist"`
-	Year   float64 `json:"year"`
-	Source string  `json:"source"`
-	ID     string  `json:"id"`
-}
-
-type albumTagPreviewTrack struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Title        string   `json:"title"`
-	Artist       string   `json:"artist"`
-	TrackNo      string   `json:"track_no"`
-	SuggestNo    *float64 `json:"suggest_no,omitempty"`
-	SuggestTitle *string  `json:"suggest_title,omitempty"`
-	Match        *string  `json:"match,omitempty"`
-}
-
-type albumTagPreviewResponse struct {
-	OK      bool                   `json:"ok"`
-	AlbumID string                 `json:"album_id"`
-	Matched bool                   `json:"matched"`
-	Kind    string                 `json:"kind"`
-	Album   albumTagPreviewAlbum   `json:"album"`
-	Tracks  []albumTagPreviewTrack `json:"tracks"`
 }
 
 func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
@@ -246,55 +217,11 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	if albumID == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	var tracks []model.Track
-	s.repo().Each(func(t model.Track) {
-		if t.AlbumID == albumID {
-			tracks = append(tracks, t)
-		}
-	})
-	if len(tracks) == 0 {
+	preview, ok := s.App.AlbumTagPreview(albumID)
+	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}
-	metas := albummeta.LoadAlbumMeta()
-	meta := model.Album{}
-	if m, ok := metas[albumID]; ok {
-		meta = m
-	}
-	name := meta.Name
-	if name == "" {
-		name = tracks[0].AlbumName
-	}
-	artist := meta.Artist
-	if artist == "" {
-		artist = tracks[0].AlbumArtist
-	}
-	slots, kind := albummeta.TrackSlotMap(tracks, meta)
-	views := make([]albumTagPreviewTrack, 0, len(tracks))
-	for _, t := range tracks {
-		item := albumTagPreviewTrack{
-			ID:      t.ID,
-			Name:    t.Name,
-			Title:   t.Title,
-			Artist:  t.Artist,
-			TrackNo: t.TrackNo,
-		}
-		if s, ok := slots[t.ID]; ok {
-			no := float64(s.No)
-			title := s.Title
-			match := s.How
-			item.SuggestNo = &no
-			item.SuggestTitle = &title
-			item.Match = &match
-		}
-		views = append(views, item)
-	}
-	return httpkit.Response{Body: albumTagPreviewResponse{
-		OK: true, AlbumID: albumID, Matched: kind != "no_songs", Kind: kind,
-		Album: albumTagPreviewAlbum{Name: name, Artist: artist,
-			Year: float64(meta.Year), Source: meta.Source,
-			ID: meta.PlatformID},
-		Tracks: views,
-	}}, nil
+	return httpkit.Response{Body: preview}, nil
 }
 
 // registerAlbumEditRoutes routes: 专辑与曲目的标签/封面写入（含预检）。

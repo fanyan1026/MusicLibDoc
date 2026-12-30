@@ -11,7 +11,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -54,7 +53,7 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 	if err := boolFieldsError(body, "dry_run", "tag_locked", "has_cover"); err != nil {
 		return httpkit.Response{}, err
 	}
-	req, err := decodeAlbumMetaEdit(body, s.repo())
+	req, err := decodeAlbumMetaEdit(body, s.App)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -67,23 +66,25 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 		defer jobs.ReleaseScanSlot("manual-write", token)
 	}
 	appReq := toAppAlbumMeta(req)
-	if !req.dryRun {
-		if err := manualWriteLeaseError(token); err != nil {
-			return httpkit.Response{}, err
+	outcome, fail := s.App.EditAlbumMeta(app.AlbumMetaEditCommand{
+		Request: appReq,
+		Options: albumMetaSaveOptions(body),
+		Alive:   manualWriteAlive(req.dryRun, token),
+		LeaseValid: func() bool {
+			return req.dryRun || jobs.ScanSlotLeaseValid("manual-write", token)
+		},
+	})
+	if fail != nil {
+		params := model.NoteParams{}
+		if fail.Params.Detail != "" {
+			params["detail"] = fail.Params.Detail
 		}
+		return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Msg, params)
 	}
-	res := app.ApplyAlbumMetaEdits(appReq, manualWriteAlive(req.dryRun, token))
-	defer res.ReleasePins()
+	res := outcome.Result
 	if !req.dryRun {
-		if res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token) {
+		if outcome.Partial {
 			return albumMetaPartialResponse(res), nil
-		}
-		if fail := s.App.SaveAlbumMetaEdit(appReq, res, albumMetaSaveOptions(body)); fail != nil {
-			params := model.NoteParams{}
-			if fail.Params.Detail != "" {
-				params["detail"] = fail.Params.Detail
-			}
-			return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Msg, params)
 		}
 	}
 	return httpkit.Response{Body: albumMetaEditResponse{OK: len(res.Failed) == 0, Changed: len(res.Recs), Failed: res.Failed,
@@ -91,7 +92,7 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
-func decodeAlbumMetaEdit(body RequestBody, repo library.TrackRepository) (albumMetaEditReq, error) {
+func decodeAlbumMetaEdit(body RequestBody, appSvc *app.Service) (albumMetaEditReq, error) {
 	req := albumMetaEditReq{albumID: core.Str(body["album_id"])}
 	if req.albumID == "" {
 		return req, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
@@ -103,11 +104,7 @@ func decodeAlbumMetaEdit(body RequestBody, repo library.TrackRepository) (albumM
 	if len(req.albumName) > 200 || len(req.albumArtist) > 200 {
 		return req, httpkit.NewHandlerError(400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 	}
-	repo.Each(func(t model.Track) {
-		if t.AlbumID == req.albumID {
-			req.albumTracks = append(req.albumTracks, t)
-		}
-	})
+	req.albumTracks = appSvc.AlbumTracksForMetaEdit(req.albumID)
 	if len(req.albumTracks) == 0 {
 		return req, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}

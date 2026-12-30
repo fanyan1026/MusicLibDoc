@@ -65,6 +65,53 @@ func (s *Service) EditTracksTags(cmd TracksTagsEditCommand) (TracksTagsEditOutco
 	return TracksTagsEditOutcome{Result: res}, nil
 }
 
+// AlbumMetaEditCommand 是一次已验证的专辑元数据编辑命令。
+type AlbumMetaEditCommand struct {
+	Request    AlbumMetaEditRequest
+	Options    AlbumMetaSaveOptions
+	Alive      func() bool
+	LeaseValid func() bool
+}
+
+// AlbumMetaEditOutcome 是专辑元数据编辑的结果；Partial 表示音频已写盘但租约
+// 失效/取消导致索引与元数据未保存。
+type AlbumMetaEditOutcome struct {
+	Result  AlbumMetaEditResult
+	Partial bool
+	Aborted string
+}
+
+// EditAlbumMeta 执行专辑元数据编辑用例：写盘、租约判定、重算 album_id、
+// 保存索引与专辑元数据，并在保存完成前保持封面 pin。
+func (s *Service) EditAlbumMeta(cmd AlbumMetaEditCommand) (AlbumMetaEditOutcome, *TagEditFail) {
+	req := cmd.Request
+	if !req.DryRun && cmd.LeaseValid != nil && !cmd.LeaseValid() {
+		return AlbumMetaEditOutcome{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
+	}
+	res := ApplyAlbumMetaEdits(req, cmd.Alive)
+	defer res.ReleasePins()
+	if !req.DryRun {
+		if res.Canceled || (cmd.LeaseValid != nil && !cmd.LeaseValid()) {
+			return AlbumMetaEditOutcome{Result: res, Partial: true, Aborted: "manual_write_lease_expired"}, nil
+		}
+		if fail := s.SaveAlbumMetaEdit(req, res, cmd.Options); fail != nil {
+			return AlbumMetaEditOutcome{}, fail
+		}
+	}
+	return AlbumMetaEditOutcome{Result: res}, nil
+}
+
+// AlbumTracksForMetaEdit 读取指定 album_id 的曲目快照，供专辑编辑准备请求。
+func (s *Service) AlbumTracksForMetaEdit(albumID string) []model.Track {
+	var tracks []model.Track
+	s.repo().Each(func(t model.Track) {
+		if t.AlbumID == albumID {
+			tracks = append(tracks, t)
+		}
+	})
+	return tracks
+}
+
 // SaveAlbumMetaEdit 在专辑元数据编辑写盘后，按新分组重算 album_id，再保存索引与元数据。
 func (s *Service) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) *TagEditFail {
 	if res.TagsChanged {
