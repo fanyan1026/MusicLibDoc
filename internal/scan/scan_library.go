@@ -239,10 +239,10 @@ func inheritAliasState(rec *model.Track, legacy model.Track) {
 		rec.NotBilingual = true
 	}
 	if rec.Verify == nil && legacy.Verify != nil {
-		rec.Verify = legacy.Verify.Clone()
+		rec.SetVerify(legacy.Verify.Clone())
 	}
 	if rec.Compare == nil && legacy.Compare != nil {
-		rec.Compare = legacy.Compare.Clone()
+		rec.SetCompare(legacy.Compare.Clone())
 	}
 	if rec.LyricReview == "" && legacy.LyricReview != "" {
 		rec.LyricReview = legacy.LyricReview
@@ -257,7 +257,7 @@ func inheritAliasState(rec *model.Track, legacy model.Track) {
 		rec.FixedActions = model.CloneValue(legacy.FixedActions).([]any)
 	}
 	if rec.Lossless == nil && legacy.Lossless != nil {
-		rec.Lossless = legacy.Lossless.Clone()
+		rec.SetLossless(legacy.Lossless.Clone())
 	}
 	if rec.AutoSig == "" {
 		rec.AutoSig = legacy.AutoSig

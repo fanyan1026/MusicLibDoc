@@ -228,7 +228,7 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 		dst.Perfect = true
 	}
 	if src.Verify != nil {
-		dst.Verify = src.Verify.Clone()
+		dst.SetVerify(src.Verify.Clone())
 	}
 	dst.ManualState = src.ManualState.Clone()
 	dst.Manual = src.Manual

@@ -186,11 +186,11 @@ func readFailureIssues(rec model.Track) []model.Issue {
 // inheritOldTrackState 搬运旧记录里与解析结果无关的人工/核对状态。
 func inheritOldTrackState(rec *model.Track, old model.Track) {
 	if old.Verify != nil {
-		rec.Verify = old.Verify.Clone()
+		rec.SetVerify(old.Verify.Clone())
 		applyVerdict(rec, RulesVer)
 	}
 	if old.Compare != nil {
-		rec.Compare = old.Compare.Clone()
+		rec.SetCompare(old.Compare.Clone())
 		applyCompare(rec, RulesVer)
 	}
 	if old.EditedAt != 0 {

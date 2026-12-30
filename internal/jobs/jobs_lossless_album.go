@@ -70,7 +70,7 @@ func applyAlbumConsistency(j *Job, scope map[string]bool) (int, bool) {
 		info = info.Clone()
 		info.Reasons = append(info.Reasons, lossless.ReasonAlbumMixedSource)
 		next := t.Clone()
-		next.Lossless = info
+		next.SetLossless(info)
 		b.add(next, base)
 	}
 	b.flush()

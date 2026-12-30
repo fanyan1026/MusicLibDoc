@@ -278,8 +278,8 @@ func (r *verifyRun) applyResult(track model.Track, res VerifyResult) model.Track
 	} else {
 		scan.RecomputeStatus(&out)
 	}
-	out.Verify = model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
-		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf))
+	out.SetVerify(model.NewTrackVerify(status, mathRound(res.Sim, 3), res.Source, detail,
+		time.Now().Unix(), scan.RulesVer, fix.FileSig(track.LrcPath, r.j.Logf)))
 	return out
 }
 

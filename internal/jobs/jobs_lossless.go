@@ -318,7 +318,7 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 		return
 	}
 	rec := it.base.Clone()
-	rec.Lossless = verdictInfo(v, it.sig)
+	rec.SetLossless(verdictInfo(v, it.sig))
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
 		scan.AddIssue(&rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})

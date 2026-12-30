@@ -146,7 +146,7 @@ const (
 // MarkComplete 标记所有标准字段都参与输出；直接构造的判定结论沿用旧 toObj 的完整字段集。
 func (v *TrackLossless) MarkComplete() {
 	if v != nil {
-		v.present = losslessAll
+		v.SetPresenceBits(losslessAll)
 	}
 }
 
@@ -189,26 +189,26 @@ func (v *TrackLossless) IssueDetail() string {
 // ClearCoverEmbedded 只清掉历史内嵌封面原始数据，保留封面缓存路径。
 func (t *Track) ClearCoverEmbedded() {
 	t.CoverEmbedded = nil
-	t.present &^= bitCoverEmbedded
+	t.clearPresence(bitCoverEmbedded)
 }
 
 // SetCoverRef 写入封面缓存路径与内容哈希。
 func (t *Track) SetCoverRef(path, hash string) {
 	t.CoverEmbeddedPath = path
 	t.CoverHash = hash
-	t.present |= bitCoverEmbeddedPath | bitCoverHash
+	t.markPresence(bitCoverEmbeddedPath | bitCoverHash)
 }
 
 // ClearCoverRef 清空封面缓存定位字段（含历史内嵌封面原始数据）。
 func (t *Track) ClearCoverRef() {
 	t.CoverEmbeddedPath, t.CoverHash, t.CoverEmbedded = "", "", nil
-	t.present &^= bitCoverEmbeddedPath | bitCoverHash | bitCoverEmbedded
+	t.clearPresence(bitCoverEmbeddedPath | bitCoverHash | bitCoverEmbedded)
 }
 
 // ClearLyricReview 清除歌词待确认提示。
 func (t *Track) ClearLyricReview() {
 	t.LyricReview, t.LyricReviewCode, t.LyricReviewParams = "", "", nil
-	t.present &^= bitLyricReview | bitLyricReviewCode | bitLyricReviewParams
+	t.clearPresence(bitLyricReview | bitLyricReviewCode | bitLyricReviewParams)
 }
 
 // CopyLyricReviewFrom 用另一条曲目的完整歌词待确认提示（含出现标记）覆盖当前记录，
@@ -217,7 +217,7 @@ func (t *Track) CopyLyricReviewFrom(src Track) bool {
 	const mask = bitLyricReview | bitLyricReviewCode | bitLyricReviewParams
 	changed := t.LyricReview != src.LyricReview || t.LyricReviewCode != src.LyricReviewCode ||
 		!reflect.DeepEqual(t.LyricReviewParams, src.LyricReviewParams) ||
-		(t.present&mask) != (src.present&mask)
+		t.hasPresence(mask) != src.hasPresence(mask)
 	t.LyricReview = src.LyricReview
 	t.LyricReviewCode = src.LyricReviewCode
 	if src.LyricReviewParams != nil {
@@ -226,219 +226,213 @@ func (t *Track) CopyLyricReviewFrom(src Track) bool {
 	} else {
 		t.LyricReviewParams = nil
 	}
-	t.present = (t.present &^ mask) | (src.present & mask)
+	t.copyPresenceMaskFrom(src, mask)
 	return changed
 }
 
 // ClearPrevID 清除重命名来源记录 ID。
 func (t *Track) ClearPrevID() {
 	t.PrevID = ""
-	t.present &^= bitPrevID
+	t.clearPresence(bitPrevID)
 }
 
 // ClearLrcTrans 清除歌词翻译标记。
 func (t *Track) ClearLrcTrans() {
 	t.LrcTrans = false
-	t.present &^= bitLrcTrans
+	t.clearPresence(bitLrcTrans)
 }
 
 // ClearReused 清除扫描复用标记，避免写入曲库。
 func (t *Track) ClearReused() {
 	t.Reused = false
-	t.present &^= bitReused
+	t.clearPresence(bitReused)
 }
 
 // ClearNotes 清除失效说明备注。
 func (t *Track) ClearPerfectNote() {
 	t.PerfectNote = ""
-	t.present &^= bitPerfectNote
+	t.clearPresence(bitPerfectNote)
 }
 
 // ClearNotBilingualNote 清除非双语失效说明。
 func (t *Track) ClearNotBilingualNote() {
 	t.NotBilingualNote = ""
-	t.present &^= bitNotBilingualNote
+	t.clearPresence(bitNotBilingualNote)
 }
 
 // SetLrcTrans 写入/更新歌词翻译标记。
 func (t *Track) SetLrcTrans(v bool) {
 	t.LrcTrans = v
-	t.present |= bitLrcTrans
+	t.markPresence(bitLrcTrans)
 }
 
 // HasLrcTrans 判断记录是否带歌词翻译来源标记（值可以是 false）。
 func (t Track) HasLrcTrans() bool {
-	return t.LrcTrans || t.present&bitLrcTrans != 0
+	return t.LrcTrans || t.hasPresence(bitLrcTrans)
 }
 
 // HasSig 判断记录是否保存过扫描签名。
 func (t Track) HasSig() bool {
-	return t.Sig != nil || t.present&bitSig != 0
+	return t.Sig != nil || t.hasPresence(bitSig)
 }
 
 // HasCoverEmbedded 判断记录是否带内嵌封面原始数据。
 func (t Track) HasCoverEmbedded() bool {
-	return t.CoverEmbedded != nil || t.present&bitCoverEmbedded != 0
+	return t.CoverEmbedded != nil || t.hasPresence(bitCoverEmbedded)
 }
 
 // HasLossless 判断记录是否保存过无损判定结论。
 func (t Track) HasLossless() bool {
-	return t.Lossless != nil || t.present&bitLossless != 0
+	return t.Lossless != nil || t.hasPresence(bitLossless)
 }
 
 // HasRules 判断记录是否保存过检查规则版本。
 func (t Track) HasRules() bool {
-	return t.Rules != "" || t.present&bitRules != 0
+	return t.Rules != "" || t.hasPresence(bitRules)
 }
 
 // SetAlbumArtistKind 写入专辑艺人归类（即使为空也保持历史字段形状）。
 func (t *Track) SetAlbumArtistKind(v string) {
 	t.AlbumArtistKind = v
-	t.present |= bitAlbumArtistKind
+	t.markPresence(bitAlbumArtistKind)
 }
 
 // SetAlbumArtistShare 写入专辑艺人占比。
 func (t *Track) SetAlbumArtistShare(v float64) {
 	t.AlbumArtistShare = v
-	t.present |= bitAlbumArtistShare
+	t.markPresence(bitAlbumArtistShare)
 }
 
 // SetIsSingle 写入单曲归类。
 func (t *Track) SetIsSingle(v bool) {
 	t.IsSingle = v
-	t.present |= bitIsSingle
+	t.markPresence(bitIsSingle)
 }
 
 // SetTagTitle 写入音频 TITLE 标签原值（空值也记录已探测）。
 func (t *Track) SetTagTitle(v string) {
 	t.TagTitle = v
-	t.present |= bitTagTitle
+	t.markPresence(bitTagTitle)
 }
 
 // SetTagArtist 写入音频 ARTIST 标签原值（空值也记录已探测）。
 func (t *Track) SetTagArtist(v string) {
 	t.TagArtist = v
-	t.present |= bitTagArtist
+	t.markPresence(bitTagArtist)
 }
 
 // SetTagAlbum 写入音频 ALBUM 标签原值。
 func (t *Track) SetTagAlbum(v string) {
 	t.TagAlbum = v
-	t.present |= bitTagAlbum
+	t.markPresence(bitTagAlbum)
 }
 
 // SetTagTrack 写入音频 TRACKNUMBER 标签原值。
 func (t *Track) SetTagTrack(v string) {
 	t.TagTrack = v
-	t.present |= bitTagTrack
+	t.markPresence(bitTagTrack)
 }
 
 // SetTagSource 写入标签探测来源。
 func (t *Track) SetTagSource(v string) {
 	t.TagSource = v
-	t.present |= bitTagSource
+	t.markPresence(bitTagSource)
 }
 
 // SetTagWritable 写入标签是否可写。
 func (t *Track) SetTagWritable(v bool) {
 	t.TagWritable = v
-	t.present |= bitTagWritable
+	t.markPresence(bitTagWritable)
 }
 
 // HasTagTitle 判断记录是否保存过 TAG_TITLE 探测值（可为空）。
-func (t Track) HasTagTitle() bool { return t.TagTitle != "" || t.present&bitTagTitle != 0 }
+func (t Track) HasTagTitle() bool { return t.TagTitle != "" || t.hasPresence(bitTagTitle) }
 
 // HasTagArtist 判断记录是否保存过 TAG_ARTIST 探测值（可为空）。
-func (t Track) HasTagArtist() bool { return t.TagArtist != "" || t.present&bitTagArtist != 0 }
+func (t Track) HasTagArtist() bool { return t.TagArtist != "" || t.hasPresence(bitTagArtist) }
 
 // HasTagTrack 判断记录是否保存过 TAG_TRACK 探测值（可为空）。
-func (t Track) HasTagTrack() bool { return t.TagTrack != "" || t.present&bitTagTrack != 0 }
+func (t Track) HasTagTrack() bool { return t.TagTrack != "" || t.hasPresence(bitTagTrack) }
 
 // HasTagAlbum 判断记录是否保存过 TAG_ALBUM 探测值（可为空）。
-func (t Track) HasTagAlbum() bool { return t.TagAlbum != "" || t.present&bitTagAlbum != 0 }
-
-// PresenceBits 返回解码时记录的扩展已知字段出现标记。
-func (t Track) PresenceBits() uint64 { return t.present }
-
-// SetPresenceBits 设置扩展已知字段出现标记，供库保存三方合并同步字段形状。
-func (t *Track) SetPresenceBits(v uint64) { t.present = v }
+func (t Track) HasTagAlbum() bool { return t.TagAlbum != "" || t.hasPresence(bitTagAlbum) }
 
 // HasReused 判断记录是否带扫描复用标记（值可为 false）。
-func (t Track) HasReused() bool { return t.Reused || t.present&bitReused != 0 }
+func (t Track) HasReused() bool { return t.Reused || t.hasPresence(bitReused) }
 
 // HasFlagsAt 判断记录是否保存过人工标记更新时间。
-func (t Track) HasFlagsAt() bool { return t.FlagsAt != 0 || t.present&bitFlagsAt != 0 }
+func (t Track) HasFlagsAt() bool { return t.FlagsAt != 0 || t.hasPresence(bitFlagsAt) }
 
 // SetFlagsAt 写入人工标记更新时间（零值也保持字段存在）。
-func (t *Track) SetFlagsAt(v int64) { t.FlagsAt = v; t.present |= bitFlagsAt }
+func (t *Track) SetFlagsAt(v int64) { t.FlagsAt = v; t.markPresence(bitFlagsAt) }
 
 // ClearFlagsAt 清除人工标记更新时间。
-func (t *Track) ClearFlagsAt() { t.FlagsAt = 0; t.present &^= bitFlagsAt }
+func (t *Track) ClearFlagsAt() { t.FlagsAt = 0; t.clearPresence(bitFlagsAt) }
 
 // HasEditedAt 判断记录是否保存过内容编辑时间。
-func (t Track) HasEditedAt() bool { return t.EditedAt != 0 || t.present&bitEditedAt != 0 }
+func (t Track) HasEditedAt() bool { return t.EditedAt != 0 || t.hasPresence(bitEditedAt) }
 
 // SetEditedAt 写入内容编辑时间（零值也保持字段存在）。
-func (t *Track) SetEditedAt(v int64) { t.EditedAt = v; t.present |= bitEditedAt }
+func (t *Track) SetEditedAt(v int64) { t.EditedAt = v; t.markPresence(bitEditedAt) }
 
 // ClearEditedAt 清除内容编辑时间。
-func (t *Track) ClearEditedAt() { t.EditedAt = 0; t.present &^= bitEditedAt }
+func (t *Track) ClearEditedAt() { t.EditedAt = 0; t.clearPresence(bitEditedAt) }
 
 // HasAutoSig 判断记录是否保存过自动刮削基线。
-func (t Track) HasAutoSig() bool { return t.AutoSig != "" || t.present&bitAutoSig != 0 }
+func (t Track) HasAutoSig() bool { return t.AutoSig != "" || t.hasPresence(bitAutoSig) }
 
 // SetAutoSig 写入自动刮削基线。
-func (t *Track) SetAutoSig(v string) { t.AutoSig = v; t.present |= bitAutoSig }
+func (t *Track) SetAutoSig(v string) { t.AutoSig = v; t.markPresence(bitAutoSig) }
 
 // ClearAutoSig 清除自动刮削基线。
-func (t *Track) ClearAutoSig() { t.AutoSig = ""; t.present &^= bitAutoSig }
+func (t *Track) ClearAutoSig() { t.AutoSig = ""; t.clearPresence(bitAutoSig) }
 
 // HasAutoAt 判断记录是否保存过自动刮削时间。
-func (t Track) HasAutoAt() bool { return t.AutoAt != 0 || t.present&bitAutoAt != 0 }
+func (t Track) HasAutoAt() bool { return t.AutoAt != 0 || t.hasPresence(bitAutoAt) }
 
 // SetAutoAt 写入自动刮削时间。
-func (t *Track) SetAutoAt(v int64) { t.AutoAt = v; t.present |= bitAutoAt }
+func (t *Track) SetAutoAt(v int64) { t.AutoAt = v; t.markPresence(bitAutoAt) }
 
 // ClearAutoAt 清除自动刮削时间。
-func (t *Track) ClearAutoAt() { t.AutoAt = 0; t.present &^= bitAutoAt }
+func (t *Track) ClearAutoAt() { t.AutoAt = 0; t.clearPresence(bitAutoAt) }
 
 // HasAutoTry 判断记录是否保存过自动刮削重试次数。
-func (t Track) HasAutoTry() bool { return t.AutoTry != 0 || t.present&bitAutoTry != 0 }
+func (t Track) HasAutoTry() bool { return t.AutoTry != 0 || t.hasPresence(bitAutoTry) }
 
 // SetAutoTry 写入自动刮削重试次数。
-func (t *Track) SetAutoTry(v int) { t.AutoTry = v; t.present |= bitAutoTry }
+func (t *Track) SetAutoTry(v int) { t.AutoTry = v; t.markPresence(bitAutoTry) }
 
 // ClearAutoTry 清除自动刮削重试次数。
-func (t *Track) ClearAutoTry() { t.AutoTry = 0; t.present &^= bitAutoTry }
+func (t *Track) ClearAutoTry() { t.AutoTry = 0; t.clearPresence(bitAutoTry) }
 
 // HasAutoTrySig 判断记录是否保存过自动刮削重试基线。
-func (t Track) HasAutoTrySig() bool { return t.AutoTrySig != "" || t.present&bitAutoTrySig != 0 }
+func (t Track) HasAutoTrySig() bool { return t.AutoTrySig != "" || t.hasPresence(bitAutoTrySig) }
 
 // SetAutoTrySig 写入自动刮削重试基线。
-func (t *Track) SetAutoTrySig(v string) { t.AutoTrySig = v; t.present |= bitAutoTrySig }
+func (t *Track) SetAutoTrySig(v string) { t.AutoTrySig = v; t.markPresence(bitAutoTrySig) }
 
 // ClearAutoTrySig 清除自动刮削重试基线。
-func (t *Track) ClearAutoTrySig() { t.AutoTrySig = ""; t.present &^= bitAutoTrySig }
+func (t *Track) ClearAutoTrySig() { t.AutoTrySig = ""; t.clearPresence(bitAutoTrySig) }
 
 // HasFixedActions 判断记录是否保存过已执行修复动作列表。
-func (t Track) HasFixedActions() bool { return t.FixedActions != nil || t.present&bitFixedActions != 0 }
+func (t Track) HasFixedActions() bool { return t.FixedActions != nil || t.hasPresence(bitFixedActions) }
 
 // SetFixedActions 写入已执行修复动作列表。
-func (t *Track) SetFixedActions(v []any) { t.FixedActions = v; t.present |= bitFixedActions }
+func (t *Track) SetFixedActions(v []any) { t.FixedActions = v; t.markPresence(bitFixedActions) }
 
 // ClearFixedActions 清除已执行修复动作列表。
-func (t *Track) ClearFixedActions() { t.FixedActions = nil; t.present &^= bitFixedActions }
+func (t *Track) ClearFixedActions() { t.FixedActions = nil; t.clearPresence(bitFixedActions) }
 
 // HasPrevID 判断记录是否保存过重命名来源 ID。
-func (t Track) HasPrevID() bool { return t.PrevID != "" || t.present&bitPrevID != 0 }
+func (t Track) HasPrevID() bool { return t.PrevID != "" || t.hasPresence(bitPrevID) }
 
 // SetPrevID 写入重命名来源 ID。
-func (t *Track) SetPrevID(v string) { t.PrevID = v; t.present |= bitPrevID }
+func (t *Track) SetPrevID(v string) { t.PrevID = v; t.markPresence(bitPrevID) }
 
 // HasLyricReview 判断记录是否带歌词待确认提示（值可为空）。
 func (t Track) HasLyricReview() bool {
 	return t.LyricReview != "" || t.LyricReviewCode != "" || t.LyricReviewParams != nil ||
-		t.present&(bitLyricReview|bitLyricReviewCode|bitLyricReviewParams) != 0
+		t.hasPresence((bitLyricReview | bitLyricReviewCode | bitLyricReviewParams))
 }
 
 // SetLyricReview 整体写入歌词待确认提示。
@@ -450,7 +444,7 @@ func (t *Track) SetLyricReview(text, code string, params *LyricReviewParams) {
 		p := *params
 		t.LyricReviewParams = &p
 	}
-	t.present |= bitLyricReview | bitLyricReviewCode | bitLyricReviewParams
+	t.markPresence(bitLyricReview | bitLyricReviewCode | bitLyricReviewParams)
 }
 
 // SetAutoBaselines 写入自动刮削基线与重试状态。

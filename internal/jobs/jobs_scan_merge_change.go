@@ -191,7 +191,7 @@ func copyTrackStateFields(src, dst *model.Track, keys []string) bool {
 			}
 		case "verify":
 			if !verifyStateEqual(dst.Verify, src.Verify) {
-				dst.Verify = cloneTrackVerify(src.Verify)
+				dst.SetVerify(cloneTrackVerify(src.Verify))
 				changed = true
 			}
 		case "status":
@@ -221,7 +221,7 @@ func copyTrackStateFields(src, dst *model.Track, keys []string) bool {
 			}
 		case "compare":
 			if !reflect.DeepEqual(dst.Compare, src.Compare) {
-				dst.Compare = src.Compare.Clone()
+				dst.SetCompare(src.Compare.Clone())
 				changed = true
 			}
 		case "lyric_review":
@@ -487,7 +487,7 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		if info := old.Lossless; info != nil {
 			carried := info.Clone()
 			if !reflect.DeepEqual(n.Lossless, carried) {
-				n.Lossless = carried
+				n.SetLossless(carried)
 				changed = true
 			}
 			if carried.Level == "fake" {

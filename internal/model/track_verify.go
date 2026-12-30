@@ -23,12 +23,13 @@ type TrackVerify struct {
 
 // NewTrackVerify 按联网核对的完整写入字段构造结论（保持旧 map 的字段集）。
 func NewTrackVerify(status string, sim float64, source, detail string, at int64, rules, sig string) *TrackVerify {
-	return &TrackVerify{
+	v := &TrackVerify{
 		Status: status, Sim: sim, Source: source, Detail: detail,
 		At: at, Rules: rules, Sig: sig,
-		present: presence.VerifyStatus | presence.VerifySim | presence.VerifySource | presence.VerifyDetail |
-			presence.VerifyAt | presence.VerifyRules | presence.VerifySig,
 	}
+	v.SetPresenceBits(presence.VerifyStatus | presence.VerifySim | presence.VerifySource | presence.VerifyDetail |
+		presence.VerifyAt | presence.VerifyRules | presence.VerifySig)
+	return v
 }
 
 // Clone 深拷贝核对结论及 Extra，避免修改副本污染原记录。

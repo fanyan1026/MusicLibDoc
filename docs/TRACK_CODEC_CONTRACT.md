@@ -1,6 +1,6 @@
 # Track Codec 契约
 
-> 性质：`internal/model/codec` 的目标契约与迁移规则。截至 R2b，Track/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、`TrackRecord` 与三方合并已收口到本包，`model` 根包不再保留编解码实现；出现位定义暂存叶子包 `model/presence`，状态物理拆分按本文与 [REFACTORING.md](REFACTORING.md) 推进。过渡期不允许新增重复 codec 实现。
+> 性质：`internal/model/codec` 的目标契约与迁移规则。截至 R2c，Track/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、`TrackRecord`、状态对象 helper 与三方合并已收口；`model` 根包不再保留编解码实现，状态 setter 经 `presence_bridge.go` 维护出现位。出现位定义与物理状态拆分暂留 `model/presence`/`model`，按本文与 [REFACTORING.md](REFACTORING.md) 推进。过渡期不允许新增重复 codec 实现。
 
 ## 1. 包与依赖
 
@@ -61,7 +61,7 @@
 
 1. **R2a（已完成）**：建立 `internal/model/codec`，先迁入三方合并 `MergeTrack`；`library.MergeTrackSave` 只保留薄兼容入口委托到 codec。该阶段不改 300 处 `model.Track{...}` 字面量。
 2. **R2b（已完成）**：迁入 `TrackRecord`、`present` 出现位桥接、`Obj/FromObj`、`MarshalJSON`、合并所需的字段编解码，删除 `model/codec.go`；仓储 JSON/SQLite 边界统一调用 codec 的 `Obj/TrackFromObj` 并补充黄金/嵌套形状契约测试。`TrackRecord` 当前组合 `model.Track` 字段容器，字面量构造保持不变；物理字段分组在 R5 处理。
-3. **R2c（未开始）**：把状态 setter 与出现位分离，`Lossless` 等补统一状态 helper；清理 `model` 根包残留的旧出现位桥接与领域 `Clone` 重复入口（确认无调用方后删除）。
+3. **R2c（已完成）**：状态 setter 不直接读写位域，出现位操作统一经 `model/presence_bridge.go`；`Track.Verify/Compare/Lossless` 提供统一 `Set*/Clear*` 并在 `jobs`/`scan` 收口直接赋值；`model` 根包旧 `codec.go` 已删除，`model.Track.Clone` 作为领域值深拷贝 helper 暂留到 R5 评估。
 4. **R5（独立阶段）**：在 codec 和读模型稳定后，收窄 `library.Track` 核心字段，把上下文/派生状态按所有权分开；不一次性重写全部字面量，不无证据拆表。
 
 兼容规则：

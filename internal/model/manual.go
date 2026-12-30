@@ -74,7 +74,7 @@ func (m *Manual) hasPersistedOutput() bool {
 	if m == nil {
 		return false
 	}
-	if len(m.Extra) > 0 || m.present != 0 {
+	if len(m.Extra) > 0 || m.hasPresence() {
 		return true
 	}
 	return m.Instrumental || m.InstrumentalAt != 0 ||
@@ -109,7 +109,7 @@ func (m *Manual) WriteTo(t *Track) {
 func (m *Manual) ClearInstrumental() {
 	m.Instrumental = false
 	m.InstrumentalAt = 0
-	m.present &^= manualInstrumental | manualInstrumentalAt
+	m.clearPresence(manualInstrumental | manualInstrumentalAt)
 }
 
 // ClearNotBilingual 清除非双语标记。
@@ -117,7 +117,7 @@ func (m *Manual) ClearNotBilingual() {
 	m.NotBilingual = false
 	m.NotBilingualSig = ""
 	m.NotBilingualAt = 0
-	m.present &^= manualNotBilingual | manualNotBilingualSig | manualNotBilingualAt
+	m.clearPresence(manualNotBilingual | manualNotBilingualSig | manualNotBilingualAt)
 }
 
 // ClearPerfect 清除已处理标记。
@@ -125,5 +125,5 @@ func (m *Manual) ClearPerfect() {
 	m.Perfect = false
 	m.PerfectSig = ""
 	m.PerfectAt = 0
-	m.present &^= manualPerfect | manualPerfectSig | manualPerfectAt
+	m.clearPresence(manualPerfect | manualPerfectSig | manualPerfectAt)
 }
