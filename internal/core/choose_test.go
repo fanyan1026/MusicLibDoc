@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
@@ -206,19 +207,19 @@ func TestTrackMatchCandidatesHonoursPlatformFilter(t *testing.T) {
 	albummeta.AlbumSearchCacheMu.Lock()
 	albummeta.AlbumSearchCache[searchKey] = albummeta.AlbumSearchHit{At: time.Now(), Items: []albummeta.AlbumItem{item}}
 	albummeta.AlbumSearchCacheMu.Unlock()
-	albummeta.AlbumDetailCacheMu.Lock()
-	albummeta.AlbumDetailCache[detailKey] = albummeta.AlbumDetailHit{At: time.Now(), Det: &albummeta.AlbumDetail{
+	albumdetail.AlbumDetailCacheMu.Lock()
+	albumdetail.AlbumDetailCache[detailKey] = albumdetail.AlbumDetailHit{At: time.Now(), Det: &core.AlbumDetail{
 		Name: "Album", Artist: artist, Size: 2,
 		Songs: []string{"First Song", "Second Song"},
 	}}
-	albummeta.AlbumDetailCacheMu.Unlock()
+	albumdetail.AlbumDetailCacheMu.Unlock()
 	defer func() {
 		albummeta.AlbumSearchCacheMu.Lock()
 		delete(albummeta.AlbumSearchCache, searchKey)
 		albummeta.AlbumSearchCacheMu.Unlock()
-		albummeta.AlbumDetailCacheMu.Lock()
-		delete(albummeta.AlbumDetailCache, detailKey)
-		albummeta.AlbumDetailCacheMu.Unlock()
+		albumdetail.AlbumDetailCacheMu.Lock()
+		delete(albumdetail.AlbumDetailCache, detailKey)
+		albumdetail.AlbumDetailCacheMu.Unlock()
 	}()
 	got := albummeta.TrackMatchCandidates(provider.NewRuntime(nil), artist, []string{"First Song", "Second Song"}, 2, limit, 8, []string{"网易云"})
 	if len(got) != 1 || core.Str(got[0]["source"]) != "网易云" || core.Str(got[0]["id"]) != "net-only" {

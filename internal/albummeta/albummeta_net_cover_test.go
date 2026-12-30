@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
@@ -21,13 +22,13 @@ func resetAlbumMetaCaches() {
 	AlbumSearchCache = map[string]AlbumSearchHit{}
 	AlbumSearchCacheMu.Unlock()
 
-	DetailMu.Lock()
-	DetailCache = map[string]*cacheEntry{}
-	DetailMu.Unlock()
+	albumdetail.DetailMu.Lock()
+	albumdetail.DetailCache = map[string]*albumdetail.DetailEntry{}
+	albumdetail.DetailMu.Unlock()
 
-	AlbumDetailCacheMu.Lock()
-	AlbumDetailCache = map[string]AlbumDetailHit{}
-	AlbumDetailCacheMu.Unlock()
+	albumdetail.AlbumDetailCacheMu.Lock()
+	albumdetail.AlbumDetailCache = map[string]albumdetail.AlbumDetailHit{}
+	albumdetail.AlbumDetailCacheMu.Unlock()
 
 	artistAlbumsMu.Lock()
 	artistAlbumsCache = map[string]artistAlbumsHit{}
@@ -376,9 +377,9 @@ func TestDetailCachedTreatsEmptyAsFailure(t *testing.T) {
 		t.Fatalf("0 曲目不应作为成功结果返回：%+v", d)
 	}
 	// 失败只缓存 10 分钟，这里只验证缓存里存的是 nil（不是真的详情）
-	AlbumDetailCacheMu.Lock()
-	hit, ok := AlbumDetailCache["netease\x006001"]
-	AlbumDetailCacheMu.Unlock()
+	albumdetail.AlbumDetailCacheMu.Lock()
+	hit, ok := albumdetail.AlbumDetailCache["netease\x006001"]
+	albumdetail.AlbumDetailCacheMu.Unlock()
 	if !ok || hit.Det != nil {
 		t.Fatalf("失败结果应缓存为 nil：ok=%v hit=%+v", ok, hit.Det)
 	}

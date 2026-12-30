@@ -1,8 +1,7 @@
 package main
 
 // main_lifecycle_test.go 已覆盖启动装配的多数正常分支；这里只补它覆盖不到的
-// 三处：listenerError 的错误链、网关 Socket 三条准备失败路径，以及
-// albumSongsMeta 在「平台查不到详情」时的 nil 契约。
+// 两处：listenerError 的错误链、网关 Socket 三条准备失败路径。
 
 import (
 	"errors"
@@ -11,9 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // listenerError 要能把底层原因透出去（调用方靠 errors.Is/Unwrap 判断）。
@@ -67,21 +63,6 @@ func TestOpenListenersSocketFailures(t *testing.T) {
 	defer gwLn.Close()
 	if _, serr := os.Stat(fresh); serr != nil {
 		t.Fatalf("成功时 socket 文件应存在：%v", serr)
-	}
-}
-
-// albumSongsMeta：平台没有详情时必须返回 nil（调用方据此跳过槽位对齐），
-// 不能返回空切片让下游以为「有详情但没有曲目」。
-func TestAlbumSongsMetaNilWithoutDetail(t *testing.T) {
-	t.Setenv("TRIM_PKGVAR", t.TempDir())
-	store.InitPathsForTest()
-	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(map[string]any{})), "未知平台", "12345"); got != nil {
-		t.Fatalf("没有详情应返回 nil：%#v", got)
-	}
-
-	// 真连不上平台时也必须落到 nil，而不是把错误当详情传出。
-	if got := albumSongsMeta(provider.NewRuntime(store.ConfigFromObj(store.LoadConfig())), "qq", ""); got != nil {
-		t.Fatalf("空专辑 id 应返回 nil：%#v", got)
 	}
 }
 

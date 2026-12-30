@@ -50,8 +50,6 @@ type ScrapeJob interface {
 var (
 	AlbumSearchCache   = map[string]AlbumSearchHit{}
 	AlbumSearchCacheMu sync.Mutex
-	AlbumDetailCache   = map[string]AlbumDetailHit{}
-	AlbumDetailCacheMu sync.Mutex
 	artistAlbumsCache  = map[string]artistAlbumsHit{}
 	artistAlbumsMu     sync.Mutex
 )
@@ -60,10 +58,7 @@ type AlbumSearchHit struct {
 	At    time.Time
 	Items []AlbumItem
 }
-type AlbumDetailHit struct {
-	At  time.Time
-	Det *AlbumDetail
-}
+
 type artistAlbumsHit struct {
 	at    time.Time
 	items []AlbumItem

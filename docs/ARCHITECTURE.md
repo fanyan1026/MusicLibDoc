@@ -79,7 +79,8 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 3 扫描/匹配/处理 | `internal/lossless` | PCM 判据、频谱分析与真假无损判定 | `core`、`avio` |
 | 3 扫描/匹配/处理 | `internal/cue` | CUE 分轨表解析、标签与 ffmpeg 切轨 | `avio`、`media` |
 | 4 匹配 | `internal/match` | 候选打分、专辑曲目槽位、在线歌手别名 | `core`、`store`、`provider`、`scan` |
-| 5 业务编排 | `internal/albummeta` | 平台专辑搜索/详情缓存、匹配结果组装、槽位解析、标签刮削 | 低层 |
+| 4 匹配 | `internal/albumdetail` | 跨平台专辑详情解析与缓存（按 source+id 成功 12 小时/失败 10 分钟，空曲目按失败处理），供 match 与 albummeta 共用 | `core`、`provider` |
+| 5 业务编排 | `internal/albummeta` | 平台专辑搜索、匹配结果组装、槽位解析、标签刮削 | 低层 |
 | 5 业务编排 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 低层 |
 | 5 业务编排 | `internal/organize` | 待整理曲目规划、校验与落位执行 | 低层 |
 | 6 任务/应用 | `internal/jobs` | 任务状态机、扫描槽位 lease/fencing、任务队列、监听、自动刮削 | 低层 + `library` |

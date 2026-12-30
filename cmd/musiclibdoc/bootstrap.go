@@ -7,11 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
-	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -19,7 +17,7 @@ import (
 )
 
 // wireBootstrapHooks 在生产入口显式把 main 提供的曲库存取、日志与人工标记实现
-// 注入 internal/scan、internal/match 与 internal/albummeta，避免这些包反向依赖 main，
+// 注入 internal/scan 与 internal/fix，避免这些包反向依赖 main，
 // 也避免 init() 在测试或工具进程里隐式改全局状态。main 与 cmd 测试各自显式调用一次。
 func wireBootstrapHooks() {
 	// 平台清单也在这里单向注入 store：store 不能 import provider（provider 依赖
@@ -38,17 +36,6 @@ func wireBootstrapHooks() {
 	scan.ApplyCompare = func(rec *model.Track, rules string) bool {
 		return fix.ApplyCompare(rec, rules)
 	}
-	match.AlbumSongsMeta = albumSongsMeta
-
-}
-
-// albumSongsMeta 返回平台专辑详情里的类型化曲目表；无详情返回 nil。
-func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []core.SongMeta {
-	det := albummeta.AlbumDetailFor(cfg, source, albumID)
-	if det == nil || len(det.SongsMeta) == 0 {
-		return nil
-	}
-	return det.SongsMeta
 }
 
 // matchTrackSlotMap 把 match 类型化专辑元数据投影为 albummeta 的专辑记录再映射槽位。

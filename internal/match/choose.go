@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -25,13 +26,11 @@ type Candidate = core.Candidate
 type Quality = core.Quality
 type Enriched = core.Enriched
 
-// 以下回调由 main 在启动时注入：平台专辑槽位与曲目表详情仍在 cmd/musiclibdoc。
+// 以下回调默认直连底层实现，测试可在同包内替换以注入固定数据。
 var (
 	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位；默认直连 internal/albumslot，
 	// 测试可在同包内替换以注入固定槽位。
 	TrackSlotMap = defaultTrackSlotMap
-	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
-	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []core.SongMeta
 )
 
 var (
@@ -115,9 +114,9 @@ func albumCalcFor(albumID string, albumMeta map[string]model.Album) *albumCalc {
 	}
 	albumCalcMu.Unlock()
 
-	if len(m.SongsMeta) == 0 && m.ID != "" && m.Source != "" && AlbumSongsMeta != nil {
-		if songs := AlbumSongsMeta(provider.NewRuntime(store.LoadConfigSnapshot()), m.Source, m.ID); len(songs) > 0 {
-			m.SongsMeta = songs
+	if len(m.SongsMeta) == 0 && m.ID != "" && m.Source != "" {
+		if det := albumdetail.AlbumDetailFor(provider.NewRuntime(store.LoadConfigSnapshot()), m.Source, m.ID); det != nil && len(det.SongsMeta) > 0 {
+			m.SongsMeta = det.SongsMeta
 		}
 	}
 	var tracks []model.Track

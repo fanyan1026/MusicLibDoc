@@ -57,6 +57,7 @@ LAYERS = {
     "internal/lossless": 3,
     "internal/cue": 3,
     "internal/match": 4,
+    "internal/albumdetail": 4,
     # 业务编排
     "internal/albummeta": 5,
     "internal/fix": 5,
@@ -97,6 +98,7 @@ XTEST_ALLOW = {
         "internal/scan": "core 外部测试校验扫描判定端到端结果",
         "internal/match": "core 外部测试校验在线匹配归并",
         "internal/albummeta": "core 外部测试校验专辑元数据回归",
+        "internal/albumdetail": "core 外部测试校验在线匹配的平台详情缓存",
         "internal/fix": "core 外部测试校验歌词修复写回",
         "internal/jobs": "core 外部测试校验任务链路回归",
     },

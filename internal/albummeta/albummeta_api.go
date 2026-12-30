@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -189,15 +190,12 @@ func AlbumMetaKey(s string) string {
 func runeLen(s string) int { return len([]rune(s)) }
 
 func AlbumDetailFor(cfg *provider.Runtime, source, albumID string) *AlbumDetail {
-	albumID = strings.TrimSpace(albumID)
-	if albumID == "" {
-		return nil
-	}
-	if src := provider.SourceByAny(source); src != nil && src.AlbumDetail != nil && !src.PrimaryAlbum {
-		return src.AlbumDetail(cfg, albumID)
-	}
-	// 主专辑平台走 DetailCache（按 albumID 缓存），未识别的 source 也兜底到主源。
-	return AlbumDetailNetease(cfg, albumID)
+	return albumdetail.AlbumDetailFor(cfg, source, albumID)
+}
+
+// AlbumDetailNetease 保留专辑包出口，实现与缓存在 internal/albumdetail。
+func AlbumDetailNetease(cfg *provider.Runtime, albumID string) *AlbumDetail {
+	return albumdetail.AlbumDetailNetease(cfg, albumID)
 }
 
 // LoadAlbumMeta 保留专辑包出口，读取与新旧表合并规则统一由 store.LoadAlbumMeta 提供。

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
@@ -293,13 +294,13 @@ func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 		albummeta.AlbumSearchCacheMu.Lock()
 		delete(albummeta.AlbumSearchCache, searchKey)
 		albummeta.AlbumSearchCacheMu.Unlock()
-		albummeta.DetailMu.Lock()
-		delete(albummeta.DetailCache, detailID)
-		delete(albummeta.DetailCache, cachedID)
-		albummeta.DetailMu.Unlock()
-		albummeta.AlbumDetailCacheMu.Lock()
-		delete(albummeta.AlbumDetailCache, cachedKey)
-		albummeta.AlbumDetailCacheMu.Unlock()
+		albumdetail.DetailMu.Lock()
+		delete(albumdetail.DetailCache, detailID)
+		delete(albumdetail.DetailCache, cachedID)
+		albumdetail.DetailMu.Unlock()
+		albumdetail.AlbumDetailCacheMu.Lock()
+		delete(albumdetail.AlbumDetailCache, cachedKey)
+		albumdetail.AlbumDetailCacheMu.Unlock()
 	}()
 
 	if got := albummeta.AlbumSearch(cfg, artist, "", limit); len(got) != 0 {
@@ -315,20 +316,20 @@ func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 	if got := albummeta.AlbumDetailNetease(cfg, detailID); got != nil {
 		t.Fatalf("取消后的详情应为 nil：%+v", got)
 	}
-	albummeta.DetailMu.Lock()
-	_, cached = albummeta.DetailCache[detailID]
-	albummeta.DetailMu.Unlock()
+	albumdetail.DetailMu.Lock()
+	_, cached = albumdetail.DetailCache[detailID]
+	albumdetail.DetailMu.Unlock()
 	if cached {
-		t.Fatal("取消导致的详情失败不应写入 albummeta.DetailCache")
+		t.Fatal("取消导致的详情失败不应写入 albumdetail.DetailCache")
 	}
 
-	if got := albummeta.DetailCached(cfg, "网易云", cachedID); got != nil {
+	if got := albumdetail.DetailCached(cfg, "网易云", cachedID); got != nil {
 		t.Fatalf("取消后的统一详情缓存应返回 nil：%+v", got)
 	}
-	albummeta.AlbumDetailCacheMu.Lock()
-	_, cached = albummeta.AlbumDetailCache[cachedKey]
-	albummeta.AlbumDetailCacheMu.Unlock()
+	albumdetail.AlbumDetailCacheMu.Lock()
+	_, cached = albumdetail.AlbumDetailCache[cachedKey]
+	albumdetail.AlbumDetailCacheMu.Unlock()
 	if cached {
-		t.Fatal("取消导致的详情失败不应写入 albummeta.AlbumDetailCache")
+		t.Fatal("取消导致的详情失败不应写入 albumdetail.AlbumDetailCache")
 	}
 }

@@ -13,9 +13,9 @@ package albummeta
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumdetail"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
@@ -63,20 +63,10 @@ func albumSearchCached(cfg *provider.Runtime, src *provider.Source, artist, albu
 
 // ---------- 详情缓存 ----------
 
+// ---------- 详情缓存：实现与缓存已下沉到 internal/albumdetail ----------
+
 // 专辑详情缓存：成功缓存 12 小时，失败缓存 10 分钟（平台风控/网络抖动过去后能自动重试，
 // 曲库有 1400+ 张专辑时也不会每次点开都打一次平台接口）。
-type cacheEntry struct {
-	detail *AlbumDetail
-	at     time.Time
-}
-
-var (
-	DetailMu    sync.Mutex
-	DetailCache = map[string]*cacheEntry{}
-)
-
-const detailOKTTL = 12 * time.Hour
-const detailBadTTL = 10 * time.Minute
 
 // 刮削网络请求的缓存与等待时间：搜索结果 10 分钟、歌手专辑 15 分钟；
 // 单次平台请求的总预算在 provider.AlbumNetTimeout（按专辑封顶，不在这里）。
@@ -84,43 +74,6 @@ const (
 	albumSearchCacheTTL = 10 * time.Minute
 	artistAlbumsTTL     = 15 * time.Minute
 )
-
-func AlbumDetailNetease(cfg *provider.Runtime, albumID string) *AlbumDetail {
-	if albumID == "" {
-		return nil
-	}
-	DetailMu.Lock()
-	if e := DetailCache[albumID]; e != nil {
-		ttl := detailOKTTL
-		if e.detail == nil {
-			ttl = detailBadTTL
-		}
-		if time.Since(e.at) < ttl {
-			d := e.detail
-			DetailMu.Unlock()
-			return d
-		}
-	}
-	DetailMu.Unlock()
-	d := provider.NeteaseAlbumDetail(cfg, albumID)
-	if d != nil || provider.ContextErr(cfg) == nil {
-		DetailMu.Lock()
-		DetailCache[albumID] = &cacheEntry{detail: d, at: time.Now()}
-		if len(DetailCache) > 2048 {
-			for k, v := range DetailCache {
-				ttl := detailOKTTL
-				if v.detail == nil {
-					ttl = detailBadTTL
-				}
-				if time.Since(v.at) > ttl {
-					delete(DetailCache, k)
-				}
-			}
-		}
-		DetailMu.Unlock()
-	}
-	return d
-}
 
 // ---------- 歌手专辑：缓存包装 ----------
 
@@ -182,34 +135,5 @@ func albumSources(platforms []string) []*provider.Source {
 }
 
 func DetailCached(cfg *provider.Runtime, source, albumID string) *AlbumDetail {
-	ck := source + "\x00" + albumID
-	AlbumDetailCacheMu.Lock()
-	if hit, ok := AlbumDetailCache[ck]; ok {
-		// 与 DetailCache 的策略保持一致：成功 12 小时，失败 10 分钟。
-		// 之前这里一律 10 分钟，和上面注释矛盾，大曲库会周期性重新打平台接口。
-		ttl := detailOKTTL
-		if hit.Det == nil {
-			ttl = detailBadTTL
-		}
-		if time.Since(hit.At) < ttl {
-			AlbumDetailCacheMu.Unlock()
-			return hit.Det
-		}
-	}
-	AlbumDetailCacheMu.Unlock()
-	det := AlbumDetailFor(cfg, source, albumID)
-	// 平台可能返回「成功但 0 曲目」（QQ 风控/专辑下架）：按成功缓存 12 小时会让
-	// has_detail 长期为 false。这里降级成失败，10 分钟后自动重试。
-	if det != nil && len(det.Songs) == 0 && len(det.SongsMeta) == 0 {
-		det = nil
-	}
-	if det != nil || provider.ContextErr(cfg) == nil {
-		AlbumDetailCacheMu.Lock()
-		if len(AlbumDetailCache) > 200 {
-			AlbumDetailCache = map[string]AlbumDetailHit{}
-		}
-		AlbumDetailCache[ck] = AlbumDetailHit{At: time.Now(), Det: det}
-		AlbumDetailCacheMu.Unlock()
-	}
-	return det
+	return albumdetail.DetailCached(cfg, source, albumID)
 }
