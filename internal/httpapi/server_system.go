@@ -47,11 +47,13 @@ type configSaveResponse struct {
 }
 
 type statusResponse struct {
-	Stats   LibraryStats        `json:"stats"`
+	Stats   app.StatusStats     `json:"stats"`
 	Running []model.JobSnapshot `json:"running"`
 	Queued  []model.JobSnapshot `json:"queued"`
 	Job     *model.JobSnapshot  `json:"job"`
 }
+
+var startedAt = time.Now()
 
 func (s *Server) health(r *http.Request) (httpkit.Response, error) {
 	// first_setup 只表示「还没有管理员凭据」，绝不返回设置码本身。
@@ -216,7 +218,7 @@ func configRestartRequired() bool {
 
 func (s *Server) status(r *http.Request) (httpkit.Response, error) {
 	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
-	stats := StatsSnapshot()
+	stats := s.App.StatusStats()
 	running, queued := s.manager().List()
 	last := s.manager().LastDoneSnapshot()
 	if GatewayViewer(r) {

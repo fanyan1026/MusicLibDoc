@@ -1,7 +1,7 @@
 package httpapi
 
 // HTTP 协议工具：JSON 响应与缓存头、错误码响应、请求体解码（含大小上限）、CSV 单元。
-// 静态资源 ETag 见 server_static_hash.go，曲库统计见 server_stats.go。
+// 静态资源 ETag 见 server_static_hash.go，曲库状态统计见 internal/app/status_stats.go。
 
 import (
 	"bytes"
@@ -14,7 +14,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 func WriteJSON(w http.ResponseWriter, code int, v interface{}) {
@@ -108,13 +107,4 @@ func readBodyLimit(r *http.Request, max int64) (RequestBody, error) {
 		return nil, httpkit.HandlerErrorFrom(status, err, "bad_request")
 	}
 	return body, nil
-}
-
-func TrackHasInfo(t model.Track) bool {
-	for _, i := range scan.IssueList(t) {
-		if i.Level == "info" {
-			return true
-		}
-	}
-	return false
 }
