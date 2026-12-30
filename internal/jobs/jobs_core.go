@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func (j *Job) Logf(level, msg string) {
@@ -366,13 +367,10 @@ func (j *Job) snapshot(after int) model.JobSnapshot {
 	return out
 }
 
-// Logf 由 bootstrap 注入，jobs 包不直接依赖 main 的日志实现。
-var Logf = func(level, msg string) {}
-
 // JobLogf 负责把任务 ID 带进持久运行日志；bootstrap 注入 store.LogfJob。
 // 未注入时回退到 Logf，保持测试和独立调用方的旧钩子行为。
 var JobLogf = func(jobID, level, msg string) {
-	Logf(level, msg)
+	store.Logf(level, msg)
 }
 
 // JobState 是任务状态机的状态。Status 仍用 string 保存，避免改变 /api/jobs

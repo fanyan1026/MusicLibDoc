@@ -17,6 +17,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
@@ -366,11 +367,11 @@ func TestReqAndIDHelpers(t *testing.T) {
 func TestRollbackRenamed(t *testing.T) {
 	dir := t.TempDir()
 	same := filepath.Join(dir, "a.flac")
-	if !rollbackRenamed(model.Track{Path: same}, model.Track{Path: same}, Logf) {
+	if !rollbackRenamed(model.Track{Path: same}, model.Track{Path: same}, store.Logf) {
 		t.Fatal("路径没变时应视为无需回滚")
 	}
 	if rollbackRenamed(model.Track{Path: filepath.Join(dir, "old.flac")},
-		model.Track{Path: filepath.Join(dir, "new-missing.flac")}, Logf) {
+		model.Track{Path: filepath.Join(dir, "new-missing.flac")}, store.Logf) {
 		t.Fatal("新文件不存在时回滚必须报失败，不能假装成功")
 	}
 }

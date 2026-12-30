@@ -542,7 +542,7 @@ func (s *watchSession) retryFailedAndSubscribeRoots() {
 		before := len(s.watched)
 		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
 		if len(s.watched) > before {
-			Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
+			store.Logf("INFO", "Realtime watch: subscribing to root directory: "+d)
 			s.schedule(dc)
 		}
 	}

@@ -32,7 +32,7 @@ func TestRollbackRenamedMovesFileBack(t *testing.T) {
 	base := model.Track{Path: oldPath, LrcPath: oldLrc}
 	fresh := model.Track{Path: newPath, LrcPath: newLrc}
 
-	if ok := rollbackRenamed(base, fresh, Logf); !ok {
+	if ok := rollbackRenamed(base, fresh, store.Logf); !ok {
 		t.Fatal("回滚应成功")
 	}
 	if _, err := os.Stat(oldPath); err != nil {
@@ -99,7 +99,7 @@ func TestRollbackRenamedTreatsSameFileAsNotConflict(t *testing.T) {
 	if err := os.Link(newPath, oldPath); err != nil {
 		t.Skipf("当前文件系统不支持硬链接：%v", err)
 	}
-	if ok := rollbackRenamed(model.Track{Path: oldPath}, model.Track{Path: newPath}, Logf); !ok {
+	if ok := rollbackRenamed(model.Track{Path: oldPath}, model.Track{Path: newPath}, store.Logf); !ok {
 		t.Fatal("同一文件的两个名字不应按冲突处理")
 	}
 }

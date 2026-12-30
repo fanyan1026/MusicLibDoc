@@ -133,7 +133,7 @@ func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]
 		if err != nil {
 			action := cueWalkErrAction(walkRoot, p, d, err)
 			if action == nil || action == fs.SkipDir {
-				Logf("WARN", "CUE scan: skip unreadable path "+p+"："+err.Error())
+				store.Logf("WARN", "CUE scan: skip unreadable path "+p+"："+err.Error())
 			}
 			return action
 		}
@@ -157,7 +157,7 @@ func cueWalkItems(walkRoot, logicalRoot, base string, acl func(string) bool) ([]
 		return nil
 	})
 	if err != nil {
-		Logf("WARN", "CUE scan: cannot walk "+walkRoot+"："+err.Error())
+		store.Logf("WARN", "CUE scan: cannot walk "+walkRoot+"："+err.Error())
 		return items, err
 	}
 	return items, nil

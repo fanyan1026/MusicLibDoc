@@ -140,7 +140,7 @@ func trackRef(tracks map[string]model.Track, id string) *model.Track {
 
 func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]string, logf func(level, msg string)) {
 	if logf == nil {
-		logf = Logf
+		logf = store.Logf
 	}
 	led, err := intake.Default()
 	if err != nil {
@@ -175,7 +175,7 @@ func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]strin
 
 func advancePlacedIntake(led *intake.Ledger, tmap []model.Track, logf func(level, msg string)) {
 	if logf == nil {
-		logf = Logf
+		logf = store.Logf
 	}
 	if len(tmap) == 0 {
 		return

@@ -52,7 +52,7 @@ func markWatchFailed(path string, err error) {
 	watchFailed[path] = true
 	watchFailMu.Unlock()
 	if first {
-		Logf("WARN", fmt.Sprintf("Realtime watch cannot subscribe to %s: %v", path, watchSubscribeErr(err)))
+		store.Logf("WARN", fmt.Sprintf("Realtime watch cannot subscribe to %s: %v", path, watchSubscribeErr(err)))
 	}
 }
 
@@ -312,7 +312,7 @@ func (s *watchSession) pendingList() []string {
 func (s *watchSession) open() bool {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
-		Logf("WARN", "Failed to start realtime watch: "+err.Error())
+		store.Logf("WARN", "Failed to start realtime watch: "+err.Error())
 		time.Sleep(watchLoopIdle)
 		return false
 	}
@@ -330,13 +330,13 @@ func (s *watchSession) subscribe() bool {
 	}
 	if len(s.watched) == 0 {
 		if len(s.dirs) == 0 {
-			Logf("WARN", "Realtime watch has no music directory to watch")
+			store.Logf("WARN", "Realtime watch has no music directory to watch")
 			time.Sleep(watchLoopIdle)
 			return false
 		}
-		Logf("WARN", "Realtime watch has not subscribed to any directory yet; retrying every 30 seconds")
+		store.Logf("WARN", "Realtime watch has not subscribed to any directory yet; retrying every 30 seconds")
 	}
-	Logf("INFO", fmt.Sprintf("Realtime watch started: %d directories, debounce %ds", len(s.watched), int(s.debounce.Seconds())))
+	store.Logf("INFO", fmt.Sprintf("Realtime watch started: %d directories, debounce %ds", len(s.watched), int(s.debounce.Seconds())))
 	return true
 }
 
@@ -354,7 +354,7 @@ func (s *watchSession) step(sig *watchSig) bool {
 		if !ok {
 			return true
 		}
-		Logf("WARN", "Realtime watch event error: "+err.Error())
+		store.Logf("WARN", "Realtime watch event error: "+err.Error())
 		s.retryAndRequeue()
 	case <-s.timerC:
 		s.flush()

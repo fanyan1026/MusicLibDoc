@@ -411,7 +411,7 @@ func setAutoScrapeState(status, summary string, parts ...autoscrapePart) {
 	now := time.Now()
 	if status == autoStateThrottle.status && summary == autoStateThrottle.summary &&
 		now.Sub(autoStateThrottle.at) < autoStateRepeatWindow {
-		Logf("INFO", "Auto scrape: "+status+" "+summary)
+		store.Logf("INFO", "Auto scrape: "+status+" "+summary)
 		return
 	}
 	err := store.UpdateConfig(func(cfg map[string]any) error {
@@ -432,11 +432,11 @@ func setAutoScrapeState(status, summary string, parts ...autoscrapePart) {
 		return nil
 	})
 	if err != nil {
-		Logf("ERROR", "Failed to save auto-scrape state: "+err.Error())
+		store.Logf("ERROR", "Failed to save auto-scrape state: "+err.Error())
 		return
 	}
 	autoStateThrottle.status, autoStateThrottle.summary, autoStateThrottle.at = status, summary, now
-	Logf("INFO", "Auto scrape: "+status+" "+summary)
+	store.Logf("INFO", "Auto scrape: "+status+" "+summary)
 }
 
 // autoStatePartList 过滤掉空段后转成可 JSON 落盘的数组。

@@ -53,7 +53,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 				WriteErrC(w, 403, "track_access_denied", "当前用户无权访问重新定位后的曲目", nil)
 				return
 			}
-			Logf("INFO", "Playback path self-heal: "+path+" -> "+moved)
+			store.Logf("INFO", "Playback path self-heal: "+path+" -> "+moved)
 			path = moved
 			fi, err = os.Stat(path) // #nosec G703 -- moved 来自音乐目录内遍历结果
 		}

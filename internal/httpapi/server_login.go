@@ -356,7 +356,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	// 登出写审计，避免匿名 POST 反复刷审计日志。
 	if user != "" && user != "-" {
 		if err := store.AppendAudit("退出登录", "logout", "", user, http.StatusOK, ""); err != nil {
-			Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+			store.Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 		}
 	}
 	WriteJSON(w, 200, okResponse{OK: true})

@@ -129,7 +129,7 @@ func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
 	// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
 	// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
 	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
-		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+		store.Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 	return httpkit.Response{Body: configRestoreResponse{OK: true, RestoredFrom: restored}}, nil
 }

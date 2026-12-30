@@ -19,9 +19,6 @@ import (
 
 const VERSION = core.Version
 
-// Logf 由 bootstrap 注入，httpapi 包不直接依赖 main 的日志实现。
-var Logf = func(level, msg string) {}
-
 // diagnoseStatFailure 在 os.Stat(文件) 失败时区分两种原因：
 //   - 文件真的不在（父目录可列、但无此文件）
 //   - 应用账号对路径上某层目录无权限（Unix 下父目录无 x 权限时，stat 子进程

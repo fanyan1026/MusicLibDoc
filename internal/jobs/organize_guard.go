@@ -7,6 +7,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // 改名之后账本要跟着走。
@@ -22,7 +23,7 @@ func init() {
 		}
 		if _, serr := led.RelocateChecked(oldPath, newPath); serr != nil {
 			// 改名已发生，账本没跟上会让撤销找不到原位置；记日志便于事后核对。
-			Logf("WARN", "Failed to update the intake ledger after rename: "+serr.Error())
+			store.Logf("WARN", "Failed to update the intake ledger after rename: "+serr.Error())
 		}
 	}
 	fix.SidecarMoved = func(oldPath, newPath string) {
@@ -31,7 +32,7 @@ func init() {
 			return
 		}
 		if _, serr := led.RelocateSidecarChecked(oldPath, newPath); serr != nil {
-			Logf("WARN", "Failed to update the intake ledger sidecar after rename: "+serr.Error())
+			store.Logf("WARN", "Failed to update the intake ledger sidecar after rename: "+serr.Error())
 		}
 	}
 }

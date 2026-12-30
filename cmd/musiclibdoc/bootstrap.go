@@ -29,9 +29,7 @@ func wireBootstrapHooks() {
 	// store 的日志），所以由装配层把注册表推给它。配置默认键、Cookie 白名单、
 	// 预览缓存键从此都跟着注册表走，新增平台不必再改 store。
 	store.SetProviderKeys(provider.Names(), provider.CookieKeys(), provider.OptInKeys()...)
-	httpapi.Logf = store.Logf
 	notify.Logf = store.Logf
-	jobs.Logf = store.Logf
 	jobs.JobLogf = store.LogfJob
 	scan.Logf = store.Logf
 	fix.Logf = store.Logf

@@ -43,14 +43,14 @@ func findFFprobe() string {
 var audioProber = playback.NewProber(findFFprobe)
 
 // playCache 是试听预处理的进程级缓存：数据目录、ffmpeg 解析和日志都在运行时注入，
-// 避免在包初始化阶段抓住尚未注入的 Logf。
+// 避免在包初始化阶段抓住日志实现。
 var playCache = playback.NewCache(
 	func() string { return store.DataDir() },
 	findFFmpeg,
 	playbackLogf,
 )
 
-func playbackLogf(level, msg string) { Logf(level, msg) }
+func playbackLogf(level, msg string) { store.Logf(level, msg) }
 
 // PlayCacheGC 清理试听缓存中的旧文件；启动后台 GC 调用。
 func PlayCacheGC() (int, int64) { return playCache.GC() }

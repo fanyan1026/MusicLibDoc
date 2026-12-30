@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 func renamedScopeIDs(ids []string, recs []model.Track) []string {
@@ -212,7 +213,7 @@ func rollbackMoveBack(from, to string) (ok, conflict bool) {
 // 返回 true 表示要么没改名、要么已成功回滚。logf 由任务执行器传入以带上任务 ID。
 func rollbackRenamed(base, fresh model.Track, logf func(level, msg string)) bool {
 	if logf == nil {
-		logf = Logf
+		logf = store.Logf
 	}
 	bp, fp := base.Path, fresh.Path
 	ok := true

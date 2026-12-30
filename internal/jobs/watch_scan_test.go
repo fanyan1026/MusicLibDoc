@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // 扫描后的补状态要按快照条件更新：已撤销的记录不能被批量写捡回 scanned。
@@ -33,7 +34,7 @@ func TestAdvancePlacedIntakeConditionalBatch(t *testing.T) {
 		"/lib/b.flac": map[string]any{"id": "b", "path": "/lib/b.flac"},
 		"/lib/c.flac": map[string]any{"id": "c", "path": "/lib/c.flac"},
 	}
-	advancePlacedIntake(led, tracksFromObjIndex(tmap), Logf)
+	advancePlacedIntake(led, tracksFromObjIndex(tmap), store.Logf)
 
 	status := map[string]string{}
 	for _, e := range led.List(0, "", "") {

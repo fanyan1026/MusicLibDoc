@@ -93,7 +93,7 @@ func (a *autoRun) prepare() {
 	if a.ownedErr != nil {
 		// 账本读不出时无法判断哪些路径由整理决定：自动改名一律跳过。
 		// 以前这里返回空集合，护栏静默失效，整理好的目录会被按标签重排冲掉。
-		Logf("WARN", "Intake ledger unavailable; skipping all automatic renames: "+a.ownedErr.Error())
+		store.Logf("WARN", "Intake ledger unavailable; skipping all automatic renames: "+a.ownedErr.Error())
 	}
 	a.lyricOpt = core.LyricOptionsFromFields(a.req.Zh, a.req.ZhConvert, a.req.Bi, a.req.FillMeta)
 	if a.req.FillMeta == nil {

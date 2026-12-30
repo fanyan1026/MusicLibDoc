@@ -351,7 +351,7 @@ func auditUserName(r *http.Request) string {
 
 func auditDetail(r *http.Request, action, code, target, detail string) {
 	if err := store.AppendAudit(action, code, target, auditUserName(r), http.StatusOK, detail); err != nil {
-		Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+		store.Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 }
 
@@ -398,7 +398,7 @@ func RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 				if !auditDetailPaths[r.URL.Path] {
 					a := auditmeta.ForPath(r.URL.Path)
 					if err := store.AppendAudit(a.Label, a.Code, "", auditUserName(r), sw.status, ""); err != nil {
-						Logf("WARN", "Failed to write the operation audit log: "+err.Error())
+						store.Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 					}
 				}
 				return

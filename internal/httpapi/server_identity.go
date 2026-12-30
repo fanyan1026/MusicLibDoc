@@ -60,7 +60,7 @@ func saveLoginStateLocked() {
 		return
 	}
 	if err := store.AtomicWriteMode(loginStatePath(), string(b), 0o600); err != nil {
-		Logf("WARN", "Failed to save login lockout state: "+err.Error())
+		store.Logf("WARN", "Failed to save login lockout state: "+err.Error())
 	}
 }
 
