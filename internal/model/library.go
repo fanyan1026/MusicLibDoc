@@ -37,10 +37,34 @@ type Album struct {
 	raw           map[string]any
 }
 
-// AlbumMetaFields 是专辑元数据编辑/清理流程中的字段集合。专辑元数据包含
-// 平台刮削写入的动态字段，暂不做固定 struct；命名类型只收口业务层公开边界，
-// 底层仍保持 map 的字段保真与旧数据无损往返。
-type AlbumMetaFields map[string]any
+// Clone 返回专辑记录的深拷贝，避免调用方修改 Extra/raw 时污染共享记录。
+func (a Album) Clone() Album {
+	c := a
+	if a.Extra != nil {
+		c.Extra = CloneValue(a.Extra).(map[string]any)
+	}
+	if a.raw != nil {
+		c.raw = CloneValue(a.raw).(map[string]any)
+	}
+	return c
+}
+
+// SetExtra 写入未类型化字段；Extra 为 nil 时惰性初始化。
+func (a *Album) SetExtra(key string, value any) {
+	if a.Extra == nil {
+		a.Extra = map[string]any{}
+	}
+	a.Extra[key] = value
+}
+
+// IsEmpty 表示专辑记录不含任何可持久化字段。
+func (a Album) IsEmpty() bool {
+	if a.Name != "" || a.Artist != "" || a.Year != 0 || a.Source != "" || a.PlatformID != "" ||
+		a.Manual || a.TagLocked || a.TagLockReason != "" || a.UpdatedAt != 0 {
+		return false
+	}
+	return len(a.Extra) == 0
+}
 
 // TrackKeys 返回按 ID 字典序排好的曲目键，便于组装稳定输出（如 SQLite 落库）。
 func (l *Library) TrackKeys() []string {

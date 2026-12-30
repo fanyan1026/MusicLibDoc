@@ -109,20 +109,14 @@ func collectTracksForRecompute(repo library.TrackRepository, recs []model.Track)
 // albumMetaHasPlatform 判断元数据是否带平台映射。同一 platform id / 封面 /
 // manual 状态同时挂到两张卡上会让「版本对比」按旧专辑拉列表、封面错乱，
 // 拆分时必须只保留在一边。
-func albumMetaHasPlatform(meta model.AlbumMetaFields) bool {
-	return core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "" || core.Str(meta["cover"]) != ""
+func albumMetaHasPlatform(meta model.Album) bool {
+	return meta.PlatformID != "" || meta.Source != "" || core.Str(meta.Extra["cover"]) != ""
 }
 
 // albumMetaWithoutPlatform 只保留卡片展示与用户标签锁字段，去掉平台映射，
 // 让拆出去的组走自动匹配（暂时没有封面，匹配成功后恢复）。
-func albumMetaWithoutPlatform(meta model.AlbumMetaFields) model.AlbumMetaFields {
-	out := model.AlbumMetaFields{}
-	for _, k := range []string{"name", "artist", "tag_locked"} {
-		if v, ok := meta[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
+func albumMetaWithoutPlatform(meta model.Album) model.Album {
+	return model.Album{Name: meta.Name, Artist: meta.Artist, TagLocked: meta.TagLocked}
 }
 
 // migrateAlbumMetaAfterReid 在标签编辑重算 album_id 后，把匹配元数据迁到新 id。
@@ -165,9 +159,9 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 		}
 	}
 	for oldID, newIDs := range reid {
-		oldMeta := model.AlbumMetaFields{}
+		oldMeta := model.Album{}
 		if m, ok := metas[oldID]; ok {
-			oldMeta = model.AlbumMetaFields(m.ObjExact())
+			oldMeta = m.Clone()
 		}
 		oldN := remaining[oldID]
 		mainNewID, mainN := "", -1
@@ -185,34 +179,32 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 		mappingOnNew := oldN == 0 || mainN >= oldN
 		if mappingOnNew && oldN > 0 && albumMetaHasPlatform(oldMeta) {
 			stripped := albumMetaWithoutPlatform(oldMeta)
-			if len(stripped) > 0 {
+			if !stripped.IsEmpty() {
 				if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
 					Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 				}
 			}
 		}
 		for nid := range newIDs {
-			var meta model.AlbumMetaFields
+			var meta model.Album
 			if nid == mainNewID && mappingOnNew {
-				meta = core.CopyObj(oldMeta)
-			} else {
-				meta = model.AlbumMetaFields{}
+				meta = oldMeta.Clone()
 			}
 			name := albumName
 			if name == "" {
 				name = display[nid]
 			}
 			if name != "" {
-				meta["name"] = name
+				meta.Name = name
 			}
 			if artistChanged {
 				if a := displayArtist[nid]; a != "" {
-					meta["artist"] = a
+					meta.Artist = a
 				}
 			}
-			// 只改专辑艺人（name 为空）且非主目标时 meta 会是空对象，落盘
+			// 只改专辑艺人（name 为空）且非主目标时 meta 会是空记录，落盘
 			// 只会留下一条无意义的空元数据。
-			if len(meta) == 0 {
+			if meta.IsEmpty() {
 				continue
 			}
 			if err := albummeta.SaveAlbumMeta(nid, meta); err != nil {

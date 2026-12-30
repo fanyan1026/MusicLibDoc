@@ -172,7 +172,7 @@ func albumMetaUpdates(track model.Track, ov app.AlbumTrackOverride, hasOv bool, 
 
 var albumMetaTargetID = app.AlbumMetaTargetID
 
-func applyAlbumTagLock(meta map[string]any, body RequestBody) bool {
+func applyAlbumTagLock(meta *model.Album, body RequestBody) bool {
 	locked, ok := body["tag_locked"].(bool)
 	if !ok {
 		return app.ApplyAlbumTagLock(meta, nil)
@@ -180,6 +180,6 @@ func applyAlbumTagLock(meta map[string]any, body RequestBody) bool {
 	return app.ApplyAlbumTagLock(meta, &locked)
 }
 
-func applyOverrideMetaFallback(meta map[string]any, req albumMetaEditReq, res app.AlbumMetaEditResult, targetMetaID string) {
+func applyOverrideMetaFallback(meta *model.Album, req albumMetaEditReq, res app.AlbumMetaEditResult, targetMetaID string) {
 	app.ApplyOverrideMetaFallback(meta, toAppAlbumMeta(req), res, targetMetaID)
 }

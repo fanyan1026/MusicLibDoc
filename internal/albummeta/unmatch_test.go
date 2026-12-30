@@ -3,17 +3,54 @@ package albummeta
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // 取消匹配要同时清理新格式 albums 与旧格式 album_meta，避免取消后
 // 旧库残留又被 LoadAlbumMeta 读回来，导致专辑仍是「已选版本」。
+func TestSaveAlbumMetaTypedFieldsRoundTrip(t *testing.T) {
+	t.Setenv("TRIM_PKGVAR", t.TempDir())
+	store.InitPathsForTest()
+	meta := model.Album{
+		Name: "晴天", Artist: "周杰伦", Year: 2003, Source: "netease", PlatformID: "42", Manual: true,
+		Extra: map[string]any{
+			"state": "auto",
+			"songs": []any{map[string]any{"title": "晴天"}},
+		},
+	}
+	if err := SaveAlbumMeta("aid-typed", meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta.UpdatedAt != 0 {
+		t.Fatalf("SaveAlbumMeta 不应回写调用方记录：ts=%d", meta.UpdatedAt)
+	}
+	got, ok := LoadAlbumMeta()["aid-typed"]
+	if !ok {
+		t.Fatal("保存的专辑元数据未读回")
+	}
+	if got.Name != "晴天" || got.Artist != "周杰伦" || got.Year != 2003 || got.Source != "netease" ||
+		got.PlatformID != "42" || !got.Manual || got.UpdatedAt == 0 {
+		t.Fatalf("类型化字段往返错误：%+v", got)
+	}
+	obj := got.Obj()
+	if core.Str(obj["state"]) != "auto" {
+		t.Fatalf("动态字段丢失：%#v", obj)
+	}
+	if songs, _ := obj["songs"].([]any); len(songs) != 1 {
+		t.Fatalf("songs 未保留：%#v", obj["songs"])
+	}
+}
+
 func TestDeleteAlbumMetaClearsBothFormats(t *testing.T) {
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
-	meta := func() model.AlbumMetaFields {
-		return model.AlbumMetaFields{"id": "371555", "source": "网易云", "name": "Forever 新歌+精选", "manual": true, "state": "auto"}
+	meta := func() model.Album {
+		return model.Album{
+			Name: "Forever 新歌+精选", Source: "网易云", PlatformID: "371555", Manual: true,
+			Extra: map[string]any{"state": "auto"},
+		}
 	}
 
 	if err := SaveAlbumMeta("aid-cd1", meta()); err != nil {

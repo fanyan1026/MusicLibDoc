@@ -239,11 +239,11 @@ func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditReques
 		metaChanged = true
 	}
 	metaChanged = metaChanged || res.OvAlbumChanged || res.OvArtistChanged
-	ApplyOverrideMetaFallback(meta, req, res, targetMetaID)
+	ApplyOverrideMetaFallback(&meta, req, res, targetMetaID)
 	if !metaChanged {
 		return nil
 	}
-	if len(meta) > 0 {
+	if !meta.IsEmpty() {
 		if err := albummeta.SaveAlbumMeta(targetMetaID, meta); err != nil {
 			return err
 		}
@@ -255,53 +255,52 @@ func saveAlbumMetaWithRepo(repo library.TrackRepository, req AlbumMetaEditReques
 	return nil
 }
 
-func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.AlbumMetaFields, changed bool) {
+func BuildAlbumMeta(req AlbumMetaEditRequest, opts AlbumMetaSaveOptions) (meta, oldMeta model.Album, changed bool) {
 	metas := albummeta.LoadAlbumMeta()
-	meta = model.AlbumMetaFields{}
 	if m, ok := metas[req.AlbumID]; ok {
-		meta = model.AlbumMetaFields(m.Obj())
+		meta = m.Clone()
 	}
-	oldMeta = core.CopyObj(meta)
+	oldMeta = meta.Clone()
 	changed = req.AlbumName != "" || req.AlbumArtist != ""
 	if req.AlbumName != "" {
-		meta["name"] = req.AlbumName
-		meta["manual"] = true
-		meta["state"] = "auto"
+		meta.Name = req.AlbumName
+		meta.Manual = true
+		meta.SetExtra("state", "auto")
 	}
 	if req.AlbumArtist != "" {
-		meta["artist"] = req.AlbumArtist
-		meta["manual"] = true
-		meta["state"] = "auto"
+		meta.Artist = req.AlbumArtist
+		meta.Manual = true
+		meta.SetExtra("state", "auto")
 	}
-	if ApplyAlbumTagLock(meta, opts.TagLocked) {
+	if ApplyAlbumTagLock(&meta, opts.TagLocked) {
 		changed = true
 	}
 	return meta, oldMeta, changed
 }
 
-func ApplyOverrideMetaFallback(meta model.AlbumMetaFields, req AlbumMetaEditRequest, res AlbumMetaEditResult, targetMetaID string) {
+func ApplyOverrideMetaFallback(meta *model.Album, req AlbumMetaEditRequest, res AlbumMetaEditResult, targetMetaID string) {
 	if req.AlbumName == "" && res.OvAlbumChanged {
 		if v := FirstFieldForAlbum(res.Recs, targetMetaID, "album_name"); v != "" {
-			meta["name"] = v
+			meta.Name = v
 		}
 	}
 	if req.AlbumArtist == "" && res.OvArtistChanged {
 		if v := FirstFieldForAlbum(res.Recs, targetMetaID, "album_artist"); v != "" {
-			meta["artist"] = v
+			meta.Artist = v
 		}
 	}
 }
 
-func ApplyAlbumTagLock(meta model.AlbumMetaFields, locked *bool) bool {
+func ApplyAlbumTagLock(meta *model.Album, locked *bool) bool {
 	if locked == nil {
 		return false
 	}
 	if *locked {
-		meta["tag_locked"] = true
+		meta.TagLocked = true
 		return true
 	}
-	if _, had := meta["tag_locked"]; had {
-		delete(meta, "tag_locked")
+	if meta.TagLocked {
+		meta.TagLocked = false
 		return true
 	}
 	return false
@@ -341,11 +340,11 @@ func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 			continue
 		}
 		seen[aid] = true
-		extra := model.AlbumMetaFields{}
+		extra := model.Album{}
 		if v := core.Str(rec.Obj()["album_name"]); v != "" {
-			extra["name"] = v
+			extra.Name = v
 		}
-		if len(extra) > 0 {
+		if !extra.IsEmpty() {
 			if err := albummeta.SaveAlbumMeta(aid, extra); err != nil {
 				scan.Logf("WARN", "补齐专辑名失败 "+aid+"："+err.Error())
 			}
@@ -353,7 +352,7 @@ func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 	}
 }
 
-func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta model.AlbumMetaFields) {
+func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta model.Album) {
 	remaining := 0
 	repo.Each(func(t model.Track) {
 		if t.AlbumID == oldID {
@@ -369,23 +368,17 @@ func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta mod
 	if !albumMetaHasPlatform(oldMeta) {
 		return
 	}
-	if stripped := albumMetaWithoutPlatform(oldMeta); len(stripped) > 0 {
+	if stripped := albumMetaWithoutPlatform(oldMeta); !stripped.IsEmpty() {
 		if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
 			scan.Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 		}
 	}
 }
 
-func albumMetaHasPlatform(meta model.AlbumMetaFields) bool {
-	return core.Str(meta["id"]) != "" || core.Str(meta["source"]) != "" || core.Str(meta["cover"]) != ""
+func albumMetaHasPlatform(meta model.Album) bool {
+	return meta.PlatformID != "" || meta.Source != "" || core.Str(meta.Extra["cover"]) != ""
 }
 
-func albumMetaWithoutPlatform(meta model.AlbumMetaFields) model.AlbumMetaFields {
-	out := model.AlbumMetaFields{}
-	for _, k := range []string{"name", "artist", "tag_locked"} {
-		if v, ok := meta[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
+func albumMetaWithoutPlatform(meta model.Album) model.Album {
+	return model.Album{Name: meta.Name, Artist: meta.Artist, TagLocked: meta.TagLocked}
 }

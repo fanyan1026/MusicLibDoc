@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -51,27 +50,27 @@ func TestAlbumMetaUpdatesAndTarget(t *testing.T) {
 }
 
 func TestAlbumMetaLockAndFallback(t *testing.T) {
-	meta := map[string]any{}
-	if ApplyAlbumTagLock(meta, nil) {
+	meta := model.Album{}
+	if ApplyAlbumTagLock(&meta, nil) {
 		t.Fatal("缺省不应改 meta")
 	}
 	locked := true
-	if !ApplyAlbumTagLock(meta, &locked) || meta["tag_locked"] != true {
-		t.Fatalf("加锁失败：%v", meta)
+	if !ApplyAlbumTagLock(&meta, &locked) || !meta.TagLocked {
+		t.Fatalf("加锁失败：%+v", meta)
 	}
 	locked = false
-	if !ApplyAlbumTagLock(meta, &locked) {
-		t.Fatal("解锁应报告变化")
+	if !ApplyAlbumTagLock(&meta, &locked) || meta.TagLocked {
+		t.Fatal("解锁应报告变化并清除锁")
 	}
-	if _, had := meta["tag_locked"]; had {
-		t.Fatalf("解锁后仍有 tag_locked：%v", meta)
+	if _, had := meta.ObjExact()["tag_locked"]; had {
+		t.Fatalf("解锁后仍有 tag_locked：%v", meta.ObjExact())
 	}
 	res := AlbumMetaEditResult{Recs: model.TracksFromObj([]map[string]any{{"album_id": "new", "album_name": "新名", "album_artist": "新艺人"}}),
 		OvAlbumChanged: true, OvArtistChanged: true}
-	meta = map[string]any{}
-	ApplyOverrideMetaFallback(meta, AlbumMetaEditRequest{}, res, "new")
-	if core.Str(meta["name"]) != "新名" || core.Str(meta["artist"]) != "新艺人" {
-		t.Fatalf("override 兜底不对：%v", meta)
+	meta = model.Album{}
+	ApplyOverrideMetaFallback(&meta, AlbumMetaEditRequest{}, res, "new")
+	if meta.Name != "新名" || meta.Artist != "新艺人" {
+		t.Fatalf("override 兜底不对：%+v", meta)
 	}
 }
 

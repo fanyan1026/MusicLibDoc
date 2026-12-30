@@ -215,12 +215,11 @@ func LoadAlbumMeta() map[string]model.Album {
 	return m
 }
 
-func SaveAlbumMeta(albumID string, meta model.AlbumMetaFields) error {
-	// 先拷贝再盖时间戳，避免回写调用方传入的 meta 对象。
-	cp := core.CopyObj(meta)
-	cp["ts"] = time.Now().Unix()
+func SaveAlbumMeta(albumID string, meta model.Album) error {
+	// 在值拷贝上盖时间戳，避免回写调用方传入的记录；SetAlbum 落库时会再深拷贝。
+	meta.UpdatedAt = time.Now().Unix()
 	err := store.DbChange(func(_ *model.Library, ch *store.Change) {
-		ch.SetAlbum(albumID, model.AlbumFromObj(cp))
+		ch.SetAlbum(albumID, meta)
 	})
 	return err
 }

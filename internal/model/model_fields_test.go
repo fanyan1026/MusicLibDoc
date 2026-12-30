@@ -59,6 +59,26 @@ func TestAlbumObjExactClearsTypedFields(t *testing.T) {
 	}
 }
 
+func TestAlbumHelpersDetachAndDetectEmpty(t *testing.T) {
+	var zero Album
+	if !zero.IsEmpty() {
+		t.Fatal("零值 Album 应为空")
+	}
+	a := Album{}
+	a.SetExtra("songs", []any{map[string]any{"title": "晴天"}})
+	if a.IsEmpty() {
+		t.Fatal("只含 Extra 字段的 Album 不应判空")
+	}
+	cp := a.Clone()
+	cp.Extra["songs"].([]any)[0].(map[string]any)["title"] = "改过"
+	if a.Extra["songs"].([]any)[0].(map[string]any)["title"] != "晴天" {
+		t.Fatal("Clone 未深拷贝 Extra")
+	}
+	if (Album{Name: "专辑"}).IsEmpty() {
+		t.Fatal("带名称的 Album 不应判空")
+	}
+}
+
 func TestJobEventJSONContract(t *testing.T) {
 	ev := JobEvent{
 		Kind: "failed", Code: "lyrics_failed", Message: "失败",

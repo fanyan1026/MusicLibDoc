@@ -217,12 +217,6 @@
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/model/library.go:AlbumMetaFields": {
-      "kind": "domain",
-      "owner": "fanyan1026",
-      "reason": "领域专辑元数据动态字段集合以命名 map 类型流转；待按平台字段收敛为结构体或字段字典",
-      "review_after": "2027-06-30"
-    },
     "internal/model/library.go:Library.Extra": {
       "kind": "json",
       "owner": "fanyan1026",

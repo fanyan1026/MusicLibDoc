@@ -366,7 +366,7 @@ type AlbumNameInput struct {
 }
 
 // BuildAlbumNameMeta 组装专辑匹配结果：曲目列表缺失时按平台 ID 回查详情。
-func BuildAlbumNameMeta(in AlbumNameInput) model.AlbumMetaFields {
+func BuildAlbumNameMeta(in AlbumNameInput) model.Album {
 	source := core.OrDefault(in.Source, "手动")
 	pid := in.PlatformID
 	songs := in.Songs
@@ -385,10 +385,13 @@ func BuildAlbumNameMeta(in AlbumNameInput) model.AlbumMetaFields {
 	if in.Score != nil {
 		score = *in.Score
 	}
-	return model.AlbumMetaFields{"name": in.Name, "artist": in.Artist,
-		"year": in.Year, "source": source, "id": pid,
-		"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
-		"score": score, "title_rate": in.TitleRate,
-		"version_diff": 0, "checked": time.Now().Unix(),
-		"manual": true, "state": "auto"}
+	return model.Album{
+		Name: in.Name, Artist: in.Artist, Year: int(in.Year),
+		Source: source, PlatformID: pid, Manual: true,
+		Extra: map[string]any{
+			"tracks_total": tracksTotal, "songs": songs, "songs_meta": songsMeta,
+			"score": score, "title_rate": in.TitleRate, "version_diff": 0,
+			"checked": time.Now().Unix(), "state": "auto",
+		},
+	}
 }
