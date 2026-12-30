@@ -7,9 +7,42 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
+
+// ViewerDetailParams 给只读访客的错误响应构造不含底层错误与绝对路径的 params。
+// 固定只带 detail_code=internal_error，由前端按 detail.<code> 本地化通用说明；
+// 模板需要 {detail}/{detail_text} 时由 API 参数适配层用 detail_code 填充。
+func ViewerDetailParams(params model.NoteParams) model.NoteParams {
+	out := model.NoteParams{"detail_code": core.InternalDetailCode}
+	for k, v := range params {
+		out[k] = v
+	}
+	return out
+}
+
+// MaskViewerPaths 返回脱敏后的新对象，不就地修改入参；只做一层浅拷贝，
+// 仅改顶层字符串字段。调用方无需依赖「入参一定是副本」来保证缓存视图不被污染。
+func MaskViewerPaths(viewer bool, o map[string]any, keys ...string) map[string]any {
+	if o == nil {
+		return nil
+	}
+	if !viewer {
+		return o
+	}
+	out := make(map[string]any, len(o))
+	for k, v := range o {
+		out[k] = v
+	}
+	for _, k := range keys {
+		if s, ok := out[k].(string); ok {
+			out[k] = ViewerPath(true, s)
+		}
+	}
+	return out
+}
 
 // ViewerPath 对只读访客只保留路径最后一段；管理员/本机登录原样返回。
 // 空路径保持为空，避免把 "" 变成 "."。

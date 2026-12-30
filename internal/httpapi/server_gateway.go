@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -99,11 +98,7 @@ func viewerPath(r *http.Request, p string) string {
 // 固定只带 detail_code=internal_error，由前端按 detail.<code> 本地化通用说明；
 // 模板需要 {detail}/{detail_text} 时由 trApiParams 用 detail_code 填充。
 func viewerDetailParams(params model.NoteParams) model.NoteParams {
-	out := model.NoteParams{"detail_code": core.InternalDetailCode}
-	for k, v := range params {
-		out[k] = v
-	}
-	return out
+	return app.ViewerDetailParams(params)
 }
 
 // maskViewerPaths 返回脱敏后的**新对象**，不再就地修改入参。
@@ -113,22 +108,7 @@ func viewerDetailParams(params model.NoteParams) model.NoteParams {
 // 请求就会看到被脱敏成 basename 的路径。改成返回副本，把约束写进签名里。
 // 只做一层浅拷贝即可：这里只会改顶层的字符串字段，不会碰嵌套结构。
 func maskViewerPaths(r *http.Request, o map[string]any, keys ...string) map[string]any {
-	if o == nil {
-		return nil
-	}
-	if !GatewayViewer(r) {
-		return o
-	}
-	out := make(map[string]any, len(o))
-	for k, v := range o {
-		out[k] = v
-	}
-	for _, k := range keys {
-		if s, ok := out[k].(string); ok {
-			out[k] = viewerPath(r, s)
-		}
-	}
-	return out
+	return app.MaskViewerPaths(GatewayViewer(r), o, keys...)
 }
 
 // etagUser 给缓存 ETag 提供「用户维度」后缀。
