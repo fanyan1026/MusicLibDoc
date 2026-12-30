@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -25,18 +26,17 @@ type SongMeta = core.SongMeta
 type AlbumDetail = core.AlbumDetail
 type AlbumItem = core.AlbumItem
 
-// 单曲复检与人工标记仍由外层任务注入；曲目读取、按 id 查找、批量保存和
-// 人工标记读取默认直接走曲库仓储，测试可在同包内替换对应变量隔离数据库。
-var (
-	RecheckTrack func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
-	ApplyManual  func(rec *model.Track, manual, recManual *model.Manual)
-)
-
+// 曲目读取、按 id 查找、批量保存、人工标记读取、单曲复检与人工标记默认
+// 直接走曲库仓储与修复实现；测试可在同包内替换对应变量隔离数据库。
 var (
 	trackList      = library.Tracks.ListTracks
 	trackByID      = library.Tracks.GetTrack
 	saveTrackBatch = library.Tracks.SaveTracks
 	manualOf       = func(rec model.Track) *model.Manual { return rec.LoadManual() }
+	recheckTrack   = fix.RecheckTrack
+	applyManual    = func(rec *model.Track, manual, recManual *model.Manual) {
+		fix.ApplyManual(rec, manual, recManual)
+	}
 )
 
 // ScrapeJob 是标签刮削所需的最小任务接口，*Job 在 main 里已实现同名方法。

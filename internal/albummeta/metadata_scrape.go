@@ -266,9 +266,9 @@ func (s *tagScrape) write(rec model.Track, updates map[string]string, cover []by
 
 // queue 复检后收进待保存批次。
 func (s *tagScrape) queue(rec, base model.Track, updates map[string]string, cover []byte) {
-	fresh := RecheckTrack(rec, rec.LrcPath, s.lyricCfg)
+	fresh := recheckTrack(rec, rec.LrcPath, s.lyricCfg)
 	fresh.SetEditedAt(time.Now().Unix())
-	ApplyManual(&fresh, manualOf(rec), nil)
+	applyManual(&fresh, manualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})
 }
 

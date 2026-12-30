@@ -6,22 +6,12 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/media"
+		"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-// 这些回调在 cmd 装配层注入；测试迁到包内后需要自己接上同一套实现。
-func init() {
-	albummeta.RecheckTrack = jobs.RecheckTrack
-	albummeta.ApplyManual = func(rec *model.Track, manual, recManual *model.Manual) {
-		fix.ApplyManual(rec, manual, recManual)
-	}
-}
 
 func mp3ID3v23(body []byte) []byte {
 	hdr := []byte{'I', 'D', '3', 3, 0, 0,

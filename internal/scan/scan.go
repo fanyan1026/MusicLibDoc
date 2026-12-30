@@ -24,8 +24,8 @@ var logFallback = store.Logf
 
 // 以下回调由 main 在启动时注入：扫描包不反向依赖 cmd/musiclibdoc 的实现。
 var (
-	// ManualOf 读取曲目上的人工标记。
-	ManualOf func(rec model.Track) *model.Manual
+	// ManualOf 读取曲目上的人工标记；默认直接读取记录内的手动覆盖。
+	ManualOf = func(rec model.Track) *model.Manual { return rec.LoadManual() }
 	// ApplyManual 把人工标记重新挂回扫描结果。
 	ApplyManual func(rec model.Track, manual, recManual *model.Manual) model.Track
 	// ApplyVerdict 把联网核对结论重新挂回 issues。

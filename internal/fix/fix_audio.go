@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
@@ -208,7 +207,7 @@ func ActFixTags(track *model.Track, issue model.Issue, dryRun bool) (string, err
 	if albumID == "" {
 		albumID = track.AlbumID
 	}
-	meta := match.AlbumMetaFor(albummeta.LoadAlbumMeta(), albumID)
+	meta := match.AlbumMetaFor(store.LoadAlbumMeta(), albumID)
 	expected := ""
 	if field == "artist" {
 		expected = strings.TrimSpace(meta.Artist)
