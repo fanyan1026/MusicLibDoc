@@ -217,24 +217,13 @@ func groupKey(s string) string {
 }
 
 func splitDisc(name string) (string, int) {
-	s := strings.TrimSpace(name)
-	loc := discInNameRe.FindStringSubmatchIndex(s)
-	if loc == nil {
-		return s, 0
-	}
-	base := strings.Trim(s[:loc[0]]+s[loc[1]:], " -_[]()（）")
-	base = multiSpaceRe.ReplaceAllString(base, " ")
-	disc := 0
-	if v, err := strconv.Atoi(s[loc[2]:loc[3]]); err == nil {
-		disc = v
-	}
-	return base, disc
+	return naming.SplitDisc(name)
 }
 
 func ParseArtistDir(path string) (artist, album string, disc int, albumRaw, discDir string) {
 	d := filepath.Dir(path)
 	name := filepath.Base(d)
-	if discDirRe.MatchString(strings.TrimSpace(name)) {
+	if naming.IsDiscDirName(name) {
 		discDir = name
 		digits := nonDigitRe.ReplaceAllString(name, "")
 		if v, err := strconv.Atoi(digits); err == nil {
@@ -246,10 +235,10 @@ func ParseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 	// 「歌曲 / 音乐 / 无损」这类只是容器目录，不是专辑层。
 	// 跳过它再取专辑与歌手，避免把「中文歌手/张韶涵/荒芜之境/歌曲」误判成
 	// 歌手=荒芜之境、专辑=歌曲，进而误报「标签不符」甚至把歌手标签改坏。
-	if filepath.Dir(d) != d && rootDirNames[strings.ToLower(strings.TrimSpace(name))] {
+	if filepath.Dir(d) != d && naming.IsContainerDirName(name) {
 		parent := filepath.Dir(d)
 		if pname := filepath.Base(parent); pname != "" && pname != "." &&
-			!rootDirNames[strings.ToLower(strings.TrimSpace(pname))] {
+			!naming.IsContainerDirName(pname) {
 			d, name = parent, pname
 		}
 	}
@@ -259,7 +248,7 @@ func ParseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 		disc = disc2
 	}
 	artist = filepath.Base(filepath.Dir(d))
-	if discDirRe.MatchString(strings.TrimSpace(artist)) {
+	if naming.IsDiscDirName(artist) {
 		artist = filepath.Base(filepath.Dir(filepath.Dir(d)))
 	}
 	if base == "" {
@@ -268,126 +257,27 @@ func ParseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 	return artist, base, disc, albumRaw, discDir
 }
 
-var rootDirNames = map[string]bool{
-	"music": true, "musics": true, "音乐": true, "歌曲": true, "audio": true, "audios": true,
-	"下载": true, "无损": true, "mp3": true, "flac": true, "media": true, "媒体库": true,
-	"music library": true, "library": true,
-	// 常见按语种/类型分类的容器目录，也不是「歌手文件夹」
-	"中文歌手": true, "华语歌手": true, "英文歌手": true, "日语歌手": true, "韩语歌手": true,
-	"国语": true, "粤语": true, "华语": true, "中文": true, "英语": true, "日语": true, "韩语": true,
-	"欧美": true, "大陆": true, "港台": true, "内地": true, "外文": true, "外语": true,
-	"群星": true, "Various Artists": true, "various artists": true, "artists": true, "artist": true,
-	"singer": true, "singers": true, "单曲": true, "合辑": true, "专辑": true, "album": true, "albums": true,
-}
-
-func LooksLikeAlbumFolder(name string) bool {
-	s := strings.TrimSpace(name)
-	if s == "" {
-		return true
-	}
-	if rootDirNames[strings.ToLower(s)] {
-		return true
-	}
-	if discDirRe.MatchString(s) || discDirNumFirstRe.MatchString(s) {
-		return true
-	}
-	if albumYearFolderRe.MatchString(s) {
-		return true
-	}
-	if albumDiskFolderRe.MatchString(s) {
-		return true
-	}
-	if base, _ := splitDisc(s); base != s {
-		return true
-	}
-	return false
-}
+func LooksLikeAlbumFolder(name string) bool { return naming.LooksLikeAlbumFolder(name) }
 
 // looksLikeAlbumAsArtist 判断标签里的 album_artist 其实是不是「专辑目录名」。
-// 老库里有些文件的演唱者被写成了带年份或分盘的目录名（如
-// 「2006 - Forever 新歌+精选 2CD」「2019 - The Fame Monster」），若直接当歌手，
-// 左树就会出现一堆以年份开头的假歌手节点。
-// albumDir 是该曲目实际所在的专辑目录；标签名恰好等于该目录名（或其去掉分盘
-// 后缀的名字）时更确定，但带年份前缀本身就足以判为专辑名。
 func looksLikeAlbumAsArtist(tag, albumDir string) bool {
-	s := strings.TrimSpace(tag)
-	if s == "" {
-		return false
-	}
-	// 「2006 - xxx」「[2019] xxx」这类年份 + 分隔符是典型的专辑目录。
-	if albumYearFolderRe.MatchString(s) {
-		return true
-	}
-	// 「xxx 2CD」「xxx Disc 2」结尾带分盘标记的不是歌手名。
-	if base, disc := splitDisc(s); disc > 0 && base != s {
-		return true
-	}
-	if albumDiskFolderRe.MatchString(s) {
-		return true
-	}
-	// 标签名与所在专辑目录一致 => 它是目录名而不是歌手名。
-	if d := strings.TrimSpace(albumDir); d != "" {
-		if base := filepath.Base(d); base != "" && groupKey(base) == groupKey(s) {
-			return true
-		}
-	}
-	return false
+	return naming.LooksLikeAlbumAsArtist(tag, albumDir)
 }
 
 // inferArtistFromAlbumDir 从专辑目录层级往上找回真正的歌手目录名。
-// 典型结构：音乐/中文歌单/S.H.E/2006 - Forever 新歌+精选/2CD/S.H.E_Forever 新歌+精选/CD2
-// 一路往上跳过容器目录（音乐/中文歌单）、分盘目录（CD2/2CD）和专辑目录
-// （带年份、含歌手_专辑），剩下的第一层就是歌手目录。
 func inferArtistFromAlbumDir(albumDir string) string {
-	d := strings.TrimSpace(albumDir)
-	if d == "" {
-		return ""
-	}
-	d = filepath.Clean(d)
-	for i := 0; i < 8 && d != "" && d != "." && d != string(filepath.Separator); i++ {
-		base := strings.TrimSpace(filepath.Base(d))
-		parent := filepath.Dir(d)
-		if base == "" || parent == d {
-			break
-		}
-		if !LooksLikeAlbumFolder(base) {
-			// 「S.H.E_Forever 新歌+精选」这类「歌手_专辑」混合目录：取下划线前
-			// 若能读出一个更短的歌手名就返回它，否则返回整段。
-			if cut := artistBeforeAlbumUnderscore(base); cut != "" {
-				return cut
-			}
-			return base
-		}
-		d = parent
-	}
-	return ""
-}
-
-// artistBeforeAlbumUnderscore 拆「歌手_专辑」目录名：下划线前一段若是合理的
-// 歌手名（2-40 字符、不像专辑），就返回它。仅处理单个下划线，避免误拆艺人名。
-func artistBeforeAlbumUnderscore(dirName string) string {
-	parts := strings.Split(dirName, "_")
-	if len(parts) < 2 || len(parts) > 3 {
-		return ""
-	}
-	head := strings.TrimSpace(parts[0])
-	if utf8.RuneCountInString(head) < 2 || utf8.RuneCountInString(head) > 40 || LooksLikeAlbumFolder(head) {
-		return ""
-	}
-	return head
+	return naming.InferArtistFromAlbumDir(albumDir)
 }
 
 // ---------------- 专辑名规范化 ----------------
 
 // 热路径正则：以下函数在扫描 Walk 回调里每首歌都调，预编译避免每次 MustCompile 的 map 查找+锁开销。
 var (
-	multiSpaceRe      = regexp.MustCompile(`\s{2,}`)
-	trackSepRe        = regexp.MustCompile(`[/∕／\\]`)
-	trackNoQuickRe    = regexp.MustCompile(`\d{1,4}`)
-	discTrackTagRe    = regexp.MustCompile(`^\s*\d{1,2}\s*-\s*(\d{1,4})\s*$`)
-	nonDigitRe        = regexp.MustCompile(`\D`)
-	albumYearFolderRe = regexp.MustCompile(`^\s*[\[(]?\s*\d{4}\s*[\])]?\s*[-–—_.\s]`)
-	albumDiskFolderRe = regexp.MustCompile(`(?i)(^|[\s._-])(cd|disc|disk|dvd|vol|part)\s*\d*($|[\s._-])`)
+	multiSpaceRe   = regexp.MustCompile(`\s{2,}`)
+	trackSepRe     = regexp.MustCompile(`[/∕／\\]`)
+	trackNoQuickRe = regexp.MustCompile(`\d{1,4}`)
+	discTrackTagRe = regexp.MustCompile(`^\s*\d{1,2}\s*-\s*(\d{1,4})\s*$`)
+	nonDigitRe     = regexp.MustCompile(`\D`)
 )
 
 // stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -30,12 +31,12 @@ func TestParseArtistDirSkipsContainerDir(t *testing.T) {
 
 func TestLooksLikeAlbumFolderCategoryDirs(t *testing.T) {
 	for _, n := range []string{"中文歌手", "华语歌手", "歌曲", "群星", "Various Artists", "华语", "合辑"} {
-		if !scan.LooksLikeAlbumFolder(n) {
+		if !naming.LooksLikeAlbumFolder(n) {
 			t.Errorf("%q 应识别为容器目录，不应当成歌手文件夹", n)
 		}
 	}
 	for _, n := range []string{"张韶涵", "陈楚生", "荒芜之境"} {
-		if scan.LooksLikeAlbumFolder(n) {
+		if naming.LooksLikeAlbumFolder(n) {
 			t.Errorf("%q 不应被当成容器目录", n)
 		}
 	}

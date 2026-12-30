@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -129,8 +130,8 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]model.Track, alb
 		// 应合成一张卡。把分盘目录归一到父目录，让同专辑的不同分盘落到同一 key；
 		// 普通目录（两份拷贝）保持原样，不会被误合并。
 		keyDir := dir
-		if base := filepath.Base(dir); base != "" && scan.LooksLikeAlbumFolder(base) {
-			if _, disc := scan.SplitDisc(base); disc > 0 {
+		if base := filepath.Base(dir); base != "" && naming.LooksLikeAlbumFolder(base) {
+			if _, disc := naming.SplitDisc(base); disc > 0 {
 				keyDir = filepath.Dir(dir)
 			}
 		}
@@ -313,7 +314,7 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
 	existing := strings.TrimSpace(first.AlbumArtist)
 	name := ""
-	badTag := existing != "" && scan.LooksLikeAlbumAsArtist(existing, first.AlbumDir)
+	badTag := existing != "" && naming.LooksLikeAlbumAsArtist(existing, first.AlbumDir)
 	if existing != "" && !badTag {
 		name = scan.CanonicalArtistName(scan.ParseArtist(existing).Main, lb.aliases)
 	}
@@ -323,7 +324,7 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 			name = scan.CanonicalArtistName(scan.ParseArtist(real).Main, lb.aliases)
 		}
 		if name == "" {
-			if fromDir := scan.InferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
+			if fromDir := naming.InferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
 				name = scan.CanonicalArtistName(scan.ParseArtist(fromDir).Main, lb.aliases)
 			}
 		}

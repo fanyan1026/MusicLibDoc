@@ -4,6 +4,7 @@ package app
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
@@ -75,7 +76,7 @@ func viewArtistRaw(x model.Track, a map[string]any) string {
 		artistRaw = x.Artist
 	}
 	realArtist := core.Str(a["artist"])
-	if artistRaw != "" && scan.LooksLikeAlbumAsArtist(artistRaw, x.AlbumDir) && realArtist != "" {
+	if artistRaw != "" && naming.LooksLikeAlbumAsArtist(artistRaw, x.AlbumDir) && realArtist != "" {
 		return realArtist
 	}
 	return artistRaw
@@ -85,7 +86,7 @@ func viewArtistRaw(x model.Track, a map[string]any) string {
 func viewTrackArtist(x model.Track, a map[string]any) string {
 	trackArtist := x.Artist
 	realArtist := core.Str(a["artist"])
-	if trackArtist != "" && scan.LooksLikeAlbumAsArtist(trackArtist, x.AlbumDir) && realArtist != "" {
+	if trackArtist != "" && naming.LooksLikeAlbumAsArtist(trackArtist, x.AlbumDir) && realArtist != "" {
 		return realArtist
 	}
 	return trackArtist
