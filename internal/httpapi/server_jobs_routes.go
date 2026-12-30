@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/auditmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
@@ -17,16 +18,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-type viewerJobSnapshotView struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Status   string `json:"status"`
-	Progress int    `json:"progress"`
-	Total    int    `json:"total"`
-	Elapsed  int    `json:"elapsed"`
-	QueuePos *int   `json:"queue_pos,omitempty"`
-}
 
 type jobsListResponse struct {
 	Running  any  `json:"running"`
@@ -44,32 +35,6 @@ type auditListResponse struct {
 	Items []store.AuditEntry `json:"items"`
 }
 
-// viewerJobSnapshot 只保留只读访客可见的任务状态字段。
-// 任务快照里的 logs/summary/events/message 可能带音乐目录绝对路径和错误详情，
-// 与 /api/status 的脱敏口径保持一致。
-func viewerJobSnapshot(raw model.JobSnapshot) viewerJobSnapshotView {
-	out := viewerJobSnapshotView{
-		ID: raw.ID, Kind: raw.Kind, Status: raw.Status,
-		Progress: raw.Progress, Total: raw.Total, Elapsed: raw.Elapsed,
-	}
-	if raw.QueuePos != nil {
-		v := *raw.QueuePos
-		out.QueuePos = &v
-	}
-	return out
-}
-
-func viewerJobList(list []model.JobSnapshot) []viewerJobSnapshotView {
-	if list == nil {
-		return nil
-	}
-	out := make([]viewerJobSnapshotView, 0, len(list))
-	for _, item := range list {
-		out = append(out, viewerJobSnapshot(item))
-	}
-	return out
-}
-
 func (s *Server) jobOne(r *http.Request) (httpkit.Response, error) {
 	id := r.URL.Query().Get("id")
 	j := s.manager().Get(id)
@@ -82,13 +47,13 @@ func (s *Server) jobOne(r *http.Request) (httpkit.Response, error) {
 	if after, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("after"))); err == nil && after > 0 {
 		snap := j.SnapshotAfter(after)
 		if viewer {
-			return httpkit.Response{Body: viewerJobSnapshot(snap)}, nil
+			return httpkit.Response{Body: app.ViewerJobSnapshot(snap)}, nil
 		}
 		return httpkit.Response{Body: snap}, nil
 	}
 	snap := j.Snapshot()
 	if viewer {
-		return httpkit.Response{Body: viewerJobSnapshot(snap)}, nil
+		return httpkit.Response{Body: app.ViewerJobSnapshot(snap)}, nil
 	}
 	return httpkit.Response{Body: snap}, nil
 }
@@ -97,8 +62,8 @@ func (s *Server) jobsList(r *http.Request) (httpkit.Response, error) {
 	running, queued := s.manager().List()
 	var runningOut, queuedOut any = running, queued
 	if GatewayViewer(r) {
-		runningOut = viewerJobList(running)
-		queuedOut = viewerJobList(queued)
+		runningOut = app.ViewerJobList(running)
+		queuedOut = app.ViewerJobList(queued)
 	}
 	// scan_busy 是后端全局扫描槽位：别的浏览器/设备启动扫描、下载或整理时，
 	// 当前页面没有对应 watcher，只有靠这个字段才能把「扫描音乐库」锁住，
