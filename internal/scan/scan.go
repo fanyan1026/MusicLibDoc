@@ -83,25 +83,6 @@ var (
 	nameJunkRe      = regexp.MustCompile(`[^\p{L}\p{N}]`)
 )
 
-func init() {
-	for _, x := range []string{"various artists", "variousartist", "va", "群星", "合辑", "精选集",
-		"multiple artists", "群星演唱", "various", "群星合辑", "各种艺术家", "众艺人"} {
-		variousNames[core.NormKey(x)] = true
-	}
-	for _, x := range []string{"", "unknown", "未知", "未知歌手", "佚名", "anonymous", "n/a", "none", "无", "其他"} {
-		otherNames[core.NormKey(x)] = true
-	}
-}
-
-type ArtistInfo struct {
-	Main  string   `json:"main"`
-	Key   string   `json:"key"`
-	Raw   string   `json:"raw"`
-	Feat  []string `json:"feat"`
-	Kind  string   `json:"Kind"`
-	Share float64  `json:"share"`
-}
-
 func isInstrumentalName(texts ...string) (bool, string) {
 	for _, t := range texts {
 		if t == "" {

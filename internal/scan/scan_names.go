@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -316,18 +317,7 @@ func NumeralToDigits(s string) string   { return naming.NumeralToDigits(s) }
 // ---------------- 歌手归一化 ----------------
 
 var (
-	// feat/ft 前必须有词边界或分隔符，避免把 Taylor Swift 结尾的 "ft" 当成
-	// feat 缩写切掉（实测把歌手显示成 "Taylor Swi"）。\b 只覆盖 ASCII 边界，
-	// 中文歌手后直接跟 ft 的场景（周杰伦ft.）也允许。
-	featCutRe   = regexp.MustCompile(`(?i)(?:\s*[,，]?\s*\b(?:feat\.?|ft\.?|featuring|with)\b\s*)|(?:[,，]?\s*(?:合唱|伴唱|和声|助唱))`)
-	artistSepRe = regexp.MustCompile(`(?i)[&/、,;＋+]\s*|\s+x\s+`)
-	instRe      = regexp.MustCompile(`(?i)(instrumental|纯音乐|纯伴奏|无人声|无vocal|no\s+vocals?|\binst\.?\b|\bbgm\b|演奏版|背景音乐)`)
+	instRe = regexp.MustCompile(`(?i)(instrumental|纯音乐|纯伴奏|无人声|无vocal|no\s+vocals?|\binst\.?\b|\bbgm\b|演奏版|背景音乐)`)
 )
 
-var variousNames = map[string]bool{}
-var otherNames = map[string]bool{}
-
-func shortHash(s string) string {
-	h := sha1.Sum([]byte(s)) // #nosec G401 -- 稳定歌手/专辑 ID，非安全用途；换算法会破坏已有曲库关联
-	return hex.EncodeToString(h[:])[:12]
-}
+func shortHash(s string) string { return artistmeta.ShortHash(s) }

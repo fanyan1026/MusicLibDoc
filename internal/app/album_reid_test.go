@@ -6,11 +6,11 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -52,7 +52,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 			recs = append(recs, withAlbum(tr, "新合辑名"))
 		}
 		reid := recomputeAlbumIDsForRecs(all, recs)
-		info := scan.AlbumGroupInfoOf(recs)
+		info := artistmeta.AlbumGroupInfoOf(recs)
 		ids := map[string]bool{}
 		for _, rec := range recs {
 			ids[rec.AlbumID] = true
@@ -92,7 +92,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 			recs = append(recs, rec)
 		}
 		reid := recomputeAlbumIDsForRecs(all, recs)
-		info := scan.AlbumGroupInfoOf(recs)
+		info := artistmeta.AlbumGroupInfoOf(recs)
 		for _, rec := range recs {
 			if got := rec.AlbumID; got != info.AlbumID {
 				t.Fatalf("只改专辑艺人后 album_id=%s，应为 %s（否则下次扫描裂卡）", got, info.AlbumID)
@@ -152,7 +152,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 		}
 		recs := []model.Track{withAlbum(all[0], "改名后")}
 		reid := recomputeAlbumIDsForRecs(all, recs)
-		info := scan.AlbumGroupInfoOf(recs)
+		info := artistmeta.AlbumGroupInfoOf(recs)
 		if got := recs[0].AlbumID; got != info.AlbumID {
 			t.Fatalf("album_id=%s，应为 %s", got, info.AlbumID)
 		}

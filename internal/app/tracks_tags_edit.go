@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -215,7 +215,7 @@ func trackAlbumDirClean(t model.Track) string {
 func collectTracksForRecompute(repo library.TrackRepository, recs []model.Track) []model.Track {
 	dirs := map[string]bool{}
 	for _, rec := range recs {
-		if ad := scan.AlbumDirOf(rec); ad != "" {
+		if ad := artistmeta.AlbumDirOf(rec); ad != "" {
 			dirs[ad] = true
 		}
 	}
@@ -352,7 +352,7 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	// 本次涉及的目录；投票组成员取目录内全部曲目（含未被编辑的同名曲目）。
 	dirs := map[string]bool{}
 	for _, rec := range recs {
-		if ad := scan.AlbumDirOf(rec); ad != "" {
+		if ad := artistmeta.AlbumDirOf(rec); ad != "" {
 			dirs[ad] = true
 		}
 	}
@@ -360,7 +360,7 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	// 曲库内存对象会让前端立刻显示错名。
 	view := map[string]model.Track{}
 	for _, t := range all {
-		if dirs[scan.AlbumDirOf(t)] && t.ID != "" {
+		if dirs[artistmeta.AlbumDirOf(t)] && t.ID != "" {
 			view[t.ID] = t.Clone()
 		}
 	}
@@ -375,7 +375,7 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	}
 	// 与扫描一致：分组前先把「未分类专辑（目录名）」归并到目录真实专辑名，
 	// 否则兜底名曲目会单独成组，投票成员比扫描少，算出的 id 与下次扫描不同。
-	scan.NormalizeFallbackAlbumNames(flat)
+	artistmeta.NormalizeFallbackAlbumNames(flat)
 	for _, t := range flat {
 		if t.ID != "" {
 			view[t.ID] = t
@@ -384,11 +384,11 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	type groupKey struct{ dir, name string }
 	groups := map[groupKey][]model.Track{}
 	for _, t := range flat {
-		k := groupKey{scan.AlbumDirOf(t), t.AlbumName}
+		k := groupKey{artistmeta.AlbumDirOf(t), t.AlbumName}
 		groups[k] = append(groups[k], t)
 	}
 	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
-	infos := map[groupKey]scan.AlbumGroupInfo{}
+	infos := map[groupKey]artistmeta.AlbumGroupInfo{}
 	reid := map[string]map[string]bool{}
 	for i := range recs {
 		rec := &recs[i]
@@ -396,14 +396,14 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 		if !ok {
 			continue
 		}
-		k := groupKey{scan.AlbumDirOf(vt), vt.AlbumName}
+		k := groupKey{artistmeta.AlbumDirOf(vt), vt.AlbumName}
 		g := groups[k]
 		if len(g) == 0 {
 			continue
 		}
 		info, ok := infos[k]
 		if !ok {
-			info = scan.AlbumGroupInfoOf(g)
+			info = artistmeta.AlbumGroupInfoOf(g)
 			infos[k] = info
 		}
 		if info.AlbumID == "" {

@@ -51,6 +51,8 @@ LAYERS = {
     "internal/library": 2,
     "internal/intake": 3,
     "internal/intent": 3,
+    # 歌手解析、别名归一与专辑分组元数据：扫描与 app 共用，不依赖流程包
+    "internal/artistmeta": 3,
     # 扫描/匹配/处理
     "internal/scan": 3,
     "internal/provider": 3,

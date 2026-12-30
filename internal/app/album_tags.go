@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -304,15 +305,15 @@ func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track 
 	}
 	if v, ok := updates["album_artist"]; ok {
 		rec.AlbumArtistTag = v
-		rec.AlbumArtist = scan.ArtistMainOf(v)
+		rec.AlbumArtist = artistmeta.MainOf(v)
 	}
 	if v, ok := updates["title"]; ok {
 		rec.Title = v
 	}
 	if v, ok := updates["artist"]; ok {
 		rec.Artist = v
-		rec.ArtistMain = scan.ArtistMainOf(v)
-		rec.ArtistFeat = scan.ArtistFeatOf(v)
+		rec.ArtistMain = artistmeta.MainOf(v)
+		rec.ArtistFeat = artistmeta.FeatOf(v)
 	}
 	if v, ok := updates["track"]; ok {
 		rec.TrackNo = v

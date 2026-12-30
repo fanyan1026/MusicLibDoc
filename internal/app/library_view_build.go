@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -221,7 +222,7 @@ func buildLibraryWithOptions(tracks []model.Track, orphans []string, albumMeta m
 		tracks:     tracks,
 		orphans:    orphans,
 		albumMeta:  albumMeta,
-		aliases:    scan.LoadArtistAliasMap(),
+		aliases:    artistmeta.LoadAliasMap(),
 		coverRefs:  scan.NewCoverRefBatch(),
 		skeleton:   opts.skeleton,
 		compact:    opts.compact,
@@ -283,7 +284,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
 	name, kind := lb.artistNameFor(albumID)
-	artistID := scan.ShortHash(scan.ArtistNormKey(name))
+	artistID := artistmeta.ShortHash(artistmeta.NormKey(name))
 	if _, ok := lb.artistsMap[artistID]; !ok {
 		lb.artistsMap[artistID] = map[string]any{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
 	}
@@ -308,7 +309,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
-	aa := scan.AlbumArtistOf(ts, lb.aliases)
+	aa := artistmeta.AlbumArtistOf(ts, lb.aliases)
 	// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
 	// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
 	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
@@ -316,16 +317,16 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	name := ""
 	badTag := existing != "" && naming.LooksLikeAlbumAsArtist(existing, first.AlbumDir)
 	if existing != "" && !badTag {
-		name = scan.CanonicalArtistName(scan.ParseArtist(existing).Main, lb.aliases)
+		name = artistmeta.CanonicalName(artistmeta.Parse(existing).Main, lb.aliases)
 	}
 	if name == "" && badTag {
 		// 已刮削的专辑优先用平台真实艺人；未匹配的从目录层级往上找歌手目录。
 		if real := strings.TrimSpace(core.Str(lb.metaOf(albumID)["artist"])); real != "" {
-			name = scan.CanonicalArtistName(scan.ParseArtist(real).Main, lb.aliases)
+			name = artistmeta.CanonicalName(artistmeta.Parse(real).Main, lb.aliases)
 		}
 		if name == "" {
 			if fromDir := naming.InferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
-				name = scan.CanonicalArtistName(scan.ParseArtist(fromDir).Main, lb.aliases)
+				name = artistmeta.CanonicalName(artistmeta.Parse(fromDir).Main, lb.aliases)
 			}
 		}
 	}

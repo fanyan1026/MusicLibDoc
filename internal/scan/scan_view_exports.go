@@ -8,17 +8,7 @@ func RenameAudioOn() bool { return renameAudioOn() }
 
 func IssueLabel(code string) string { return issueLabels[code] }
 
-func LoadArtistAliasMap() map[string]string { return loadArtistAliasMap() }
-
-func ShortHash(s string) string { return shortHash(s) }
-
 func IsSingleAlbum(first model.Track, trackCount int) bool { return isSingleAlbum(first, trackCount) }
-
-func ParseArtist(raw string) ArtistInfo { return parseArtist(raw) }
-
-func CanonicalArtistName(name string, aliases map[string]string) string {
-	return canonicalArtistName(name, aliases)
-}
 
 func StripAlbumFallbackMarker(s string) string { return stripAlbumFallbackMarker(s) }
 
