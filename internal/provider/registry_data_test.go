@@ -5,10 +5,34 @@ package provider
 // 之后 core 真能查到」这条链路，否则注册等于没生效。
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/providerkeys"
 )
+
+func TestProviderKeysCatalogMatchesSources(t *testing.T) {
+	var names, cookies, optIn []string
+	for _, s := range sources {
+		names = append(names, s.Name)
+		if s.CookieKey != "" {
+			cookies = append(cookies, s.CookieKey)
+		}
+		if s.OptIn {
+			optIn = append(optIn, s.Name)
+		}
+	}
+	if !reflect.DeepEqual(names, providerkeys.Names()) {
+		t.Fatalf("providerkeys.Names() = %v，与注册表 %v 不一致", providerkeys.Names(), names)
+	}
+	if !reflect.DeepEqual(cookies, providerkeys.CookieKeys()) {
+		t.Fatalf("providerkeys.CookieKeys() = %v，与注册表 %v 不一致", providerkeys.CookieKeys(), cookies)
+	}
+	if !reflect.DeepEqual(optIn, providerkeys.OptInKeys()) {
+		t.Fatalf("providerkeys.OptInKeys() = %v，与注册表 %v 不一致", providerkeys.OptInKeys(), optIn)
+	}
+}
 
 func TestSourcePriorityReachesCore(t *testing.T) {
 	want := map[string]float64{LabelLRCLIB: 6, LabelNetease: 2, LabelQQ: 1}

@@ -63,6 +63,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/lyrics` | 歌词读取/编码识别、LRC 摘要、保存目标/偏移、双语合并 | `core` |
 | 1 文件/清单/原语 | `internal/model` | Track/Issue/Album/Library 等领域类型与值对象；不持有持久化编解码实现，旧记录转换见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `core`、`model/presence` |
 | 1 文件/清单/原语 | `internal/model/presence` | 历史记录出现位掩码叶子包（model 与 codec 共享常量，不落库、不输出 JSON） | 标准库 |
+| 1 文件/清单/原语 | `internal/providerkeys` | 在线平台配置键静态目录（顺序、Cookie 键、缺键即关标记），供 store 与 provider 共用，无运行期全局注入 | 标准库 |
 | 1 文件/清单/原语 | `internal/albumslot` | 专辑槽位映射算法（本地曲目对齐平台曲目表、按时长精修），供 albummeta 与 match 共享 | `core`、`model` |
 | 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
 | 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：承接 `TrackRecord`、`Track`/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、出现位桥接与三方合并；模型字段分组见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
@@ -73,7 +74,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
 | 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
 | 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口、曲库视图 | `core`、`artistkey`、`model`、`store`、`media`、`naming`、`seed` |
-| 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store` |
+| 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store`、`providerkeys` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
 | 3 扫描/匹配/处理 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
 | 3 扫描/匹配/处理 | `internal/lossless` | PCM 判据、频谱分析与真假无损判定 | `core`、`avio` |

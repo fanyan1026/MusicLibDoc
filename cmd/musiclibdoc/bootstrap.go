@@ -20,10 +20,6 @@ import (
 // 注入 internal/scan 与 internal/fix，避免这些包反向依赖 main，
 // 也避免 init() 在测试或工具进程里隐式改全局状态。main 与 cmd 测试各自显式调用一次。
 func wireBootstrapHooks() {
-	// 平台清单也在这里单向注入 store：store 不能 import provider（provider 依赖
-	// store 的日志），所以由装配层把注册表推给它。配置默认键、Cookie 白名单、
-	// 预览缓存键从此都跟着注册表走，新增平台不必再改 store。
-	store.SetProviderKeys(provider.Names(), provider.CookieKeys(), provider.OptInKeys()...)
 	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track {
 		if out := fix.ApplyManual(&rec, manual, recManual); out != nil {
 			return *out

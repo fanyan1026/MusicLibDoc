@@ -36,6 +36,8 @@ LAYERS = {
     "internal/seed": 1,
     "internal/avio": 1,
     "internal/lyrics": 1,
+    # 在线平台配置键静态目录：store 与 provider 共用，避免 store 反向依赖 provider
+    "internal/providerkeys": 1,
     "internal/model": 1,
     # 槽位映射算法叶子包：只依赖 core/model，供 albummeta 与 match 共用，避免流程包互引
     "internal/albumslot": 1,

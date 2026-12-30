@@ -189,6 +189,8 @@
     "verify_integrity": true
   },
   "providers": {
+    "kugou": true,
+    "kuwo": true,
     "lrclib": true,
     "netease": true,
     "qq": true
