@@ -76,7 +76,8 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
 | 1 文件/清单/原语 | `internal/albumview` | 专辑展示纯规则：曲目按碟号/曲号/文件名排序、单曲专辑判定 | `core`、`model` |
 | 3 扫描/匹配/处理 | `internal/artistmeta` | 歌手解析、别名归一、专辑艺人投票、专辑分组与回退专辑名归并 | `core`、`artistkey`、`model`、`seed`、`store` |
-| 3 扫描/匹配/处理 | `internal/coverlib` | 封面目录查找缓存、内容寻址哈希与容量配置、封面 URL、旧库封面引用批写、内嵌封面路径选择与已落盘缓存 | `model`、`media`、`store` |
+| 3 扫描/匹配/处理 | `internal/coverlib` | 封面目录查找缓存、内容寻址哈希与容量配置、封面 URL、旧库封面引用批写、内嵌封面路径选择/按需读取与专辑封面索引、封面引用统计与 GC | `albumview`、`model`、`media`、`store` |
+| 0 基础/叶子 | `internal/scanstats` | 扫描运行累计计数与最近一次摘要（原子计数快照，供扫描流程与 /debug/metrics 共用） | 标准库 |
 | 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口 | `core`、`artistkey`、`artistmeta`、`albumview`、`coverlib`、`model`、`store`、`media`、`naming`、`seed` |
 | 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store`、`providerkeys` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
@@ -89,7 +90,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 5 业务编排 | `internal/fix` | 歌词/标签/改名等本地修复动作 | 低层 |
 | 5 业务编排 | `internal/organize` | 待整理曲目规划、校验与落位执行 | 低层 |
 | 6 任务/应用 | `internal/jobs` | 任务状态机、扫描槽位 lease/fencing、任务队列、监听、自动刮削 | 低层 + `library` |
-| 6 任务/应用 | `internal/app` | 曲库视图构建与缓存装配（显式安装）、读模型缓存、单曲/批量标记写入、视图投影 | 低层 + `library`、`scan` |
+| 6 任务/应用 | `internal/app` | 曲库视图构建与缓存装配（显式安装）、读模型缓存、单曲/批量标记写入、视图投影 | 低层 + `library` |
 | 7 传输 | `internal/httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | 低层 |
 | 7 传输 | `internal/httpapi` | 路由、鉴权、网关、静态资源、试听响应；依赖从 `Server` 字段注入 | 低层 |
 | 入口 | `cmd/musiclibdoc`（`package main`） | 参数解析、一次性管理动作、依赖装配 | 以上各层 |

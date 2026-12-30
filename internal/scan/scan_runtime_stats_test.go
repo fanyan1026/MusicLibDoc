@@ -5,17 +5,18 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/scanstats"
 )
 
 func TestRecordScanRuntimeCountsSummary(t *testing.T) {
-	before := ScanRuntimeStats()
+	before := scanstats.Stats()
 	recordScanRuntime(ScanResult{
 		Tracks:      []model.Track{{ID: "a"}, {ID: "b"}},
 		BadRoots:    []string{"/missing"},
 		SkippedDirs: []string{"/denied", "/io"},
 		Incomplete:  true,
 	}, 25*time.Millisecond)
-	after := ScanRuntimeStats()
+	after := scanstats.Stats()
 	if after.Runs != before.Runs+1 {
 		t.Fatalf("Runs 未递增：%+v -> %+v", before, after)
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -590,7 +591,7 @@ func (r *scanRun) finishJob(releaseSlot func()) {
 	// 中止本轮 GC，避免它拿着旧库引用快照删除新扫描正在复用的封面。
 	go func() {
 		defer store.RecoverLog("封面缓存回收", nil)
-		scan.MaybeCoverStoreGC(func() bool { return ScanSlotHeld() })
+		coverlib.MaybeCoverStoreGC(func() bool { return ScanSlotHeld() })
 	}()
 }
 

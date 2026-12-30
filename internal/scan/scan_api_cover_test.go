@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
@@ -149,7 +150,7 @@ func TestCoverCacheLimitAndGC(t *testing.T) {
 	scanEnv(t)
 
 	// 默认值来自 media 常量；配置写 0/负数时仍回落默认，不能变成 0 容量把缓存全清。
-	if got := CoverCacheLimitBytes(); got <= 0 {
+	if got := coverlib.CacheLimitBytes(); got <= 0 {
 		t.Fatalf("默认容量应大于 0，实际 %d", got)
 	}
 	if err := store.UpdateConfig(func(cfg map[string]any) error {
@@ -158,12 +159,12 @@ func TestCoverCacheLimitAndGC(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := CoverCacheLimitBytes(), int64(100)<<20; got != want {
+	if got, want := coverlib.CacheLimitBytes(), int64(100)<<20; got != want {
 		t.Fatalf("配置 100MB 应换算成 %d，实际 %d", want, got)
 	}
 
 	// 空曲库：refs/legacyRefs 都是空表，不能返回 nil（调用方直接遍历）。
-	refs, legacy := CoverStoreRefs()
+	refs, legacy := coverlib.CoverStoreRefs()
 	if refs == nil || legacy == nil {
 		t.Fatal("refs 不能是 nil")
 	}
@@ -172,11 +173,11 @@ func TestCoverCacheLimitAndGC(t *testing.T) {
 	}
 
 	// 空目录上强制 GC：不报错、不删任何东西，四个计数都应为 0。
-	if freed, removed, failed, statFailed := CoverStoreGC(true); freed != 0 || removed != 0 || failed != 0 || statFailed != 0 {
+	if freed, removed, failed, statFailed := coverlib.CoverStoreGC(true); freed != 0 || removed != 0 || failed != 0 || statFailed != 0 {
 		t.Fatalf("空缓存 GC 应是全零：freed=%d removed=%d failed=%d stat=%d", freed, removed, failed, statFailed)
 	}
 	// abort 立刻为真时，MaybeCoverStoreGC 必须连锁都不抢。
-	MaybeCoverStoreGC(func() bool { return true })
+	coverlib.MaybeCoverStoreGC(func() bool { return true })
 }
 
 func TestCoverStoreGCAbortsOnAbortFunc(t *testing.T) {
@@ -190,7 +191,7 @@ func TestCoverStoreGCAbortsOnAbortFunc(t *testing.T) {
 	if err := os.WriteFile(name, []byte("img"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, removed, _, _ := CoverStoreGC(true, func() bool { return true })
+	_, removed, _, _ := coverlib.CoverStoreGC(true, func() bool { return true })
 	if removed != 0 {
 		t.Fatalf("abort 为真时不应删除任何文件，实际删了 %d", removed)
 	}

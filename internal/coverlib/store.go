@@ -1,7 +1,6 @@
-// Package scan 实现曲库扫描、元数据检查与封面缓存。
-package scan
+package coverlib
 
-// 封面缓存的引用与容量回收。
+// 封面缓存的引用统计与容量回收。
 //
 // 内嵌封面按内容哈希命名（media.CoverStore*），同一张图全库只存一份。
 // 引用以曲库里的 cover_hash 为准（album 内每首曲目指向同一哈希即等于专辑引用）；
@@ -18,13 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-func CoverHashOfPath(p string) string { return coverlib.CoverHashOfPath(p) }
 
 // CoverHashOfTrack 取曲目记录里的封面哈希，兼容只有 cover_embedded_path 的旧库。
 func CoverHashOfTrack(t model.Track) string {
@@ -117,9 +113,6 @@ func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 	return refs, legacyRefs
 }
 
-// CoverCacheLimitBytes 读配置 cover_cache_max_mb，默认 2 GiB。
-func CoverCacheLimitBytes() int64 { return coverlib.CacheLimitBytes() }
-
 // CoverStoreGC 清理无引用封面。
 // force=true 时忽略容量上限、只保留 2 分钟「刚写入」保护，清掉所有无引用旧图。
 // force=false 时只在容量超限后按访问时间回收（自动定时用）。
@@ -130,7 +123,7 @@ func CoverStoreGC(force bool, abort ...func() bool) (freed int64, removed, faile
 		return 0, 0, 0, 0
 	}
 	refs, legacyRefs := CoverStoreRefs()
-	limit := CoverCacheLimitBytes()
+	limit := CacheLimitBytes()
 	if force {
 		// 手动清理：传 0 让底层忽略容量门槛，只保留 2 分钟刚写入保护，
 		// refs/legacyRefs 为空时仍能清掉所有无引用文件（空曲库或没内嵌封面时）。
@@ -138,7 +131,7 @@ func CoverStoreGC(force bool, abort ...func() bool) (freed int64, removed, faile
 	}
 	freed, removed, failed, statFailed = media.CoverStoreGC(refs, legacyRefs, limit, abort...)
 	if removed > 0 {
-		CoverExistsClear()
+		ClearExistsCache()
 	}
 	return freed, removed, failed, statFailed
 }

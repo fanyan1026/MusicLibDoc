@@ -26,15 +26,9 @@ func embeddedCoverPathIn(dir string, data []byte) string {
 	return coverlib.EmbeddedCoverPathIn(dir, data)
 }
 
-// CoverExistsClear 清空封面文件与音频内嵌封面的内存缓存。
-// GC 物理删除文件后必须同时清掉 embeddedCoverMemo，否则下一次扫描或视图重建
-// 会把 memo 中已删除的路径重新写回曲库。
+// CoverExistsClear 清空已落盘封面与音频内嵌封面的内存缓存。
 func CoverExistsClear() {
 	coverlib.ClearExistsCache()
-	embeddedCoverMemo.Range(func(k, _ interface{}) bool {
-		embeddedCoverMemo.Delete(k)
-		return true
-	})
 }
 
 // PickEmbeddedCover 扫描阶段算出内嵌封面的落地路径，并返回真正需要落盘的字节。

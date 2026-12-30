@@ -16,7 +16,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"io"
 	"os"
 	"runtime/debug"
@@ -200,7 +200,7 @@ func startBackgroundGC() {
 		time.Sleep(3 * time.Minute)
 		// 自动 GC 不占任务槽位：任务一开始扫描槽位即被占用，GC 检测到后
 		// 每个删除动作前都会收手，用户点扫描不会再被拒绝；没清完的留给下一轮。
-		scan.MaybeCoverStoreGC(jobs.ScanSlotHeld)
+		coverlib.MaybeCoverStoreGC(jobs.ScanSlotHeld)
 	}()
 }
 

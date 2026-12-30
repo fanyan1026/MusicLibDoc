@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
@@ -83,7 +84,7 @@ func TestCoverFromEmbeddedPersistsExistingCacheRef(t *testing.T) {
 	}
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["t2"]
-		if !ok || codec.Obj(tr)["cover_hash"] != CoverHashOfPath(path) {
+		if !ok || codec.Obj(tr)["cover_hash"] != coverlib.CoverHashOfPath(path) {
 			t.Fatalf("已存在缓存也应回写曲库引用，实际 %v", codec.Obj(tr)["cover_hash"])
 		}
 	})
@@ -203,7 +204,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 		for _, track := range tracks {
 			id := track["id"].(string)
 			tr, ok := lib.Tracks[id]
-			if !ok || codec.Obj(tr)["cover_hash"] != CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
+			if !ok || codec.Obj(tr)["cover_hash"] != coverlib.CoverHashOfPath(embeddedCoverPath(track["cover_embedded"].([]byte))) {
 				t.Fatalf("批量回写缺少引用：%s => %v", id, codec.Obj(tr))
 			}
 		}
@@ -269,7 +270,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["m1"]
 		rec := codec.Obj(tr)
-		if !ok || rec["cover_hash"] != CoverHashOfPath(path) {
+		if !ok || rec["cover_hash"] != coverlib.CoverHashOfPath(path) {
 			t.Fatalf("无封面引用时应补写缓存引用：%v", rec)
 		}
 	})

@@ -23,6 +23,8 @@ LAYERS = {
     "internal/atomicfs": 0,
     "internal/auditmeta": 0,
     "internal/envkeys": 0,
+    # 扫描运行统计叶子包：扫描流程写入，/debug/metrics 只读快照，避免 HTTP 依赖扫描流程
+    "internal/scanstats": 0,
     "internal/sysids": 0,
     "internal/tagio": 0,
     "internal/trimapi": 0,

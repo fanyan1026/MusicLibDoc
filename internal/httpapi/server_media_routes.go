@@ -16,7 +16,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -148,7 +147,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 		return albumID, false, false
 	}
 	// 内容寻址封面优先：直接按哈希读缓存，不重建视图、不逐首查目录。
-	if h := scan.CoverHashOfTrack(track); h != "" {
+	if h := coverlib.CoverHashOfTrack(track); h != "" {
 		if !aclAllows(r, trackPath) {
 			WriteErrC(w, 403, "track_access_denied", "当前用户无权访问该曲目", nil)
 			return albumID, false, true
@@ -179,7 +178,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 // serveAlbumCover 曲目没有自己的封面时回落到所属专辑：目录文件 → 内嵌封面。
 // 用 DB 索引而不是 LibraryCache：扫描刚结束、缓存被 Reset 时也能兜底。
 func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
-	dir, single, ok := scan.AlbumCoverLocator(albumID)
+	dir, single, ok := coverlib.AlbumCoverLocator(albumID)
 	// album_dir 为空说明这条记录本身不完整（正常扫描一定写入专辑目录），
 	// 此时既没法扫目录、也没法做 ACL 校验：直接 404，不能拿空路径绕过目录权限。
 	if !ok || dir == "" {
@@ -196,7 +195,7 @@ func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
-	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" &&
+	if cover := coverlib.CoverEmbeddedForAlbumID(albumID); cover != "" &&
 		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
@@ -207,7 +206,7 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	albumID := r.URL.Query().Get("album")
 	// 只按 album id 查 tracks 索引取目录，不再为一张封面构建整份曲库视图：
 	// 缓存 Reset 后浏览器并发拉几十张封面，以前每个请求都会全量重建一次视图。
-	dir, single, ok := scan.AlbumCoverLocator(albumID)
+	dir, single, ok := coverlib.AlbumCoverLocator(albumID)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -227,13 +226,13 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 	}
 	// 目录里没有封面文件，或 FindCover 之后文件刚好被删/读不出：继续走
 	// album → cover_hash → 内嵌封面，不能把一次 404 当成最终结果。
-	if hash := scan.AlbumCoverHash(albumID); hash != "" {
+	if hash := coverlib.AlbumCoverHash(albumID); hash != "" {
 		if media.ServeCoverHash(w, r, hash) {
 			return
 		}
 	}
 	// 老库没有 cover_hash：兜底从音频文件内嵌封面读取并补写缓存。
-	if cover := scan.CoverEmbeddedForAlbumID(albumID); cover != "" &&
+	if cover := coverlib.CoverEmbeddedForAlbumID(albumID); cover != "" &&
 		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
@@ -253,7 +252,7 @@ func (s *Server) coverGC(r *http.Request) (httpkit.Response, error) {
 		RenewSlot:   jobs.RenewScanSlot,
 		LeaseValid:  jobs.ScanSlotLeaseValid,
 		DBCorrupt:   store.DBCorrupt,
-		RunGC:       scan.CoverStoreGC,
+		RunGC:       coverlib.CoverStoreGC,
 		SlotHeld:    jobs.ScanSlotHeld,
 	})
 	if uerr != nil {

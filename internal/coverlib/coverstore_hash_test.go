@@ -1,4 +1,4 @@
-package scan
+package coverlib
 
 import (
 	"os"

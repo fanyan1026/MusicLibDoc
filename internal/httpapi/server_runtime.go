@@ -21,7 +21,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/scanstats"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -237,16 +237,16 @@ func maybeRegisterProfileRoutes(mux *http.ServeMux) {
 }
 
 type debugMetricsView struct {
-	UptimeSeconds  uint64              `json:"uptime_seconds"`
-	Goroutines     int                 `json:"goroutines"`
-	HeapAllocBytes uint64              `json:"heap_alloc_bytes"`
-	NumGC          uint32              `json:"num_gc"`
-	Playback       playback.ProbeStats `json:"playback"`
-	Scan           scan.RuntimeStats   `json:"scan"`
-	Watch          jobs.WatchStats     `json:"watch"`
-	SQLite         store.SQLiteStats   `json:"sqlite"`
-	JSONCache      httpkit.CacheStats  `json:"json_cache"`
-	StaticCache    StaticCacheStats    `json:"static_cache"`
+	UptimeSeconds  uint64                 `json:"uptime_seconds"`
+	Goroutines     int                    `json:"goroutines"`
+	HeapAllocBytes uint64                 `json:"heap_alloc_bytes"`
+	NumGC          uint32                 `json:"num_gc"`
+	Playback       playback.ProbeStats    `json:"playback"`
+	Scan           scanstats.RuntimeStats `json:"scan"`
+	Watch          jobs.WatchStats        `json:"watch"`
+	SQLite         store.SQLiteStats      `json:"sqlite"`
+	JSONCache      httpkit.CacheStats     `json:"json_cache"`
+	StaticCache    StaticCacheStats       `json:"static_cache"`
 }
 
 // debugMetrics 输出轻量运行计数（不依赖 expvar），与 pprof 共用同一访问守卫。
@@ -259,7 +259,7 @@ func debugMetrics(w http.ResponseWriter, _ *http.Request) {
 		HeapAllocBytes: ms.HeapAlloc,
 		NumGC:          ms.NumGC,
 		Playback:       audioProber.Stats(),
-		Scan:           scan.ScanRuntimeStats(),
+		Scan:           scanstats.Stats(),
 		Watch:          jobs.WatchRuntimeStats(),
 		SQLite:         store.SQLiteStatsSnapshot(),
 		JSONCache:      httpkit.CacheStatsSnapshot(),
