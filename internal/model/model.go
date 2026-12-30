@@ -113,7 +113,6 @@ type Track struct {
 	Verify       *TrackVerify   `json:"verify,omitempty"`
 	Issues       []Issue        `json:"issues,omitempty"`
 	Extra        map[string]any `json:"-"`
-	raw          map[string]any
 }
 
 // Issue 是曲目的一条检测/修复建议。
@@ -164,9 +163,6 @@ func (t Track) Clone() Track {
 	if t.Extra != nil {
 		c.Extra = CloneValue(t.Extra).(map[string]any)
 	}
-	if t.raw != nil {
-		c.raw = CloneValue(t.raw).(map[string]any)
-	}
 	return c
 }
 
@@ -178,13 +174,9 @@ func (t *Track) SetExtra(key string, value any) {
 	t.Extra[key] = value
 }
 
-// DeleteExtra 删除未类型化字段，同时清掉首次转换时保留的 raw 旧键，
-// 避免 Obj() 把已撤销的标记或备注又从 raw 里带出来。
+// DeleteExtra 删除未类型化字段。
 func (t *Track) DeleteExtra(key string) {
 	delete(t.Extra, key)
-	if t.raw != nil {
-		delete(t.raw, key)
-	}
 }
 
 // Clone 深拷贝问题记录及其扩展字段，调用方修改副本不会污染曲库中的共享 issue。

@@ -34,17 +34,13 @@ type Album struct {
 	TagLockReason string
 	UpdatedAt     int64
 	Extra         map[string]any
-	raw           map[string]any
 }
 
-// Clone 返回专辑记录的深拷贝，避免调用方修改 Extra/raw 时污染共享记录。
+// Clone 返回专辑记录的深拷贝，避免调用方修改 Extra 时污染共享记录。
 func (a Album) Clone() Album {
 	c := a
 	if a.Extra != nil {
 		c.Extra = CloneValue(a.Extra).(map[string]any)
-	}
-	if a.raw != nil {
-		c.raw = CloneValue(a.raw).(map[string]any)
 	}
 	return c
 }

@@ -121,18 +121,17 @@ func TestTrackFromObjAcceptsObjIssueSlice(t *testing.T) {
 	}
 }
 
-func TestTrackObjExactClearsTypedFieldsOnly(t *testing.T) {
+func TestTrackObjClearsTypedFields(t *testing.T) {
 	tr := TrackFromObj(map[string]any{"id": "t1", "title": "旧", "manual": true})
 	tr.Title = ""
 	tr.Manual = false
-	if _, ok := tr.ObjExact()["title"]; ok {
-		t.Fatal("ObjExact 应删除清空的 title")
-	}
-	if _, ok := tr.ObjExact()["manual"]; ok {
-		t.Fatal("ObjExact 应删除清空的 manual")
-	}
-	if _, ok := tr.Obj()["title"]; !ok {
-		t.Fatal("Obj 仍应保留 raw 旧值以兼容旧调用方")
+	for name, out := range map[string]map[string]any{"Obj": tr.Obj(), "ObjExact": tr.ObjExact()} {
+		if _, ok := out["title"]; ok {
+			t.Fatalf("%s 应删除清空的 title", name)
+		}
+		if _, ok := out["manual"]; ok {
+			t.Fatalf("%s 应删除清空的 manual", name)
+		}
 	}
 }
 

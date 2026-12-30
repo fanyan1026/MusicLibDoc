@@ -18,7 +18,7 @@ func TrackFromObj(o map[string]any) Track {
 }
 
 func trackFromObj(o map[string]any) Track {
-	t := Track{Extra: map[string]any{}, raw: core.CopyObj(o)}
+	t := Track{Extra: map[string]any{}}
 	// "disc" 是曲库规范字段；"disc_no" 是早期 typed 误写的别名。
 	if v, ok := o["disc"]; ok {
 		t.Disc = core.Str(v)
@@ -50,15 +50,6 @@ func trackFromObj(o map[string]any) Track {
 		case "verify":
 			if m, ok := v.(map[string]any); ok {
 				t.Verify = trackVerifyFromObj(m)
-				if t.Verify == nil {
-					// 旧库里的空 verify:{} 语义等同缺失；从 raw 一并删掉，
-					// 否则 Obj() 会把 raw 里的空对象原样吐给 API。
-					delete(t.raw, "verify")
-				}
-			} else {
-				// verify:null / 字符串 / 数组同样不是有效核对结论；不能让 raw
-				// 把非法值透传到 /api/track，保持与 MarshalJSON omitempty 一致。
-				delete(t.raw, "verify")
 			}
 		case "issues":
 			t.Issues = issuesFromAny(v)
@@ -144,17 +135,13 @@ func (t Track) Obj(readOnly ...bool) map[string]any {
 }
 
 func (t Track) objBase(deep bool) map[string]any {
-	o := map[string]any{}
-	if t.raw != nil {
-		if deep {
-			o = core.CopyObj(t.raw)
-		} else {
-			o = make(map[string]any, len(t.raw)+len(t.Extra)+24)
-			for k, v := range t.raw {
-				o[k] = v
-			}
-		}
+	if len(t.Extra) == 0 {
+		return map[string]any{}
 	}
+	if deep {
+		return core.CopyObj(t.Extra)
+	}
+	o := make(map[string]any, len(t.Extra)+24)
 	for k, v := range t.Extra {
 		o[k] = v
 	}
@@ -277,64 +264,10 @@ func TracksFromObj(objs []map[string]any) []Track {
 	return out
 }
 
-// ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
-// 旧 Obj 保留 raw 是为了兼容历史调用方；typed 落库/合并必须用这个入口，
-// 否则把 Manual 改回 false 时 raw 里的 true 会被重新写出去。
-// readOnly=true 与 Obj(readOnly) 一样只浅层复用嵌套值，供落库编码使用。
+// ObjExact 与 Obj 现在等价：Track 只有一套 typed 字段 + Extra 表示，
+// 不再保留隐藏的 raw 副本；保留方法名兼容既有调用方。
 func (t Track) ObjExact(readOnly ...bool) map[string]any {
-	o := t.obj(!(len(readOnly) > 0 && readOnly[0]))
-	t.exactObj(o)
-	return o
-}
-
-func (t Track) exactObj(o map[string]any) {
-	put := func(k string, v any) {
-		if v == nil || core.Str(v) == "" {
-			delete(o, k)
-		}
-	}
-	put("id", t.ID)
-	put("path", t.Path)
-	put("rel", t.Rel)
-	put("name", t.Name)
-	put("title", t.Title)
-	put("artist", t.Artist)
-	put("album", t.Album)
-	put("album_artist", t.AlbumArtist)
-	put("album_id", t.AlbumID)
-	put("artist_id", t.ArtistID)
-	put("album_dir", t.AlbumDir)
-	put("track_no", t.TrackNo)
-	put("disc", t.Disc)
-	put("year", t.Year)
-	delete(o, "disc_no") // 旧 typed 别名统一写回规范字段 disc
-	put("lrc_path", t.LrcPath)
-	put("lrc_name", t.LrcName)
-	put("lrc_encoding", t.LrcEncoding)
-	put("status", t.Status)
-	if t.Duration == 0 {
-		delete(o, "duration")
-	}
-	if t.LrcLines == 0 {
-		delete(o, "lrc_lines")
-	}
-	if !t.Instrumental {
-		delete(o, "instrumental")
-	}
-	if !t.Manual {
-		if _, keep := t.Extra["manual"]; !keep {
-			delete(o, "manual")
-		}
-	}
-	if !t.Perfect {
-		delete(o, "perfect")
-	}
-	if t.Verify == nil {
-		delete(o, "verify")
-	}
-	if len(t.Issues) == 0 {
-		delete(o, "issues")
-	}
+	return t.Obj(readOnly...)
 }
 
 // putTrackVerifyObj 把核对结论写进输出 map；空结构体等价于没有结论，
@@ -483,7 +416,7 @@ func albumsFromIndex(v interface{}) map[string]Album {
 	for id, rv := range tbl {
 		rec, ok := rv.(map[string]any)
 		if !ok {
-			out[id] = Album{raw: map[string]any{}}
+			out[id] = Album{Extra: map[string]any{}}
 			continue
 		}
 		out[id] = albumFromObj(rec)
@@ -497,7 +430,7 @@ func AlbumFromObj(o map[string]any) Album {
 }
 
 func albumFromObj(o map[string]any) Album {
-	a := Album{Extra: map[string]any{}, raw: core.CopyObj(o)}
+	a := Album{Extra: map[string]any{}}
 	for k, v := range o {
 		switch k {
 		case "name":
@@ -545,9 +478,6 @@ func (a Album) Obj() map[string]any {
 
 func (a Album) obj() map[string]any {
 	o := map[string]any{}
-	if a.raw != nil {
-		o = core.CopyObj(a.raw)
-	}
 	for k, v := range a.Extra {
 		o[k] = v
 	}
@@ -576,41 +506,13 @@ func (a Album) obj() map[string]any {
 	return o
 }
 
-// ObjExact 与 Obj 的区别是：类型化字段被清空时，同时删除 raw 里的旧键。
-// Obj 保留 raw 是为了兼容历史调用方；typed 写回需要清空字段的场景必须走这个入口，
-// 否则把 Manual/TagLocked 改回 false 或清空 Year 时旧值会从 raw 重新出现。
+// ObjExact 与 Obj 等价：Album 只有 typed 字段 + Extra，不再保留隐藏 raw 副本。
 func (a Album) ObjExact() map[string]any {
-	return a.objExact()
+	return a.obj()
 }
 
 func (a Album) objExact() map[string]any {
-	o := a.obj()
-	put := func(k string, v any) {
-		if v == nil || core.Str(v) == "" {
-			delete(o, k)
-		}
-	}
-	put("name", a.Name)
-	put("artist", a.Artist)
-	put("source", a.Source)
-	put("id", a.PlatformID)
-	put("tag_lock_reason", a.TagLockReason)
-	if a.Year == 0 {
-		// 无法解析的历史字符串年份保存在 Extra 里，不能被清空动作误删。
-		if _, keep := a.Extra["year"]; !keep {
-			delete(o, "year")
-		}
-	}
-	if !a.Manual {
-		delete(o, "manual")
-	}
-	if !a.TagLocked {
-		delete(o, "tag_locked")
-	}
-	if a.UpdatedAt == 0 {
-		delete(o, "ts")
-	}
-	return o
+	return a.obj()
 }
 
 // Obj 把整库快照转回 map 形式（JSON/SQLite codec 边界使用）。

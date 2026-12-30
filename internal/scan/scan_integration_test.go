@@ -65,7 +65,7 @@ func TestScanLibraryInTempDir(t *testing.T) {
 	}
 	var paired int
 	for _, tr := range model.TracksToObj(res.Tracks) {
-		if tr["lrc_path"] != "" {
+		if core.Str(tr["lrc_path"]) != "" {
 			paired++
 			if got := tr["lrc_name"]; got != "01 - 晴天.lrc" {
 				t.Fatalf("配对文件名=%v", got)
