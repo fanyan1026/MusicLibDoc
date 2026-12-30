@@ -2,6 +2,8 @@ package store
 
 import (
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/store/repo"
 )
 
 // 本文件只放「跨包测试需要、但生产路径不调用」的入口。
@@ -16,24 +18,16 @@ import (
 func ConfigFile() string { return cfgPath() }
 
 // InitPathsForTest 按测试给的目录重设路径，并丢弃内存里的曲库快照：
-// 路径换了但 currentDB 还是上一个用例的，后续读库和落盘都会串到旧数据。
+// 路径换了但内存曲库快照还是上一个用例的，后续读库和落盘都会串到旧数据。
 func InitPathsForTest() {
 	InitPaths()
 	ResetDBForTest()
 }
 
 // ResetDBForTest 丢弃内存里的曲库快照（连同损坏保护标记与数据版本），
-// 让测试改写 dbFile 之后从新位置重新加载。InitPaths 只换路径，不动内存库，
+// 让测试改写曲库路径之后从新位置重新加载。InitPaths 只换路径，不动内存库，
 // 用例之间会带着上一份曲库继续跑。
-func ResetDBForTest() {
-	dbMu.Lock()
-	defer dbMu.Unlock()
-	currentDB = nil
-	// 测试换库时保持单调递增：派生缓存按 dataVersion 失效，归零会让
-	// 上一个临时库的缓存键与下一个库重合。
-	dataVersion.Add(1)
-	dbCorrupt.Store(false)
-}
+func ResetDBForTest() { repo.ResetDBForTest() }
 
 // WaitDirCheckIdle 等待后台的「新增目录写权限探测」批次全部执行完，最多等 timeout。
 // 探测会在被检查的目录里建一个 .mld-write-test-* 探针文件再删掉。测试把同一个
@@ -72,7 +66,7 @@ func NormalizeLockKey(path string) string { return normalizeLockKey(path) }
 func SetAllowedSymlinkTargetsForTest(dirs []string) { setAllowedSymlinkTargets(dirs) }
 
 // NewChange 创建一个空的显式变更集，供跨包测试直接构造变更。
-func NewChange() *Change { return newChange() }
+func NewChange() *Change { return repo.NewChange() }
 
 // ResetWriteTempSweepGateForTest 清空写入临时文件清扫节流状态，供跨包测试在
 // 同一目录连续触发清扫。

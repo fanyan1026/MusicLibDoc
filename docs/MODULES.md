@@ -58,7 +58,7 @@ internal/<module>/
 - HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
 - 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
 
-大包优先按文件族管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 目前保持单包，契约与文件族见 `internal/store/doc.go`，`config` 不强制拆；`repo`/路径策略等到出现独立接口和独立测试证据再评估；`jobs` 暂不拆任务族（`watch*.go` 与 `Manager`/`Job`、槽位、自动刮削、通知和入库账本共变，未满足独立拆包条件），`httpapi` 保持单包。
+大包按文件族与模块边界管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 已将曲库仓储拆为 `internal/store/repo`（`store` 保留类型别名与 `OpenRepo` 等门面，曲库路径/日志/原子写/损坏留档经 `Hooks` 注入），契约见 `internal/store/doc.go`；`config` 暂不拆，路径策略随后按独立模块评估；`jobs` 暂不搬任务族，先按 `TaskContext`/`Scheduler` 窄接口留缝（不让任务族依赖 `*jobs.Job` 全部字段）；`httpapi` 保持单包。
 
 ## 4. 当前模块清单
 
@@ -79,7 +79,8 @@ internal/<module>/
 | `storage` | 目录可用性、离线/只读分类、跨盘 no-replace 搬移 | `Probe`、`CheckDirAccess`、`MoveNoReplace`、`LibraryFS` | 只接收路径；不读配置、不碰曲库 |
 | `avio` | ffmpeg/ffprobe 路径发现、命令构造与带超时执行 | 外部工具适配 | 不读业务配置 |
 | `seed` | 内置歌手/别名清单 | `SeedArtists`、`SeedAliasCandidates` | 依赖 `naming` |
-| `store` | 配置、曲库文件、会话、审计、缓存与锁；包契约见 `internal/store/doc.go` | `LoadConfig`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi`；按文件族维护，暂不拆子包 |
+| `store` | 配置、路径安全、会话、审计、缓存、锁与曲库仓储门面；包契约见 `internal/store/doc.go` | `LoadConfig`、`OpenRepo`、`DbRead`、`DbChange`、`TxWrite`、`AppendAudit` | 不依赖 `scan`/`jobs`/`httpapi`；曲库持久化已拆为 `internal/store/repo` 子包，门面兼容原入口 |
+| `store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复 | `OpenRepo`、`DbRead`、`DbChange`、`TrackPage`、`RepairSQLite` | 不反向 import `store`；宿主路径/日志/原子写经 `Hooks` 注入 |
 | `library` | 曲目仓储与试听路径自愈 | `Tracks`、`TrackRepository`、`MergeTrackSave`、`DefaultRelocator` | 不依赖 `scan`/`jobs`/`httpapi` |
 | `intake` | 入库账本，追踪扫描、整理与撤销来源 | 入库事件记录 | 不依赖扫描/任务层 |
 | `media` | 标签读写（`audioCodecs` 统一格式入口与写前/回退钩子）、内嵌封面、M4A box | `ReadAudio`、`WriteAudioTagsWithCover`、封面缓存 | 依赖 `core`/`store`/`tagio`；新增格式先登记 `audioCodecs` |

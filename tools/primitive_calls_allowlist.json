@@ -94,21 +94,21 @@
     },
     {
       "rule": "atomicfs.RenameRetry",
-      "path": "internal/store/repo_sqlite.go",
+      "path": "internal/store/repo/repo_sqlite.go",
       "owner": "fanyan1026",
       "reason": "domain-recovery：SQLite 曲库损坏回退留档",
       "review_after": "2027-12-31"
     },
     {
       "rule": "atomicfs.RenameRetry",
-      "path": "internal/store/repo_json.go",
+      "path": "internal/store/repo/repo_json.go",
       "owner": "fanyan1026",
       "reason": "domain-recovery：JSON 曲库损坏回退留档",
       "review_after": "2027-12-31"
     },
     {
       "rule": "atomicfs.RenameRetry",
-      "path": "internal/store/repo_sqlite_backup.go",
+      "path": "internal/store/repo/repo_sqlite_backup.go",
       "owner": "fanyan1026",
       "reason": "domain-recovery：SQLite 备份文件搬移与回滚",
       "review_after": "2027-12-31"

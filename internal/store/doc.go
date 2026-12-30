@@ -1,24 +1,27 @@
-// Package store 负责配置、曲库持久化、路径安全策略、操作审计与目录探测，
+// Package store 负责配置、路径安全策略、操作审计、目录探测与曲库仓储门面，
 // 是进程内的状态与持久化模块化单体。
 //
 // # 职责与公开入口
 //
 //   - 配置：类型化配置快照、默认值、校验、补丁、保存与恢复。
 //     公开入口：LoadConfig / LoadConfigSnapshot / SaveConfig / PatchConfig。
-//   - 曲库仓储：JSON 与 SQLite 两种实现的整库读取、差集增量落盘与备份修复。
-//     公开入口：Repo / OpenRepo / TxWrite。
+//   - 曲库仓储：子包 internal/store/repo 实现 JSON/SQLite 整库读取、差集与
+//     显式变更集落盘、迁移、分页检索、断点与备份修复；本包保留原有类型别名
+//     与函数门面，配方依赖（曲库路径、日志、原子写、损坏留档命名）通过
+//     repo.Hooks 注入。公开入口：Repo / OpenRepo / DbRead / DbChange /
+//     TrackPage / TxWrite。
 //   - 路径边界：RootPolicy、安全路径拼接与根目录归属判断。
 //     公开入口：RootPolicy / ResolveWalkRoot / 路径校验函数。
 //   - 支撑设施：操作审计、目录可写/可读探测、会话与配置缓存、锁与写事务。
 //     公开入口：AppendAudit / ProbeDir / TxWrite。
 //
-// # 文件族约定
+// # 文件族与子包
 //
-// 本包暂不按行数拆子包，以文件前缀和测试前缀维持内部边界：
+// 本包以文件前缀和测试前缀维持内部边界，并已把有独立接口与独立测试的
+// 曲库仓储拆为子包 internal/store/repo：
 //
 //	config*.go                配置类型、校验、补丁、保存、缓存与恢复
-//	repo*.go / db.go / store_db.go / tracks_typed.go
-//	                          JSON/SQLite 曲库仓储、迁移、查询与落盘
+//	repo_facade.go            曲库仓储类型别名、门面转发与 Hooks 注入
 //	root_policy.go / safe_*.go / pathlock.go / authorized.go
 //	                          路径边界、RootPolicy 与访问授权
 //	audit.go                  操作审计 JSONL
@@ -27,15 +30,16 @@
 //	provider_keys.go          平台配置键常量
 //	testing.go                仅测试辅助导出
 //
-// 跨族只调用对方的公开入口或本包明确注释的 helper，不直接依赖对方未导出的
-// 内部状态；同族测试与跨族集成测试分文件维护。只有变更独立、公共接口自然、
-// 测试可独立失败三条同时成立时，才把某一族拆为子包（如未来评估 repo/path）。
+// internal/store/repo 负责曲库持久化及其测试；子包不得反向 import store，
+// 对外层依赖只能通过 Hooks 或函数参数传入。跨族只调用对方的公开入口，不直接
+// 依赖对方未导出的内部状态；config 暂不拆，路径策略随后按独立模块评估拆分。
 //
 // # 允许依赖
 //
-// 仅依赖标准库、SQLite 驱动与第 0/1 层低层包：core、model、auditmeta、tagio、
-// storage、atomicfs、filetx、fswalk、envkeys。禁止反向依赖 scan、jobs、
-// library、media、provider、app、httpapi。
+// 仅依赖标准库、SQLite 驱动、第 0/1 层低层包（core、model、auditmeta、
+// tagio、storage、atomicfs、filetx、fswalk、envkeys）与同层子包
+// internal/store/repo。禁止反向依赖 scan、jobs、library、media、provider、
+// app、httpapi。
 //
 // # 公共不变量
 //
@@ -51,6 +55,6 @@
 // # 明确不做什么
 //
 // 本包不编排业务任务、不决定扫描/整理/修复策略、不写 HTTP 响应、不持有任务
-// 队列或监听器，也不因行数增长而拆包。需要跨模块协作时由上层通过本包公开
-// 接口调用，状态变更以显式方法收口。
+// 队列或监听器。需要跨模块协作时由上层通过本包公开接口调用，状态变更以显式
+// 方法收口；新增子包必须有独立模块边界、自然接口与独立测试证据。
 package store

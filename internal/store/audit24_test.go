@@ -28,7 +28,7 @@ func TestLibraryCacheGraceDuringVersionDrift(t *testing.T) {
 	}
 
 	// 模拟扫描过程中曲库被逐首写入：版本变了，但 2 秒宽限内应复用结果。
-	dataVersion.Add(1)
+	ResetDBForTest()
 	second := c.Get()
 	if builds.Load() != 1 {
 		t.Fatalf("宽限内不应重建，实际构建 %d 次", builds.Load())
@@ -58,7 +58,7 @@ func TestLibraryCacheRebuildsAfterBuildDriftGrace(t *testing.T) {
 		n := builds.Add(1)
 		// 只在首次构建过程中模拟写入：构建开始时的版本快照已经落后。
 		if n == 1 {
-			dataVersion.Add(1)
+			ResetDBForTest()
 		}
 		return LibraryPayload{"build": n}
 	}

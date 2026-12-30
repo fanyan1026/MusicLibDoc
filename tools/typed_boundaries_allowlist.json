@@ -349,7 +349,7 @@
       "reason": "config 配置快照兼容边界：持久化配置结构，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/store/repo.go:Change.MetaSet": {
+    "internal/store/repo/repo.go:Change.MetaSet": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 持久化 codec 边界：曲库快照/变更记录，允许长期保留",

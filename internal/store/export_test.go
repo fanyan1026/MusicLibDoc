@@ -26,13 +26,3 @@ func DirProbeResultsCapped(limit int) []DirProbe {
 func SameMusicDirs(a, b Obj) bool {
 	return sameDirSet(MusicDirs(a), MusicDirs(b))
 }
-
-// RepoMode 返回当前存储模式（json / sqlite），供状态接口和日志展示。
-func RepoMode() string {
-	repoMu.Lock()
-	defer repoMu.Unlock()
-	if currentRepo == nil {
-		return ""
-	}
-	return currentRepo.Name()
-}
