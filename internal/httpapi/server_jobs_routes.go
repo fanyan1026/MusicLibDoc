@@ -15,7 +15,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -367,17 +366,11 @@ func (s *Server) notifyTest(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	// 允许用当前表单里的值直接测试，不必先保存；凭据留空仍沿用已保存的值
-	// （sanitizeConfigPatch 现在不会把空的只写字段放进 patch）。
-	snap := store.LoadConfigSnapshot()
-	if raw, ok := body["notify"].(map[string]any); ok && len(raw) > 0 {
-		patch := store.SanitizeConfigPatch(map[string]any{"notify": raw})
-		if po, ok := patch["notify"].(map[string]any); ok && len(po) > 0 {
-			snap = snap.WithNotifyOverride(po)
-		}
-	}
+	raw, _ := body["notify"].(map[string]any)
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-	return httpkit.Response{Body: notify.SendNotifyTest(notify.ConfigFromSnapshot(snap), core.Str(body["channel"]))}, nil
+	return httpkit.Response{Body: s.App.SendNotifyTest(app.NotifyTestCommand{
+		Channel: core.Str(body["channel"]), Notify: raw,
+	})}, nil
 }
 
 // registerJobRoutes routes: 任务查询/重试/取消与扫描入口。
