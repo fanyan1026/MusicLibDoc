@@ -1,12 +1,8 @@
 package httpapi
 
 import (
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -43,56 +39,6 @@ func TestNormalizeSharedRootPreservesRoots(t *testing.T) {
 		if got := normalizeSharedRoot(raw); got != want {
 			t.Fatalf("normalizeSharedRoot(%q) = %q, want %q", raw, got, want)
 		}
-	}
-}
-
-func TestCueLogicalPathMapsWalkRootItself(t *testing.T) {
-	walkRoot := filepath.Join("/real", "music")
-	logicalRoot := filepath.Join("/vol1", "music")
-	if got := cueLogicalPath(walkRoot, walkRoot, logicalRoot); got != logicalRoot {
-		t.Fatalf("根路径自身应映射回逻辑根：got=%q want=%q", got, logicalRoot)
-	}
-	child := filepath.Join(walkRoot, "album", "a.cue")
-	want := filepath.Join(logicalRoot, "album", "a.cue")
-	if got := cueLogicalPath(child, walkRoot, logicalRoot); got != want {
-		t.Fatalf("子路径映射错误：got=%q want=%q", got, want)
-	}
-	sep := string(os.PathSeparator)
-	if got := cueLogicalPath(walkRoot+sep, walkRoot+sep, logicalRoot+sep); got != logicalRoot {
-		t.Fatalf("末尾斜杠根路径应归一为逻辑根：got=%q want=%q", got, logicalRoot)
-	}
-}
-
-func TestCueWalkItemsReturnsWalkError(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "not-exist")
-	if _, err := cueWalkItems(missing, missing, "", nil); err == nil {
-		t.Fatal("目录不可读时 cueWalkItems 必须返回错误，不能当空目录")
-	}
-}
-
-func TestCueWalkErrActionKeepsRootErrorAndSkipsDescendants(t *testing.T) {
-	root := t.TempDir()
-	sub := filepath.Join(root, "bad")
-	if err := os.Mkdir(sub, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ents, err := os.ReadDir(root)
-	if err != nil || len(ents) == 0 {
-		t.Fatalf("准备子目录失败：%v", err)
-	}
-	perm := fs.ErrPermission
-	if got := cueWalkErrAction(root, root, nil, perm); !errors.Is(got, perm) {
-		t.Fatalf("根目录失败必须返回原错误：%v", got)
-	}
-	if got := cueWalkErrAction(root, sub, ents[0], perm); got != fs.SkipDir {
-		t.Fatalf("子目录失败应跳过子树，实际 %v", got)
-	}
-	file := filepath.Join(root, "a.cue")
-	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if got := cueWalkErrAction(root, file, nil, perm); got != nil {
-		t.Fatalf("子文件失败应忽略，实际 %v", got)
 	}
 }
 

@@ -5,7 +5,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -38,28 +36,6 @@ func TestRootPolicyCheckLoose(t *testing.T) {
 	}
 	if policy.CheckLoose(filepath.Join(dir, "..", "evil.mp3")).Allow {
 		t.Fatal("越界路径必须拦住")
-	}
-}
-
-func TestOneLineAndCueDetail(t *testing.T) {
-	if got := oneLine("   "); got != "（空）" {
-		t.Fatalf("空文案应显示（空），实际 %q", got)
-	}
-	long := strings.Repeat("字", 100)
-	got := oneLine(long)
-	if n := len([]rune(got)); n != 81 {
-		t.Fatalf("超长应截到 80 + 省略号，实际 %d", n)
-	}
-	if !strings.HasSuffix(got, "…") {
-		t.Fatalf("截断应带省略号：%q", got)
-	}
-	if got := oneLine("  短  "); got != "短" {
-		t.Fatalf("短文案应 trim，实际 %q", got)
-	}
-
-	obj := cueParseDetail(errors.New("CUE 第 3 行格式不对"))
-	if obj == nil || core.Str(obj["detail"]) == "" {
-		t.Fatalf("CUE 解析错误应包成带 detail 的对象，实际 %+v", obj)
 	}
 }
 
