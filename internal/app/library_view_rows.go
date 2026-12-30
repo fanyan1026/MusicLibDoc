@@ -5,7 +5,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // trackView 生成单首曲目的列表行。
@@ -55,8 +54,8 @@ func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]an
 // 文件，避免整库几千首都做磁盘 IO。读不到标签才退回库值/文件名。
 func viewTitle(x model.Track) string {
 	title := x.Title
-	if title == "" || scan.SameAudioName(title, x.Artist) ||
-		scan.SameAudioName(title, x.TagArtist) {
+	if title == "" || naming.SameAudioName(title, x.Artist) ||
+		naming.SameAudioName(title, x.TagArtist) {
 		if real := readAudioTitleForView(x.Path); real != "" {
 			title = real
 		}

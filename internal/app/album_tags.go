@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
@@ -298,7 +299,7 @@ func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track,
 func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track {
 	if v, ok := updates["album"]; ok {
 		rec.Album = v
-		albumName := scan.AlbumDisplayName(v, rec.DirAlbum)
+		albumName := naming.AlbumDisplayName(v, rec.DirAlbum)
 		rec.AlbumName = albumName
 		rec.AlbumDisplay = albumName
 		rec.SetIsSingle(false)

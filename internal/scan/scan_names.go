@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/artistkey"
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
@@ -45,82 +44,15 @@ func titleFromStem(stem, tagArtist, dirArtist string) string {
 	return stem
 }
 
-func AudioNameKey(name string) string {
-	s := core.ToSimplified(strings.TrimSpace(name))
-	s = anyBracketRe.ReplaceAllString(s, "")
-	// core.TrackNoRe 和 core.TrackNoHeadRe 都可能把 "707 "（数字+末尾空格）当成前缀删掉。
-	// 只有替换后还有实质内容时才接受，避免 "707 (伴奏)" 被删空。
-	if after := core.TrackNoRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
-		s = after
-	}
-	if after := core.TrackNoHeadRe.ReplaceAllString(s, ""); strings.TrimSpace(after) != "" {
-		s = after
-	}
-	s = nameJunkRe.ReplaceAllString(s, "")
-	return strings.ToLower(s)
-}
+func AudioNameKey(name string) string { return naming.AudioNameKey(name) }
 
-// audioName 是一次规范化后的结果，用于批量比较。
-// 判重（DuplicateLyrics）要对同一份歌词的曲目两两比较，若每比较一对就重跑
-// AudioNameKey（繁简转换 + 4 条正则），几千首共用歌词时就是几秒纯 CPU；
-// 先按曲目算一次、再拿结果比较，判定语义不变。
-type audioName struct {
-	key   string
-	blank string // key 为空（整串都是标点等）时，退化比较用的「去音轨号原串」
-}
+type audioName = naming.AudioName
 
-func audioNameOf(s string) audioName {
-	if k := AudioNameKey(s); k != "" {
-		return audioName{key: k}
-	}
-	return audioName{blank: strings.TrimSpace(core.TrackNoRe.ReplaceAllString(s, ""))}
-}
+func audioNameOf(s string) audioName { return naming.AudioNameOf(s) }
 
-// same 是 SameAudioName 的比较部分：两个 key 都已算好，只做字符串判断。
-func (a audioName) same(b audioName) bool {
-	if a.key == "" && b.key == "" {
-		// 两个 key 都空（比如标题是 "-"，被 nameJunkRe 清空）：
-		// 比较去掉音轨号后的原始文件名，相同则匹配。
-		return a.blank != "" && a.blank == b.blank
-	}
-	if a.key == "" || b.key == "" {
-		return false
-	}
-	return sameAudioKeys(a.key, b.key)
-}
+func SameAudioName(a, b string) bool { return naming.SameAudioName(a, b) }
 
-func sameAudioKeys(ka, kb string) bool {
-	if ka == kb {
-		return true
-	}
-	// 子串匹配：两个 key 都 ≥2 字符时才做（避免 "a" 匹配 "abc"）。
-	// 但单字符数字也允许——比如 "1"（#1 的 key）是 "imaginedragons1" 的子串。
-	if utf8.RuneCountInString(ka) >= 2 && utf8.RuneCountInString(kb) >= 2 {
-		return strings.Contains(ka, kb) || strings.Contains(kb, ka)
-	}
-	// 单字符数字：只允许数字（0-9），不允许字母（避免 "a" 匹配 "abc"）
-	if len(ka) == 1 && ka[0] >= '0' && ka[0] <= '9' {
-		return strings.Contains(kb, ka)
-	}
-	if len(kb) == 1 && kb[0] >= '0' && kb[0] <= '9' {
-		return strings.Contains(ka, kb)
-	}
-	return false
-}
-
-func SameAudioName(a, b string) bool {
-	return audioNameOf(a).same(audioNameOf(b))
-}
-
-func stripVersionSuffix(name string) string {
-	s := strings.TrimSpace(name)
-	prev := "\x00"
-	for s != "" && s != prev {
-		prev = s
-		s = strings.TrimSpace(versionSuffixRe.ReplaceAllString(s, ""))
-	}
-	return s
-}
+func stripVersionSuffix(name string) string { return naming.StripVersionSuffix(name) }
 
 func normTrackNo(raw string) string {
 	s := strings.TrimSpace(raw)
@@ -284,29 +216,8 @@ var (
 // stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。
 // album_name 在缺 album 标签时会被写成兜底显示名，它只适合未匹配时当专辑名用；
 // 一旦匹配成功，再拿它当「文件夹名」展示会让人误以为还没匹配。
-func stripAlbumFallbackMarker(s string) string {
-	s = strings.TrimSpace(s)
-	for _, pair := range [][2]string{{"未分类专辑（", "）"}, {"未分类专辑（", ")"}, {"未分类专辑 (", ")"}, {"未分类专辑(", ")"}} {
-		if strings.HasPrefix(s, pair[0]) && strings.HasSuffix(s, pair[1]) && len(s) > len(pair[0])+len(pair[1]) {
-			if inner := strings.TrimSpace(s[len(pair[0]) : len(s)-len(pair[1])]); inner != "" {
-				return inner
-			}
-		}
-	}
-	return s
-}
-
-// AlbumDisplayName 统一专辑显示名的优先级：专辑标签优先，目录名只做兜底。
-// 目录兜底时明确标成「未分类专辑（目录名）」，避免把 /音乐/2 这类裸目录名
-// 直接显示成一张叫「2」的专辑。
 func AlbumDisplayName(albumTag, dirAlbum string) string {
-	if name := CleanAlbumName(albumTag); name != "" {
-		return name
-	}
-	if dir := CleanAlbumName(dirAlbum); dir != "" {
-		return "未分类专辑（" + dir + "）"
-	}
-	return "未分类专辑"
+	return naming.AlbumDisplayName(albumTag, dirAlbum)
 }
 
 // 纯字符串规则已下沉到 internal/naming；保留导出包装供扫描内部与旧测试调用，

@@ -433,7 +433,7 @@ func fillAlbumMetaFields(a, meta map[string]any, dirName string, merged []string
 	a["version_diff"] = core.NumOr(meta["version_diff"], 0)
 	// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
 	// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
-	a["dir_name"] = scan.StripAlbumFallbackMarker(dirName)
+	a["dir_name"] = naming.StripAlbumFallbackMarker(dirName)
 	a["name_source"] = core.Str(meta["source"])
 	a["platform_id"] = core.Str(meta["id"])
 	a["merged_ids"] = core.ToAnySlice(merged)

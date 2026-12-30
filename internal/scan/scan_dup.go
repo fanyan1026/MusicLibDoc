@@ -90,7 +90,7 @@ func dupHitsForGroup(items []*model.Track) []DupHit {
 
 // sameSongItem 判断两条共用歌词的曲目是否其实是同一首歌。
 func sameSongItem(a, b dupItem) bool {
-	return a.title.same(b.title) || a.name.same(b.name)
+	return a.title.Same(b.title) || a.name.Same(b.name)
 }
 
 // dupItemOf 把一条曲目记录转成判重输入：歌名/文件名只规范化一次。

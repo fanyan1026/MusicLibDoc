@@ -4,7 +4,6 @@ package scan
 // 检测规则版本保持稳定，旧曲库缓存可以直接复用。
 
 import (
-	"regexp"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -78,9 +77,6 @@ var issueLabels = map[string]string{
 var (
 	// 音轨号前缀的两条正则改由 core 统一持有：扫描与整理必须用同一套规则，
 	// 否则同一个文件名在两处剥出来的歌名不同（见 core/trackname.go）。
-	versionSuffixRe = regexp.MustCompile(`\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\})\s*$`)
-	anyBracketRe    = regexp.MustCompile(`[\[(（【]\s*[^\]）)】]*[\])）】]`)
-	nameJunkRe      = regexp.MustCompile(`[^\p{L}\p{N}]`)
 )
 
 func isInstrumentalName(texts ...string) (bool, string) {
