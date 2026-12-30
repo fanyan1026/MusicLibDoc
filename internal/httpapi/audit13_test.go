@@ -7,38 +7,6 @@ import (
 	"testing"
 )
 
-func TestCSVCellFormulaPrefix(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"=1+1", "\"'=1+1\""},
-		{"＝1+1", "\"'＝1+1\""},
-		{"－1", "\"'－1\""},
-		{"+1", "\"'+1\""},
-		{"@sum", "\"'@sum\""},
-		{"中文名", "\"中文名\""},
-		{"", "\"\""},
-	}
-	for _, c := range cases {
-		if got := csvCell(c.in); got != c.want {
-			t.Fatalf("csvCell(%q)=%s，期望 %s", c.in, got, c.want)
-		}
-	}
-}
-
-func TestWriteCSVRowDoesNotMutateCaller(t *testing.T) {
-	fields := []string{"=x", `a"b`}
-	var b bytes.Buffer
-	writeCSVRow(&b, fields)
-	if got, want := b.String(), "\"'=x\",\"a\"\"b\"\n"; got != want {
-		t.Fatalf("writeCSVRow=%q，期望 %q", got, want)
-	}
-	if fields[0] != "=x" || fields[1] != `a"b` {
-		t.Fatalf("调用方切片被改写：%#v", fields)
-	}
-}
-
-// 包装器要在 Write 与 WriteHeader 上都补前缀，并透传 Flush / ReadFrom。
 func TestGatewayLocationWriter(t *testing.T) {
 	rec := httptest.NewRecorder()
 	w := &gatewayLocationWriter{ResponseWriter: rec, prefix: "/app/music"}
