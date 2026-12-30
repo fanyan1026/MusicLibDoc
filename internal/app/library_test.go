@@ -29,11 +29,13 @@ func fixtureLibrary() map[string]any {
 
 func withLibrary(t *testing.T, lib map[string]any) {
 	t.Helper()
-	old := store.LibraryBuilder
+	old, oldSkel := store.LibraryBuilder, store.SkeletonLibraryBuilder
 	store.LibraryBuilder = func() store.LibraryPayload { return store.LibraryPayload(lib) }
+	// 夹具只替换完整构建器；骨架构建器若继续读真实曲库，会受同包前序用例残留数据影响。
+	store.SkeletonLibraryBuilder = nil
 	store.LibraryCache().Reset()
 	t.Cleanup(func() {
-		store.LibraryBuilder = old
+		store.LibraryBuilder, store.SkeletonLibraryBuilder = old, oldSkel
 		store.LibraryCache().Reset()
 	})
 }
