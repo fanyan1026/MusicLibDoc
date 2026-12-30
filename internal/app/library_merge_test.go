@@ -1,4 +1,4 @@
-package scan
+package app
 
 import (
 	"path/filepath"

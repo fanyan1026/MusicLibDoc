@@ -73,7 +73,7 @@ func TestNormTrackNo(t *testing.T) {
 }
 
 func TestSortAlbumTracksNumericTrackNo(t *testing.T) {
-	got := sortAlbumTracks([]model.Track{
+	got := SortAlbumTracks([]model.Track{
 		{Name: "c", TrackNo: "1000", Disc: "1"},
 		{Name: "a", TrackNo: "999", Disc: "1"},
 		{Name: "b", TrackNo: "010", Disc: "1"},

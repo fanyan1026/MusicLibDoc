@@ -1,21 +1,21 @@
-package scan
+package app
 
 // 曲库结构构建：专辑合并、歌手/专辑树与统计、可见问题列表。
 import (
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 func visibleIssues(t model.Track) []map[string]any {
-	renameOn := renameAudioOn()
+	renameOn := scan.RenameAudioOn()
 	var out []map[string]any
-	for _, i := range IssueList(t) {
-		extra := GetExtra(i)
+	for _, i := range scan.IssueList(t) {
+		extra := scan.GetExtra(i)
 		if b, _ := extra["hidden"].(bool); b {
 			continue
 		}
@@ -29,7 +29,7 @@ func visibleIssues(t model.Track) []map[string]any {
 			view[k] = v
 		}
 		if core.Str(view["label"]) == "" {
-			view["label"] = issueLabels[i.Code]
+			view["label"] = scan.IssueLabel(i.Code)
 		}
 		out = append(out, view)
 	}
@@ -129,8 +129,8 @@ func coalesceAlbumIDs(albumOrder []string, byAlbum map[string][]model.Track, alb
 		// 应合成一张卡。把分盘目录归一到父目录，让同专辑的不同分盘落到同一 key；
 		// 普通目录（两份拷贝）保持原样，不会被误合并。
 		keyDir := dir
-		if base := filepath.Base(dir); base != "" && LooksLikeAlbumFolder(base) {
-			if _, disc := splitDisc(base); disc > 0 {
+		if base := filepath.Base(dir); base != "" && scan.LooksLikeAlbumFolder(base) {
+			if _, disc := scan.SplitDisc(base); disc > 0 {
 				keyDir = filepath.Dir(dir)
 			}
 		}
@@ -188,7 +188,7 @@ type libraryBuild struct {
 	orphans   []string
 	albumMeta map[string]any
 	aliases   map[string]string
-	coverRefs *legacyCoverRefBatch
+	coverRefs *scan.CoverRefBatch
 	skeleton  bool // 只构建 /api/library 列表页骨架，不为十万首曲目生成 trackView
 	compact   bool // 骨架去掉 track_ids/merged_ids 与艺人 albums/album_ids 副本
 
@@ -220,15 +220,15 @@ func buildLibraryWithOptions(tracks []model.Track, orphans []string, albumMeta m
 		tracks:     tracks,
 		orphans:    orphans,
 		albumMeta:  albumMeta,
-		aliases:    loadArtistAliasMap(),
-		coverRefs:  newLegacyCoverRefBatch(),
+		aliases:    scan.LoadArtistAliasMap(),
+		coverRefs:  scan.NewCoverRefBatch(),
 		skeleton:   opts.skeleton,
 		compact:    opts.compact,
 		artistsMap: map[string]any{},
 		albumsMap:  map[string]any{},
 		byAlbum:    map[string][]model.Track{},
 	}
-	defer lb.coverRefs.release()
+	defer lb.coverRefs.Release()
 	if lb.albumMeta == nil {
 		lb.albumMeta = map[string]any{}
 	}
@@ -251,7 +251,7 @@ func buildLibraryWithOptions(tracks []model.Track, orphans []string, albumMeta m
 	orphView := orphanViews(orphans)
 	// 整份视图共享一次曲库版本递增，AlbumCoverLocator/Hash 也不会再按专辑
 	// 数量反复失效重建；pin 由上面的 defer 在写库结束后统一释放。
-	lb.coverRefs.flush()
+	lb.coverRefs.Flush()
 	return map[string]any{"artists": artists, "albums": albums, "orphans": orphView, "orphan_count": len(orphans)}
 }
 
@@ -282,7 +282,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
 	name, kind := lb.artistNameFor(albumID)
-	artistID := shortHash(ArtistNormKey(name))
+	artistID := scan.ShortHash(scan.ArtistNormKey(name))
 	if _, ok := lb.artistsMap[artistID]; !ok {
 		lb.artistsMap[artistID] = map[string]any{"id": artistID, "name": name, "albums": []interface{}{}, "cover": ""}
 	}
@@ -292,7 +292,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	if core.Str(meta["artist"]) != "" {
 		artistName = core.Str(meta["artist"])
 	}
-	single := isSingleAlbum(first, len(ts))
+	single := scan.IsSingleAlbum(first, len(ts))
 	alb := map[string]any{
 		"id": albumID, "artist": artistName, "artist_id": artistID,
 		"artist_kind": kind, "dir": dir,
@@ -307,24 +307,24 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	ts := lb.byAlbum[albumID]
 	first := ts[0]
-	aa := AlbumArtistOf(ts, lb.aliases)
+	aa := scan.AlbumArtistOf(ts, lb.aliases)
 	// 正常标签直接用；只有标签被写成专辑目录名（如「2006 - Forever 新歌+精选
 	// 2CD」「2019 - The Fame Monster」）才需要纠正，否则专辑目录会越级成顶级
 	// 歌手节点，真实艺人（元数据里的 S.H.E）反而只出现在详情里。
 	existing := strings.TrimSpace(first.AlbumArtist)
 	name := ""
-	badTag := existing != "" && looksLikeAlbumAsArtist(existing, first.AlbumDir)
+	badTag := existing != "" && scan.LooksLikeAlbumAsArtist(existing, first.AlbumDir)
 	if existing != "" && !badTag {
-		name = canonicalArtistName(parseArtist(existing).Main, lb.aliases)
+		name = scan.CanonicalArtistName(scan.ParseArtist(existing).Main, lb.aliases)
 	}
 	if name == "" && badTag {
 		// 已刮削的专辑优先用平台真实艺人；未匹配的从目录层级往上找歌手目录。
 		if real := strings.TrimSpace(core.Str(lb.metaOf(albumID)["artist"])); real != "" {
-			name = canonicalArtistName(parseArtist(real).Main, lb.aliases)
+			name = scan.CanonicalArtistName(scan.ParseArtist(real).Main, lb.aliases)
 		}
 		if name == "" {
-			if fromDir := inferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
-				name = canonicalArtistName(parseArtist(fromDir).Main, lb.aliases)
+			if fromDir := scan.InferArtistFromAlbumDir(first.AlbumDir); fromDir != "" {
+				name = scan.CanonicalArtistName(scan.ParseArtist(fromDir).Main, lb.aliases)
 			}
 		}
 	}
@@ -358,7 +358,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	if lb.compact {
 		delete(a, "merged_ids")
 	}
-	tr := sortAlbumTracks(ts)
+	tr := scan.SortAlbumTracks(ts)
 	a["discs"] = discCount(tr)
 	if !lb.skeleton {
 		views := make([]interface{}, 0, len(tr))
@@ -369,7 +369,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	}
 	a["stats"] = albumStats(tr)
 	single, _ := a["single"].(bool)
-	a["cover"] = coverURLForTracks(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
+	a["cover"] = scan.CoverURLForTracks(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
 	if !lb.compact {
 		a["track_ids"] = trackIDs(tr)
 	}
@@ -431,7 +431,7 @@ func fillAlbumMetaFields(a, meta map[string]any, dirName string, merged []string
 	a["version_diff"] = core.NumOr(meta["version_diff"], 0)
 	// 文件夹名只用于说明专辑来自哪个目录，不能带「未分类专辑（…）」这类
 	// 扫描兜底标记——否则匹配成功后详情页仍显示「未分类专辑」，像没匹配上。
-	a["dir_name"] = stripAlbumFallbackMarker(dirName)
+	a["dir_name"] = scan.StripAlbumFallbackMarker(dirName)
 	a["name_source"] = core.Str(meta["source"])
 	a["platform_id"] = core.Str(meta["id"])
 	a["merged_ids"] = core.ToAnySlice(merged)
@@ -450,30 +450,6 @@ func fillAlbumMetaFields(a, meta map[string]any, dirName string, merged []string
 	a["songs_total"] = songs
 	a["meta_score"] = core.NumOr(meta["score"], 0)
 	a["cover"] = ""
-}
-
-// sortAlbumTracks 按碟号、曲号、文件名稳定排序，且不改动原切片。
-func sortAlbumTracks(ts []model.Track) []model.Track {
-	tr := append([]model.Track{}, ts...)
-	sort.SliceStable(tr, func(i, j int) bool {
-		di, dj := core.NumOr(tr[i].Disc, 0), core.NumOr(tr[j].Disc, 0)
-		if di != dj {
-			return di < dj
-		}
-		ti, tj := tr[i].TrackNo, tr[j].TrackNo
-		if ti != tj {
-			// 曲号字符串在 1000 以上是 4 位、999 以下是 3 位，直接按字典序会把
-			// "1000" 排在 "999" 前；能解析成整数时按数值比较。
-			ni, erri := strconv.Atoi(strings.TrimSpace(ti))
-			nj, errj := strconv.Atoi(strings.TrimSpace(tj))
-			if erri == nil && errj == nil && ni != nj {
-				return ni < nj
-			}
-			return ti < tj
-		}
-		return tr[i].Name < tr[j].Name
-	})
-	return tr
 }
 
 // discCount 统计专辑里有几种碟号（碟号为空的曲目不计）。

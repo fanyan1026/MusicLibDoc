@@ -1,9 +1,10 @@
-package scan
+package app
 
 // 曲目列表行的展示字段：标题纠正、艺人兜底纠正与核对结论收窄。
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // trackView 生成单首曲目的列表行。
@@ -53,8 +54,8 @@ func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]an
 // 文件，避免整库几千首都做磁盘 IO。读不到标签才退回库值/文件名。
 func viewTitle(x model.Track) string {
 	title := x.Title
-	if title == "" || SameAudioName(title, x.Artist) ||
-		SameAudioName(title, x.TagArtist) {
+	if title == "" || scan.SameAudioName(title, x.Artist) ||
+		scan.SameAudioName(title, x.TagArtist) {
 		if real := readAudioTitleForView(x.Path); real != "" {
 			title = real
 		}
@@ -74,7 +75,7 @@ func viewArtistRaw(x model.Track, a map[string]any) string {
 		artistRaw = x.Artist
 	}
 	realArtist := core.Str(a["artist"])
-	if artistRaw != "" && looksLikeAlbumAsArtist(artistRaw, x.AlbumDir) && realArtist != "" {
+	if artistRaw != "" && scan.LooksLikeAlbumAsArtist(artistRaw, x.AlbumDir) && realArtist != "" {
 		return realArtist
 	}
 	return artistRaw
@@ -84,7 +85,7 @@ func viewArtistRaw(x model.Track, a map[string]any) string {
 func viewTrackArtist(x model.Track, a map[string]any) string {
 	trackArtist := x.Artist
 	realArtist := core.Str(a["artist"])
-	if trackArtist != "" && looksLikeAlbumAsArtist(trackArtist, x.AlbumDir) && realArtist != "" {
+	if trackArtist != "" && scan.LooksLikeAlbumAsArtist(trackArtist, x.AlbumDir) && realArtist != "" {
 		return realArtist
 	}
 	return trackArtist

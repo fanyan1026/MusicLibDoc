@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/cue"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -135,6 +136,7 @@ func startServers(port int, bind, socketPath string) {
 	// 上次进程停在「文件已搬、账本没写」之间时，意图日志里会留下只有 begin 的
 	// 记录：列进日志供人工核对，不做任何自动补写。
 	logUnfinishedIntents()
+	app.InstallLibraryViewBuilders()
 	httpapi.LoadLoginState()
 	jobsManager := jobs.NewManager()
 	h := httpapi.HandlerWithManager(webFS, jobsManager)
