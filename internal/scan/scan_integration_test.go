@@ -11,23 +11,20 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
-// wireScanHooks 注入生产环境由 main 提供的回调。缺省时扫描包不会反向依赖
-// fix/match/store，但测试直接调用 ScanLibraryIn 必须自己补最小实现。
+// wireScanHooks 隔离扫描的日志出口、人工标记来源与曲库读取，避免用例互相污染；
+// 生产路径默认直连本包实现，不需要外部注入。
 func wireScanHooks(t *testing.T) {
 	t.Helper()
-	oldLog, oldManual := logFallback, ApplyManual
-	oldManualOf := ManualOf
-	oldVerdict, oldCompare, oldTracks, oldMeta := ApplyVerdict, ApplyCompare, trackList, loadAlbumMeta
+	oldLog, oldManualOf := logFallback, manualOf
+	oldVerdict, oldCompare, oldTracks, oldMeta := applyVerdictFn, applyCompareFn, trackList, loadAlbumMeta
 	t.Cleanup(func() {
-		logFallback, ApplyManual = oldLog, oldManual
-		ManualOf = oldManualOf
-		ApplyVerdict, ApplyCompare, trackList, loadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
+		logFallback, manualOf = oldLog, oldManualOf
+		applyVerdictFn, applyCompareFn, trackList, loadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
 	})
 	logFallback = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
-	ManualOf = func(rec model.Track) *model.Manual { return nil }
-	ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
-	ApplyVerdict = func(rec *model.Track, rules string) bool { return false }
-	ApplyCompare = func(rec *model.Track, rules string) bool { return false }
+	manualOf = func(rec model.Track) *model.Manual { return nil }
+	applyVerdictFn = func(rec *model.Track, rules string) bool { return false }
+	applyCompareFn = func(rec *model.Track, rules string) bool { return false }
 	trackList = func() []model.Track { return nil }
 	loadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
@@ -187,7 +184,7 @@ func TestScanExplicitExcludedChildRootStillScanned(t *testing.T) {
 // 并清掉已经不存在的旧封面引用，不能把整条记录当成删除。
 func TestScanPanicKeepsOldRecordAndDropsInvalidCover(t *testing.T) {
 	wireScanHooks(t)
-	ApplyVerdict = func(rec *model.Track, rules string) bool {
+	applyVerdictFn = func(rec *model.Track, rules string) bool {
 		panic("test inspect panic")
 	}
 	dir := t.TempDir()

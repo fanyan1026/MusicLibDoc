@@ -20,27 +20,10 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// wireScanHooks 补上生产环境由 main 注入的扫描回调。单跑 jobs 包测试时它们是
-// nil，一进到 buildTrack 就会空指针（被任务兜成 job_aborted）。
-func wireScanHooks(t *testing.T) {
-	t.Helper()
-	oldManualOf, oldManual := scan.ManualOf, scan.ApplyManual
-	oldVerdict, oldCompare := scan.ApplyVerdict, scan.ApplyCompare
-	t.Cleanup(func() {
-		scan.ManualOf, scan.ApplyManual = oldManualOf, oldManual
-		scan.ApplyVerdict, scan.ApplyCompare = oldVerdict, oldCompare
-	})
-	scan.ManualOf = func(rec model.Track) *model.Manual { return nil }
-	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
-	scan.ApplyVerdict = func(rec *model.Track, rules string) bool { return false }
-	scan.ApplyCompare = func(rec *model.Track, rules string) bool { return false }
-}
-
 // runBodyEnv 准备干净的曲库 + 指定音乐根，供扫描/修复/下载执行体用例共用。
 func runBodyEnv(t *testing.T, roots ...string) {
 	t.Helper()
 	newTestManager(t)
-	wireScanHooks(t)
 	clearTestLibrary(t)
 	dirs := make([]interface{}, 0, len(roots))
 	for _, r := range roots {

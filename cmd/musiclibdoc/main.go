@@ -60,7 +60,6 @@ type cliOptions struct {
 }
 
 func main() {
-	wireBootstrapHooks()
 	tuneGC()
 	startCPUProfile()
 	o := parseCLI()

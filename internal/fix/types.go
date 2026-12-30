@@ -79,29 +79,11 @@ func dropIssue(track *model.Track, code string) {
 }
 
 func dropLyricIssues(track *model.Track, keepInstrumental bool) {
-	if track == nil {
-		return
-	}
-	keep := []model.Issue{}
-	for _, issue := range track.Issues {
-		if lyricCodes[issue.Code] {
-			continue
-		}
-		if issue.Code == "instrumental" && !keepInstrumental {
-			continue
-		}
-		keep = append(keep, issue)
-	}
-	track.Issues = keep
-	scan.RecomputeStatus(track)
+	scan.DropLyricIssues(track, keepInstrumental)
 }
 
 func setIssuesEmpty(track *model.Track) {
-	if track == nil {
-		return
-	}
-	track.Issues = []model.Issue{}
-	scan.RecomputeStatus(track)
+	scan.SetIssuesEmpty(track)
 }
 
 func addIssue(track *model.Track, code, level, detail, fix string, extra map[string]any) {

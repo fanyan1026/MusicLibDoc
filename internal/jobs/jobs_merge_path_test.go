@@ -421,7 +421,7 @@ func TestMergeScanDoesNotReviveInvalidatedManualFlags(t *testing.T) {
 		"perfect": true, "perfect_sig": "stale-sig",
 		"notbilingual": true, "notbilingual_sig": "stale-sig",
 	}})
-	nextTrack = jobsTestScanApplyManual(nextTrack, fix.ManualOf(&stale), nil)
+	nextTrack = *fix.ApplyManual(&nextTrack, fix.ManualOf(&stale), nil)
 	nextRec = codec.Obj(nextTrack)
 	if nextRec["perfect"] == true || nextRec["notbilingual"] == true {
 		t.Fatalf("前置条件失败：ApplyManual 应已使标记失效：%#v", nextRec)

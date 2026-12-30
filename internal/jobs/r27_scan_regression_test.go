@@ -133,8 +133,6 @@ func TestCarryAutoStateTracksMarksAddedIssueDirty(t *testing.T) {
 func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
-	scan.ManualOf = jobsTestScanManualOf
-	scan.ApplyManual = jobsTestScanApplyManual
 
 	audio := filepath.Join(root, "album", "01.flac")
 	lrc := strings.TrimSuffix(audio, ".flac") + ".lrc"
@@ -205,8 +203,6 @@ func TestScanRunCarryDoesNotReviveFakeLosslessForPerfectTrack(t *testing.T) {
 func TestFullScanInvalidatedPerfectNotRevivedByMerge(t *testing.T) {
 	root := t.TempDir()
 	runBodyEnv(t, root)
-	scan.ManualOf = jobsTestScanManualOf
-	scan.ApplyManual = jobsTestScanApplyManual
 
 	audio := filepath.Join(root, "album", "song.flac")
 	lrc := strings.TrimSuffix(audio, ".flac") + ".lrc"

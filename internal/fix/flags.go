@@ -128,12 +128,6 @@ func FileSig(path string, logf ...LogFunc) string {
 	return sig
 }
 
-var lyricCodes = map[string]bool{
-	"lyric_missing": true, "lrc_orphan": true, "lrc_wrong": true, "lrc_axis_doubt": true,
-	"encoding_bad": true, "no_timeline": true, "timeline_invalid": true, "tag_mismatch": true,
-	"lrc_no_title": true, "traditional_text": true,
-}
-
 // IsPlaceholderLrc 判断一份 .lrc 是否已经是「纯音乐，请欣赏」占位歌词。
 // 用两个特征串一起判断，降低误把真实歌词当占位的概率。
 func IsPlaceholderLrc(path string, logf ...LogFunc) bool {
@@ -393,103 +387,17 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
+// ApplyManual 保留 fix 出口；实现归属 internal/scan 的扫描判定。
 func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
-	if rec == nil {
-		return nil
-	}
-	if manual == nil {
-		manual = recManual
-	}
-	if manual == nil || manual.Empty() {
-		return rec
-	}
-	m := *manual
-	if m.Instrumental {
-		rec.Instrumental = true
-		rec.InstrumentalBy = "手动标记"
-		dropLyricIssues(rec, true)
-		if rec.LrcPath == "" {
-			if p := WritePlaceholder(rec); p != "" {
-				rec.LrcPath = p
-			}
-		}
-	}
-	if m.NotBilingual {
-		cur := FileSig(rec.LrcPath)
-		if cur != "" && cur == m.NotBilingualSig {
-			rec.NotBilingual = true
-			rec.ClearNotBilingualNote()
-			dropIssue(rec, "bilingual_unmerged")
-			dropIssue(rec, "bilingual_suspect")
-		} else {
-			rec.NotBilingual = false
-			rec.NotBilingualNote = "歌词文件已变更，「非双语」标记自动失效"
-			m.ClearNotBilingual()
-		}
-	}
-	if m.Perfect {
-		cur := FileSig(rec.LrcPath)
-		if cur != "" && cur == m.PerfectSig {
-			rec.Perfect = true
-			rec.ClearPerfectNote()
-			setIssuesEmpty(rec)
-		} else {
-			rec.Perfect = false
-			rec.PerfectNote = "歌词文件已变更，已处理标记自动失效"
-			m.ClearPerfect()
-		}
-	}
-	m.WriteTo(rec)
-	return rec
+	return scan.ApplyManual(rec, manual, recManual)
 }
 
-// ApplyVerdict 把库里存的联网核对结论重新挂回 issues（歌词改过/规则变了就作废）。
+// ApplyVerdict 保留 fix 出口；实现归属 internal/scan 的扫描判定。
 func ApplyVerdict(rec *model.Track, rules string) bool {
-	if rec == nil || rec.Verify == nil || rec.Verify.Status == "" {
-		return false
-	}
-	v := rec.Verify
-	if rules != "" && v.Rules != rules {
-		return false
-	}
-	cur := FileSig(rec.LrcPath)
-	if cur == "" || !scan.SameSig(v.Sig, cur) {
-		return false
-	}
-	dropIssue(rec, "lrc_wrong")
-	status := v.Status
-	if status != "wrong" && status != "warn" {
-		return false
-	}
-	level := "medium"
-	if status == "wrong" {
-		level = "high"
-	}
-	detail := core.OrDefault(v.Detail, "与平台歌词内容对不上")
-	addIssue(rec, "lrc_wrong", level, detail, "replace_lyric",
-		map[string]any{"reason": "content", "sim": v.Sim, "source": v.Source})
-	return true
+	return scan.ApplyVerdict(rec, rules)
 }
 
-// ApplyCompare 把「已有歌词比对」的存疑结论重新挂回。
+// ApplyCompare 保留 fix 出口；实现归属 internal/scan 的扫描判定。
 func ApplyCompare(rec *model.Track, rules string) bool {
-	if rec == nil {
-		return false
-	}
-	c := rec.Compare
-	if c == nil || c.Verdict == "" {
-		return false
-	}
-	cur := FileSig(rec.LrcPath)
-	if cur == "" || !scan.SameSig(c.Sig, cur) {
-		return false
-	}
-	dropIssue(rec, "lrc_axis_doubt")
-	if c.Verdict != "doubt" {
-		return false
-	}
-	detail := core.OrDefault(c.Detail, "本地与平台时间轴不一致，需试听确认")
-	addIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
-		map[string]any{"reason": "axis_doubt", "cov": c.Cov, "source": c.Source, "at": float64(c.At)})
-	return true
+	return scan.ApplyCompare(rec, rules)
 }

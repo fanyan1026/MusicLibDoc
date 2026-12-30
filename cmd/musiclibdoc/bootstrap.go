@@ -8,33 +8,11 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// wireBootstrapHooks 在生产入口显式把 main 提供的曲库存取、日志与人工标记实现
-// 注入 internal/scan 与 internal/fix，避免这些包反向依赖 main，
-// 也避免 init() 在测试或工具进程里隐式改全局状态。main 与 cmd 测试各自显式调用一次。
-func wireBootstrapHooks() {
-	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track {
-		if out := fix.ApplyManual(&rec, manual, recManual); out != nil {
-			return *out
-		}
-		return rec
-	}
-	scan.ApplyVerdict = func(rec *model.Track, rules string) bool {
-		return fix.ApplyVerdict(rec, rules)
-	}
-	scan.ApplyCompare = func(rec *model.Track, rules string) bool {
-		return fix.ApplyCompare(rec, rules)
-	}
-}
-
-// matchTrackSlotMap 把 match 类型化专辑元数据投影为 albummeta 的专辑记录再映射槽位。
 func applyCLIActions(o *cliOptions) bool {
 	keepMusic := applyMusicDirFlags(o.addMusic, o.setMusic, o.serve)
 	keepAdmin := applyAdminFlags(o.username, o.adminPass, o.serve)

@@ -22,17 +22,8 @@ const InstrumentalLrc = "[ti:%s]\n[ar:%s]\n[al:%s]\n[by:乐库医生]\n[00:00.00
 // logFallback 写入运行日志；默认直接写 store 日志，测试可在同包内替换以捕获日志。
 var logFallback = store.Logf
 
-// 以下回调由 main 在启动时注入：扫描包不反向依赖 cmd/musiclibdoc 的实现。
-var (
-	// ManualOf 读取曲目上的人工标记；默认直接读取记录内的手动覆盖。
-	ManualOf = func(rec model.Track) *model.Manual { return rec.LoadManual() }
-	// ApplyManual 把人工标记重新挂回扫描结果。
-	ApplyManual func(rec model.Track, manual, recManual *model.Manual) model.Track
-	// ApplyVerdict 把联网核对结论重新挂回 issues。
-	ApplyVerdict func(rec *model.Track, rules string) bool
-	// ApplyCompare 把歌词比对结论重新挂回 issues。
-	ApplyCompare func(rec *model.Track, rules string) bool
-)
+// manualOf 读取曲目上的人工标记；默认直接读取记录内的手动覆盖，测试可在同包内替换。
+var manualOf = func(rec model.Track) *model.Manual { return rec.LoadManual() }
 
 // trackList 默认直接读曲库仓储；测试可在同包内替换以隔离数据库。
 var trackList = func() []model.Track {

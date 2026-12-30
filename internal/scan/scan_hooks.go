@@ -2,52 +2,52 @@ package scan
 
 import "github.com/fanyan1026/MusicLibDoc/internal/model"
 
-// 本文件只负责把包级 typed 钩子应用到扫描内部的 typed 曲目上。
+// 本文件只负责把人工标记与核对结论应用到扫描内部的 typed 曲目上。
 // 全链路只使用 model.Track，不再做 raw map 与 typed 记录之间的往返转换。
+//
+// applyVerdictFn/applyCompareFn 默认直连本包实现，仅保留为同包测试夹具，
+// 生产入口不再需要注入任何函数钩子。
+
+var (
+	applyVerdictFn = ApplyVerdict
+	applyCompareFn = ApplyCompare
+)
 
 // applyManualTrack 把旧记录上的人工标记应用到本次曲目上。
 func applyManualTrack(track model.Track, old model.Track, hasOld bool) model.Track {
-	if ApplyManual == nil {
-		return track
-	}
 	var recManual, oldManual *model.Manual
-	if ManualOf != nil {
-		recManual = ManualOf(track)
+	if manualOf != nil {
+		recManual = manualOf(track)
 		if hasOld {
-			oldManual = ManualOf(old)
+			oldManual = manualOf(old)
 		}
 	}
-	return ApplyManual(track, oldManual, recManual)
+	return *ApplyManual(&track, oldManual, recManual)
 }
 
 // applyManualSelf 把曲目自身已有的人工标记重新应用一次。
-// 绝大多数曲目没有 manual 字段，先看 Extra 键避免无意义的钩子调用。
+// 绝大多数曲目没有 manual 字段，先看记录状态避免无意义的重复应用。
 func applyManualSelf(rec *model.Track) {
-	if rec == nil || ApplyManual == nil || ManualOf == nil {
+	if rec == nil || rec.ManualState == nil || rec.ManualState.Empty() || manualOf == nil {
 		return
 	}
-	if rec.ManualState == nil || rec.ManualState.Empty() {
-		return
-	}
-	manual := ManualOf(*rec)
+	manual := manualOf(*rec)
 	if manual == nil {
 		return
 	}
-	if out := ApplyManual(*rec, manual, nil); out.Path != "" || out.ID != "" {
-		*rec = out
-	}
+	ApplyManual(rec, manual, nil)
 }
 
 func applyVerdict(rec *model.Track, rules string) {
-	if rec == nil || ApplyVerdict == nil {
+	if rec == nil || applyVerdictFn == nil {
 		return
 	}
-	ApplyVerdict(rec, rules)
+	applyVerdictFn(rec, rules)
 }
 
 func applyCompare(rec *model.Track, rules string) {
-	if rec == nil || ApplyCompare == nil {
+	if rec == nil || applyCompareFn == nil {
 		return
 	}
-	ApplyCompare(rec, rules)
+	applyCompareFn(rec, rules)
 }
