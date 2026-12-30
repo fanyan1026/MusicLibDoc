@@ -39,17 +39,6 @@ func organizeConfigFromBody(cfg *store.Config, body RequestBody) organize.Config
 	return organize.ConfigFromSnapshot(cfg.WithOrganizeOverride(po))
 }
 
-type organizePreviewResponse struct {
-	DryRun    bool                           `json:"dry_run"`
-	Inbox     string                         `json:"inbox"`
-	Root      string                         `json:"root"`
-	Template  string                         `json:"template"`
-	Overwrite string                         `json:"overwrite"`
-	Items     []app.OrganizePreviewItem      `json:"items"`
-	Summary   app.OrganizePreviewSummaryView `json:"summary"`
-	Warnings  []string                       `json:"warnings"`
-}
-
 type organizeRunResponse struct {
 	OK           bool              `json:"ok"`
 	Job          model.JobSnapshot `json:"job"`
@@ -77,7 +66,7 @@ type organizeTagsBatchResponse struct {
 }
 
 // organizePreviewCacheKey 组合影响待整理预览结果的请求身份与配置/数据版本。
-// 缓存内容由 app.Service 持有，响应脱敏仍在 HTTP 进行，因此 key 必须带访客标记。
+// 缓存内容与访客脱敏由 app 持有/完成，因此 key 必须带访客标记。
 func organizePreviewCacheKey(r *http.Request) string {
 	return fmt.Sprintf("dv=%d|rc=%d|cfgv=%d|user=%s|viewer=%t",
 		store.DataVersion(), organize.RegionCacheVersion(), store.ConfigSnapshotVersion(), etagUser(r), GatewayViewer(r))
@@ -110,15 +99,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "organize_preview_failed", "整理预览失败："+err.Error(), model.NoteParams{"dir": inbox, "detail": err.Error()})
 	}
 
-	items := app.OrganizePreviewItems(res.Items, nil)
-	summary := app.OrganizePreviewSummary(res)
-	items = maskOrganizePreviewItems(r, items)
-
-	warnings := maskOrganizePreviewWarnings(r, res, res.Warnings)
-	return httpkit.Response{Body: organizePreviewResponse{
-		DryRun: true, Inbox: viewerPath(r, res.Inbox), Root: viewerPath(r, res.Root),
-		Template: res.Template, Overwrite: res.Overwrite, Items: items, Summary: summary, Warnings: warnings,
-	}}, nil
+	return httpkit.Response{Body: app.BuildOrganizePreview(res, GatewayViewer(r))}, nil
 }
 
 // organizeStyle 返回内置命名风格，并从曲库现有路径反推当前库的形状。
@@ -129,52 +110,6 @@ func (s *Server) organizeStyle(r *http.Request) (httpkit.Response, error) {
 	out := app.OrganizeStyle()
 	out.Root = viewerPath(r, out.Root)
 	return httpkit.Response{Body: out}, nil
-}
-
-// maskOrganizePreviewWarnings 按访客口径脱敏预览警告，路径来源覆盖待整理/目标根与条目。
-func maskOrganizePreviewWarnings(r *http.Request, res *organize.CollectResult, warnings []string) []string {
-	if warnings == nil {
-		warnings = []string{}
-	}
-	if !GatewayViewer(r) {
-		return warnings
-	}
-	hints := []string{res.Inbox, res.Root}
-	for _, it := range res.Items {
-		hints = append(hints, it.Src, it.Dst, it.DstDir)
-	}
-	masked := make([]string, len(warnings))
-	for i, warning := range warnings {
-		masked[i] = maskViewerNoteText(r, warning, hints...)
-	}
-	return masked
-}
-
-// maskOrganizePreviewItems 返回只读访客脱敏后的副本：绝对路径换成文件名/目录名，
-// 备注与受阻原因里的绝对路径一并脱敏；规划结果本身照常可见。
-func maskOrganizePreviewItems(r *http.Request, items []app.OrganizePreviewItem) []app.OrganizePreviewItem {
-	if !GatewayViewer(r) {
-		return items
-	}
-	out := make([]app.OrganizePreviewItem, len(items))
-	copy(out, items)
-	for i := range out {
-		orig := items[i]
-		hints := []string{orig.Src, orig.Dst, orig.Dir}
-		out[i].Src = viewerPath(r, orig.Src)
-		out[i].Dst = viewerPath(r, orig.Dst)
-		out[i].Dir = viewerPath(r, orig.Dir)
-		out[i].Reason = maskViewerNoteText(r, orig.Reason, hints...)
-		out[i].DirHint = maskViewerNoteText(r, orig.DirHint, hints...)
-		out[i].Reused = maskViewerNoteText(r, orig.Reused, hints...)
-		if len(orig.Notes) > 0 {
-			out[i].Notes = make([]string, len(orig.Notes))
-			for j, note := range orig.Notes {
-				out[i].Notes[j] = maskViewerNoteText(r, note, hints...)
-			}
-		}
-	}
-	return out
 }
 
 // storedOrganizeDeleteSource 读取设置里保存的「整理成功后删除源文件」开关。

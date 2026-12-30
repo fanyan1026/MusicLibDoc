@@ -88,7 +88,7 @@ func TestMaskOrganizePreviewItemsRedactsNotesAndReason(t *testing.T) {
 		DirHint: "复用 " + "/vol1/1000/music/周杰伦/七里香",
 		Reused:  "/vol1/1000/music/周杰伦/七里香",
 	}
-	got := maskOrganizePreviewItems(viewerReq("1000", false), []app.OrganizePreviewItem{item})
+	got := app.MaskOrganizePreviewItems(true, []app.OrganizePreviewItem{item})
 	if len(got) != 1 {
 		t.Fatalf("应返回 1 条：%v", got)
 	}
@@ -104,7 +104,7 @@ func TestMaskOrganizePreviewItemsRedactsNotesAndReason(t *testing.T) {
 	if !strings.Contains(item.Reason, "/vol1") || !strings.Contains(item.Notes[0], "/vol1") {
 		t.Fatalf("脱敏不能原地修改入参：%+v", item)
 	}
-	admin := maskOrganizePreviewItems(viewerReq("1000", true), []app.OrganizePreviewItem{item})
+	admin := app.MaskOrganizePreviewItems(false, []app.OrganizePreviewItem{item})
 	if admin[0].Reason != item.Reason || admin[0].Notes[0] != item.Notes[0] {
 		t.Fatalf("管理员预览不应被脱敏：%+v", admin[0])
 	}

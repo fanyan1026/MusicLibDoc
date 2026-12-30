@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
@@ -84,6 +85,29 @@ func TestOrganizePreviewJSONContract(t *testing.T) {
 	}
 	if _, ok := sm["detected"]; ok {
 		t.Fatalf("未反推出风格时不应出现 detected：%s", style)
+	}
+}
+
+func TestBuildOrganizePreviewMasksViewerPaths(t *testing.T) {
+	res := &organize.CollectResult{
+		Inbox: "/vol1/1000/inbox",
+		Root:  "/vol1/1000/music",
+		Items: []organize.Item{{
+			Src: "/vol1/1000/inbox/a.flac", Dst: "/vol1/1000/music/a.flac", DstDir: "/vol1/1000/music",
+			Reason: "open /vol1/1000/inbox/a.flac: denied",
+		}},
+		Warnings: []string{"无法进入 /vol1/1000/inbox/secret"},
+	}
+	viewer := BuildOrganizePreview(res, true)
+	if viewer.Inbox != "inbox" || viewer.Root != "music" || len(viewer.Items) != 1 {
+		t.Fatalf("访客路径应脱敏为名称：%+v", viewer)
+	}
+	if strings.Contains(viewer.Items[0].Reason, "/vol1") || strings.Contains(viewer.Warnings[0], "/vol1") {
+		t.Fatalf("访客备注/警告仍泄漏绝对路径：%+v", viewer)
+	}
+	admin := BuildOrganizePreview(res, false)
+	if admin.Inbox != res.Inbox || admin.Root != res.Root || admin.Items[0].Reason != res.Items[0].Reason {
+		t.Fatalf("管理员预览不应被脱敏：%+v", admin)
 	}
 }
 
