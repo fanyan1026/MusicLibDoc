@@ -145,6 +145,20 @@ class TypedBoundaryGateTest(unittest.TestCase):
         finally:
             repo.close()
 
+    def test_non_domain_vague_typing_phrase_is_rejected(self) -> None:
+        repo = MiniRepo(
+            {"internal/demo/demo.go": "package demo\n\nfunc Foo(v map[string]any) {}\n"},
+            {
+                "internal/demo/demo.go:Foo": meta("json", "历史 raw map helper：按调用频率评估是否类型化，可长期保留"),
+            },
+        )
+        try:
+            code, out = repo.run_main("--strict")
+            self.assertEqual(code, 1)
+            self.assertIn("应归类为 domain", out)
+        finally:
+            repo.close()
+
     def test_same_package_file_move_keeps_baseline_match(self) -> None:
         repo = MiniRepo(
             {"internal/demo/new_file.go": DEMO},

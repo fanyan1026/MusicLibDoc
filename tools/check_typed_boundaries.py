@@ -16,7 +16,7 @@
 基线登记在 tools/typed_boundaries_allowlist.json，按语义分为：
 - domain：领域适配器/别名、领域 raw map 参数/返回值等类型化债务，只减不增；
 - json / config / error：明确保留的 JSON、配置与错误协议边界，允许长期存在；
-  非 domain 条目不得用“待类型化/待迁移”等债务措辞登记。
+  非 domain 条目不得用“待类型化/待迁移/评估是否类型化”等债务措辞登记。
 
 基线条目必须带 kind、owner、reason、review_after；没有理由的例外不允许登记。
 输出按 domain 与 boundary 分类统计，只要求 domain 项逐步归零。
@@ -270,7 +270,7 @@ def normalize_meta(symbol: str, meta: object) -> dict[str, str]:
             f"基线条目 {symbol} 的 kind={out['kind']!r} 无效，允许值：{'/'.join(VALID_KINDS)}"
         )
     if out["kind"] != "domain" and any(
-        phrase in out["reason"] for phrase in ("待后续类型化", "待类型化", "待迁移")
+        phrase in out["reason"] for phrase in ("待后续类型化", "待类型化", "待迁移", "评估是否类型化")
     ):
         raise ValueError(
             f"基线条目 {symbol} 标注为 {out['kind']} 但 reason 仍是待类型化债务，应归类为 domain"

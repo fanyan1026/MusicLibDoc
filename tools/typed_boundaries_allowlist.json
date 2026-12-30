@@ -124,68 +124,68 @@
     "internal/core/helpers.go:CfgInt": {
       "kind": "config",
       "owner": "fanyan1026",
-      "reason": "config 配置读取兼容 helper：按调用频率评估是否类型化",
+      "reason": "config 原始配置 map 读取兼容 helper：从配置快照底层 map 读取整数标量，保留作配置边界访问器",
       "review_after": "2027-12-31"
     },
     "internal/core/helpers.go:CfgStr": {
       "kind": "config",
       "owner": "fanyan1026",
-      "reason": "config 配置读取兼容 helper：按调用频率评估是否类型化",
+      "reason": "config 原始配置 map 读取兼容 helper：从配置快照底层 map 读取字符串标量，保留作配置边界访问器",
       "review_after": "2027-12-31"
     },
     "internal/core/helpers.go:CloneObj": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "reason": "通用 JSON 形态 map 深拷贝 helper：保持 JSON 往返类型形态，服务配置快照、任务事件与旧记录兼容，不承载具体领域结构",
       "review_after": "2027-12-31"
     },
     "internal/core/helpers.go:CopyObj": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "reason": "通用 JSON 形态 map 浅拷贝 helper：避免任务并发读写原记录，服务记录快照兼容，不承载具体领域结构",
       "review_after": "2027-12-31"
     },
     "internal/core/lyric_format.go:FinalizeLyricText": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域歌词格式化函数直接接收曲目 raw map 读取元数据；待改为类型化曲目元数据参数",
+      "review_after": "2027-06-30"
     },
     "internal/core/lyric_format.go:LyricOptionsFromReq": {
       "kind": "json",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
+      "reason": "HTTP 请求体 JSON 边界：从 /api 歌词请求 map 解析参数并返回类型化 LyricWriteOptions",
       "review_after": "2027-12-31"
     },
     "internal/core/matchrules.go:AnalyzeLyric": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域歌词匹配评估函数直接接收曲目 raw map 读取时长等字段；待改为类型化曲目参数",
+      "review_after": "2027-06-30"
     },
     "internal/core/matchrules.go:EnrichCandidates": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域候选富化函数直接接收曲目 raw map；待改为类型化曲目参数",
+      "review_after": "2027-06-30"
     },
     "internal/core/pysim.go:ScoreCandidatePy": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域候选评分函数直接接收曲目 raw map；待改为类型化曲目参数",
+      "review_after": "2027-06-30"
     },
     "internal/core/pysim.go:TitleVariants": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域标题变体函数直接接收曲目 raw map；待改为类型化曲目参数",
+      "review_after": "2027-06-30"
     },
     "internal/core/pysim.go:TrackSearchVariants": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史 raw map helper：按调用频率评估是否类型化，可长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域检索参数变体函数收发 raw map；待改为类型化检索参数结构",
+      "review_after": "2027-06-30"
     },
     "internal/httpapi/server_util.go:RequestBody": {
       "kind": "json",
@@ -254,10 +254,10 @@
       "review_after": "2027-12-31"
     },
     "internal/model/library.go:AlbumMetaFields": {
-      "kind": "json",
+      "kind": "domain",
       "owner": "fanyan1026",
-      "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
-      "review_after": "2027-12-31"
+      "reason": "领域专辑元数据动态字段集合以命名 map 类型流转；待按平台字段收敛为结构体或字段字典",
+      "review_after": "2027-06-30"
     },
     "internal/model/library.go:Library.Extra": {
       "kind": "json",
