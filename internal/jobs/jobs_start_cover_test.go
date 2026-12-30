@@ -19,12 +19,11 @@ import (
 // 装配，单跑测试时是 nil，任务一进到匹配/检索就会空指针（被任务兜成 job_aborted）。
 func wireAlbumMeta(t *testing.T) {
 	t.Helper()
-	oldList, oldByID, oldLogf := albummeta.TrackList, albummeta.TrackByID, albummeta.Logf
+	oldList, oldByID := albummeta.TrackList, albummeta.TrackByID
 	albummeta.TrackList = func() []model.Track { return nil }
 	albummeta.TrackByID = func(string) (model.Track, bool) { return model.Track{}, false }
-	albummeta.Logf = func(string, string) {}
 	t.Cleanup(func() {
-		albummeta.TrackList, albummeta.TrackByID, albummeta.Logf = oldList, oldByID, oldLogf
+		albummeta.TrackList, albummeta.TrackByID = oldList, oldByID
 	})
 }
 
