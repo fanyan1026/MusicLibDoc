@@ -17,11 +17,11 @@ func wireScanHooks(t *testing.T) {
 	t.Helper()
 	oldLog, oldManual := logFallback, ApplyManual
 	oldManualOf := ManualOf
-	oldVerdict, oldCompare, oldTracks, oldMeta := ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta
+	oldVerdict, oldCompare, oldTracks, oldMeta := ApplyVerdict, ApplyCompare, TrackList, loadAlbumMeta
 	t.Cleanup(func() {
 		logFallback, ApplyManual = oldLog, oldManual
 		ManualOf = oldManualOf
-		ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
+		ApplyVerdict, ApplyCompare, TrackList, loadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
 	})
 	logFallback = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
 	ManualOf = func(rec model.Track) *model.Manual { return nil }
@@ -29,7 +29,7 @@ func wireScanHooks(t *testing.T) {
 	ApplyVerdict = func(rec *model.Track, rules string) bool { return false }
 	ApplyCompare = func(rec *model.Track, rules string) bool { return false }
 	TrackList = func() []model.Track { return nil }
-	LoadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
+	loadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
 
 func writeFile(t *testing.T, path, text string) {

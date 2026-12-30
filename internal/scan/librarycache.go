@@ -1,7 +1,7 @@
 package scan
 
 // 曲库视图缓存的装配层：状态与锁在 internal/store，数据拼装由本包完成。
-// 曲库读取实现仍在 main，通过类型化的 TrackList / LoadAlbumMeta 注入。
+// 曲库读取实现仍在 main，通过类型化的 TrackList 注入；专辑元数据默认直接读 store。
 
 import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -35,10 +35,10 @@ func albumMetaView(tbl map[string]model.Album) map[string]any {
 }
 
 func currentAlbumMetaView() map[string]any {
-	if LoadAlbumMeta == nil {
+	if loadAlbumMeta == nil {
 		return nil
 	}
-	return albumMetaView(LoadAlbumMeta())
+	return albumMetaView(loadAlbumMeta())
 }
 
 func init() {
@@ -58,7 +58,7 @@ func init() {
 		if TrackList == nil && TrackListReadOnly == nil {
 			return nil
 		}
-		if LoadAlbumMeta == nil {
+		if loadAlbumMeta == nil {
 			return nil
 		}
 		tracks := loadTracksForView()

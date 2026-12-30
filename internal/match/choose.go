@@ -28,13 +28,14 @@ type Enriched = core.Enriched
 var (
 	// TrackList 读取完整曲目列表。
 	TrackList func() []model.Track
-	// LoadAlbumMeta 读取专辑规范名表。
-	LoadAlbumMeta func() map[string]model.Album
 	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位。
 	TrackSlotMap func(tracks []model.Track, meta AlbumMeta) (map[string]*Slot, string)
 	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
 	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []core.SongMeta
 )
+
+// loadAlbumMeta 默认直接读 store；测试可在同包内替换以隔离数据库。
+var loadAlbumMeta = store.LoadAlbumMeta
 
 // PickResult 是候选选择结果。
 type PickResult struct {
@@ -413,8 +414,8 @@ func AnalyzeDirectLyric(text string, track model.Track, platformDuration float64
 // ChooseForTrack 组装槽位 + trusted 后调用 PickLyric（下载/重下都走这里）。
 func ChooseForTrack(rec model.Track, cfg *provider.Runtime, logf func(string, string)) *PickResult {
 	var albumMeta map[string]model.Album
-	if LoadAlbumMeta != nil {
-		albumMeta = LoadAlbumMeta()
+	if loadAlbumMeta != nil {
+		albumMeta = loadAlbumMeta()
 	}
 	slot := SlotForTrack(rec, albumMeta)
 	trusted := slot != nil && AlbumPerfect(rec, albumMeta)

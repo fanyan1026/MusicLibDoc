@@ -46,10 +46,8 @@ func wireBootstrapHooks() {
 	// 带类型化的曲目列表与专辑规范名表供 scan / match / albummeta 共用。
 	scan.TrackList = trackListTyped
 	scan.TrackListReadOnly = trackListTyped
-	scan.LoadAlbumMeta = albummeta.LoadAlbumMeta
 
 	match.TrackList = trackListTyped
-	match.LoadAlbumMeta = albummeta.LoadAlbumMeta
 	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 

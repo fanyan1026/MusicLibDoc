@@ -36,9 +36,10 @@ var (
 	// TrackListReadOnly 与 TrackList 字段一致，但返回的切片刻意共享只读存储。
 	// 只给曲库视图构建使用；未注入时回退 TrackList。
 	TrackListReadOnly func() []model.Track
-	// LoadAlbumMeta 读取专辑规范名表。
-	LoadAlbumMeta func() map[string]model.Album
 )
+
+// loadAlbumMeta 默认直接读 store；测试可在同包内替换以隔离数据库。
+var loadAlbumMeta = store.LoadAlbumMeta
 
 // scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 logFallback。
 func scanLogf(hook func(level, msg string), level, msg string) {

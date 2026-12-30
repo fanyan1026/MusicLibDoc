@@ -120,7 +120,7 @@ func TestAnalyzeDirectLyricPrefersLocalDuration(t *testing.T) {
 // 否则曲库被整体替换后会一直用旧槽位。
 func TestSlotCacheReusesAndResets(t *testing.T) {
 	t.Cleanup(func() {
-		TrackList, LoadAlbumMeta, TrackSlotMap = nil, nil, nil
+		TrackList, loadAlbumMeta, TrackSlotMap = nil, nil, nil
 		AlbumCalcCacheReset()
 	})
 	AlbumCalcCacheReset()
@@ -136,7 +136,7 @@ func TestSlotCacheReusesAndResets(t *testing.T) {
 	TrackList = func() []model.Track {
 		return []model.Track{{ID: "t1", AlbumID: "a1", Duration: 200}}
 	}
-	LoadAlbumMeta = func() map[string]model.Album { return meta }
+	loadAlbumMeta = func() map[string]model.Album { return meta }
 	TrackSlotMap = func(tracks []model.Track, m AlbumMeta) (map[string]*Slot, string) {
 		calls++
 		return map[string]*Slot{"t1": {No: 1, Title: "歌", SongID: "123", Duration: 200}}, ""
@@ -171,7 +171,7 @@ func TestSlotCacheReusesAndResets(t *testing.T) {
 // 未 trusted 的专辑不给槽位：人工核对过的专辑版本才对得上单曲。
 func TestSlotForTrackUntrustedAlbumReturnsNil(t *testing.T) {
 	t.Cleanup(func() {
-		TrackList, LoadAlbumMeta, TrackSlotMap = nil, nil, nil
+		TrackList, loadAlbumMeta, TrackSlotMap = nil, nil, nil
 		AlbumCalcCacheReset()
 	})
 	AlbumCalcCacheReset()
@@ -196,14 +196,14 @@ func TestSlotForTrackUntrustedAlbumReturnsNil(t *testing.T) {
 // 没有可直取正文时也应稳定返回 nil 而不是 panic。
 func TestChooseForTrackWithoutLyricText(t *testing.T) {
 	t.Cleanup(func() {
-		TrackList, LoadAlbumMeta, TrackSlotMap = nil, nil, nil
+		TrackList, loadAlbumMeta, TrackSlotMap = nil, nil, nil
 		AlbumCalcCacheReset()
 	})
 	AlbumCalcCacheReset()
 	TrackList = func() []model.Track {
 		return []model.Track{{ID: "t1", AlbumID: "a3", Name: "歌", Duration: 200}}
 	}
-	LoadAlbumMeta = func() map[string]model.Album {
+	loadAlbumMeta = func() map[string]model.Album {
 		return map[string]model.Album{"a3": {
 			PlatformID: "1", Source: "未知平台", Manual: true,
 			Extra: map[string]any{
