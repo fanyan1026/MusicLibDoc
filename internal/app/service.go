@@ -23,6 +23,12 @@ import (
 type Service struct {
 	lib    libCache
 	tracks library.TrackRepository
+
+	spectrumMu    sync.Mutex
+	spectrumCache map[string]SpectrumResponse
+	spectrumOrder []string
+	spectroOnce   sync.Once
+	spectroSem    chan struct{}
 }
 
 // New 造一个服务实例；httpapi 的 Server 持有一个，测试可以各造各的。

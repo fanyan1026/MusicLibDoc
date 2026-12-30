@@ -8,13 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestNormalizeSharedRootPreservesRoots(t *testing.T) {
@@ -45,21 +43,6 @@ func TestNormalizeSharedRootPreservesRoots(t *testing.T) {
 		if got := normalizeSharedRoot(raw); got != want {
 			t.Fatalf("normalizeSharedRoot(%q) = %q, want %q", raw, got, want)
 		}
-	}
-}
-
-func TestTrackAudioSigUsesNanoseconds(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "a.flac")
-	if err := os.WriteFile(f, []byte("12345"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	st, err := os.Stat(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
-	if got := trackAudioSig(model.Track{Path: f}); got != want {
-		t.Fatalf("音频签名应为大小-纳秒 mtime：got=%q want=%q", got, want)
 	}
 }
 

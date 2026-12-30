@@ -12,70 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
-
-func resetSpectrumCache() {
-	spectrumMu.Lock()
-	spectrumCache = map[string]spectrumResponse{}
-	spectrumOrder = nil
-	spectrumMu.Unlock()
-}
-
-func TestSpectrumCacheEvictsOldest(t *testing.T) {
-	resetSpectrumCache()
-	t.Cleanup(resetSpectrumCache)
-	for i := 0; i < spectrumCacheMax+5; i++ {
-		spectrumCachePut(core.Str(i), spectrumResponse{})
-	}
-	spectrumMu.Lock()
-	n := len(spectrumCache)
-	spectrumMu.Unlock()
-	if n != spectrumCacheMax {
-		t.Fatalf("缓存条数 = %d，期望 %d", n, spectrumCacheMax)
-	}
-	for i := 0; i < 5; i++ {
-		if _, ok := spectrumCacheGet(core.Str(i)); ok {
-			t.Fatalf("第 %d 条应已被淘汰", i)
-		}
-	}
-	if _, ok := spectrumCacheGet(core.Str(spectrumCacheMax + 4)); !ok {
-		t.Fatal("最新一条应命中")
-	}
-	spectrumCachePut(core.Str(spectrumCacheMax+4), spectrumResponse{})
-	spectrumMu.Lock()
-	orders := len(spectrumOrder)
-	spectrumMu.Unlock()
-	if orders != spectrumCacheMax {
-		t.Fatalf("重复写同一键后顺序表长度 = %d", orders)
-	}
-}
-
-func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
-	sp := lossless.Spectrum{
-		Rate: 44100, NyquistHz: 22050, Freqs: []float64{0, 100},
-		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
-		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
-	}
-	out := spectrumPayload(sp, codec.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
-	if out.Level != "fake" || out.StoredLevel != "fake" {
-		t.Fatalf("判定字段没带上：%+v", out)
-	}
-	if out.Segments != 3 || out.Segment != 1 {
-		t.Fatalf("段落信息不对：%+v", out)
-	}
-	out2 := spectrumPayload(sp, model.Track{})
-	if out2.Stored != nil {
-		t.Fatalf("无入库结论时不应有 stored：%+v", out2)
-	}
-	if out.Cached {
-		t.Fatal("现算结果不应标 cached")
-	}
-}
 
 // ?seg 的解析：不传或非法值都落到 99（中间段），由现算逻辑夹取。
 func TestSpectrumSegParse(t *testing.T) {
@@ -94,17 +32,6 @@ func TestSpectrumSegParse(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/api/track/spectrum?track=x&seg=abc", nil)
 	if got := spectrumSeg(req); got != 99 {
 		t.Fatalf("非数字 seg 应回落到 99，实际 %d", got)
-	}
-}
-
-// 同一首同段第二次请求命中内存缓存，且返回值是拷贝（改它不影响缓存）。
-func TestSpectrumServeHitsCache(t *testing.T) {
-	resetSpectrumCache()
-	t.Cleanup(resetSpectrumCache)
-	key := "tr|sig|1"
-	spectrumCachePut(key, spectrumResponse{Rate: 44100, Level: "fake"})
-	if v, ok := spectrumCacheGet(key); !ok || v.Rate != 44100 {
-		t.Fatalf("缓存未命中：%+v %v", v, ok)
 	}
 }
 

@@ -10,24 +10,12 @@ package httpapi
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"net/http"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
-	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
-
-const (
-	spectroWidth  = 900
-	spectroHeight = 256
-	// spectroBins 与曲线接口一致：512 点足够画出断崖位置。
-	spectroBins = 512
-)
-
-var spectroSem = make(chan struct{}, 1)
 
 func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
 	rec, err := s.trackByIDError(r, r.URL.Query().Get("track"), lyricsPathOutsideMsg)
@@ -44,7 +32,7 @@ func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
 	if ffmpegPath == "" || ffprobePath == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 	}
-	out, err := fullSpectrumServe(r.Context(), path, ffmpegPath, ffprobePath)
+	out, err := s.App.TrackFullSpectrum(r.Context(), rec, ffmpegPath, ffprobePath)
 	if err != nil {
 		// 用户关掉弹窗/刷新页面时请求会被取消，此时没有人在等结果，不必再回包。
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -52,57 +40,5 @@ func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
 		}
 		return httpkit.Response{}, httpkit.NewHandlerError(422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
-	if v := rec.Lossless; v != nil {
-		out.Stored = codec.LosslessToMap(v)
-		out.StoredLevel = v.Level
-	}
 	return httpkit.Response{Body: out}, nil
-}
-
-// fullSpectrumResponse 是全曲频谱接口响应；data 为 base64 编码的时频谱字节。
-type fullSpectrumResponse struct {
-	Rate        int            `json:"rate"`
-	NyquistHz   float64        `json:"nyquist_hz"`
-	Seconds     float64        `json:"seconds"`
-	Width       int            `json:"width"`
-	Height      int            `json:"height"`
-	Frame       int            `json:"frame"`
-	Hop         int            `json:"hop"`
-	Freqs       []float64      `json:"freqs"`
-	DB          []float64      `json:"db"`
-	CutoffHz    float64        `json:"cutoff_hz"`
-	Data        string         `json:"data"`
-	Stored      map[string]any `json:"stored,omitempty"`
-	StoredLevel string         `json:"stored_level,omitempty"`
-}
-
-// fullSpectrumServe 串行算一次全曲谱面。排队可取消：前一张正在算时，
-// 等的人一关弹窗（ctx 取消）就退出，不再白占一个位置、也不白算一遍。
-// 注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒（600 秒曲目实测约 3-5 秒）不响应取消，
-// 会一路算完再释放槽位；单用户场景可接受，多人并发时第二位要等前一位算完。
-func fullSpectrumServe(ctx context.Context, path, ffmpegPath, ffprobePath string) (fullSpectrumResponse, error) {
-	// 排到槽位之前就退出，不留空占位。
-	select {
-	case spectroSem <- struct{}{}:
-	case <-ctx.Done():
-		return fullSpectrumResponse{}, ctx.Err()
-	}
-	defer func() { <-spectroSem }()
-	fs, err := lossless.FullAt(ffmpegPath, ffprobePath, path, spectroWidth, spectroHeight, spectroBins)
-	if err != nil {
-		return fullSpectrumResponse{}, err
-	}
-	return fullSpectrumResponse{
-		Rate:      fs.Rate,
-		NyquistHz: fs.NyquistHz,
-		Seconds:   fs.Seconds,
-		Width:     fs.Width,
-		Height:    fs.Height,
-		Frame:     fs.Frame,
-		Hop:       fs.Hop,
-		Freqs:     fs.Freqs,
-		DB:        fs.DB,
-		CutoffHz:  fs.CutoffHz,
-		Data:      base64.StdEncoding.EncodeToString(fs.Data),
-	}, nil
 }
