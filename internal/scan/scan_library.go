@@ -487,10 +487,10 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
 	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
-		Logf("WARN", "Cleared embedded cover fields on "+strconv.Itoa(dropped)+" tracks whose saved cover failed")
+		logFallback("WARN", "Cleared embedded cover fields on "+strconv.Itoa(dropped)+" tracks whose saved cover failed")
 	}
 	if failed > 0 {
-		Logf("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
+		logFallback("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
 	}
 	r.Stats["cover_failed"] = failed
 }

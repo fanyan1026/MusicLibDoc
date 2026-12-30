@@ -39,7 +39,7 @@ func scanLibraryIn(cfg Config, prev *model.Library, full bool, roots []string, p
 	started := time.Now()
 	defer func() { recordScanRuntime(res, time.Since(started)) }()
 	if logf == nil {
-		logf = Logf
+		logf = logFallback
 	}
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。

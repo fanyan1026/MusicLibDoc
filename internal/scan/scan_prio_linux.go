@@ -82,7 +82,7 @@ func lowerScanPriority(nice int) func() {
 		}
 		setAllThreadsNice(baseline)
 		if cur, err := unix.Getpriority(unix.PRIO_PROCESS, 0); err == nil && cur != baseline {
-			Logf("WARN", fmt.Sprintf(
+			logFallback("WARN", fmt.Sprintf(
 				"扫描优先级未能恢复（当前 nice %d，启动基线 %d）：降权后提权需要 root；进程会保持低优先级直到重启",
 				cur, baseline))
 		}

@@ -143,9 +143,9 @@ func TestScanSubdirDeniedNeverBlocksAndLogsPath(t *testing.T) {
 
 	// 收集日志：不可访问的目录必须被列出来。
 	var logs []string
-	oldLog := Logf
-	Logf = func(level, msg string) { logs = append(logs, msg) }
-	defer func() { Logf = oldLog }()
+	oldLog := logFallback
+	logFallback = func(level, msg string) { logs = append(logs, msg) }
+	defer func() { logFallback = oldLog }()
 
 	// 旧曲库 10 首，其中 3 首在不可访问目录下 → 30%，也不应拦。
 	prevTracks := map[string]any{}

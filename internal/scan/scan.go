@@ -8,6 +8,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 type Entry = core.Entry
@@ -17,11 +18,11 @@ const RulesVer = "1.8.38"
 
 const InstrumentalLrc = "[ti:%s]\n[ar:%s]\n[al:%s]\n[by:乐库医生]\n[00:00.00]纯音乐，请欣赏\n"
 
+// logFallback 写入运行日志；默认直接写 store 日志，测试可在同包内替换以捕获日志。
+var logFallback = store.Logf
+
 // 以下回调由 main 在启动时注入：扫描包不反向依赖 cmd/musiclibdoc 的实现。
 var (
-	// Logf 写入运行日志。默认空实现：单测直接调用扫描逻辑时不会因为没注入
-	// 回调而空指针 panic；main 启动时再替换成真实日志。
-	Logf = func(level, msg string) {}
 	// ManualOf 读取曲目上的人工标记。
 	ManualOf func(rec model.Track) *model.Manual
 	// ApplyManual 把人工标记重新挂回扫描结果。
@@ -39,20 +40,20 @@ var (
 	LoadAlbumMeta func() map[string]model.Album
 )
 
-// scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 Logf。
+// scanLogf 把日志发给本次调用注入的日志钩子；未注入时回退包级 logFallback。
 func scanLogf(hook func(level, msg string), level, msg string) {
 	if hook != nil {
 		hook(level, msg)
 		return
 	}
-	Logf(level, msg)
+	logFallback(level, msg)
 }
 
 func pickScanLogf(hooks []func(level, msg string)) func(level, msg string) {
 	if len(hooks) > 0 && hooks[0] != nil {
 		return hooks[0]
 	}
-	return Logf
+	return logFallback
 }
 
 var issueLabels = map[string]string{

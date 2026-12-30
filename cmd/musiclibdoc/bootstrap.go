@@ -15,7 +15,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/notify"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -29,10 +28,6 @@ func wireBootstrapHooks() {
 	// store 的日志），所以由装配层把注册表推给它。配置默认键、Cookie 白名单、
 	// 预览缓存键从此都跟着注册表走，新增平台不必再改 store。
 	store.SetProviderKeys(provider.Names(), provider.CookieKeys(), provider.OptInKeys()...)
-	notify.Logf = store.Logf
-	jobs.JobLogf = store.LogfJob
-	scan.Logf = store.Logf
-	fix.Logf = store.Logf
 	scan.ManualOf = func(rec model.Track) *model.Manual {
 		return fix.ManualOf(&rec)
 	}

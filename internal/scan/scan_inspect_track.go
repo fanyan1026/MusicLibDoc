@@ -374,9 +374,9 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 			c.rec.LrcPath = target
 			c.rec.LrcName = core.LrcNameOf(target)
 			c.lrcPath = target
-			Logf("INFO", "Instrumental: writing placeholder lyrics: "+target)
+			logFallback("INFO", "Instrumental: writing placeholder lyrics: "+target)
 		} else {
-			Logf("WARN", "Failed to write placeholder lyrics for instrumental: "+target+"："+werr.Error())
+			logFallback("WARN", "Failed to write placeholder lyrics for instrumental: "+target+"："+werr.Error())
 			c.rec.LrcWriteError = werr.Error()
 		}
 	}

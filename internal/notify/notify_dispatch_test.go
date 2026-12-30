@@ -38,14 +38,14 @@ func withConfig(t *testing.T, cfg map[string]any) {
 func captureLogf(t *testing.T) chan string {
 	t.Helper()
 	ch := make(chan string, 8)
-	old := Logf
-	Logf = func(level, msg string) {
+	old := logf
+	logf = func(level, msg string) {
 		select {
 		case ch <- level + " " + msg:
 		default:
 		}
 	}
-	t.Cleanup(func() { Logf = old })
+	t.Cleanup(func() { logf = old })
 	return ch
 }
 

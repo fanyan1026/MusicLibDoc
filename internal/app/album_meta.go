@@ -13,7 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // AlbumTrackOverride 是单曲级元数据覆盖；空字段表示沿用专辑级参数。
@@ -354,7 +354,7 @@ func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 		}
 		if !extra.IsEmpty() {
 			if err := albummeta.SaveAlbumMeta(aid, extra); err != nil {
-				scan.Logf("WARN", "补齐专辑名失败 "+aid+"："+err.Error())
+				store.Logf("WARN", "补齐专辑名失败 "+aid+"："+err.Error())
 			}
 		}
 	}
@@ -369,7 +369,7 @@ func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta mod
 	})
 	if remaining == 0 {
 		if err := albummeta.DeleteAlbumMeta(oldID); err != nil {
-			scan.Logf("WARN", "清理旧专辑元数据失败 "+oldID+"："+err.Error())
+			store.Logf("WARN", "清理旧专辑元数据失败 "+oldID+"："+err.Error())
 		}
 		return
 	}
@@ -378,7 +378,7 @@ func cleanupOldAlbumMeta(repo library.TrackRepository, oldID string, oldMeta mod
 	}
 	if stripped := albumMetaWithoutPlatform(oldMeta); !stripped.IsEmpty() {
 		if err := albummeta.SaveAlbumMeta(oldID, stripped); err != nil {
-			scan.Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
+			store.Logf("WARN", "Failed to clean up the old album platform mapping "+oldID+"："+err.Error())
 		}
 	}
 }

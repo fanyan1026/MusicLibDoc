@@ -50,7 +50,7 @@ func newScanCheckpoint(cfg Config, full bool, roots []string) *scanCheckpoint {
 	if err != nil {
 		// 指纹算不出来时不能猜：宁可禁用断点（这轮从头扫、不写断点），
 		// 也不要拿一个错误指纹去复用上一次的解析结果。
-		Logf("WARN", "Scan checkpoint disabled: fingerprint failed: "+err.Error())
+		logFallback("WARN", "Scan checkpoint disabled: fingerprint failed: "+err.Error())
 		return &scanCheckpoint{disabled: true}
 	}
 	return &scanCheckpoint{fingerprint: core.Md5Hex(payload)}
@@ -62,7 +62,7 @@ func (cp *scanCheckpoint) begin(total int) []store.ScanCheckpointTrack {
 	}
 	rows, err := store.BeginScanCheckpoint(cp.fingerprint, total)
 	if err != nil {
-		Logf("WARN", "Scan checkpoint unavailable; scanning from scratch: "+err.Error())
+		logFallback("WARN", "Scan checkpoint unavailable; scanning from scratch: "+err.Error())
 		cp.disabled = true
 		return nil
 	}
@@ -87,7 +87,7 @@ func (cp *scanCheckpoint) flush() {
 	items := cp.pending
 	cp.pending = nil
 	if err := store.AppendScanCheckpointTracks(cp.fingerprint, items); err != nil {
-		Logf("WARN", "Failed to save scan checkpoint; continuing without resume: "+err.Error())
+		logFallback("WARN", "Failed to save scan checkpoint; continuing without resume: "+err.Error())
 		cp.disabled = true
 		return
 	}
@@ -139,7 +139,7 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 	}
 	if len(resumed) > 0 {
 		c.resume = resumed
-		Logf("INFO", fmt.Sprintf("Resuming scan from checkpoint: %d / %d tracks reused", len(resumed), total))
+		logFallback("INFO", fmt.Sprintf("Resuming scan from checkpoint: %d / %d tracks reused", len(resumed), total))
 	}
 	return len(resumed)
 }

@@ -39,18 +39,18 @@ func LyricLocked(rec *model.Track) bool {
 	return false
 }
 
-// Logf 由装配层注入，fix 包不直接依赖 main 的日志实现。
-var Logf = func(level, msg string) {}
+// logf 默认直接写运行日志；调用方可传任务日志回调覆盖单次动作的日志出口。
+var logf = store.Logf
 
 // LogFunc 是可选的任务日志回调：任务执行器注入带任务 ID 的日志，
-// 未注入时统一回退包级 Logf。
+// 未注入时统一回退包级 logf。
 type LogFunc func(level, msg string)
 
 func pickLogf(hooks []LogFunc) LogFunc {
 	if len(hooks) > 0 && hooks[0] != nil {
 		return hooks[0]
 	}
-	return Logf
+	return logf
 }
 
 // maxLyricReadBytes 是歌词读取的统一上限。超过上限的文件不整份读入内存：

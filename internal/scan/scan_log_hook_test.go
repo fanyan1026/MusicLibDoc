@@ -6,12 +6,12 @@ import (
 	"testing"
 )
 
-// 本次扫描注入的日志钩子必须优先于包级 Logf；未注入时回退包级 Logf。
+// 本次扫描注入的日志钩子必须优先于包级 logFallback；未注入时回退包级 logFallback。
 func TestScanLogfPrefersHookThenFallback(t *testing.T) {
-	old := Logf
-	t.Cleanup(func() { Logf = old })
+	old := logFallback
+	t.Cleanup(func() { logFallback = old })
 	var global []string
-	Logf = func(level, msg string) { global = append(global, level+":"+msg) }
+	logFallback = func(level, msg string) { global = append(global, level+":"+msg) }
 
 	var hookGot []string
 	scanLogf(func(level, msg string) { hookGot = append(hookGot, level+":"+msg) }, "WARN", "hook")
@@ -20,7 +20,7 @@ func TestScanLogfPrefersHookThenFallback(t *testing.T) {
 		t.Fatalf("注入钩子应只收到自己的消息，实际 %v", hookGot)
 	}
 	if len(global) != 1 || global[0] != "WARN:fallback" {
-		t.Fatalf("钩子为 nil 时应回退包级 Logf，实际 %v", global)
+		t.Fatalf("钩子为 nil 时应回退包级 logFallback，实际 %v", global)
 	}
 }
 

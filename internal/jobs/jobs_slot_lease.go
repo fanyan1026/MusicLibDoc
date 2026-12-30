@@ -281,7 +281,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 		if cancelled {
 			logMsg = "任务已取消（扫描槽位租约已过期）"
 		}
-		JobLogf(j.ID, "WARN", logMsg)
+		jobLogf(j.ID, "WARN", logMsg)
 	}
 	// 运行中任务租约到期也必须走 finish 收尾，否则 Running 槽位永久泄漏。
 	if !wasQueued && owner != nil {

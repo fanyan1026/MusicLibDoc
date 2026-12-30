@@ -24,22 +24,6 @@ func TestFileSigUsesInjectedLogHook(t *testing.T) {
 	}
 }
 
-// 未注入回调时回退到包级 Logf，保持现有装配方式不变。
-func TestFileSigFallsBackToPackageLogf(t *testing.T) {
-	old := fix.Logf
-	t.Cleanup(func() { fix.Logf = old })
-	var got []string
-	fix.Logf = func(level, msg string) { got = append(got, level+":"+msg) }
-	p := filepath.Join(t.TempDir(), "huge.lrc")
-	if err := os.WriteFile(p, make([]byte, (8<<20)+1), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_ = fix.FileSig(p)
-	if len(got) != 1 || !strings.Contains(got[0], "read limit") {
-		t.Fatalf("未注入回调时应回退包级 Logf，实际 %v", got)
-	}
-}
-
 // 写入标记前读不到歌词时，应把具体原因写进注入的任务日志，不只回一个空指纹。
 func TestSetFlagLogsUnreadableLyricReason(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.lrc")

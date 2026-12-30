@@ -15,15 +15,15 @@ import (
 // fix/match/store，但测试直接调用 ScanLibraryIn 必须自己补最小实现。
 func wireScanHooks(t *testing.T) {
 	t.Helper()
-	oldLog, oldManual := Logf, ApplyManual
+	oldLog, oldManual := logFallback, ApplyManual
 	oldManualOf := ManualOf
 	oldVerdict, oldCompare, oldTracks, oldMeta := ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta
 	t.Cleanup(func() {
-		Logf, ApplyManual = oldLog, oldManual
+		logFallback, ApplyManual = oldLog, oldManual
 		ManualOf = oldManualOf
 		ApplyVerdict, ApplyCompare, TrackList, LoadAlbumMeta = oldVerdict, oldCompare, oldTracks, oldMeta
 	})
-	Logf = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
+	logFallback = func(level, msg string) { t.Logf("[%s] %s", level, msg) }
 	ManualOf = func(rec model.Track) *model.Manual { return nil }
 	ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
 	ApplyVerdict = func(rec *model.Track, rules string) bool { return false }

@@ -93,7 +93,7 @@ func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, exc
 	var rw rootWalk
 	logicalRoot := filepath.Clean(root)
 	if msg := rootPrecheck(logicalRoot); msg != "" {
-		Logf("WARN", msg+logicalRoot)
+		logFallback("WARN", msg+logicalRoot)
 		rw.bad = true
 		return rw
 	}
@@ -107,7 +107,7 @@ func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, exc
 		if err != nil {
 			detail = err.Error()
 		}
-		Logf("WARN", "Music root symlink cannot be resolved; skipping this result: "+logicalRoot+"："+detail)
+		logFallback("WARN", "Music root symlink cannot be resolved; skipping this result: "+logicalRoot+"："+detail)
 		rw.bad = true
 		return rw
 	}
@@ -115,7 +115,7 @@ func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, exc
 	if seenRealRoots[canonicalRoot] {
 		// 同一真实目录经直接路径和软链别名配置两次时，不能按两个逻辑根
 		// 分别生成记录：TrackID 按逻辑路径算，会变成两条不同 ID 的重复曲目。
-		Logf("WARN", "Duplicate music root (same real directory); skipped: "+logicalRoot)
+		logFallback("WARN", "Duplicate music root (same real directory); skipped: "+logicalRoot)
 		return rw
 	}
 	seenRealRoots[canonicalRoot] = true
@@ -129,7 +129,7 @@ func (w walker) collectRoot(root string, allRoots []string, skipHidden bool, exc
 	}
 	rw.skipped = skipped
 	if err != nil {
-		Logf("WARN", "Directory walk failed; skipping this result: "+root+"："+err.Error())
+		logFallback("WARN", "Directory walk failed; skipping this result: "+root+"："+err.Error())
 		rw.bad = true
 		return rw
 	}

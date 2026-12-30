@@ -252,7 +252,7 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	if len(reid) == 0 {
 		return
 	}
-	logf := scan.Logf
+	logf := store.Logf
 	if logf == nil {
 		logf = func(string, string) {}
 	}

@@ -23,8 +23,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// Logf 由 bootstrap 注入，notify 包不直接依赖 main 的日志实现。
-var Logf = func(level, msg string) {}
+// logf 默认直接写运行日志；测试可在同包内替换以捕获异步 goroutine 的日志。
+var logf = store.Logf
 
 // 通知发送的超时：SMTP 建连、整段 SMTP 会话、HTTP webhook 各自分开。
 const (
@@ -92,12 +92,12 @@ func SendJobNotification(notice *JobNotice) {
 		defer store.RecoverLog("任务通知发送", nil)
 		if cfg.Notify.EmailEnabled {
 			if err := SendEmail(cfg, subject, body); err != nil {
-				Logf("WARN", "Email notification failed: "+err.Error())
+				logf("WARN", "Email notification failed: "+err.Error())
 			}
 		}
 		if cfg.Notify.WecomEnabled {
 			if err := SendWecom(cfg, body); err != nil {
-				Logf("WARN", "WeCom notification failed: "+err.Error())
+				logf("WARN", "WeCom notification failed: "+err.Error())
 			}
 		}
 	}()
@@ -123,12 +123,12 @@ func SendIngestNotification(placed, failed int, firstReason string) {
 		defer store.RecoverLog("入库通知发送", nil)
 		if cfg.Notify.EmailEnabled {
 			if err := SendEmail(cfg, subject, body); err != nil {
-				Logf("WARN", "Email notification failed: "+err.Error())
+				logf("WARN", "Email notification failed: "+err.Error())
 			}
 		}
 		if cfg.Notify.WecomEnabled {
 			if err := SendWecom(cfg, body); err != nil {
-				Logf("WARN", "WeCom notification failed: "+err.Error())
+				logf("WARN", "WeCom notification failed: "+err.Error())
 			}
 		}
 	}()
