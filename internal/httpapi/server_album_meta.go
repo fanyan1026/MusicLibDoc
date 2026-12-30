@@ -145,22 +145,3 @@ func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
 	b, fail := app.DecodeCoverRaw(raw)
 	return b, toLocalTagFail(fail)
 }
-
-func albumMetaUpdates(track model.Track, ov app.AlbumTrackOverride, hasOv bool, req albumMetaEditReq) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *tagEditFail) {
-	updates, cover, ovAlbum, ovArtist, failApp := app.AlbumMetaUpdates(track, ov, hasOv, toAppAlbumMeta(req))
-	return updates, cover, ovAlbum, ovArtist, toLocalTagFail(failApp)
-}
-
-var albumMetaTargetID = app.AlbumMetaTargetID
-
-func applyAlbumTagLock(meta *model.Album, body RequestBody) bool {
-	locked, ok := body["tag_locked"].(bool)
-	if !ok {
-		return app.ApplyAlbumTagLock(meta, nil)
-	}
-	return app.ApplyAlbumTagLock(meta, &locked)
-}
-
-func applyOverrideMetaFallback(meta *model.Album, req albumMetaEditReq, res app.AlbumMetaEditResult, targetMetaID string) {
-	app.ApplyOverrideMetaFallback(meta, toAppAlbumMeta(req), res, targetMetaID)
-}

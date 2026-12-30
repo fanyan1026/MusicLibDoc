@@ -20,16 +20,16 @@ func TestAlbumMetaTargetIDPicksLargestAndStable(t *testing.T) {
 		{"album_id": "c", "title": "5"},
 	})
 	// b 与 c 都是 2 首：数量相同按 id 字典序，取 b，保证裂成两等份时结果确定。
-	if got := albumMetaTargetID(recs, "a"); got != "b" {
+	if got := app.AlbumMetaTargetID(recs, "a"); got != "b" {
 		t.Fatalf("应取数量最多且 id 最小的 b，实际 %q", got)
 	}
 	// 明显多数的一侧优先。
 	recs = append(recs, codec.TrackFromObj(map[string]any{"album_id": "c", "title": "6"}))
-	if got := albumMetaTargetID(recs, "a"); got != "c" {
+	if got := app.AlbumMetaTargetID(recs, "a"); got != "c" {
 		t.Fatalf("c 有 3 首应成为主目标，实际 %q", got)
 	}
 	// 没有任何新 id 时退回原 albumID，不能返回空串。
-	if got := albumMetaTargetID(nil, "old-id"); got != "old-id" {
+	if got := app.AlbumMetaTargetID(nil, "old-id"); got != "old-id" {
 		t.Fatalf("没有曲目时应回退原 albumID，实际 %q", got)
 	}
 }
@@ -75,30 +75,30 @@ func TestAlbumNameInputFromBody(t *testing.T) {
 
 func TestApplyAlbumTagLockStates(t *testing.T) {
 	meta := model.Album{}
-	if applyAlbumTagLock(&meta, map[string]any{}) {
+	if albumTagLockFromTestBody(&meta, map[string]any{}) {
 		t.Fatal("没传 tag_locked 时不该改动")
 	}
-	if applyAlbumTagLock(&meta, map[string]any{"tag_locked": "true"}) {
+	if albumTagLockFromTestBody(&meta, map[string]any{"tag_locked": "true"}) {
 		t.Fatal("非布尔值不该被当成锁定")
 	}
-	if !applyAlbumTagLock(&meta, map[string]any{"tag_locked": true}) || !meta.TagLocked {
+	if !albumTagLockFromTestBody(&meta, map[string]any{"tag_locked": true}) || !meta.TagLocked {
 		t.Fatalf("true 应加锁：%+v", meta)
 	}
-	if !applyAlbumTagLock(&meta, map[string]any{"tag_locked": false}) {
+	if !albumTagLockFromTestBody(&meta, map[string]any{"tag_locked": false}) {
 		t.Fatal("已有锁时传 false 应解锁并算改动")
 	}
 	if _, ok := codec.Obj(meta)["tag_locked"]; ok {
 		t.Fatalf("解锁后不该残留 tag_locked：%+v", meta)
 	}
 	// 本来就没锁、又传 false：不算改动，避免凭空写一条 meta。
-	if applyAlbumTagLock(&meta, map[string]any{"tag_locked": false}) {
+	if albumTagLockFromTestBody(&meta, map[string]any{"tag_locked": false}) {
 		t.Fatal("没有锁时传 false 不该算改动")
 	}
 }
 
 func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 	meta := model.Album{PlatformID: "keep"}
-	req := albumMetaEditReq{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
+	req := app.AlbumMetaEditRequest{} // body 级参数为空，只有单曲 override 改了专辑名/艺人
 	res := app.AlbumMetaEditResult{
 		Recs: []model.Track{
 			{AlbumID: "new", AlbumName: "新专辑", AlbumArtist: "新艺人"},
@@ -107,7 +107,7 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 		OvAlbumChanged:  true,
 		OvArtistChanged: true,
 	}
-	applyOverrideMetaFallback(&meta, req, res, "new")
+	app.ApplyOverrideMetaFallback(&meta, req, res, "new")
 	if meta.Name != "新专辑" || meta.Artist != "新艺人" {
 		t.Fatalf("新卡应补上名称与艺人：%+v", meta)
 	}
@@ -117,8 +117,8 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 
 	// body 级已给了名称时，不该被单曲展示值反覆盖。
 	meta = model.Album{}
-	req = albumMetaEditReq{albumName: "手填专辑", albumArtist: "手填艺人"}
-	applyOverrideMetaFallback(&meta, req, res, "new")
+	req = app.AlbumMetaEditRequest{AlbumName: "手填专辑", AlbumArtist: "手填艺人"}
+	app.ApplyOverrideMetaFallback(&meta, req, res, "new")
 	if meta.Name != "" {
 		t.Fatalf("body 已有专辑名时不该兜底覆盖：%+v", meta)
 	}
@@ -128,11 +128,20 @@ func TestApplyOverrideMetaFallbackFillsNameAndArtist(t *testing.T) {
 
 	// 目标专辑里没有匹配置信字段时保持空，不能把别的卡名字混进来。
 	meta = model.Album{}
-	applyOverrideMetaFallback(&meta, albumMetaEditReq{}, app.AlbumMetaEditResult{
+	app.ApplyOverrideMetaFallback(&meta, app.AlbumMetaEditRequest{}, app.AlbumMetaEditResult{
 		Recs:           []model.Track{{AlbumID: "new"}},
 		OvAlbumChanged: true,
 	}, "new")
 	if meta.Name != "" {
 		t.Fatalf("目标卡没有 album_name 时不该写入：%+v", meta)
 	}
+}
+
+// albumTagLockFromTestBody 复现 HTTP 解码层对 tag_locked 的类型约定：只接受布尔值。
+func albumTagLockFromTestBody(meta *model.Album, body map[string]any) bool {
+	locked, ok := body["tag_locked"].(bool)
+	if !ok {
+		return app.ApplyAlbumTagLock(meta, nil)
+	}
+	return app.ApplyAlbumTagLock(meta, &locked)
 }
