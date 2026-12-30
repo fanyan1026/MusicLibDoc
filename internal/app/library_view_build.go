@@ -9,9 +9,9 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albumview"
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
@@ -192,7 +192,7 @@ type libraryBuild struct {
 	orphans   []string
 	albumMeta map[string]any
 	aliases   map[string]string
-	coverRefs *scan.CoverRefBatch
+	coverRefs *coverlib.RefBatch
 	skeleton  bool // 只构建 /api/library 列表页骨架，不为十万首曲目生成 trackView
 	compact   bool // 骨架去掉 track_ids/merged_ids 与艺人 albums/album_ids 副本
 
@@ -225,7 +225,7 @@ func buildLibraryWithOptions(tracks []model.Track, orphans []string, albumMeta m
 		orphans:    orphans,
 		albumMeta:  albumMeta,
 		aliases:    artistmeta.LoadAliasMap(),
-		coverRefs:  scan.NewCoverRefBatch(),
+		coverRefs:  coverlib.NewRefBatch(),
 		skeleton:   opts.skeleton,
 		compact:    opts.compact,
 		artistsMap: map[string]any{},
@@ -373,7 +373,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	}
 	a["stats"] = albumStats(tr)
 	single, _ := a["single"].(bool)
-	a["cover"] = scan.CoverURLForTracks(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
+	a["cover"] = coverlib.CoverURLForTracks(albumID, core.Str(a["dir"]), !single, tr, lb.coverRefs)
 	if !lb.compact {
 		a["track_ids"] = trackIDs(tr)
 	}

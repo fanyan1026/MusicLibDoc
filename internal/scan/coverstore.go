@@ -18,25 +18,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// CoverHashOfPath 从内容寻址路径（<hash>.jpg / <hash>_w500.jpg）反推哈希；
-// 旧版 embedded-<64hex>.jpg 命名返回空串。
-func CoverHashOfPath(p string) string {
-	if p == "" {
-		return ""
-	}
-	stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
-	// 缩略图 <hash>_w500.jpg 的 stem 不是合法哈希，先按 media 的命名规则去掉后缀。
-	stem = strings.TrimSuffix(stem, media.CoverThumbSuffix)
-	if media.IsCoverHash(stem) {
-		return stem
-	}
-	return ""
-}
+func CoverHashOfPath(p string) string { return coverlib.CoverHashOfPath(p) }
 
 // CoverHashOfTrack 取曲目记录里的封面哈希，兼容只有 cover_embedded_path 的旧库。
 func CoverHashOfTrack(t model.Track) string {
@@ -130,13 +118,7 @@ func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 }
 
 // CoverCacheLimitBytes 读配置 cover_cache_max_mb，默认 2 GiB。
-func CoverCacheLimitBytes() int64 {
-	mb := store.LoadConfigSnapshot().CoverCacheMaxMB
-	if mb <= 0 {
-		mb = int(media.DefaultCoverCacheBytes >> 20)
-	}
-	return int64(mb) << 20
-}
+func CoverCacheLimitBytes() int64 { return coverlib.CacheLimitBytes() }
 
 // CoverStoreGC 清理无引用封面。
 // force=true 时忽略容量上限、只保留 2 分钟「刚写入」保护，清掉所有无引用旧图。

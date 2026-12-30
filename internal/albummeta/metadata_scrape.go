@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -28,7 +29,7 @@ func albumCoverBytes(cfg *provider.Runtime, meta model.Album, dir string) []byte
 		}
 	}
 	if dir != "" {
-		if p := scan.FindCover(dir, true); p != "" {
+		if p := coverlib.FindCover(dir, true); p != "" {
 			if b, err := os.ReadFile(p); err == nil && len(b) > 0 && len(b) <= media.CoverEmbedMax { // #nosec G304 -- p 由 FindCover 在已授权专辑目录内枚举得到
 				return b
 			}

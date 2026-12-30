@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -191,7 +192,7 @@ func serveAlbumCover(w http.ResponseWriter, r *http.Request, albumID string) {
 	}
 	// FindCover 只保证「目录里挑到了一个文件」：它在 Windows 上按扩展名匹配，
 	// 目录里若有一个指向库外的封面软链，不过 coverPathAllowed 就会把目标发出去。
-	if cover := scan.FindCover(dir, !single); cover != "" &&
+	if cover := coverlib.FindCover(dir, !single); cover != "" &&
 		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}
@@ -220,7 +221,7 @@ func (s *Server) handleCover(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 403, "album_access_denied", "当前用户无权访问该专辑", nil)
 		return
 	}
-	if cover := scan.FindCover(dir, !single); cover != "" &&
+	if cover := coverlib.FindCover(dir, !single); cover != "" &&
 		coverPathAllowed(cover, dir) && media.ServeCover(w, r, cover) {
 		return
 	}

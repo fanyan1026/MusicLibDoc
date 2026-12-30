@@ -186,7 +186,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	}
 	version := store.DataVersion()
 	batch := newLegacyCoverRefBatch()
-	defer batch.release()
+	defer batch.Release()
 	for _, track := range tracks {
 		if got := coverFromEmbeddedTracks([]model.Track{codec.TrackFromObj(track)}, batch); got == "" {
 			t.Fatalf("旧库封面应进入批量引用：%v", track["id"])
@@ -195,7 +195,7 @@ func TestLegacyCoverRefBatchWritesOnce(t *testing.T) {
 	if got := store.DataVersion(); got != version {
 		t.Fatalf("收集阶段不应写库：version=%d want %d", got, version)
 	}
-	batch.flush()
+	batch.Flush()
 	if got := store.DataVersion(); got != version+1 {
 		t.Fatalf("三条引用应只写库一次：version=%d want %d", got, version+1)
 	}
@@ -231,7 +231,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	}
 
 	batch := newLegacyCoverRefBatch()
-	defer batch.release()
+	defer batch.Release()
 	if got := coverFromEmbeddedTracks(codec.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch); got != path {
 		t.Fatalf("旧库封面应进入批量引用，got %q", got)
 	}
@@ -245,7 +245,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	batch.flush()
+	batch.Flush()
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["m1"]
 		rec := codec.Obj(tr)
@@ -256,7 +256,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 
 	// 记录里没有封面引用时才允许补写（否则旧库永远补不上引用）。
 	batch2 := newLegacyCoverRefBatch()
-	defer batch2.release()
+	defer batch2.Release()
 	if err := store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) {
 		ch.SetTrack("m1", codec.TrackFromObj(map[string]any{"id": "m1"}))
 	}); err != nil {
@@ -265,7 +265,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	if got := coverFromEmbeddedTracks(codec.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch2); got != path {
 		t.Fatalf("无引用记录应能补写，got %q", got)
 	}
-	batch2.flush()
+	batch2.Flush()
 	store.DbRead(func(lib *model.Library) {
 		tr, ok := lib.Tracks["m1"]
 		rec := codec.Obj(tr)

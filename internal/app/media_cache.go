@@ -5,10 +5,10 @@ package app
 import (
 	"fmt"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // MediaCacheResponse 是缓存统计响应，字段与旧 JSON 协议一致。
@@ -76,7 +76,7 @@ func (s *Service) MediaCache(deps MediaCacheDeps) MediaCacheResponse {
 		CoverReadable:    coverDirErr == nil,
 		CoverFileErrors:  coverFileErrs,
 		CoverStatsError:  coverErrText,
-		CoverLimitBytes:  scan.CoverCacheLimitBytes(),
+		CoverLimitBytes:  coverlib.CacheLimitBytes(),
 		CoverLimitIsSoft: true, // 软上限：只回收无引用旧图，被引用的封面不会删
 		// job_busy 与 /api/cover/gc 的互斥标志完全一致：前端据此禁用
 		// 「清理封面缓存」按钮，不需要自己维护一份任务类型清单。

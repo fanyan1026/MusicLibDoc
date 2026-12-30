@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -292,7 +293,7 @@ func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track,
 	if unpin == nil {
 		return rec, nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
 	}
-	rec.SetCoverRef(coverPath, scan.CoverHashOfPath(coverPath))
+	rec.SetCoverRef(coverPath, coverlib.CoverHashOfPath(coverPath))
 	return rec, unpin, nil
 }
 

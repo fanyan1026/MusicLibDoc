@@ -57,6 +57,8 @@ LAYERS = {
     "internal/intent": 3,
     # 歌手解析、别名归一与专辑分组元数据：扫描与 app 共用，不依赖流程包
     "internal/artistmeta": 3,
+    # 封面缓存、内容寻址哈希、封面 URL 与旧库封面引用批写：扫描/HTTP/app 共用
+    "internal/coverlib": 3,
     # 扫描/匹配/处理
     "internal/scan": 3,
     "internal/provider": 3,

@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -86,13 +86,13 @@ func diagCoverOne(w io.Writer, aid string, ts []model.Track) {
 	var findCv, embCv, finalCv string
 	if dir == "" {
 		findCv = "(album_dir empty)"
-	} else if findCv = scan.FindCover(dir, top); findCv == "" {
+	} else if findCv = coverlib.FindCover(dir, top); findCv == "" {
 		findCv = "(not found)"
 	}
-	if embCv = scan.CoverFromEmbedded(ts); embCv == "" {
+	if embCv = coverlib.CoverFromEmbedded(ts); embCv == "" {
 		embCv = "(not found)"
 	}
-	if finalCv = scan.CoverURL(aid, dir, top, ts); finalCv == "" {
+	if finalCv = coverlib.CoverURL(aid, dir, top, ts); finalCv == "" {
 		finalCv = "(EMPTY — 这就是问题！)"
 	}
 	// ID 通常是 hash，但诊断接口要对任何数据都安全：短 ID/非 ASCII 时
