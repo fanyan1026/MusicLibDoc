@@ -8,8 +8,6 @@ func RenameAudioOn() bool { return renameAudioOn() }
 
 func IssueLabel(code string) string { return issueLabels[code] }
 
-func IsSingleAlbum(first model.Track, trackCount int) bool { return isSingleAlbum(first, trackCount) }
-
 // CoverRefBatch 暴露旧库封面引用批写句柄给 app 视图构建使用。
 type CoverRefBatch = legacyCoverRefBatch
 

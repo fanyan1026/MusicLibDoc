@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/albumview"
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -294,7 +295,7 @@ func (lb *libraryBuild) createAlbumCard(albumID string) {
 	if core.Str(meta["artist"]) != "" {
 		artistName = core.Str(meta["artist"])
 	}
-	single := scan.IsSingleAlbum(first, len(ts))
+	single := albumview.IsSingleAlbum(first, len(ts))
 	alb := map[string]any{
 		"id": albumID, "artist": artistName, "artist_id": artistID,
 		"artist_kind": kind, "dir": dir,
@@ -360,7 +361,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 	if lb.compact {
 		delete(a, "merged_ids")
 	}
-	tr := scan.SortAlbumTracks(ts)
+	tr := albumview.SortTracks(ts)
 	a["discs"] = discCount(tr)
 	if !lb.skeleton {
 		views := make([]interface{}, 0, len(tr))

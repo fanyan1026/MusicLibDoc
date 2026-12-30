@@ -4,7 +4,6 @@ package scan
 import (
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -155,17 +154,6 @@ func saveEmbeddedCoverRef(id string, statKey, coverPath string) bool {
 		return dropMemo()
 	}
 	return true
-}
-
-// isSingleAlbum 与 buildLibrary 共用同一套单曲判定：除了原始 is_single 标记，
-// 只有一首曲目且没有 album_artist_tag 时也按单曲处理。必须让封面定位
-// （AlbumCoverLocator）和曲库视图构建走同一口径，否则缺标记的旧库单曲会被
-// 当成合集，FindCover(top=true) 会把歌手照/截图当成封面。
-func isSingleAlbum(first model.Track, trackCount int) bool {
-	if first.IsSingle {
-		return true
-	}
-	return trackCount == 1 && strings.TrimSpace(first.AlbumArtistTag) == ""
 }
 
 // AlbumCoverLocator 只从曲库 tracks 里取 album_id → {album_dir, single}，

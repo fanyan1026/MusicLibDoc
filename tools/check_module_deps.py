@@ -39,6 +39,8 @@ LAYERS = {
     # 在线平台配置键静态目录：store 与 provider 共用，避免 store 反向依赖 provider
     "internal/providerkeys": 1,
     "internal/model": 1,
+    # 专辑展示纯规则：曲目排序与单曲判定，供 scan 与 app 共用，不依赖流程包
+    "internal/albumview": 1,
     # 槽位映射算法叶子包：只依赖 core/model，供 albummeta 与 match 共用，避免流程包互引
     "internal/albumslot": 1,
     # 出现位等纯常量叶子包：model 与 codec 共享定义，不反向依赖任何业务包

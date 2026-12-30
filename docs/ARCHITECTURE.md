@@ -73,8 +73,9 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 2 状态/媒体/仓储 | `internal/library` | 曲目读取、批量落盘、歌词路径校验、试听路径自愈 | `core`、`model`、`store`、`media`、`tagio` |
 | 3 扫描/匹配/处理 | `internal/intake` | 入库账本事件记录 | 低层 |
 | 3 扫描/匹配/处理 | `internal/intent` | 跨介质多步写入的意图记账与启动只读核对 | `store`、`atomicfs` |
+| 1 文件/清单/原语 | `internal/albumview` | 专辑展示纯规则：曲目按碟号/曲号/文件名排序、单曲专辑判定 | `core`、`model` |
 | 3 扫描/匹配/处理 | `internal/artistmeta` | 歌手解析、别名归一、专辑艺人投票、专辑分组与回退专辑名归并 | `core`、`artistkey`、`model`、`seed`、`store` |
-| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口 | `core`、`artistkey`、`artistmeta`、`model`、`store`、`media`、`naming`、`seed` |
+| 3 扫描/匹配/处理 | `internal/scan` | 目录遍历、歌词配对、并发池、单曲分析、结果收口 | `core`、`artistkey`、`artistmeta`、`albumview`、`model`、`store`、`media`、`naming`、`seed` |
 | 3 扫描/匹配/处理 | `internal/provider` | LRCLIB / 网易云 / QQ 音乐 / 酷我 / 酷狗的检索、歌词、封面与 Cookie 能力 | `core`、`artistkey`、`naming`、`store`、`providerkeys` |
 | 3 扫描/匹配/处理 | `internal/playback` | 音频规格探测、转码判定、选源、FLAC 去封面、M4A faststart、试听缓存 | `core`、`media`、`avio` |
 | 3 扫描/匹配/处理 | `internal/notify` | 邮件与企业微信通知、通知开关判定 | `core`、`store` |
