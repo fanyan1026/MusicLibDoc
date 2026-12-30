@@ -65,21 +65,21 @@ func (s *Server) intakeRevert(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {
 		return httpkit.Response{}, err
 	}
-	token, err := s.beginManualWriteError(r)
+	lease, err := s.beginManualWriteError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	defer jobs.ReleaseScanSlot("manual-write", token)
+	defer lease.Release()
 	body, err := readBody(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
 	id := strings.TrimSpace(core.Str(body["id"]))
 	confirm, _ := body["confirm"].(bool)
-	if err := manualWriteLeaseError(token); err != nil {
+	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.RevertIntakeWithLease(id, confirm, manualWriteAlive(false, token))
+	res, fail := app.RevertIntakeWithLease(id, confirm, lease.Alive())
 	if fail != nil {
 		return httpkit.Response{}, intakeHandlerError(fail)
 	}
@@ -140,19 +140,19 @@ func (s *Server) intakeMove(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {
 		return httpkit.Response{}, err
 	}
-	token, err := s.beginManualWriteError(r)
+	lease, err := s.beginManualWriteError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	defer jobs.ReleaseScanSlot("manual-write", token)
+	defer lease.Release()
 	id, dst, err := intakeMoveArgsError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	if err := manualWriteLeaseError(token); err != nil {
+	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.MoveIntake(id, dst, manualWriteAlive(false, token))
+	res, fail := app.MoveIntake(id, dst, lease.Alive())
 	if fail != nil {
 		// 文件可能已落位但账本保存/状态核对失败：仍要忘掉旧路径并补扫新目录，
 		// 避免曲库索引停留在已经不存在的旧路径上。

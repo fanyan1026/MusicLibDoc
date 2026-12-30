@@ -27,11 +27,11 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {
 		return httpkit.Response{}, err
 	}
-	token, err := s.beginManualWriteError(r)
+	lease, err := s.beginManualWriteError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	defer jobs.ReleaseScanSlot("manual-write", token)
+	defer lease.Release()
 	body, err := readBody(r)
 	if err != nil {
 		return httpkit.Response{}, err
@@ -45,7 +45,7 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 	}
 	overwrite, _ := body["overwrite"].(bool)
 	cmdCfg, integrityCfg := organizeOneConfigFromSnapshot(store.LoadConfigSnapshot())
-	if err := manualWriteLeaseError(token); err != nil {
+	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeOne(app.OrganizeOneCommand{
@@ -60,7 +60,7 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 			return out
 		},
 		RequestRescan: func(dir string) { jobs.RequestRescan(dir) },
-		Alive:         manualWriteAlive(false, token),
+		Alive:         lease.Alive(),
 	})
 	if fail != nil {
 		status := fail.Status

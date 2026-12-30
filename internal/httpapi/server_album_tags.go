@@ -66,19 +66,19 @@ func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	var token uint64
+	var lease jobs.ManualWriteLease
 	if !req.dryRun {
-		token, err = s.beginManualWriteError(r)
+		lease, err = s.beginManualWriteError(r)
 		if err != nil {
 			return httpkit.Response{}, err
 		}
-		defer jobs.ReleaseScanSlot("manual-write", token)
+		defer lease.Release()
 	}
 	outcome, fail := s.App.EditTracksTags(app.TracksTagsEditCommand{
 		Request: toAppTagEdit(req),
-		Alive:   manualWriteAlive(req.dryRun, token),
+		Alive:   lease.Alive(),
 		LeaseValid: func() bool {
-			return req.dryRun || jobs.ScanSlotLeaseValid("manual-write", token)
+			return lease.Valid()
 		},
 	})
 	if fail != nil {

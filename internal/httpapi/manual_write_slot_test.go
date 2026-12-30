@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,10 +24,11 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
 	rec := httptest.NewRecorder()
 	start := time.Now()
-	token, err := s.beginManualWriteError(req)
+	lease, err := s.beginManualWriteError(req)
 	elapsed := time.Since(start)
-	if err == nil || token != 0 {
-		t.Fatalf("槽位被占时不应拿到 token：err=%v token=%d", err, token)
+	if err == nil {
+		lease.Release()
+		t.Fatalf("槽位被占时不应拿到租约：err=%v", err)
 	}
 	httpkit.WriteHandlerError(rec, err)
 	if rec.Code != http.StatusConflict || decodeErrCode(t, rec) != "manual_write_busy" {
@@ -39,14 +41,16 @@ func TestBeginManualWriteTimesOutWhenScanSlotBusy(t *testing.T) {
 
 // 租约已被回收后，handler 的写入前校验必须拒绝继续落盘。
 func TestManualWriteLeaseCheckRejectsExpiredToken(t *testing.T) {
-	token, ok := jobs.ClaimScanSlot("manual-write")
-	if !ok {
-		t.Fatal("应能抢到空槽位")
+	s := NewServerWithManager(jobs.NewManager())
+	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
+	lease, err := s.beginManualWriteError(req)
+	if err != nil {
+		t.Fatalf("空槽位应能获取租约：%v", err)
 	}
-	jobs.ReleaseScanSlot("manual-write", token)
+	lease.Release()
 	rec := httptest.NewRecorder()
-	if err := manualWriteLeaseError(token); err == nil {
-		t.Fatal("已释放的 token 不应通过写入校验")
+	if err := manualWriteLeaseError(lease); err == nil {
+		t.Fatal("已释放的租约不应通过写入校验")
 	} else {
 		httpkit.WriteHandlerError(rec, err)
 	}
@@ -59,15 +63,14 @@ func TestManualWriteLeaseCheckRejectsExpiredToken(t *testing.T) {
 func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 	s := NewServerWithManager(jobs.NewManager())
 	req := httptest.NewRequest(http.MethodPost, "/api/organize/one", strings.NewReader(`{}`))
-	rec := httptest.NewRecorder()
-	token, err := s.beginManualWriteError(req)
-	if err != nil || token == 0 {
-		t.Fatalf("槽位空闲应拿到 token：err=%v token=%d body=%s", err, token, rec.Body.String())
+	lease, err := s.beginManualWriteError(req)
+	if err != nil {
+		t.Fatalf("槽位空闲应拿到租约：%v", err)
 	}
 	if _, ok := jobs.ClaimScanSlot("probe"); ok {
 		t.Fatal("手动写入持有槽位期间其他任务不应抢到")
 	}
-	jobs.ReleaseScanSlot("manual-write", token)
+	lease.Release()
 	again, ok := jobs.ClaimScanSlot("probe")
 	if !ok {
 		t.Fatal("释放后槽位应可再次占用")
@@ -76,18 +79,23 @@ func TestBeginManualWriteClaimsAndReleasesSlot(t *testing.T) {
 }
 
 func TestManualWriteAliveFollowsLease(t *testing.T) {
-	if manualWriteAlive(true, 0) != nil {
-		t.Fatal("dry_run 不应创建预检租约回调")
+	var dry jobs.ManualWriteLease
+	if dry.Alive() != nil {
+		t.Fatal("dry_run 未占用租约不应创建租约回调")
 	}
-	token, ok := jobs.ClaimScanSlot("manual-write")
-	if !ok {
-		t.Fatal("应能抢到空槽位")
+	if !dry.Valid() {
+		t.Fatal("dry_run 未占用租约应视为有效")
 	}
-	alive := manualWriteAlive(false, token)
+	m := jobs.NewManager()
+	lease, fail := m.BeginManualWrite(context.Background(), time.Second, 10*time.Millisecond)
+	if fail != nil {
+		t.Fatalf("空槽位应拿到租约：%+v", fail)
+	}
+	alive := lease.Alive()
 	if alive == nil || !alive() {
 		t.Fatal("持有租约期间回调应为 true")
 	}
-	jobs.ReleaseScanSlot("manual-write", token)
+	lease.Release()
 	if alive() {
 		t.Fatal("租约释放后回调应为 false")
 	}

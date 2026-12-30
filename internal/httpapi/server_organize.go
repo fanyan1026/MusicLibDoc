@@ -273,7 +273,7 @@ func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
 // organizeBusyError 在整理任务执行期间挡住改标签：整理会移动/改名文件，
 // 而改标签是原地换文件，并发下会写回旧路径或覆盖刚落位的新文件。
 func (s *Server) organizeBusyError() *httpkit.HandlerError {
-	if s.manager().ActiveByKind("organize") != nil || s.manager().ActiveByKind("auto") != nil {
+	if s.manager().OrganizeBusy() {
 		return httpkit.NewHandlerError(http.StatusConflict, "organize_busy", "整理或全自动整理任务进行中，请等它结束后再试", nil)
 	}
 	return nil
@@ -283,11 +283,11 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {
 		return httpkit.Response{}, err
 	}
-	token, err := s.beginManualWriteError(r)
+	lease, err := s.beginManualWriteError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	defer jobs.ReleaseScanSlot("manual-write", token)
+	defer lease.Release()
 	body, err := readBody(r)
 	if err != nil {
 		return httpkit.Response{}, err
@@ -307,13 +307,13 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	if cfg != nil {
 		inbox = strings.TrimSpace(cfg.Organize.Inbox)
 	}
-	if err := manualWriteLeaseError(token); err != nil {
+	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
 	res, fail := app.ApplyOrganizeTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: inbox,
 		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
-		Alive:     manualWriteAlive(false, token),
+		Alive:     lease.Alive(),
 	})
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
@@ -360,11 +360,11 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if err := requireWriteError(r); err != nil {
 		return httpkit.Response{}, err
 	}
-	token, err := s.beginManualWriteError(r)
+	lease, err := s.beginManualWriteError(r)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	defer jobs.ReleaseScanSlot("manual-write", token)
+	defer lease.Release()
 	body, err := readBodyLimit(r, MaxCoverBodyBytes)
 	if err != nil {
 		return httpkit.Response{}, err
@@ -382,10 +382,10 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	if err := manualWriteLeaseError(token); err != nil {
+	if err := manualWriteLeaseError(lease); err != nil {
 		return httpkit.Response{}, err
 	}
-	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, manualWriteAlive(false, token))
+	res, fail := app.ApplyOrganizeTagBatch(r.Context(), inbox, srcs, tb, lease.Alive())
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
