@@ -112,6 +112,15 @@ func NewWithTracks(tracks library.TrackRepository) *Service {
 	}
 }
 
+// TrackRepository 返回本组合实例共享的曲目仓储，供 HTTP 层的只读查询与
+// 写入辅助复用同一注入源，避免 Server 另存一份仓储后与 App 分叉。
+func (s *Service) TrackRepository() library.TrackRepository {
+	if s == nil {
+		return library.Tracks
+	}
+	return s.core.repo()
+}
+
 // libCache 缓存「最近一次投影结果」。
 //
 // 投影本身是纯函数，但代价是全库深拷贝：大库首屏每次请求都要复制上千张专辑

@@ -5,6 +5,7 @@ package httpapi
 // 且专辑名变化后 album_id 按扫描口径重算，不会留在旧分组。
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,8 +14,8 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -22,6 +23,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// trackRepoSpy 记录经注入仓储发生的保存，用来验证 handler 的同步闭包真正走了
+// Server.App 的仓储，而不是绕过注入实例走默认 library.Tracks。
+type trackRepoSpy struct {
+	library.TrackRepository
+	saves int
+}
+
+func (r *trackRepoSpy) SaveTracks(recs, bases []model.Track) error {
+	r.saves++
+	return r.TrackRepository.SaveTracks(recs, bases)
+}
 
 func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 	httpapiEnv(t)
@@ -50,9 +63,8 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 }
 
 func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
-	httpapiEnv(t)
+	dir := cueEnv(t, true)
 	stubLibrary(t)
-	dir := t.TempDir()
 	audio := filepath.Join(dir, "sync.mp3")
 	data, err := os.ReadFile(filepath.Join("..", "media", "testdata", "tone.mp3"))
 	if err != nil {
@@ -78,18 +90,38 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	t.Cleanup(func() {
 		_ = store.UpdateTracksChange(func(_ map[string]model.Track, ch *store.Change) { ch.DelTrack(core.Str(rec["id"])) })
 	})
-
-	newTags := map[string]string{
-		"title": "新标题", "artist": "新歌手", "album": "新专辑", "album_artist": "新艺人",
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := media.WriteAudioTags(audio, newTags, nil, false); err != nil {
-		t.Fatalf("写入新标签失败：%v", err)
-	}
-	cfg := store.LoadConfigSnapshot()
-	if err := app.New().Organize.SyncLibraryIndexAfterOrganizeTag(audio, func(cur model.Track) model.Track {
-		return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
+	if _, err := led.Add(intake.Entry{
+		Source: intake.SourceAuto, Src: audio, Dst: audio, Status: intake.StatusScanned,
 	}); err != nil {
-		t.Fatalf("同步曲库索引失败：%v", err)
+		t.Fatalf("写入库账本目标失败：%v", err)
+	}
+
+	repo := &trackRepoSpy{TrackRepository: library.Tracks}
+	srv := NewServer()
+	srv.App = app.NewWithTracks(repo)
+	recorder := httptest.NewRecorder()
+	req := newAdminRequest(http.MethodPost, "/api/organize/tags", postJSONBody(t, map[string]any{
+		"src":   audio,
+		"title": "新标题", "artist": "新歌手",
+		"album": "新专辑", "album_artist": "新艺人",
+	}))
+	httpkit.Handle(srv.organizeTags).ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("改标签接口应 200，实际 %d：%s", recorder.Code, recorder.Body.String())
+	}
+	var resp organizeTagsResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析改标签响应失败：%v", err)
+	}
+	if !resp.OK || !resp.InLibrary || !resp.Written || resp.Partial {
+		t.Fatalf("改标签响应不符合预期：%+v", resp)
+	}
+	if repo.saves == 0 {
+		t.Fatal("同步曲库索引应通过 Server.App 注入的仓储保存，不能绕过到默认仓储")
 	}
 
 	var got map[string]any

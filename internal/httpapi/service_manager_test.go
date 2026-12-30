@@ -3,8 +3,21 @@ package httpapi
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 )
+
+func TestServerRepoFollowsInjectedApp(t *testing.T) {
+	repo := &trackRepoSpy{TrackRepository: library.Tracks}
+	s := &Server{App: app.NewWithTracks(repo)}
+	if got := s.repo(); got != repo {
+		t.Fatal("Server.repo 应跟随 Server.App 注入的仓储")
+	}
+	if got := (&Server{}).repo(); got != library.Tracks {
+		t.Fatal("零值 Server 的 repo 应回退到默认仓储")
+	}
+}
 
 func TestNewServerWithManagerInjectsJobs(t *testing.T) {
 	m := jobs.NewManager()

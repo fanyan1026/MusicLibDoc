@@ -7,17 +7,17 @@ import (
 )
 
 // Server 是 HTTP 层的依赖载体：handler 都是它的方法，依赖从字段进来。
-// 测试可自己 NewServer() 后替换 App，不必改包级全局。
+// 测试可自己 NewServer() 后替换 App，不必改包级全局；曲目仓储统一从 App 取，
+// 不在 Server 上另存一份，替换 App 后请求内所有读写自动走同一个仓储源。
 type Server struct {
-	App    *app.Service
-	tracks library.TrackRepository
-	jobs   *jobs.Manager
+	App  *app.Service
+	jobs *jobs.Manager
 }
 
 // NewServer 返回生产实现：应用服务层用默认真实实现。
 // NewServer 返回使用默认依赖的 Server，供测试和默认装配使用。
 func NewServer() *Server {
-	return &Server{App: app.New(), tracks: library.Tracks, jobs: jobs.Default}
+	return &Server{App: app.New(), jobs: jobs.Default}
 }
 
 // NewServerWithManager 返回注入指定任务管理器的 Server，生产装配走这里，
@@ -46,8 +46,5 @@ func (s *Server) manager() *jobs.Manager {
 }
 
 func (s *Server) repo() library.TrackRepository {
-	if s.tracks == nil {
-		return library.Tracks
-	}
-	return s.tracks
+	return s.appSvc().TrackRepository()
 }

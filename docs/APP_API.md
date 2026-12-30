@@ -34,6 +34,8 @@
 | `Config` | `*ConfigService` | 配置保存/恢复、端口写入、地区规则、通知测试 |
 | `Diag` | `*DiagService` | 音频/目录/日志/Cookie/网络/平台诊断 |
 
+`Service` 还提供只读访问器 `TrackRepository()`（`service.go`）：返回构造时注入的共享 `library.TrackRepository`；`httpapi.Server.repo()` 直接委托它，`Server` 不再另存 `tracks` 字段，外部替换 `Server.App` 后，HTTP 只读查询与用例写入始终使用同一仓储源。
+
 ## 3. 服务方法与调用面
 
 ### 3.1 `CatalogService`（11 方法）

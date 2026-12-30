@@ -130,7 +130,8 @@
 
 - **收敛范围：** 删除 `httpapi` 生产代码中通过 `app.New()` 绕过 `Server.App` 的兼容/测试 wrapper（`diagnoseStatFailure`、`tagDetail`、`decodeCoverRaw`、`outcomeResponse`、`intakeAlbumKey`/`intakePage`/`intakeItem`/`intakeTagTarget`/`repathedSidecars`、`firstSetupWritePort` 等），包内复用的解码/错误处理 helper 改为 `*Server` 方法并统一走 `s.appSvc().<Service>.<Method>`；`cmd/musiclibdoc` 后台维护改为启动时构造一次服务复用。
 - **注入规则：** `app.New()` 仅允许出现在 `httpapi.NewServer` 构造、`appSvc()` 零值默认回退、进程启动/后台维护入口和测试入口；`app.NewWithTracks` 仅用于测试入口。`httpapi` 生产请求路径不再构造服务实例，生产直接 import `app` 的文件数从 20 降到 16。
-- **测试同步：** `httpapi` 测试中旧 wrapper 调用改为测试入口直接调用 `app.New().<Service>.<Method>`，`buildOrganizeOneResponse` 测试同步传入 `OutcomeResponse`；完整测试/门禁结果见本地提交记录。结构与依赖方向未变化，不扩大为本轮结构重构。
+- **仓储单源：** `app.Service` 新增 `TrackRepository()` 只读访问器，`httpapi.Server.repo()` 直接委托 `s.appSvc().TrackRepository()`；删除 `Server.tracks` 字段，替换 `Server.App` 后只读查询与用例写入共享同一注入仓储，不会出现两个仓储源。
+- **测试同步：** `httpapi` 测试中旧 wrapper 调用改为测试入口直接调用 `app.New().<Service>.<Method>`，`buildOrganizeOneResponse` 测试同步传入 `OutcomeResponse`；`TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord` 改为通过 `/api/organize/tags` 生产 handler + 注入的仓储 spy 验证同步闭包确实走 `Server.App` 并刷新索引，新增 `TestServerRepoFollowsInjectedApp` 覆盖 `Server.repo()` 跟随注入仓储；完整测试/门禁结果见本地提交记录。结构与依赖方向未变化，不扩大为本轮结构重构。
 
 
 ## 5. 明确不做
