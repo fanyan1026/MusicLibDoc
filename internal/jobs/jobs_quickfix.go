@@ -97,16 +97,18 @@ func newBlockedFixJobFor(m *Manager) *Job {
 
 func (m *Manager) blockedFixSubmit(msg, code string) *Job {
 	j := newBlockedFixJobFor(m)
-	return m.SubmitTask(j, blockedFixTask{msg: msg, code: code})
+	return scheduleTask(m, j, blockedFixTask{msg: msg, code: code})
 }
 
 type blockedFixTask struct {
 	msg, code string
 }
 
-func (t blockedFixTask) Run(j *Job) {
-	j.SetStatus("error")
-	j.LogC("error", t.msg, t.code)
+func (t blockedFixTask) Run(j *Job) { t.run(j) }
+
+func (t blockedFixTask) run(ctx TaskContext) {
+	ctx.SetStatus("error")
+	ctx.LogC("error", t.msg, t.code)
 }
 
 // collectQuickFixIDs 用集合筛选遍历曲库，收集命中范围且有目标问题的曲目 id。

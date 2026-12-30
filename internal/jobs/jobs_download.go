@@ -70,7 +70,7 @@ func (m *Manager) StartDownload(req DownloadRequest, title string) *Job {
 		dryRun:       req.DryRun,
 		lyricOpt:     core.LyricOptionsFromFields(req.Zh, req.ZhConvert, req.Bi, req.FillMeta),
 	}
-	return m.SubmitTask(j, d)
+	return scheduleTask(m, j, d)
 }
 
 // Run 实现 jobruntime.Task：幂等释放槽位后执行歌词下载任务。

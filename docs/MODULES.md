@@ -58,7 +58,7 @@ internal/<module>/
 - HTTP handler 只做参数解析、鉴权、错误码映射、响应写出；业务规则放 `app` / `jobs` / 领域包。
 - 任务编排只做状态迁移、并发、重试和进度；单曲分析、文件遍历、持久化各自在下层。
 
-大包按文件族与模块边界管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 已将曲库仓储拆为 `internal/store/repo`（`store` 保留类型别名与 `OpenRepo` 等门面，曲库路径/日志/原子写/损坏留档经 `Hooks` 注入），将路径策略拆为 `internal/store/path`（`store` 保留类型别名、常量与公开门面；白名单快照与版本由子包持有，配置同步后由 `store` 递增快照版本），契约见 `internal/store/doc.go`；`config*` 与 `authorized.go` 暂不拆；`jobs` 暂不搬任务族，先按 `TaskContext`/`Scheduler` 窄接口留缝（不让任务族依赖 `*jobs.Job` 全部字段）；`httpapi` 保持单包。
+大包按文件族与模块边界管理：用 `<domain>*.go` 与对应 `<domain>*_test.go` 划分职责，并在 `doc.go` 写清允许依赖、公共不变量和跨族调用边界。只有同时满足“变更独立、公共接口自然、测试可独立失败”三条件时才拆子包；不以行数作为拆分依据，也不为拆分预造接口。`store` 已将曲库仓储拆为 `internal/store/repo`（`store` 保留类型别名与 `OpenRepo` 等门面，曲库路径/日志/原子写/损坏留档经 `Hooks` 注入），将路径策略拆为 `internal/store/path`（`store` 保留类型别名、常量与公开门面；白名单快照与版本由子包持有，配置同步后由 `store` 递增快照版本），契约见 `internal/store/doc.go`；`config*` 与 `authorized.go` 暂不拆；`jobs` 暂不搬任务族，已定义 `TaskContext`/`Scheduler` 窄接口（`*Job`/`*Manager` 实现，任务启动提交经 `scheduleTask` 只依赖接口；阻塞占位与元数据类任务核心逻辑已只依赖 `TaskContext`），其余任务族按触达迁移，仍不提前拆子包；`httpapi` 保持单包。
 
 ## 4. 当前模块清单
 

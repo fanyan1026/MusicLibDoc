@@ -82,7 +82,7 @@ func (m *Manager) StartRegionCheckWithOptions(opts RegionOptions) *Job {
 		j.addSlotLease(lease)
 	})
 	r := &regionRun{j: j, force: opts.Force}
-	out := m.SubmitTask(j, r)
+	out := scheduleTask(m, j, r)
 	if out == nil {
 		// 提交失败（队列满）时按本次 token 幂等兜底释放，不会误清后来者。
 		lease.Release()

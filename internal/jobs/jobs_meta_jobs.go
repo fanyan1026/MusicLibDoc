@@ -348,91 +348,99 @@ type resolveTask struct {
 	force bool
 }
 
-func (t resolveTask) Run(j *Job) {
+func (t resolveTask) Run(j *Job) { t.run(j) }
+
+func (t resolveTask) run(ctx TaskContext) {
 	ids, force := t.ids, t.force
-	_, rt := jobConfig(j)
+	_, rt := jobConfigForTask(ctx)
 	// SetTotal 必须放在 resolveAlbumsEx 之前，否则整个运行期间前端看到的 total=0，
 	// jobPct(j) = progress/0 永远是 0%，进度条不显示百分比。
-	j.SetTotal(len(ids))
-	j.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
+	ctx.SetTotal(len(ids))
+	ctx.TickC(0, "准备匹配平台专辑…", "lyrics_album_match_start", nil)
 	matched, failed, failedItems := albummeta.ResolveAlbumsEx(rt, ids, force,
 		func(done, total int) {
-			j.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
+			ctx.TickC(done, fmt.Sprintf("正在匹配平台专辑（%d/%d）", done, total),
 				"lyrics_album_match_progress", model.NoteParams{"done": done, "total": total})
 		},
-		func() bool { return j.stopRequested() },
+		func() bool { return ctx.StopRequested() },
 		func(albumID string, meta model.Album) {
-			j.AddLiveItem(resolveLiveItem(albumID, meta))
+			ctx.AddLiveItem(resolveLiveItem(albumID, meta))
 		})
-	j.Tick(len(ids), "")
-	if j.stopRequested() {
-		j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
-		j.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
-		j.SetStatus("cancelled")
+	ctx.Tick(len(ids), "")
+	if ctx.StopRequested() {
+		ctx.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed), "cancelled": true})
+		ctx.LogC("info", "任务已取消，已匹配的专辑已保存", "resolve_cancelled")
+		ctx.SetStatus("cancelled")
 		return
 	}
-	j.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
+	ctx.LogP("info", fmt.Sprintf("专辑匹配：成功 %d 张，未匹配 %d 张", len(matched), len(failed)),
 		"resolve_result", model.NoteParams{"ok": len(matched), "bad": len(failed)})
-	j.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed),
+	ctx.SetSummary(model.NoteParams{"matched": len(matched), "failed": len(failed),
 		"items": matched, "failed_detail": failed, "failed_detail_items": failedItems})
-	j.SetStatus("done")
+	ctx.SetStatus("done")
 }
 
 type candidatesTask struct {
 	req CandidatesRequest
 }
 
-func (t candidatesTask) Run(j *Job) {
+func (t candidatesTask) Run(j *Job) { t.run(j) }
+
+func (t candidatesTask) run(ctx TaskContext) {
 	req := t.req
-	_, rt := jobConfig(j)
+	_, rt := jobConfigForTask(ctx)
 	res, err := albummeta.CandidatesPayload(rt, albummeta.CandidateQuery{
 		TrackID: req.TrackID, Title: req.Title, Artist: req.Artist, Album: req.Album, Sources: req.Sources,
 	})
 	if err != nil {
 		params := core.DetailParams(err)
-		j.SetStageC("失败", err.Error(), "candidates_error", params)
-		j.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
-		j.LogP("error", err.Error(), "candidates_error", params)
-		j.SetStatus("error")
+		ctx.SetStageC("失败", err.Error(), "candidates_error", params)
+		ctx.SetSummary(model.NoteParams{"error": err.Error(), "error_code": "candidates_error", "error_params": params})
+		ctx.LogP("error", err.Error(), "candidates_error", params)
+		ctx.SetStatus("error")
 		return
 	}
 	n := 0
 	if arr, ok := res["candidates"].([]interface{}); ok {
 		n = len(arr)
 	}
-	j.SetTotal(n)
-	j.Tick(n, "")
-	j.SetSummary(res)
-	j.SetStatus("done")
+	ctx.SetTotal(n)
+	ctx.Tick(n, "")
+	ctx.SetSummary(res)
+	ctx.SetStatus("done")
 }
 
 type artistAliasesTask struct{}
 
-func (t artistAliasesTask) Run(j *Job) {
-	_, rt := jobConfig(j)
-	j.SetStage("查询", "正在逐个查询网易云歌手别名…")
-	res := match.SuggestOnlineArtistAliasesWithCfg(rt, j.Context())
-	if j.stopRequested() {
-		j.SetStatus("cancelled")
+func (t artistAliasesTask) Run(j *Job) { t.run(j) }
+
+func (t artistAliasesTask) run(ctx TaskContext) {
+	_, rt := jobConfigForTask(ctx)
+	ctx.SetStage("查询", "正在逐个查询网易云歌手别名…")
+	res := match.SuggestOnlineArtistAliasesWithCfg(rt, ctx.Context())
+	if ctx.StopRequested() {
+		ctx.SetStatus("cancelled")
 		return
 	}
-	j.SetTotal(int(core.NumOr(res["requested"], 0)))
-	j.Tick(int(core.NumOr(res["checked"], 0)), "")
-	j.SetSummary(res)
-	j.SetStatus("done")
+	ctx.SetTotal(int(core.NumOr(res["requested"], 0)))
+	ctx.Tick(int(core.NumOr(res["checked"], 0)), "")
+	ctx.SetSummary(res)
+	ctx.SetStatus("done")
 }
 
 type albumVersionsTask struct {
 	req AlbumVersionsRequest
 }
 
-func (t albumVersionsTask) Run(j *Job) {
+func (t albumVersionsTask) Run(j *Job) { t.run(j) }
+
+func (t albumVersionsTask) run(ctx TaskContext) {
 	req := t.req
-	_, rt := jobConfig(j)
+	_, rt := jobConfigForTask(ctx)
 	res := albummeta.AlbumVersionsForAPI(rt, req.AlbumID, req.AlbumName,
 		req.Artist, req.Platforms)
-	j.SetSummary(res)
-	j.SetStatus("done")
+	ctx.SetSummary(res)
+	ctx.SetStatus("done")
 }
 
 type albumPreviewTask struct {
