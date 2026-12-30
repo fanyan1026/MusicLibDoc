@@ -64,7 +64,7 @@ func TestTopDirsListsDedupSortedAndExcluded(t *testing.T) {
 		"organize":     map[string]any{"root": ""},
 	})
 
-	names, roots := New().TopDirs()
+	names, roots := New().Catalog.TopDirs()
 	want := []string{"1", "A", "中文"}
 	if len(names) != len(want) {
 		t.Fatalf("候选目录数量不对：%v（想要 %v）", names, want)
@@ -94,7 +94,7 @@ func TestTopDirsIncludesOrganizeRootWhenSet(t *testing.T) {
 	useTempConfig(t, map[string]any{
 		"organize": map[string]any{"root": "  " + orgRoot + "  "},
 	})
-	names, roots := New().TopDirs()
+	names, roots := New().Catalog.TopDirs()
 	if len(roots) != 1 || roots[0] != orgRoot {
 		t.Fatalf("整理根应去空白后进 roots：%v", roots)
 	}
@@ -108,18 +108,18 @@ func TestLibrarySnapshotCacheHitAndInvalidate(t *testing.T) {
 	withLibrary(t, fixtureLibrary())
 	s := New()
 
-	first := s.LibrarySnapshot(false, true)
-	again := s.LibrarySnapshot(false, true)
+	first := s.Catalog.LibrarySnapshot(false, true)
+	again := s.Catalog.LibrarySnapshot(false, true)
 	if first != again {
 		t.Fatalf("同参数应命中缓存、返回同一份对象")
 	}
 	// viewer 参数不同就不能复用
-	other := s.LibrarySnapshot(true, false)
+	other := s.Catalog.LibrarySnapshot(true, false)
 	if other == first {
 		t.Fatalf("不同投影参数不该复用同一份缓存")
 	}
-	s.InvalidateLibrary()
-	after := s.LibrarySnapshot(false, true)
+	s.Catalog.InvalidateLibrary()
+	after := s.Catalog.LibrarySnapshot(false, true)
 	if after == first {
 		t.Fatalf("InvalidateLibrary 之后应重新投影")
 	}

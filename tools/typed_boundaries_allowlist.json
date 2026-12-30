@@ -169,48 +169,6 @@
       "reason": "job summary / API JSON 载荷边界：联网歌手别名建议结果由 jobs 任务直接 SetSummary，前端从 /api/job 读取，属于协议输出而非领域实体",
       "review_after": "2027-12-31"
     },
-    "internal/model/codec.go:AlbumFromObj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:LibraryFromObj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:Obj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:ObjExact": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:TrackFromObj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:TracksFromObj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/codec.go:TracksToObj": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json/持久化旧记录 codec 边界：data/tracks.json、SQLite 行与旧接口的 map<->实体转换已收敛到 codec.go；业务领域代码优先用 struct/Clone，内部 issue/verify 转换不再导出",
-      "review_after": "2027-12-31"
-    },
     "internal/model/library.go:Album.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
@@ -229,25 +187,7 @@
       "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
       "review_after": "2027-12-31"
     },
-    "internal/model/model.go:Issue.Extra": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/model.go:NoteParams": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json 历史记录字段边界：兼容旧记录，允许长期保留",
-      "review_after": "2027-12-31"
-    },
     "internal/model/model.go:Track.Extra": {
-      "kind": "json",
-      "owner": "fanyan1026",
-      "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
-      "review_after": "2027-12-31"
-    },
-    "internal/model/track_verify.go:TrackVerify.Extra": {
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
@@ -317,6 +257,162 @@
       "kind": "json",
       "owner": "fanyan1026",
       "reason": "json 兼容/扩展边界：JSON 协议或原始记录字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/config_projection.go:ProjectClientConfig": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "配置 HTTP 投影边界：配置快照按前端协议动态裁剪/脱敏，返回 config map，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/config_projection.go:ProjectViewerConfig": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "访客配置投影边界：按只读访客规则裁剪配置 map，返回 config map，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/config_save.go:BroadMusicDirWarnings": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "保存配置告警文案辅助：按请求配置判断宽根告警，沿用配置 map 输入边界",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/config_save.go:ConfigSaveCommand.Body": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "HTTP 配置保存请求体边界：兼容旧设置页按 JSON 对象提交补丁，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/diag_audio.go:DiagAudio": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "音频诊断响应边界：/api/diag/audio 的 JSON 报告结构字段随诊断项扩展，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/diag_probe.go:CookieCheck": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "Cookie 体检响应边界：/api/probe/cookies 按平台动态返回 JSON 结果，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/diag_probe.go:CookieCheckItem.MessageParams": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "Cookie 体检条目参数：前端错误/提示文案插值 JSON 协议字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/lyric_candidate.go:PickLyricCandidate": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "歌词候选选择响应边界：按歌词源动态返回 JSON 候选载荷，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/sources.go:ProbeSample": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "平台探测样本 JSON 边界：诊断接口按平台动态输出探测字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/sources.go:SourcesSnapshotView.List": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "平台状态快照响应边界：/api/sources 动态平台清单 JSON 列表，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/spectrum.go:FullSpectrumResponse.Stored": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "全曲频谱响应缓存边界：频谱数据以现有 JSON 协议形状存储/透传，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/spectrum.go:SpectrumResponse.Stored": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "单段频谱响应缓存边界：频谱数据以现有 JSON 协议形状存储/透传，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/system_notify.go:NotifyTestCommand.Notify": {
+      "kind": "config",
+      "owner": "fanyan1026",
+      "reason": "通知测试请求配置边界：沿用旧表单 notify 配置 map 覆盖语义，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/app/viewer_projection.go:MaskViewerPaths": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "访客视图投影边界：对既有 JSON 视图对象递归裁剪路径字段，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:AlbumFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：旧 JSON/SQLite Obj 转 Album，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:LibraryFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：旧 JSON/SQLite Obj 转 Library，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:Obj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：Track/Album/Library 输出历史 JSON/SQLite 对象形状，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:TrackFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：旧 JSON/SQLite Obj 转 Track，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:TrackObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：Track 输出历史 JSON/SQLite 对象形状，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:TracksFromObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：旧记录列表转 Tracks，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_codec.go:TracksToObj": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化/迁移 codec 边界：Tracks 输出历史 JSON/SQLite 对象列表，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_fields.go:LosslessToMap": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化 JSON 字段映射边界：无损检测状态按历史字段名输出，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/codec/track_fields.go:ManualToMap": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "持久化 JSON 字段映射边界：人工标记按历史字段名输出，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/state/state.go:Issue.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "未知历史字段透传边界：Issue.Extra 只承载未识别字段，解析/序列化由 codec 负责",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/state/state.go:NoteParams": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "问题备注参数协议边界：Issue 备注参数按前端 JSON 协议动态传递，允许长期保留",
+      "review_after": "2027-12-31"
+    },
+    "internal/model/state/state.go:Verify.Extra": {
+      "kind": "json",
+      "owner": "fanyan1026",
+      "reason": "未知历史字段透传边界：Verify.Extra 只承载未识别字段，解析/序列化由 codec 负责",
       "review_after": "2027-12-31"
     }
   }

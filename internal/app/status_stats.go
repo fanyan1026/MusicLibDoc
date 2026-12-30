@@ -37,7 +37,7 @@ var statusStatsCache struct {
 }
 
 // StatusStats 返回当前曲库统计。StatusStats 只含标量，按值返回天然是副本。
-func (s *Service) StatusStats() StatusStats {
+func (s *CatalogService) StatusStats() StatusStats {
 	ver := store.DataVersion()
 	statusStatsCache.mu.Lock()
 	if statusStatsCache.ready && statusStatsCache.version == ver {

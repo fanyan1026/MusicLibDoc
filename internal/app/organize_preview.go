@@ -90,7 +90,7 @@ func MaskOrganizePreviewItems(viewer bool, items []OrganizePreviewItem) []Organi
 }
 
 // CollectOrganizePreview 按缓存 key 返回待整理收集结果；未命中时执行 Collect 并写入缓存。
-func (s *Service) CollectOrganizePreview(orgCfg organize.Config, cacheKey string) (*organize.CollectResult, error) {
+func (s *OrganizeService) CollectOrganizePreview(orgCfg organize.Config, cacheKey string) (*organize.CollectResult, error) {
 	s.organizePreview.mu.Lock()
 	cached := s.organizePreview.res
 	hit := cached != nil && s.organizePreview.key == cacheKey &&
@@ -112,7 +112,7 @@ func (s *Service) CollectOrganizePreview(orgCfg organize.Config, cacheKey string
 }
 
 // InvalidateOrganizePreview 清空待整理预览缓存。
-func (s *Service) InvalidateOrganizePreview() {
+func (s *OrganizeService) InvalidateOrganizePreview() {
 	s.organizePreview.mu.Lock()
 	s.organizePreview.key = ""
 	s.organizePreview.res = nil

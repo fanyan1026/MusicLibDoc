@@ -20,7 +20,7 @@ import (
 const logTailBytes = 128 << 10
 
 // LogsText 返回运行日志末尾约 400 行（最多 128KB）。
-func (s *Service) LogsText() string {
+func (s *DiagService) LogsText() string {
 	return tailText(store.LogFile(), logTailBytes, 400)
 }
 
@@ -28,7 +28,7 @@ func (s *Service) LogsText() string {
 // 先短时间持有曲库读锁只收集字符串行，释放读锁后再流式写给慢客户端，
 // 避免网络卡顿长期占住 RLock 阻塞扫描/整理提交写库；每行写完检查错误，
 // 客户端断开后立即停止遍历写出。
-func (s *Service) WriteReportCSV(w io.Writer) {
+func (s *DiagService) WriteReportCSV(w io.Writer) {
 	rows := make([][]string, 0, 256)
 	s.repo().Each(func(t model.Track) {
 		var codes, details []string

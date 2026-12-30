@@ -9,7 +9,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-func (s *Service) SyncLibraryIndexAfterOrganizeTag(src string, recheck func(model.Track) model.Track) error {
+func (s *OrganizeService) SyncLibraryIndexAfterOrganizeTag(src string, recheck func(model.Track) model.Track) error {
 	var cur model.Track
 	found := false
 	srcClean := filepath.Clean(src)

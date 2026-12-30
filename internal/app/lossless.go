@@ -15,7 +15,7 @@ type LosslessStartDeps struct {
 }
 
 // LosslessStart 检查是否已有无损检测后启动全库或指定专辑检测任务。
-func (s *Service) LosslessStart(force bool, limit int, albumIDs []string, deps LosslessStartDeps) (model.JobSnapshot, *UseCaseError) {
+func (s *MediaService) LosslessStart(force bool, limit int, albumIDs []string, deps LosslessStartDeps) (model.JobSnapshot, *UseCaseError) {
 	if deps.Busy != nil && deps.Busy() {
 		return model.JobSnapshot{}, &UseCaseError{Status: http.StatusConflict, Code: "lossless_busy", Message: "已有无损检测在运行，等它结束再试"}
 	}

@@ -23,10 +23,10 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/notify"
-	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
 
 // 失败任务不能因为「下载完成通知」没勾就被吞掉：on_error 必须独立放行。

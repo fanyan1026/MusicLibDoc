@@ -44,7 +44,7 @@ func withLibrary(t *testing.T, lib map[string]any) {
 func TestViewerSkeletonProjectsWithoutMutatingSource(t *testing.T) {
 	src := fixtureLibrary()
 	withLibrary(t, src)
-	out := New().LibrarySnapshot(true, true)
+	out := New().Catalog.LibrarySnapshot(true, true)
 	if out == nil {
 		t.Fatal("投影结果不该是 nil")
 	}
@@ -75,14 +75,14 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 	withLibrary(t, fixtureLibrary())
 	s := New()
 
-	first := s.LibrarySnapshot(false, true)
-	again := s.LibrarySnapshot(false, true)
+	first := s.Catalog.LibrarySnapshot(false, true)
+	again := s.Catalog.LibrarySnapshot(false, true)
 	if first != again {
 		t.Fatal("同参数应命中缓存，返回同一份对象")
 	}
 
 	// 换视图参数不能复用：viewer 版本和普通人版本不是同一份数据。
-	other := s.LibrarySnapshot(true, true)
+	other := s.Catalog.LibrarySnapshot(true, true)
 	if first == other {
 		t.Fatal("不同视图参数不该共用缓存")
 	}
@@ -90,7 +90,7 @@ func TestLibrarySnapshotCachesProjection(t *testing.T) {
 	// 曲库失效（Reset 递增代数，Revision 变化）后必须重算。
 	store.LibraryCache().Reset()
 	store.LibraryCache().SetLibraryBuilder(func() store.LibraryPayload { return store.LibraryPayload(fixtureLibrary()) })
-	after := s.LibrarySnapshot(false, true)
+	after := s.Catalog.LibrarySnapshot(false, true)
 	if first == after {
 		t.Fatal("曲库失效后应重新投影")
 	}
@@ -110,8 +110,8 @@ func TestLibrarySnapshotCacheAfterDataVersionAdvance(t *testing.T) {
 	withLibrary(t, fixtureLibrary())
 	s := New()
 
-	first := s.LibrarySnapshot(false, true)
-	again := s.LibrarySnapshot(false, true)
+	first := s.Catalog.LibrarySnapshot(false, true)
+	again := s.Catalog.LibrarySnapshot(false, true)
 	if first != again {
 		t.Fatal("DataVersion 变化后首读应命中投影缓存")
 	}
@@ -134,10 +134,10 @@ func TestLibraryRawMatchesSnapshotJSON(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			withLibrary(t, fixtureLibrary())
 			s := New()
-			raw := s.LibraryRaw(tc.viewer, tc.skel, tc.small)
-			_ = s.LibraryRaw(tc.viewer, tc.skel, tc.small)
+			raw := s.Catalog.LibraryRaw(tc.viewer, tc.skel, tc.small)
+			_ = s.Catalog.LibraryRaw(tc.viewer, tc.skel, tc.small)
 			// 同一缓存键下再请求类型化视图：必须直接复用 raw，不重新投影。
-			view := s.LibrarySnapshot(tc.viewer, tc.skel, tc.small)
+			view := s.Catalog.LibrarySnapshot(tc.viewer, tc.skel, tc.small)
 			gotRaw, err := json.Marshal(raw)
 			if err != nil {
 				t.Fatalf("raw 序列化失败：%v", err)
@@ -168,8 +168,8 @@ func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
 		"artists": []map[string]any{{"id": "ar1", "name": "歌手", "album_ids": []string{"a1"}, "albums": []map[string]any{album}}},
 	})
 	s := New()
-	full := s.LibrarySnapshot(false, true)
-	small := s.LibrarySnapshot(false, true, true)
+	full := s.Catalog.LibrarySnapshot(false, true)
+	small := s.Catalog.LibrarySnapshot(false, true, true)
 	if full == small {
 		t.Fatal("compact 与非 compact 骨架不能共用缓存")
 	}
@@ -188,7 +188,7 @@ func TestLibrarySnapshotCompactCacheKey(t *testing.T) {
 	if small.Albums[0].ID != "a1" || small.Artists[0].Name != "歌手" {
 		t.Fatal("compact 骨架应保留列表页展示字段")
 	}
-	if again := s.LibrarySnapshot(false, true, true); again != small {
+	if again := s.Catalog.LibrarySnapshot(false, true, true); again != small {
 		t.Fatal("同参数 compact 骨架应命中缓存")
 	}
 }
@@ -222,18 +222,18 @@ func TestLibrarySnapshotUsesSkeletonBuilder(t *testing.T) {
 		}
 	})
 	s := New()
-	out := s.LibrarySnapshot(false, true, true)
+	out := s.Catalog.LibrarySnapshot(false, true, true)
 	if fullCalls != 0 || skelCalls != 1 || !lastCompact {
 		t.Fatalf("骨架请求不应构建完整视图：full=%d skel=%d compact=%v", fullCalls, skelCalls, lastCompact)
 	}
 	if out == nil || len(out.Albums) != 1 || len(out.Albums[0].Tracks) != 0 || len(out.Albums[0].TrackIDs) != 0 {
 		t.Fatalf("骨架构建结果不对：%+v", out)
 	}
-	if again := s.LibrarySnapshot(false, true, true); again != out || skelCalls != 1 {
+	if again := s.Catalog.LibrarySnapshot(false, true, true); again != out || skelCalls != 1 {
 		t.Fatalf("同 revision 骨架应命中缓存：calls=%d", skelCalls)
 	}
 	// 访客视图仍必须在骨架基础上完成脱敏，并复用同一份原始骨架。
-	viewer := s.LibrarySnapshot(true, true, true)
+	viewer := s.Catalog.LibrarySnapshot(true, true, true)
 	if fullCalls != 0 || skelCalls != 1 {
 		t.Fatalf("访客骨架不应重建原始骨架或完整视图：full=%d skel=%d", fullCalls, skelCalls)
 	}
@@ -247,7 +247,7 @@ func TestAlbumRead(t *testing.T) {
 	withLibrary(t, fixtureLibrary())
 	s := New()
 
-	al, ok := s.Album("a1", false)
+	al, ok := s.Catalog.Album("a1", false)
 	if !ok || al.Name != "童话" {
 		t.Fatalf("应读出专辑：%v %v", al, ok)
 	}
@@ -255,7 +255,7 @@ func TestAlbumRead(t *testing.T) {
 		t.Fatal("管理员视图应保留 dir")
 	}
 
-	v, ok := s.Album("a1", true)
+	v, ok := s.Catalog.Album("a1", true)
 	if !ok {
 		t.Fatal("访客也应能读到专辑")
 	}
@@ -263,7 +263,7 @@ func TestAlbumRead(t *testing.T) {
 		t.Fatal("访客视图不该带 dir")
 	}
 
-	if _, ok := s.Album("nope", false); ok {
+	if _, ok := s.Catalog.Album("nope", false); ok {
 		t.Fatal("不存在的专辑应返回 false")
 	}
 }
@@ -303,11 +303,11 @@ func TestTracksViewerProjection(t *testing.T) {
 		return TrackView{}
 	}
 
-	admin := find(s.Tracks(false))
+	admin := find(s.Catalog.Tracks(false))
 	if admin.ID == "" || admin.Path != audio {
 		t.Fatalf("管理员视图应保留 path：%+v", admin)
 	}
-	viewer := find(s.Tracks(true))
+	viewer := find(s.Catalog.Tracks(true))
 	if viewer.ID == "" {
 		t.Fatal("访客视图里也应列出该曲目")
 	}
@@ -335,11 +335,11 @@ func TestTracksViewerProjection(t *testing.T) {
 func TestAlbumViewerMatchesAdminWithoutPaths(t *testing.T) {
 	withLibrary(t, fixtureLibrary())
 	s := New()
-	admin, ok := s.Album("a1", false)
+	admin, ok := s.Catalog.Album("a1", false)
 	if !ok {
 		t.Fatal("管理员应能读到专辑")
 	}
-	viewer, ok := s.Album("a1", true)
+	viewer, ok := s.Catalog.Album("a1", true)
 	if !ok {
 		t.Fatal("访客应能读到同一张专辑")
 	}
@@ -365,7 +365,7 @@ func TestAlbumViewerMatchesAdminWithoutPaths(t *testing.T) {
 		}
 	}
 	// 管理员仍应读到原始路径，说明访客投影没有污染全局缓存。
-	again, _ := s.Album("a1", false)
+	again, _ := s.Catalog.Album("a1", false)
 	if again == nil || again.Dir == "" || len(again.Tracks) == 0 || again.Tracks[0].Path == "" {
 		t.Fatalf("访客投影改写了缓存里的专辑：%+v", again)
 	}

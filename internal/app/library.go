@@ -26,7 +26,7 @@ func (v LibraryRawView) MarshalJSON() ([]byte, error) {
 // 返回的对象是只读的：调用方只能序列化或读取，不能改字段（改了会污染缓存）。
 // 可选 compact 仅在 skeleton 模式下生效：去掉前端列表页不用的重复字段
 // （artists[].albums / album_ids、专辑的 track_ids / merged_ids），显著减小大库首屏 JSON。
-func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryView {
+func (s *CatalogService) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryView {
 	small := skel && len(compact) > 0 && compact[0]
 	if skel {
 		// 列表页只走专用骨架构建，不再先拼十万首完整 TrackView 再剥掉；
@@ -69,7 +69,7 @@ func (s *Service) LibrarySnapshot(viewer, skel bool, compact ...bool) *LibraryVi
 // 大库不必为了一次响应构造十万级类型化 TrackView/AlbumView/ArtistView；
 // Go 侧需要类型化字段时仍走 LibrarySnapshot。缓存键与 LibrarySnapshot 共享，
 // 先到者构建原始投影，后到的类型化视图直接复用，不再重复复制/脱敏。
-func (s *Service) LibraryRaw(viewer, skel bool, compact ...bool) LibraryRawView {
+func (s *CatalogService) LibraryRaw(viewer, skel bool, compact ...bool) LibraryRawView {
 	small := skel && len(compact) > 0 && compact[0]
 	if skel {
 		if raw, rev, ok := store.LibraryCache().SkeletonWithRevision(small); ok {
@@ -115,7 +115,7 @@ func projectLibraryRaw(raw map[string]any, viewer, skel, small bool) map[string]
 }
 
 // Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
-func (s *Service) Album(id string, viewer bool) (*AlbumView, bool) {
+func (s *CatalogService) Album(id string, viewer bool) (*AlbumView, bool) {
 	lib := store.LibraryCache().Get()
 	al := albumByIDObj(lib, id)
 	if al == nil {
@@ -129,7 +129,7 @@ func (s *Service) Album(id string, viewer bool) (*AlbumView, bool) {
 }
 
 // Tracks 返回全部曲目（可按访客脱敏）。
-func (s *Service) Tracks(viewer bool) []TrackView {
+func (s *CatalogService) Tracks(viewer bool) []TrackView {
 	src := s.repo().ListTracks()
 	out := make([]TrackView, 0, len(src))
 	for _, t := range src {
@@ -143,7 +143,7 @@ func (s *Service) Tracks(viewer bool) []TrackView {
 }
 
 // Track 按 id 读取单首曲目（可按访客脱敏），供 /api/track 兼容入口使用。
-func (s *Service) Track(id string, viewer bool) (TrackView, bool) {
+func (s *CatalogService) Track(id string, viewer bool) (TrackView, bool) {
 	t, ok := s.repo().GetTrack(id)
 	if !ok {
 		return TrackView{}, false
@@ -167,7 +167,7 @@ type TrackPageView struct {
 
 // TracksPage 按目录/搜索/无损结论在 SQLite 索引上分页查询曲目。
 // 只读访客会逐条裁剪敏感路径字段，与全量 Tracks 的脱敏口径一致。
-func (s *Service) TracksPage(viewer bool, q store.TrackPageQuery) (TrackPageView, error) {
+func (s *CatalogService) TracksPage(viewer bool, q store.TrackPageQuery) (TrackPageView, error) {
 	res, err := store.TrackPage(q)
 	if err != nil {
 		return TrackPageView{}, err

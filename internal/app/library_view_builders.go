@@ -52,4 +52,3 @@ func buildSkeletonFromStore(compact bool) store.LibraryPayload {
 	tracks := viewTracksFromStore()
 	return store.LibraryPayload(buildSkeletonLibrary(tracks, viewOrphansFromStore(), viewAlbumMetaFromStore(), compact))
 }
-

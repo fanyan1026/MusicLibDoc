@@ -101,23 +101,12 @@ func lyricsPlayInfo(rec model.Track) lyricsPlayInfoView {
 	return play
 }
 
-// 歌词编辑/保存/偏移响应类型归 app，HTTP 保留旧名别名以兼容包内测试与映射。
-type lrcInfoView = app.LrcInfoView
-type lrcStatsView = app.LrcStatsView
-type lyricsTrackNameView = app.LyricsTrackNameView
-type lyricsPreviewTrackView = app.LyricsPreviewTrackView
-type lrcEditResponse = app.LrcEditResponse
-type lrcSaveResponse = app.LrcSaveResponse
-type lyricsOffsetMessageParams = app.LyricsOffsetMessageParams
-type lrcOffsetResponse = app.LrcOffsetResponse
-type lyricsPreviewResponse = app.LyricsPreviewResponse
-
 func (s *Server) lrcEdit(r *http.Request) (httpkit.Response, error) {
 	track, err := s.trackByIDError(r, r.URL.Query().Get("track_id"), lyricsPathOutsideMsg)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	return httpkit.Response{Body: s.App.LyricsEdit(track, GatewayViewer(r))}, nil
+	return httpkit.Response{Body: s.appSvc().Lyrics.LyricsEdit(track, GatewayViewer(r))}, nil
 }
 
 func (s *Server) lrcSave(r *http.Request) (httpkit.Response, error) {
@@ -138,7 +127,7 @@ func (s *Server) lrcSave(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	resp, uerr := s.App.SaveLyrics(track, text, dryRun, s.lyricsCommit())
+	resp, uerr := s.appSvc().Lyrics.SaveLyrics(track, text, dryRun, s.lyricsCommit())
 	if uerr != nil {
 		return httpkit.Response{}, useCaseError(uerr)
 	}
@@ -176,7 +165,7 @@ func (s *Server) lrcOffset(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	resp, uerr := s.App.OffsetLyrics(track, offsetMS, s.lyricsCommit())
+	resp, uerr := s.appSvc().Lyrics.OffsetLyrics(track, offsetMS, s.lyricsCommit())
 	if uerr != nil {
 		return httpkit.Response{}, useCaseError(uerr)
 	}
@@ -188,7 +177,7 @@ func (s *Server) preview(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	return httpkit.Response{Body: s.App.LyricsPreview(track)}, nil
+	return httpkit.Response{Body: s.appSvc().Lyrics.LyricsPreview(track)}, nil
 }
 
 // registerLyricRoutes routes: 候选检索/写入、试听预览与歌词编辑。

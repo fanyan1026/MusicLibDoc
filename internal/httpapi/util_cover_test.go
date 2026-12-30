@@ -51,7 +51,7 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 
 func TestViewerSkeletonStripsAndReuses(t *testing.T) {
 	withLibraryView(t, nil)
-	if got := app.New().LibrarySnapshot(true, true); got != nil {
+	if got := app.New().Catalog.LibrarySnapshot(true, true); got != nil {
 		t.Fatalf("nil 曲库应返回 nil：%v", got)
 	}
 
@@ -62,7 +62,7 @@ func TestViewerSkeletonStripsAndReuses(t *testing.T) {
 		"orphans": []map[string]any{{"id": "o1", "path": "/music/x.flac", "name": "孤儿"}},
 	}
 	withLibraryView(t, lib)
-	out := app.New().LibrarySnapshot(true, true)
+	out := app.New().Catalog.LibrarySnapshot(true, true)
 
 	if len(out.Albums) != 1 {
 		t.Fatalf("专辑数 = %d", len(out.Albums))
@@ -111,7 +111,7 @@ func TestViewerSkeletonInterfaceSlices(t *testing.T) {
 		},
 	}
 	withLibraryView(t, lib)
-	out := app.New().LibrarySnapshot(true, false)
+	out := app.New().Catalog.LibrarySnapshot(true, false)
 	b, err := json.Marshal(out)
 	if err != nil {
 		t.Fatal(err)

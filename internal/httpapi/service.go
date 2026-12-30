@@ -30,6 +30,14 @@ func NewServerWithManager(m *jobs.Manager) *Server {
 	return s
 }
 
+// appSvc 返回应用服务；零值 Server 下惰性创建默认实例，避免 handler 解引用 nil。
+func (s *Server) appSvc() *app.Service {
+	if s.App == nil {
+		return app.New()
+	}
+	return s.App
+}
+
 func (s *Server) manager() *jobs.Manager {
 	if s.jobs == nil {
 		return jobs.Default

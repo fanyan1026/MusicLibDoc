@@ -246,7 +246,7 @@ func (s *Server) coverGC(r *http.Request) (httpkit.Response, error) {
 	if r.Method != http.MethodPost {
 		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "请用 POST", nil).WithHeader("Allow", "POST")
 	}
-	out, uerr := s.App.CoverGC(r.Context(), app.CoverGCDeps{
+	out, uerr := s.appSvc().Media.CoverGC(r.Context(), app.CoverGCDeps{
 		ClaimSlot:   jobs.ClaimScanSlot,
 		ReleaseSlot: jobs.ReleaseScanSlot,
 		RenewSlot:   jobs.RenewScanSlot,
@@ -271,11 +271,11 @@ func (s *Server) coverGCStatus(r *http.Request) (httpkit.Response, error) {
 	// ?wait=1 长轮询：任务结束立即返回（最多挂 20 秒），
 	// 旧设置页与外部脚本不用按固定间隔反复询问。
 	wait := r.URL.Query().Get("wait") == "1"
-	return httpkit.Response{Body: s.App.CoverGCStatus(r.Context(), wait, jobs.ScanSlotHeld)}, nil
+	return httpkit.Response{Body: s.appSvc().Media.CoverGCStatus(r.Context(), wait, jobs.ScanSlotHeld)}, nil
 }
 
 func (s *Server) cache(r *http.Request) (httpkit.Response, error) {
-	out := s.App.MediaCache(app.MediaCacheDeps{PlayCache: playCache, SlotHeld: jobs.ScanSlotHeld})
+	out := s.appSvc().Media.MediaCache(app.MediaCacheDeps{PlayCache: playCache, SlotHeld: jobs.ScanSlotHeld})
 	return httpkit.Response{Body: out}, nil
 }
 
@@ -283,7 +283,7 @@ func (s *Server) cacheClear(r *http.Request) (httpkit.Response, error) {
 	if r.Method != "POST" {
 		return httpkit.Response{}, httpkit.NewHandlerError(405, "method_post_only", "只支持 POST", nil).WithHeader("Allow", "POST")
 	}
-	out := s.App.ClearPlayCache(app.MediaCacheDeps{PlayCache: playCache})
+	out := s.appSvc().Media.ClearPlayCache(app.MediaCacheDeps{PlayCache: playCache})
 	return httpkit.Response{Body: out}, nil
 }
 

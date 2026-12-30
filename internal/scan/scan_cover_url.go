@@ -17,10 +17,6 @@ func CoverURL(albumID, dir string, top bool, tracks []model.Track) string {
 	return coverlib.CoverURL(albumID, dir, top, tracks)
 }
 
-func coverURLForTracks(albumID, dir string, top bool, tracks []model.Track, refs *legacyCoverRefBatch) string {
-	return coverlib.CoverURLForTracks(albumID, dir, top, tracks, refs)
-}
-
 func CoverFromEmbedded(tracks []model.Track) string {
 	return coverlib.CoverFromEmbedded(tracks)
 }
@@ -28,5 +24,3 @@ func CoverFromEmbedded(tracks []model.Track) string {
 func coverFromEmbeddedTracks(tracks []model.Track, refs *legacyCoverRefBatch) string {
 	return coverlib.CoverFromEmbeddedTracks(tracks, refs)
 }
-
-func coverRefWritable(rec model.Track, path string) bool { return coverlib.RefWritable(rec, path) }

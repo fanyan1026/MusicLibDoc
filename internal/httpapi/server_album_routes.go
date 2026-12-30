@@ -64,7 +64,7 @@ func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	lyricOpt := core.LyricOptionsFromReq(body)
 	lyricCfg := lyricRuntimeConfigSnapshot(snap)
 	lyricCfg.Bi = lyricOpt.Bi
-	hit, ok := s.App.PickLyricCandidate(track, snap, choice)
+	hit, ok := s.appSvc().Lyrics.PickLyricCandidate(track, snap, choice)
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 	}
@@ -163,7 +163,7 @@ func (s *Server) albumName(r *http.Request) (httpkit.Response, error) {
 	if albumID == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	if err := s.App.SaveAlbumName(albumID, albumNameInputFromBody(body)); err != nil {
+	if err := s.appSvc().Tracks.SaveAlbumName(albumID, albumNameInputFromBody(body)); err != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
@@ -228,7 +228,7 @@ func (s *Server) albumUnmatch(r *http.Request) (httpkit.Response, error) {
 	if len(ids) == 0 {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	if err := s.App.UnmatchAlbums(ids); err != nil {
+	if err := s.appSvc().Tracks.UnmatchAlbums(ids); err != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	return httpkit.Response{Body: albumUnmatchResponse{OK: true, Count: len(ids)}}, nil

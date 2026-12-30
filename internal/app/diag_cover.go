@@ -13,7 +13,7 @@ import (
 )
 
 // WriteDiagCoverReport 输出封面管线诊断纯文本。
-func (s *Service) WriteDiagCoverReport(w io.Writer) {
+func (s *DiagService) WriteDiagCoverReport(w io.Writer) {
 	tracks := diagCoverTracks()
 	fmt.Fprintf(w, "tracks total: %d\n", len(tracks))
 	diagCoverCounts(w, tracks)

@@ -32,7 +32,7 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	s := New()
 
 	// 一、预检：不动磁盘，回显记录与单曲预检一致（保持原样）。
-	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, true); err != nil {
+	if _, err := s.Tracks.FlagTracks([]string{"t-clear"}, "clear", true, true); err != nil {
 		t.Fatalf("预检报错：%v", err)
 	}
 	if manual := appManual(t, "t-clear"); !manual.Perfect {
@@ -40,7 +40,7 @@ func TestFlagTracksClearReallyClears(t *testing.T) {
 	}
 
 	// 二、真跑：三种人工标记必须真的从落盘记录里消失。
-	if _, err := s.FlagTracks([]string{"t-clear"}, "clear", true, false); err != nil {
+	if _, err := s.Tracks.FlagTracks([]string{"t-clear"}, "clear", true, false); err != nil {
 		t.Fatalf("批量取消标记报错：%v", err)
 	}
 	manual := appManual(t, "t-clear")

@@ -53,13 +53,13 @@ func TestStatusStatsCachedByVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := New()
-	if got := svc.StatusStats().Tracks; got != 1 {
+	if got := svc.Catalog.StatusStats().Tracks; got != 1 {
 		t.Fatalf("首次统计 tracks=%d", got)
 	}
 	// 返回值是值拷贝，调用方修改后下一次仍返回原值。
-	first := svc.StatusStats()
+	first := svc.Catalog.StatusStats()
 	first.Tracks = 999
-	if got := svc.StatusStats().Tracks; got != 1 {
+	if got := svc.Catalog.StatusStats().Tracks; got != 1 {
 		t.Fatalf("缓存被调用方污染：tracks=%d", got)
 	}
 
@@ -70,7 +70,7 @@ func TestStatusStatsCachedByVersion(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.StatusStats().Tracks; got != 2 {
+	if got := svc.Catalog.StatusStats().Tracks; got != 2 {
 		t.Fatalf("写库后统计未失效：tracks=%d", got)
 	}
 }

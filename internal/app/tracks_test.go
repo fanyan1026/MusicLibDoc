@@ -12,7 +12,7 @@ import (
 
 func TestFlagTracksRejectsUnknownFlag(t *testing.T) {
 	s := New()
-	if _, err := s.FlagTracks([]string{"t1"}, "bogus", true, false); !errors.Is(err, ErrUnsupportedFlag) {
+	if _, err := s.Tracks.FlagTracks([]string{"t1"}, "bogus", true, false); !errors.Is(err, ErrUnsupportedFlag) {
 		t.Fatalf("未知标记应返回 ErrUnsupportedFlag：%v", err)
 	}
 }

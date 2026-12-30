@@ -23,7 +23,7 @@ func (s *Server) dirProbe(r *http.Request) (httpkit.Response, error) {
 	// 会出现「未体检 + 已有结果」或「空结果 + 有时间」，前端会停止轮询或显示旧结果。
 	// pending 告警只在真正渲染体检区的 GET 请求里消费；HEAD 探活不能有副作用。
 	consume := r.Method == http.MethodGet && r.URL.Query().Get("consume_warnings") == "1"
-	return httpkit.Response{Body: s.App.DirProbeSnapshot(consume)}, nil
+	return httpkit.Response{Body: s.appSvc().Diag.DirProbeSnapshot(consume)}, nil
 }
 
 func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
@@ -38,21 +38,21 @@ func (s *Server) handleDirProbeFailed(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="dirprobe-failed.txt"`)
 	w.WriteHeader(200)
-	_, _ = w.Write([]byte(s.App.DirProbeFailedReport()))
+	_, _ = w.Write([]byte(s.appSvc().Diag.DirProbeFailedReport()))
 }
 
 func (s *Server) dirProbeRefresh(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
-	return httpkit.Response{Body: app.DirProbeRefreshResponse{OK: true, AlreadyRunning: s.App.RefreshDirProbe()}}, nil
+	return httpkit.Response{Body: app.DirProbeRefreshResponse{OK: true, AlreadyRunning: s.appSvc().Diag.RefreshDirProbe()}}, nil
 }
 
 func (s *Server) dirProbeCancel(r *http.Request) (httpkit.Response, error) {
 	if GatewayViewer(r) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_dirprobe_denied", "只读访客不能使用目录权限体检", nil)
 	}
-	s.App.CancelDirProbe()
+	s.appSvc().Diag.CancelDirProbe()
 	return httpkit.Response{Body: okResponse{OK: true}}, nil
 }
 
@@ -64,11 +64,11 @@ func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	return httpkit.Response{Body: s.App.CookieCheck(r.Context(), body)}, nil
+	return httpkit.Response{Body: s.appSvc().Diag.CookieCheck(r.Context(), body)}, nil
 }
 
 func (s *Server) netprobe(r *http.Request) (httpkit.Response, error) {
-	return httpkit.Response{Body: s.App.NetProbe(netProbeHosts)}, nil
+	return httpkit.Response{Body: s.appSvc().Diag.NetProbe(netProbeHosts)}, nil
 }
 
 // diagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。响应字段随 step
@@ -79,7 +79,7 @@ func (s *Server) diagAudio(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusForbidden, "viewer_diag_denied", "只读访客不能使用诊断接口", nil)
 	}
 	id := r.URL.Query().Get("track")
-	out := s.App.DiagAudio(id, app.DiagAudioDeps{
+	out := s.appSvc().Diag.DiagAudio(id, app.DiagAudioDeps{
 		ACLAllows: func(path string) bool { return aclAllows(r, path) },
 		Probe:     audioProber.Probe,
 		FlacFix:   playCache.FlacFix,
@@ -93,7 +93,7 @@ func (s *Server) handleDiagCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	s.App.WriteDiagCoverReport(w)
+	s.appSvc().Diag.WriteDiagCoverReport(w)
 }
 
 // registerDiagRoutes routes: 目录体检、网络探测、音频与封面诊断。

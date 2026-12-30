@@ -24,7 +24,7 @@ func useCaseError(e *app.UseCaseError) error {
 
 // cueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
 func (s *Server) cueList(r *http.Request) (httpkit.Response, error) {
-	res, cerr := s.App.CueList(app.CueListInput{
+	res, cerr := s.appSvc().Organize.CueList(app.CueListInput{
 		Dir:    r.URL.Query().Get("dir"),
 		Viewer: GatewayViewer(r),
 		ACL:    func(p string) bool { return aclAllows(r, p) },
@@ -66,7 +66,7 @@ func (s *Server) cueSplit(r *http.Request) (httpkit.Response, error) {
 	if b, ok := body["resume"].(bool); ok {
 		resume = b
 	}
-	plan, cerr := s.App.CueSplitPlan(app.CueSplitInput{Cue: cuePath, Audio: audio, OutDir: out})
+	plan, cerr := s.appSvc().Organize.CueSplitPlan(app.CueSplitInput{Cue: cuePath, Audio: audio, OutDir: out})
 	if cerr != nil {
 		return httpkit.Response{}, useCaseError(cerr)
 	}
@@ -89,7 +89,7 @@ func (s *Server) cueTag(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, err
 	}
 	cuePath := strings.TrimSpace(core.Str(body["cue"]))
-	tracks, cerr := s.App.CueTagPlan(cuePath)
+	tracks, cerr := s.appSvc().Organize.CueTagPlan(cuePath)
 	if cerr != nil {
 		return httpkit.Response{}, useCaseError(cerr)
 	}

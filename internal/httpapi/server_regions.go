@@ -51,7 +51,7 @@ func (s *Server) regionCheck(r *http.Request) (httpkit.Response, error) {
 
 // regions 返回地区缓存与映射统计。
 func (s *Server) regions(r *http.Request) (httpkit.Response, error) {
-	return httpkit.Response{Body: s.App.Regions()}, nil
+	return httpkit.Response{Body: s.appSvc().Config.Regions()}, nil
 }
 
 // regionManual 手工把某位艺人归到某个类别（或清空恢复自动判定）。
@@ -63,7 +63,7 @@ func (s *Server) regionManual(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	if fail := s.App.SetRegionManual(app.RegionManualCommand{
+	if fail := s.appSvc().Config.SetRegionManual(app.RegionManualCommand{
 		Artist:   core.Str(body["artist"]),
 		Category: core.Str(body["category"]),
 	}); fail != nil {
@@ -81,7 +81,7 @@ func (s *Server) regionForget(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	out, fail := s.App.ForgetRegion(app.ForgetRegionCommand{Artist: core.Str(body["artist"])})
+	out, fail := s.appSvc().Config.ForgetRegion(app.ForgetRegionCommand{Artist: core.Str(body["artist"])})
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Message, fail.Params)
 	}
@@ -92,7 +92,7 @@ func (s *Server) regionForget(r *http.Request) (httpkit.Response, error) {
 // 只读访客只拿文件夹名：roots 是音乐目录的 NAS 绝对路径，和 /api/config 里
 // 刻意抹掉的 music_dirs 属于同一类信息，不能从这个口子漏出去。
 func (s *Server) libraryTopDirs(r *http.Request) (httpkit.Response, error) {
-	names, roots := s.App.TopDirs()
+	names, roots := s.appSvc().Catalog.TopDirs()
 	if GatewayViewer(r) {
 		roots = []string{}
 	}

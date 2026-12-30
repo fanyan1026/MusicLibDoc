@@ -13,36 +13,36 @@ import (
 )
 
 func resetSpectrumCache(s *Service) {
-	s.spectrumMu.Lock()
-	s.spectrumCache = map[string]SpectrumResponse{}
-	s.spectrumOrder = nil
-	s.spectrumMu.Unlock()
+	s.Media.spectrumMu.Lock()
+	s.Media.spectrumCache = map[string]SpectrumResponse{}
+	s.Media.spectrumOrder = nil
+	s.Media.spectrumMu.Unlock()
 }
 
 func TestSpectrumCacheEvictsOldest(t *testing.T) {
 	s := New()
 	resetSpectrumCache(s)
 	for i := 0; i < spectrumCacheMax+5; i++ {
-		s.spectrumCachePut(core.Str(i), SpectrumResponse{})
+		s.Media.spectrumCachePut(core.Str(i), SpectrumResponse{})
 	}
-	s.spectrumMu.Lock()
-	n := len(s.spectrumCache)
-	s.spectrumMu.Unlock()
+	s.Media.spectrumMu.Lock()
+	n := len(s.Media.spectrumCache)
+	s.Media.spectrumMu.Unlock()
 	if n != spectrumCacheMax {
 		t.Fatalf("缓存条数 = %d，期望 %d", n, spectrumCacheMax)
 	}
 	for i := 0; i < 5; i++ {
-		if _, ok := s.spectrumCacheGet(core.Str(i)); ok {
+		if _, ok := s.Media.spectrumCacheGet(core.Str(i)); ok {
 			t.Fatalf("第 %d 条应已被淘汰", i)
 		}
 	}
-	if _, ok := s.spectrumCacheGet(core.Str(spectrumCacheMax + 4)); !ok {
+	if _, ok := s.Media.spectrumCacheGet(core.Str(spectrumCacheMax + 4)); !ok {
 		t.Fatal("最新一条应命中")
 	}
-	s.spectrumCachePut(core.Str(spectrumCacheMax+4), SpectrumResponse{})
-	s.spectrumMu.Lock()
-	orders := len(s.spectrumOrder)
-	s.spectrumMu.Unlock()
+	s.Media.spectrumCachePut(core.Str(spectrumCacheMax+4), SpectrumResponse{})
+	s.Media.spectrumMu.Lock()
+	orders := len(s.Media.spectrumOrder)
+	s.Media.spectrumMu.Unlock()
 	if orders != spectrumCacheMax {
 		t.Fatalf("重复写同一键后顺序表长度 = %d", orders)
 	}
@@ -75,8 +75,8 @@ func TestSpectrumServeHitsCache(t *testing.T) {
 	s := New()
 	resetSpectrumCache(s)
 	key := "tr|sig|1"
-	s.spectrumCachePut(key, SpectrumResponse{Rate: 44100, Level: "fake"})
-	if v, ok := s.spectrumCacheGet(key); !ok || v.Rate != 44100 {
+	s.Media.spectrumCachePut(key, SpectrumResponse{Rate: 44100, Level: "fake"})
+	if v, ok := s.Media.spectrumCacheGet(key); !ok || v.Rate != 44100 {
 		t.Fatalf("缓存未命中：%+v %v", v, ok)
 	}
 }

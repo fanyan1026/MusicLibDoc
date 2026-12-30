@@ -159,15 +159,6 @@ type Compare struct {
 	present uint16
 }
 
-const (
-	compareVerdict = presence.CompareVerdict
-	compareSig     = presence.CompareSig
-	compareCov     = presence.CompareCov
-	compareSource  = presence.CompareSource
-	compareAt      = presence.CompareAt
-	compareDetail  = presence.CompareDetail
-)
-
 // Clone 深拷贝比对结论及未知扩展字段。
 func (c *Compare) Clone() *Compare {
 	if c == nil {

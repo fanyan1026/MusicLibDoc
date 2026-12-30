@@ -66,7 +66,7 @@ func TestLibraryForViewerStripsAlbumPaths(t *testing.T) {
 		"orphans": []interface{}{map[string]any{"name": "x.flac", "path": "/music/x.flac"}},
 	}
 	withLibraryView(t, lib)
-	out := app.New().LibrarySnapshot(true, false)
+	out := app.New().Catalog.LibrarySnapshot(true, false)
 	if len(out.Albums) != 1 || len(out.Artists) != 1 || len(out.Artists[0].Albums) != 1 || len(out.Orphans) != 1 {
 		t.Fatalf("投影后条目数不对：%+v", out)
 	}

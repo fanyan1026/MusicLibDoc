@@ -99,7 +99,7 @@ func IntakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
 }
 
 // IntakeRecent 返回最近的入库记录，并附上曲库里的当前状态。
-func (s *Service) IntakeRecent(q IntakeListQuery, viewer bool) (*IntakeRecentView, error) {
+func (s *CatalogService) IntakeRecent(q IntakeListQuery, viewer bool) (*IntakeRecentView, error) {
 	led, err := intake.Default()
 	if err != nil {
 		return nil, err

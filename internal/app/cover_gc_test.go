@@ -61,7 +61,7 @@ func TestCoverGCLeaseRenewAndAbort(t *testing.T) {
 		return 1, 1, 0, 0
 	})
 	s := New()
-	_, uerr := s.CoverGC(context.Background(), deps)
+	_, uerr := s.Media.CoverGC(context.Background(), deps)
 	if uerr == nil || uerr.Code != "cover_gc_lease_expired" {
 		t.Fatalf("lease 失效应返回 cover_gc_lease_expired：%+v", uerr)
 	}
@@ -85,7 +85,7 @@ func TestCoverGCLeaseAbortOnContextCancel(t *testing.T) {
 		return 0, 0, 0, 0
 	})
 	s := New()
-	_, uerr := s.CoverGC(ctx, deps)
+	_, uerr := s.Media.CoverGC(ctx, deps)
 	if uerr == nil || uerr.Code != "request_aborted" {
 		t.Fatalf("请求取消应返回 request_aborted：%+v", uerr)
 	}

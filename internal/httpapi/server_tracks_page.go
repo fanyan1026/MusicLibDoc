@@ -41,7 +41,7 @@ func parseTrackPageQuery(r *http.Request) store.TrackPageQuery {
 
 func (s *Server) tracksPage(r *http.Request) (httpkit.Response, error) {
 	query := parseTrackPageQuery(r)
-	res, err := s.App.TracksPage(GatewayViewer(r), query)
+	res, err := s.appSvc().Catalog.TracksPage(GatewayViewer(r), query)
 	if err != nil {
 		return httpkit.Response{}, tracksPageError(r, err)
 	}

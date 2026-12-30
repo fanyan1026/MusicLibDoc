@@ -74,7 +74,7 @@ func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 		}
 		defer lease.Release()
 	}
-	outcome, fail := s.App.EditTracksTags(app.TracksTagsEditCommand{
+	outcome, fail := s.appSvc().Tracks.EditTracksTags(app.TracksTagsEditCommand{
 		Request: toAppTagEdit(req),
 		Alive:   lease.Alive(),
 		LeaseValid: func() bool {
@@ -217,7 +217,7 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	if albumID == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	preview, ok := s.App.AlbumTagPreview(albumID)
+	preview, ok := s.appSvc().Tracks.AlbumTagPreview(albumID)
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}

@@ -63,7 +63,7 @@ func TestLibrarySnapshotJSONContract(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := json.MarshalIndent(s.LibrarySnapshot(tc.viewer, tc.skel), "", "  ")
+			got, err := json.MarshalIndent(s.Catalog.LibrarySnapshot(tc.viewer, tc.skel), "", "  ")
 			if err != nil {
 				t.Fatalf("序列化曲库视图失败：%v", err)
 			}
@@ -93,7 +93,7 @@ func TestLibraryViewTypedFieldsAndUnknownFields(t *testing.T) {
 	fixture := contractLibraryFixture()
 	fixture["future_top"] = "keep"
 	withLibrary(t, fixture)
-	out := New().LibrarySnapshot(true, false)
+	out := New().Catalog.LibrarySnapshot(true, false)
 	if len(out.Albums) != 1 || len(out.Artists) != 1 || len(out.Orphans) != 1 {
 		t.Fatalf("视图条目数不对：%+v", out)
 	}

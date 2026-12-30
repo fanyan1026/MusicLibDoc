@@ -78,22 +78,11 @@ func ParseArtistDir(path string) (artist, album string, disc int, albumRaw, disc
 
 func LooksLikeAlbumFolder(name string) bool { return naming.LooksLikeAlbumFolder(name) }
 
-// looksLikeAlbumAsArtist 判断标签里的 album_artist 其实是不是「专辑目录名」。
-func looksLikeAlbumAsArtist(tag, albumDir string) bool {
-	return naming.LooksLikeAlbumAsArtist(tag, albumDir)
-}
-
-// inferArtistFromAlbumDir 从专辑目录层级往上找回真正的歌手目录名。
-func inferArtistFromAlbumDir(albumDir string) string {
-	return naming.InferArtistFromAlbumDir(albumDir)
-}
-
 // ---------------- 专辑名规范化 ----------------
 
 // 热路径正则：以下函数在扫描 Walk 回调里每首歌都调，预编译避免每次 MustCompile 的 map 查找+锁开销。
 var (
-	multiSpaceRe = regexp.MustCompile(`\s{2,}`)
-	nonDigitRe   = regexp.MustCompile(`\D`)
+	nonDigitRe = regexp.MustCompile(`\D`)
 )
 
 // stripAlbumFallbackMarker 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X。

@@ -32,7 +32,7 @@ func (s *Server) trackFullSpectrum(r *http.Request) (httpkit.Response, error) {
 	if ffmpegPath == "" || ffprobePath == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 	}
-	out, err := s.App.TrackFullSpectrum(r.Context(), rec, ffmpegPath, ffprobePath)
+	out, err := s.appSvc().Media.TrackFullSpectrum(r.Context(), rec, ffmpegPath, ffprobePath)
 	if err != nil {
 		// 用户关掉弹窗/刷新页面时请求会被取消，此时没有人在等结果，不必再回包。
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

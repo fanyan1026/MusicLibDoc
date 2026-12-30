@@ -51,7 +51,7 @@ type CoverGCDeps struct {
 }
 
 // CoverGC 在确认无任务占用且曲库未损坏后清理无引用封面缓存。
-func (s *Service) CoverGC(ctx context.Context, deps CoverGCDeps) (CoverGCResponse, *UseCaseError) {
+func (s *MediaService) CoverGC(ctx context.Context, deps CoverGCDeps) (CoverGCResponse, *UseCaseError) {
 	if deps.DBCorrupt == nil {
 		deps.DBCorrupt = func() bool { return false }
 	}
@@ -115,7 +115,7 @@ func runCoverStoreGCWithLease(token uint64, ctx context.Context, deps CoverGCDep
 }
 
 // CoverGCStatus 返回封面缓存维护状态；wait 时做长轮询，任务结束立即返回（最多挂 20 秒）。
-func (s *Service) CoverGCStatus(ctx context.Context, wait bool, slotHeld func() bool) CoverGCStatusResponse {
+func (s *MediaService) CoverGCStatus(ctx context.Context, wait bool, slotHeld func() bool) CoverGCStatusResponse {
 	if slotHeld == nil {
 		slotHeld = func() bool { return false }
 	}

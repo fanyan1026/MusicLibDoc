@@ -368,7 +368,7 @@ func (s *Server) notifyTest(r *http.Request) (httpkit.Response, error) {
 	}
 	raw, _ := body["notify"].(map[string]any)
 	// channel=email/wecom 时只测指定通道；不传则保持旧行为，两个通道都按启用状态测试。
-	return httpkit.Response{Body: s.App.SendNotifyTest(app.NotifyTestCommand{
+	return httpkit.Response{Body: s.appSvc().Config.SendNotifyTest(app.NotifyTestCommand{
 		Channel: core.Str(body["channel"]), Notify: raw,
 	})}, nil
 }

@@ -15,7 +15,7 @@ import (
 
 // TopDirs 列出所有库根下的第一层文件夹名（去重、按名排序、上限 500）。
 // roots 是实际读成功的根目录，方便前端提示「哪个根不可用」。
-func (s *Service) TopDirs() (names, roots []string) {
+func (s *CatalogService) TopDirs() (names, roots []string) {
 	roots = make([]string, 0, 4)
 	snap := store.LoadConfigSnapshot()
 	if root := strings.TrimSpace(snap.Organize.Root); root != "" {

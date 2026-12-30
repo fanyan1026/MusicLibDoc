@@ -85,7 +85,7 @@ func (s *Server) organizePreview(r *http.Request) (httpkit.Response, error) {
 	// 与警告计数才会与可见条目一致，不再把无权子目录的数量带进 summary/warnings。
 	orgCfg.Allowed = func(p string) bool { return aclAllows(r, p) }
 
-	res, err := s.App.CollectOrganizePreview(orgCfg, organizePreviewCacheKey(r))
+	res, err := s.appSvc().Organize.CollectOrganizePreview(orgCfg, organizePreviewCacheKey(r))
 	if err != nil {
 		if errors.Is(err, organize.ErrBadConfig) {
 			return httpkit.Response{}, httpkit.NewHandlerError(400, "organize_bad_config", "「待整理」或「目标音乐库」目录没设置好：请先填写两个存在的绝对路径", nil)
@@ -146,7 +146,7 @@ func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
 			}
 		}
 	}
-	s.App.InvalidateOrganizePreview()
+	s.appSvc().Organize.InvalidateOrganizePreview()
 	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
 	if job == nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
@@ -207,7 +207,7 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	s.App.InvalidateOrganizePreview()
+	s.appSvc().Organize.InvalidateOrganizePreview()
 	return httpkit.Response{Body: organizeTagsResponse{
 		OK: !res.Partial, Src: viewerPath(r, src), InLibrary: res.InLibrary,
 		Written: res.Written, Partial: res.Partial, Aborted: res.Aborted,
@@ -218,7 +218,7 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 // 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
 // 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
 func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, repo library.TrackRepository) error {
-	return app.NewWithTracks(repo).SyncLibraryIndexAfterOrganizeTag(src, func(cur model.Track) model.Track {
+	return app.NewWithTracks(repo).Organize.SyncLibraryIndexAfterOrganizeTag(src, func(cur model.Track) model.Track {
 		return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
 	})
 }
@@ -258,7 +258,7 @@ func (s *Server) organizeTagsBatch(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
 	}
-	s.App.InvalidateOrganizePreview()
+	s.appSvc().Organize.InvalidateOrganizePreview()
 	return httpkit.Response{Body: organizeTagsBatchResponse{
 		OK: res.Failed == 0 && !res.Canceled, Canceled: res.Canceled, Updated: res.Updated, Failed: res.Failed,
 		Skipped: res.Skipped, Errors: res.Errors, ErrorItems: res.Items,

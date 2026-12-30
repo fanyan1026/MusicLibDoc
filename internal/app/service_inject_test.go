@@ -41,14 +41,14 @@ func (r stubRepo) CurrentLrcPaths(extra *model.Library) map[string]string { retu
 
 func TestNewWithTracksInjectsRepository(t *testing.T) {
 	svc := NewWithTracks(stubRepo{rec: map[string]any{"id": "t1", "name": "注入曲目"}})
-	list := svc.Tracks(false)
+	list := svc.Catalog.Tracks(false)
 	if len(list) != 1 || list[0].Name != "注入曲目" {
 		t.Fatalf("注入仓储未被使用：%v", list)
 	}
-	if svc.repo() == nil {
+	if svc.core.repo() == nil {
 		t.Fatal("repo 不应为空")
 	}
-	if empty := NewWithTracks(nil); empty.repo() == nil {
+	if empty := NewWithTracks(nil); empty.core.repo() == nil {
 		t.Fatal("nil 仓储应回退默认")
 	}
 }

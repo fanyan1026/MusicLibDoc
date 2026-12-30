@@ -14,7 +14,7 @@ var ErrConfigNotCorrupt = errors.New("配置当前不处于损坏状态，无需
 
 // RestoreCorruptConfig 恢复损坏配置；成功时补写一条敏感操作审计。
 // source 为空时由 store 选择最近一份可用备份。
-func (s *Service) RestoreCorruptConfig(source, actor string) (string, error) {
+func (s *ConfigService) RestoreCorruptConfig(source, actor string) (string, error) {
 	if !store.ConfigCorrupt() {
 		return "", ErrConfigNotCorrupt
 	}

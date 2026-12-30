@@ -102,7 +102,7 @@ type CueListResponse struct {
 
 // CueList 列出目录下的 cue（默认待整理目录），顺带把解析结果和候选整轨带出来。
 // 只往下走三层：cue 一般就放在专辑目录里，再深的多半是备份/缓存。
-func (s *Service) CueList(in CueListInput) (CueListResponse, *UseCaseError) {
+func (s *OrganizeService) CueList(in CueListInput) (CueListResponse, *UseCaseError) {
 	cfg := store.LoadConfigSnapshot()
 	dir := strings.TrimSpace(in.Dir)
 	inbox := ""
@@ -419,7 +419,7 @@ type CueSplitPlan struct {
 }
 
 // CueSplitPlan 校验路径、解析 cue、判断多 FILE 写法并计算默认输出目录。
-func (s *Service) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *UseCaseError) {
+func (s *OrganizeService) CueSplitPlan(in CueSplitInput) (CueSplitPlan, *UseCaseError) {
 	cuePath := strings.TrimSpace(in.Cue)
 	audio := strings.TrimSpace(in.Audio)
 	out := strings.TrimSpace(in.OutDir)
@@ -485,7 +485,7 @@ func defaultCueOutDir(cfg *store.Config, cuePath, album string) string {
 }
 
 // CueTagPlan 校验「一轨一个文件」cue 并返回曲目数。
-func (s *Service) CueTagPlan(cuePath string) (int, *UseCaseError) {
+func (s *OrganizeService) CueTagPlan(cuePath string) (int, *UseCaseError) {
 	cuePath = strings.TrimSpace(cuePath)
 	if cuePath == "" {
 		return 0, &UseCaseError{Status: 400, Code: "cue_path_missing", Message: "缺少 cue 路径"}

@@ -24,11 +24,11 @@ func TestOrganizePreviewCacheHitExpireAndInvalidate(t *testing.T) {
 		"organize": map[string]any{"inbox": inbox, "root": root},
 	}))
 	svc := New()
-	svc.InvalidateOrganizePreview()
-	t.Cleanup(svc.InvalidateOrganizePreview)
+	svc.Organize.InvalidateOrganizePreview()
+	t.Cleanup(svc.Organize.InvalidateOrganizePreview)
 
 	collect := func() int {
-		res, err := svc.CollectOrganizePreview(cfg, "cache-key")
+		res, err := svc.Organize.CollectOrganizePreview(cfg, "cache-key")
 		if err != nil {
 			t.Fatalf("收集待整理预览失败：%v", err)
 		}
@@ -43,13 +43,13 @@ func TestOrganizePreviewCacheHitExpireAndInvalidate(t *testing.T) {
 	if got := collect(); got != 0 {
 		t.Fatalf("TTL 内应命中缓存保持 0，实际 %d", got)
 	}
-	svc.organizePreview.mu.Lock()
-	svc.organizePreview.at = time.Now().Add(-time.Hour)
-	svc.organizePreview.mu.Unlock()
+	svc.Organize.organizePreview.mu.Lock()
+	svc.Organize.organizePreview.at = time.Now().Add(-time.Hour)
+	svc.Organize.organizePreview.mu.Unlock()
 	if got := collect(); got != 1 {
 		t.Fatalf("缓存过期后应看到新文件 total=1，实际 %d", got)
 	}
-	svc.InvalidateOrganizePreview()
+	svc.Organize.InvalidateOrganizePreview()
 	if err := os.WriteFile(filepath.Join(inbox, "second.mp3"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}

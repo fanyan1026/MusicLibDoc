@@ -124,7 +124,7 @@ func TestViewerAlbumsShapes(t *testing.T) {
 			map[string]any{"id": "ar1", "albums": []interface{}{src, "不是对象"}},
 		},
 	})
-	out := app.New().LibrarySnapshot(true, false)
+	out := app.New().Catalog.LibrarySnapshot(true, false)
 	if len(out.Albums) != 1 {
 		t.Fatalf("数量不对：%+v", out.Albums)
 	}

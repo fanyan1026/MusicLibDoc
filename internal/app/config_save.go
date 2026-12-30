@@ -42,7 +42,7 @@ type ConfigSaveFailure struct {
 }
 
 // SaveConfig 校验并保存设置补丁；端口有变更时先预检可写性、配置落盘后再提交端口。
-func (s *Service) SaveConfig(cmd ConfigSaveCommand) (ConfigSaveOutcome, *ConfigSaveFailure) {
+func (s *ConfigService) SaveConfig(cmd ConfigSaveCommand) (ConfigSaveOutcome, *ConfigSaveFailure) {
 	body := cmd.Body
 	if verr := store.ValidateConfigPatch(body, store.LoadConfigSnapshot()); verr != nil {
 		return ConfigSaveOutcome{}, &ConfigSaveFailure{Status: 400, Code: verr.Code, Message: verr.Message, Params: verr.Params}

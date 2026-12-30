@@ -24,7 +24,7 @@ type CookieCheckItem struct {
 }
 
 // CookieCheck 按注册表体检所有带 Cookie 的平台；空覆盖值表示沿用已保存的 Cookie。
-func (s *Service) CookieCheck(ctx context.Context, overrides map[string]any) map[string]CookieCheckItem {
+func (s *DiagService) CookieCheck(ctx context.Context, overrides map[string]any) map[string]CookieCheckItem {
 	cfg := provider.NewRuntime(store.LoadConfigSnapshot()).WithContext(ctx)
 	now := time.Now().Unix()
 	out := map[string]CookieCheckItem{}
@@ -78,7 +78,7 @@ type NetProbeResponse struct {
 const netProbeDialTimeout = 4 * time.Second
 
 // NetProbe 对给定歌词源主机逐个发起 TCP 连通性探测并给出结论。
-func (s *Service) NetProbe(hosts []string) NetProbeResponse {
+func (s *DiagService) NetProbe(hosts []string) NetProbeResponse {
 	var rows []NetProbeRow
 	okCount := 0
 	for _, h := range hosts {

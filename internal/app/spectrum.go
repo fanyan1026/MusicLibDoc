@@ -36,7 +36,7 @@ type SpectrumResponse struct {
 	StoredLevel string         `json:"stored_level,omitempty"`
 }
 
-func (s *Service) spectrumCacheGet(key string) (SpectrumResponse, bool) {
+func (s *MediaService) spectrumCacheGet(key string) (SpectrumResponse, bool) {
 	s.spectrumMu.Lock()
 	defer s.spectrumMu.Unlock()
 	if s.spectrumCache == nil {
@@ -46,7 +46,7 @@ func (s *Service) spectrumCacheGet(key string) (SpectrumResponse, bool) {
 	return v, ok
 }
 
-func (s *Service) spectrumCachePut(key string, val SpectrumResponse) {
+func (s *MediaService) spectrumCachePut(key string, val SpectrumResponse) {
 	s.spectrumMu.Lock()
 	defer s.spectrumMu.Unlock()
 	if s.spectrumCache == nil {
@@ -64,7 +64,7 @@ func (s *Service) spectrumCachePut(key string, val SpectrumResponse) {
 }
 
 // TrackSpectrum 返回单曲某一段的频谱曲线与判定。
-func (s *Service) TrackSpectrum(rec model.Track, ffmpegPath, ffprobePath string, seg int) (SpectrumResponse, error) {
+func (s *MediaService) TrackSpectrum(rec model.Track, ffmpegPath, ffprobePath string, seg int) (SpectrumResponse, error) {
 	key := fmt.Sprintf("%s|%s|%d", rec.ID, TrackAudioSig(rec), seg)
 	if v, hit := s.spectrumCacheGet(key); hit {
 		v.Cached = true
@@ -121,6 +121,7 @@ func TrackAudioSig(rec model.Track) string {
 // 全曲时频谱与单段频谱的分工：
 //   - 扫描判定走三段抽样（8s × 3），结果入库，弹窗里显示的判定就来自那里；
 //   - 这里是手动查看，整首逐帧，900×256 字节 ≈ 230KB，算一次 1-5 秒。
+//
 // 因此不缓存也不落库：算完直接发给前端，弹窗关掉数据就没了。
 // 用 1 个槽位的信号量串行化，避免几个人同时点把 NAS 的 CPU 打满。
 const (
@@ -151,7 +152,7 @@ type FullSpectrumResponse struct {
 // 排队可取消：前一张正在算时，等的人一关弹窗（ctx 取消）就退出，不再白占
 // 一个位置、也不白算一遍。注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒
 // （600 秒曲目实测约 3-5 秒）不响应取消，会一路算完再释放槽位；单用户场景可接受。
-func (s *Service) TrackFullSpectrum(ctx context.Context, rec model.Track, ffmpegPath, ffprobePath string) (FullSpectrumResponse, error) {
+func (s *MediaService) TrackFullSpectrum(ctx context.Context, rec model.Track, ffmpegPath, ffprobePath string) (FullSpectrumResponse, error) {
 	sem := s.spectroSlot()
 	// 排到槽位之前就退出，不留空占位。
 	select {
@@ -184,7 +185,7 @@ func (s *Service) TrackFullSpectrum(ctx context.Context, rec model.Track, ffmpeg
 	return out, nil
 }
 
-func (s *Service) spectroSlot() chan struct{} {
+func (s *MediaService) spectroSlot() chan struct{} {
 	s.spectroOnce.Do(func() { s.spectroSem = make(chan struct{}, 1) })
 	return s.spectroSem
 }

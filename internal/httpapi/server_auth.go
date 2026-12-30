@@ -84,10 +84,6 @@ func configForViewerInPlace(cp map[string]any) map[string]any {
 	return app.ProjectViewerConfig(cp)
 }
 
-func maskAutoScrapeValue(v interface{}) interface{} {
-	return app.MaskAutoScrapeValue(v)
-}
-
 func maskAutoScrapeParts(parts []interface{}) []interface{} {
 	return app.MaskAutoScrapeParts(parts)
 }

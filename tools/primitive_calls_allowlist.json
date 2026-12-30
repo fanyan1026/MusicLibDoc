@@ -3,7 +3,7 @@
   "exceptions": [
     {
       "rule": "filepath.Walk/WalkDir",
-      "path": "internal/httpapi/server_cue.go",
+      "path": "internal/app/cue.go",
       "owner": "fanyan1026",
       "reason": "cue-special：CUE 专用遍历，限深 3 层、逐目录 ACL、软链不跟随",
       "review_after": "2027-12-31"
@@ -41,20 +41,6 @@
       "path": "internal/intake/intake.go",
       "owner": "fanyan1026",
       "reason": "metadata：损坏入库账本留档改名，不是用户媒体覆盖写",
-      "review_after": "2027-12-31"
-    },
-    {
-      "rule": "atomicfs.RenameRetry",
-      "path": "internal/httpapi/server_login.go",
-      "owner": "fanyan1026",
-      "reason": "metadata：登录端口文件原子替换",
-      "review_after": "2027-12-31"
-    },
-    {
-      "rule": "atomicfs.RenameRetry",
-      "path": "internal/httpapi/server_system.go",
-      "owner": "fanyan1026",
-      "reason": "metadata：系统端口文件原子替换",
       "review_after": "2027-12-31"
     },
     {
@@ -118,6 +104,13 @@
       "path": "internal/jobs/jobs_quickfix.go",
       "owner": "fanyan1026",
       "reason": "domain-recovery：快速修复任务失败时的改名回滚",
+      "review_after": "2027-12-31"
+    },
+    {
+      "rule": "atomicfs.RenameRetry",
+      "path": "internal/app/config_save.go",
+      "owner": "fanyan1026",
+      "reason": "metadata：端口文件原子替换（由 HTTP 系统设置用例下沉到 app）",
       "review_after": "2027-12-31"
     }
   ]

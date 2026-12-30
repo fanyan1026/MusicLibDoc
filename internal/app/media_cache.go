@@ -47,7 +47,7 @@ type MediaCacheDeps struct {
 }
 
 // MediaCache 汇总试听缓存与封面缓存占用、可读性和互斥状态。
-func (s *Service) MediaCache(deps MediaCacheDeps) MediaCacheResponse {
+func (s *MediaService) MediaCache(deps MediaCacheDeps) MediaCacheResponse {
 	var files int
 	var size int64
 	if deps.PlayCache != nil {
@@ -85,7 +85,7 @@ func (s *Service) MediaCache(deps MediaCacheDeps) MediaCacheResponse {
 }
 
 // ClearPlayCache 清空试听预处理缓存并生成用户可读结果文案。
-func (s *Service) ClearPlayCache(deps MediaCacheDeps) CacheClearResponse {
+func (s *MediaService) ClearPlayCache(deps MediaCacheDeps) CacheClearResponse {
 	var files, skipped int
 	var size int64
 	var failed []string

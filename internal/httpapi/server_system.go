@@ -111,7 +111,7 @@ func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusUnsupportedMediaType, "json_content_type_required", "该接口只接受 application/json 请求", nil)
 	}
 	source := r.URL.Query().Get("source")
-	restored, err := s.App.RestoreCorruptConfig(source, auditUserName(r))
+	restored, err := s.appSvc().Config.RestoreCorruptConfig(source, auditUserName(r))
 	if err != nil {
 		if errors.Is(err, app.ErrConfigNotCorrupt) {
 			return httpkit.Response{}, httpkit.NewHandlerError(409, "config_restore_not_corrupt", err.Error(), nil)
@@ -167,7 +167,7 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	outcome, fail := s.App.SaveConfig(app.ConfigSaveCommand{Body: body})
+	outcome, fail := s.appSvc().Config.SaveConfig(app.ConfigSaveCommand{Body: body})
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Message, fail.Params)
 	}
@@ -214,7 +214,7 @@ func configRestartRequired() bool {
 
 func (s *Server) status(r *http.Request) (httpkit.Response, error) {
 	// 统计随曲库版本缓存：轮询时不再每次都在 dbRead 读锁里跑完整遍历。
-	stats := s.App.StatusStats()
+	stats := s.appSvc().Catalog.StatusStats()
 	running, queued := s.manager().List()
 	last := s.manager().LastDoneSnapshot()
 	if GatewayViewer(r) {

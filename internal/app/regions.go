@@ -89,7 +89,7 @@ type regionView struct {
 }
 
 // Regions 返回地区缓存与映射统计。
-func (s *Service) Regions() RegionList {
+func (s *ConfigService) Regions() RegionList {
 	cache := organize.LoadRegionCache()
 	v := newRegionView(organize.ConfigFromSnapshot(store.LoadConfigSnapshot()))
 	keys := make([]string, 0, len(cache))
@@ -264,7 +264,7 @@ func parseRegionManual(cmd RegionManualCommand) (artist, cat, key string, fail *
 }
 
 // SetRegionManual 手工把某位艺人归到某个类别（或清空恢复自动判定）。
-func (s *Service) SetRegionManual(cmd RegionManualCommand) *RegionFailure {
+func (s *ConfigService) SetRegionManual(cmd RegionManualCommand) *RegionFailure {
 	artist, cat, key, fail := parseRegionManual(cmd)
 	if fail != nil {
 		return fail
@@ -304,7 +304,7 @@ func (s *Service) SetRegionManual(cmd RegionManualCommand) *RegionFailure {
 }
 
 // ForgetRegion 删掉缓存里的一条，下次识别会重新查。
-func (s *Service) ForgetRegion(cmd ForgetRegionCommand) (ForgetRegionOutcome, *RegionFailure) {
+func (s *ConfigService) ForgetRegion(cmd ForgetRegionCommand) (ForgetRegionOutcome, *RegionFailure) {
 	key := organize.NormArtistKey(cmd.Artist)
 	if key == "" {
 		return ForgetRegionOutcome{}, &RegionFailure{Status: 400, Code: "region_artist_missing", Message: "缺少艺人名"}

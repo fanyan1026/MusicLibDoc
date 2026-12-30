@@ -87,13 +87,6 @@ func setIssuesEmpty(track *model.Track) {
 	trackstate.SetIssuesEmpty(track)
 }
 
-func addIssue(track *model.Track, code, level, detail, fix string, extra map[string]any) {
-	if track == nil {
-		return
-	}
-	trackissue.Add(track, code, level, detail, fix, model.NoteParams(extra))
-}
-
 // RenamePlan 是重命名动作的目标规划结果。
 type RenamePlanResult struct {
 	ID        string `json:"id"`

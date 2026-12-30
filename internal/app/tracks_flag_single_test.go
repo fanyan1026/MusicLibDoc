@@ -40,12 +40,12 @@ func TestFlagTrackRejectsUnknownTrackAndFlag(t *testing.T) {
 	s := New()
 
 	// 记录不存在：错误要能和普通业务拒绝区分开（err 非 nil）。
-	if _, _, _, _, ok, err := s.FlagTrack("t-missing", "perfect", true, false); ok || !errors.Is(err, ErrTrackNotFound) {
+	if _, _, _, _, ok, err := s.Tracks.FlagTrack("t-missing", "perfect", true, false); ok || !errors.Is(err, ErrTrackNotFound) {
 		t.Fatalf("不存在的曲目应返回 ErrTrackNotFound，实际 ok=%v err=%v", ok, err)
 	}
 
 	// 未知标记：不落盘，返回 flag_unknown，并把标记名放进结构化参数。
-	if _, code, _, params, ok, err := s.FlagTrack("t-once", "bogus", true, false); ok || err != nil || code != "flag_unknown" {
+	if _, code, _, params, ok, err := s.Tracks.FlagTrack("t-once", "bogus", true, false); ok || err != nil || code != "flag_unknown" {
 		t.Fatalf("未知标记应被拒绝，实际 ok=%v code=%q err=%v", ok, code, err)
 	} else if params.Name != "bogus" || params.Empty() {
 		t.Fatalf("未知标记参数应带 name=bogus，实际 %+v", params)
@@ -59,7 +59,7 @@ func TestFlagTrackRejectsFlagsNeedingLyrics(t *testing.T) {
 	s := New()
 
 	for _, flag := range []string{"notbilingual", "perfect"} {
-		if _, code, _, _, ok, err := s.FlagTrack(core.Str(rec["id"]), flag, true, false); ok || err != nil || code != "flag_lyrics_missing" {
+		if _, code, _, _, ok, err := s.Tracks.FlagTrack(core.Str(rec["id"]), flag, true, false); ok || err != nil || code != "flag_lyrics_missing" {
 			t.Fatalf("%s 无歌词应被拒绝，实际 ok=%v code=%q err=%v", flag, ok, code, err)
 		}
 	}
@@ -72,7 +72,7 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 	writeSingleTrackFixture(t, "t-dry", true)
 	s := New()
 
-	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, true); !ok || err != nil {
+	if _, _, _, _, ok, err := s.Tracks.FlagTrack("t-dry", "notbilingual", true, true); !ok || err != nil {
 		t.Fatalf("预检应成功，实际 ok=%v err=%v", ok, err)
 	}
 	if manual := appManual(t, "t-dry"); manual.NotBilingual {
@@ -80,7 +80,7 @@ func TestFlagTrackDryRunKeepsDiskClean(t *testing.T) {
 	}
 
 	// 真跑：这次必须落到磁盘，重新从库里读出来的记录能看到标记与指纹。
-	if _, _, _, _, ok, err := s.FlagTrack("t-dry", "notbilingual", true, false); !ok || err != nil {
+	if _, _, _, _, ok, err := s.Tracks.FlagTrack("t-dry", "notbilingual", true, false); !ok || err != nil {
 		t.Fatalf("真跑应成功，实际 ok=%v err=%v", ok, err)
 	}
 	manual := appManual(t, "t-dry")
@@ -99,7 +99,7 @@ func TestFlagTrackClearRemovesManualMarks(t *testing.T) {
 	s := New()
 
 	for _, flag := range []string{"perfect", "notbilingual"} {
-		if _, _, _, _, ok, err := s.FlagTrack("t-flagclear", flag, false, false); !ok || err != nil {
+		if _, _, _, _, ok, err := s.Tracks.FlagTrack("t-flagclear", flag, false, false); !ok || err != nil {
 			t.Fatalf("取消 %s 应成功，实际 ok=%v err=%v", flag, ok, err)
 		}
 	}

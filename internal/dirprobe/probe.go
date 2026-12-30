@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
@@ -165,7 +166,7 @@ func ProbeRootFull(opts Options) Result {
 	// 这里按真实路径遍历，报告时用逻辑路径显示回用户配置的根。
 	walkRoot := root
 	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
-		real, err := filepath.EvalSymlinks(root)
+		real, err := pathguard.ResolveSymlinks(root)
 		if err != nil || real == "" {
 			// 软链解析不了（目标不存在/中途断开）时不能退回 WalkDir(root)：
 			// 那样只会遍历到 1 directories，用户看到的是假的「全绿」。

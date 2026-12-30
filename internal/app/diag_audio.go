@@ -33,7 +33,7 @@ type DiagAudioDeps struct {
 }
 
 // DiagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。
-func (s *Service) DiagAudio(id string, deps DiagAudioDeps) map[string]any {
+func (s *DiagService) DiagAudio(id string, deps DiagAudioDeps) map[string]any {
 	out := diagAudioBasics(id, s.repo(), deps.ACLAllows)
 	if out["step"] == "track_missing" {
 		return out

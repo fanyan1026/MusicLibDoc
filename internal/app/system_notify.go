@@ -14,7 +14,7 @@ type NotifyTestCommand struct {
 	Notify  map[string]any
 }
 
-func (s *Service) SendNotifyTest(cmd NotifyTestCommand) notify.TestResult {
+func (s *ConfigService) SendNotifyTest(cmd NotifyTestCommand) notify.TestResult {
 	snap := store.LoadConfigSnapshot()
 	if len(cmd.Notify) > 0 {
 		patch := store.SanitizeConfigPatch(map[string]any{"notify": cmd.Notify})

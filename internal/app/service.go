@@ -19,36 +19,94 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-// Service 是应用服务入口。零值可用（内部缓存懒初始化）。
+// Service 是应用服务组合根：按用例持有窄服务，各自只暴露本域状态与方法。
+// 必须经 New/NewWithTracks 构造，避免零值缺少共享仓储与子服务。
 type Service struct {
-	lib    libCache
-	tracks library.TrackRepository
+	Catalog  *CatalogService
+	Tracks   *TracksService
+	Lyrics   *LyricsService
+	Organize *OrganizeService
+	Media    *MediaService
+	Config   *ConfigService
+	Diag     *DiagService
+	core     *serviceCore
+}
 
+// serviceCore 是各用例服务共享的曲目仓储访问口，避免子服务互相持有整个 Service。
+type serviceCore struct {
+	tracks library.TrackRepository
+}
+
+func (c *serviceCore) repo() library.TrackRepository {
+	if c == nil || c.tracks == nil {
+		return library.Tracks
+	}
+	return c.tracks
+}
+
+// CatalogService：曲库/专辑/曲目读模型、统计与投影缓存。
+type CatalogService struct {
+	*serviceCore
+	lib libCache
+}
+
+// TracksService：曲目标记、标签编辑与专辑元数据写用例。
+type TracksService struct {
+	*serviceCore
+	catalog *CatalogService
+}
+
+// LyricsService：歌词预览、编辑、保存、偏移与候选选择用例。
+type LyricsService struct {
+	*serviceCore
+}
+
+// OrganizeService：CUE 预览、整理预览缓存与整理后索引增量同步用例。
+type OrganizeService struct {
+	*serviceCore
+	organizePreview organizePreviewCacheState
+}
+
+// MediaService：封面缓存 GC、播放缓存、无损检测与频谱用例。
+type MediaService struct {
+	*serviceCore
 	spectrumMu    sync.Mutex
 	spectrumCache map[string]SpectrumResponse
 	spectrumOrder []string
 	spectroOnce   sync.Once
 	spectroSem    chan struct{}
-
-	organizePreview organizePreviewCacheState
 }
 
-// New 造一个服务实例；httpapi 的 Server 持有一个，测试可以各造各的。
-func New() *Service { return &Service{tracks: library.Tracks} }
+// ConfigService：配置保存/恢复、地区规则与通知测试用例。
+type ConfigService struct {
+	*serviceCore
+}
+
+// DiagService：诊断、目录探测、日志与平台/Cookie 探测用例。
+type DiagService struct {
+	*serviceCore
+}
+
+// New 造一个服务组合实例；httpapi 的 Server 持有一个，测试可以各造各的。
+func New() *Service { return NewWithTracks(library.Tracks) }
 
 // NewWithTracks 用指定仓储造服务；Runtime 注入和测试隔离走这个入口。
 func NewWithTracks(tracks library.TrackRepository) *Service {
 	if tracks == nil {
 		tracks = library.Tracks
 	}
-	return &Service{tracks: tracks}
-}
-
-func (s *Service) repo() library.TrackRepository {
-	if s.tracks == nil {
-		return library.Tracks
+	core := &serviceCore{tracks: tracks}
+	catalog := &CatalogService{serviceCore: core}
+	return &Service{
+		Catalog:  catalog,
+		Tracks:   &TracksService{serviceCore: core, catalog: catalog},
+		Lyrics:   &LyricsService{serviceCore: core},
+		Organize: &OrganizeService{serviceCore: core},
+		Media:    &MediaService{serviceCore: core},
+		Config:   &ConfigService{serviceCore: core},
+		Diag:     &DiagService{serviceCore: core},
+		core:     core,
 	}
-	return s.tracks
 }
 
 // libCache 缓存「最近一次投影结果」。
@@ -106,12 +164,12 @@ func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView,
 }
 
 // LibraryRevision 返回曲库版本号，用于 ETag 与缓存判定。
-func (s *Service) LibraryRevision() string { return store.LibraryCache().Revision() }
+func (s *CatalogService) LibraryRevision() string { return store.LibraryCache().Revision() }
 
 // InvalidateLibrary 清掉投影缓存：写库后调用，下一次读会重新投影。
 // Revision 变化本身也能让缓存失效，这条用于「Revision 没变但投影必须重算」的
 // 兜底，也避免依赖每个写入口是否恰好 Reset 了 LibraryCache。
-func (s *Service) InvalidateLibrary() {
+func (s *CatalogService) InvalidateLibrary() {
 	s.lib.mu.Lock()
 	s.lib.valid = false
 	s.lib.mu.Unlock()

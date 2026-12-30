@@ -33,7 +33,7 @@ type TracksTagsEditOutcome struct {
 
 // EditTracksTags 执行批量标签编辑用例。选中目标、写盘、重算 album_id、
 // 保存索引与迁移专辑元数据都在这里完成；封面 pin 覆盖到索引保存之后才释放。
-func (s *Service) EditTracksTags(cmd TracksTagsEditCommand) (TracksTagsEditOutcome, *TagEditFail) {
+func (s *TracksService) EditTracksTags(cmd TracksTagsEditCommand) (TracksTagsEditOutcome, *TagEditFail) {
 	req := cmd.Request
 	repo := s.repo()
 	targets, fail := selectTagEditTargetsOrErr(req, repo)
@@ -83,7 +83,7 @@ type AlbumMetaEditOutcome struct {
 
 // EditAlbumMeta 执行专辑元数据编辑用例：写盘、租约判定、重算 album_id、
 // 保存索引与专辑元数据，并在保存完成前保持封面 pin。
-func (s *Service) EditAlbumMeta(cmd AlbumMetaEditCommand) (AlbumMetaEditOutcome, *TagEditFail) {
+func (s *TracksService) EditAlbumMeta(cmd AlbumMetaEditCommand) (AlbumMetaEditOutcome, *TagEditFail) {
 	req := cmd.Request
 	if !req.DryRun && cmd.LeaseValid != nil && !cmd.LeaseValid() {
 		return AlbumMetaEditOutcome{}, &TagEditFail{Status: 409, Code: "manual_write_lease_expired", Msg: core.ManualWriteLeaseMsg}
@@ -102,7 +102,7 @@ func (s *Service) EditAlbumMeta(cmd AlbumMetaEditCommand) (AlbumMetaEditOutcome,
 }
 
 // AlbumTracksForMetaEdit 读取指定 album_id 的曲目快照，供专辑编辑准备请求。
-func (s *Service) AlbumTracksForMetaEdit(albumID string) []model.Track {
+func (s *TracksService) AlbumTracksForMetaEdit(albumID string) []model.Track {
 	var tracks []model.Track
 	s.repo().Each(func(t model.Track) {
 		if t.AlbumID == albumID {
@@ -113,7 +113,7 @@ func (s *Service) AlbumTracksForMetaEdit(albumID string) []model.Track {
 }
 
 // SaveAlbumMetaEdit 在专辑元数据编辑写盘后，按新分组重算 album_id，再保存索引与元数据。
-func (s *Service) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) *TagEditFail {
+func (s *TracksService) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) *TagEditFail {
 	if res.TagsChanged {
 		recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), res.Recs), res.Recs)
 	}
@@ -253,9 +253,6 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 		return
 	}
 	logf := store.Logf
-	if logf == nil {
-		logf = func(string, string) {}
-	}
 	metas := albummeta.LoadAlbumMeta()
 	remaining := map[string]int{}
 	repo.Each(func(t model.Track) {

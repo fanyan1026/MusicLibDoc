@@ -227,7 +227,7 @@ func DecodeCoverRaw(raw string) ([]byte, *TagEditFail) {
 	return norm, nil
 }
 
-func (s *Service) SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) error {
+func (s *TracksService) SaveAlbumMeta(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) error {
 	return saveAlbumMetaWithRepo(s.repo(), req, res, opts)
 }
 

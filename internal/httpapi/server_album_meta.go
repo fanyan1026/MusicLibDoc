@@ -53,7 +53,7 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 	if err := boolFieldsError(body, "dry_run", "tag_locked", "has_cover"); err != nil {
 		return httpkit.Response{}, err
 	}
-	req, err := decodeAlbumMetaEdit(body, s.App)
+	req, err := decodeAlbumMetaEdit(body, s.appSvc())
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 		defer lease.Release()
 	}
 	appReq := toAppAlbumMeta(req)
-	outcome, fail := s.App.EditAlbumMeta(app.AlbumMetaEditCommand{
+	outcome, fail := s.appSvc().Tracks.EditAlbumMeta(app.AlbumMetaEditCommand{
 		Request: appReq,
 		Options: albumMetaSaveOptions(body),
 		Alive:   lease.Alive(),
@@ -104,7 +104,7 @@ func decodeAlbumMetaEdit(body RequestBody, appSvc *app.Service) (albumMetaEditRe
 	if len(req.albumName) > 200 || len(req.albumArtist) > 200 {
 		return req, httpkit.NewHandlerError(400, "album_meta_too_long", "专辑名/专辑艺人过长", nil)
 	}
-	req.albumTracks = appSvc.AlbumTracksForMetaEdit(req.albumID)
+	req.albumTracks = appSvc.Tracks.AlbumTracksForMetaEdit(req.albumID)
 	if len(req.albumTracks) == 0 {
 		return req, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}

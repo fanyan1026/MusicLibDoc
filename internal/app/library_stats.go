@@ -47,7 +47,7 @@ type LibraryStats struct {
 }
 
 // LibraryStats 返回曲库聚合统计；相同数据版本/配置/地区缓存复用上一次结果。
-func (s *Service) LibraryStats() LibraryStats {
+func (s *CatalogService) LibraryStats() LibraryStats {
 	cfg := store.LoadConfigSnapshot()
 	key := libraryStatsCacheKey()
 	libraryStatsCache.mu.Lock()

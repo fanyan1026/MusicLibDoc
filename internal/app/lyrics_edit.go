@@ -80,7 +80,7 @@ type LyricsPreviewResponse struct {
 type LyricsCommitFunc func(rec, base model.Track, target, text string) error
 
 // LyricsEdit 读取曲目歌词供编辑器展示；访客不返回本地路径。
-func (s *Service) LyricsEdit(track model.Track, viewer bool) LrcEditResponse {
+func (s *LyricsService) LyricsEdit(track model.Track, viewer bool) LrcEditResponse {
 	path := track.LrcPath
 	doc := lyrics.Read(path)
 	text := doc.Text
@@ -97,7 +97,7 @@ func (s *Service) LyricsEdit(track model.Track, viewer bool) LrcEditResponse {
 }
 
 // LyricsPreview 返回只读歌词预览。
-func (s *Service) LyricsPreview(track model.Track) LyricsPreviewResponse {
+func (s *LyricsService) LyricsPreview(track model.Track) LyricsPreviewResponse {
 	doc := lyrics.Read(track.LrcPath)
 	return LyricsPreviewResponse{
 		Track:   LyricsPreviewTrackView{Name: track.Name, Title: track.Title},
@@ -107,7 +107,7 @@ func (s *Service) LyricsPreview(track model.Track) LyricsPreviewResponse {
 }
 
 // SaveLyrics 校验、写盘（默认预检不写）并触发曲库复检。
-func (s *Service) SaveLyrics(track model.Track, text string, dryRun bool, commit LyricsCommitFunc) (LrcSaveResponse, *UseCaseError) {
+func (s *LyricsService) SaveLyrics(track model.Track, text string, dryRun bool, commit LyricsCommitFunc) (LrcSaveResponse, *UseCaseError) {
 	base := track.Clone()
 	var textOK bool
 	text, textOK = lyrics.NormalizeSaveText(text)
@@ -143,7 +143,7 @@ func ParseLyricsOffsetMS(raw any) (int, *UseCaseError) {
 }
 
 // OffsetLyrics 读取歌词、校验并折算整体时间轴偏移，再写盘并触发曲库复检。
-func (s *Service) OffsetLyrics(track model.Track, offsetMS int, commit LyricsCommitFunc) (LrcOffsetResponse, *UseCaseError) {
+func (s *LyricsService) OffsetLyrics(track model.Track, offsetMS int, commit LyricsCommitFunc) (LrcOffsetResponse, *UseCaseError) {
 	base := track.Clone()
 	target := track.LrcPath
 	if target == "" {

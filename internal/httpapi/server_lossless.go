@@ -39,7 +39,7 @@ func (s *Server) losslessStart(r *http.Request) (httpkit.Response, error) {
 	}
 	albumIDs := core.ParseStringList(body["album_ids"])
 	var started *jobs.Job
-	snap, uerr := s.App.LosslessStart(force, limit, albumIDs, app.LosslessStartDeps{
+	snap, uerr := s.appSvc().Media.LosslessStart(force, limit, albumIDs, app.LosslessStartDeps{
 		Busy: jobs.LosslessJobBusy,
 		Start: func(force bool, limit int, albumIDs []string) *model.JobSnapshot {
 			started = s.manager().StartLosslessAlbums(force, limit, albumIDs)
@@ -76,7 +76,7 @@ func (s *Server) trackSpectrum(r *http.Request) (httpkit.Response, error) {
 	if ffmpegPath == "" || ffprobePath == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(503, "lossless_no_ffmpeg", "服务器上找不到 ffmpeg/ffprobe，无法做频谱分析", nil)
 	}
-	out, err := s.App.TrackSpectrum(rec, ffmpegPath, ffprobePath, spectrumSeg(r))
+	out, err := s.appSvc().Media.TrackSpectrum(rec, ffmpegPath, ffprobePath, spectrumSeg(r))
 	if err != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(422, "spectrum_failed", "频谱分析失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}

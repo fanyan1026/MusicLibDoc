@@ -18,15 +18,9 @@ func ArtistNormKey(s string) string { return artistmeta.NormKey(s) }
 
 func builtinArtistAliases() map[string]string { return artistmeta.BuiltinAliases() }
 
-func loadArtistAliasMap() map[string]string { return artistmeta.LoadAliasMap() }
-
 func ArtistMainOf(raw string) string { return artistmeta.MainOf(raw) }
 
 func ArtistFeatOf(raw string) []string { return artistmeta.FeatOf(raw) }
-
-func canonicalArtistName(name string, aliases map[string]string) string {
-	return artistmeta.CanonicalName(name, aliases)
-}
 
 func AlbumArtistOf(tracks []model.Track, aliases map[string]string) ArtistInfo {
 	return artistmeta.AlbumArtistOf(tracks, aliases)

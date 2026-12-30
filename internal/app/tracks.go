@@ -49,7 +49,7 @@ type FlagBatch struct {
 
 // FlagTrack 改单首曲目的标记。ok=false 时 code/msg/params 说明为什么拒绝
 // （例如「不能标记纯音乐」），err 只表示落盘失败。
-func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec model.Track, code, msg string, params fix.FlagParams, ok bool, err error) {
+func (s *TracksService) FlagTrack(id, flag string, val, dryRun bool) (rec model.Track, code, msg string, params fix.FlagParams, ok bool, err error) {
 	track, found := s.repo().GetTrack(id)
 	if !found {
 		return model.Track{}, "", "", fix.FlagParams{}, false, ErrTrackNotFound
@@ -71,14 +71,14 @@ func (s *Service) FlagTrack(id, flag string, val, dryRun bool) (rec model.Track,
 		if err := s.repo().SaveTracks([]model.Track{work}, []model.Track{track}); err != nil {
 			return model.Track{}, "", "", fix.FlagParams{}, false, err
 		}
-		s.InvalidateLibrary()
+		s.catalog.InvalidateLibrary()
 	}
 	return work, code, msg, params, true, nil
 }
 
 // FlagTracks 批量改标记。flag 必须是 instrumental/perfect/notbilingual/clear
 // 之一，否则返回 ErrUnsupportedFlag。
-func (s *Service) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagBatch, error) {
+func (s *TracksService) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagBatch, error) {
 	switch flag {
 	case "instrumental", "perfect", "notbilingual", "clear":
 	default:
@@ -90,7 +90,7 @@ func (s *Service) FlagTracks(ids []string, flag string, val, dryRun bool) (FlagB
 		if err := s.repo().SaveTracks(updated, bases); err != nil {
 			return FlagBatch{}, err
 		}
-		s.InvalidateLibrary()
+		s.catalog.InvalidateLibrary()
 	}
 	msg, code := flagBatchMessage(flag, len(tracks), len(skipped))
 	return FlagBatch{Tracks: tracks, Skipped: skipped, Msg: msg, Code: code,

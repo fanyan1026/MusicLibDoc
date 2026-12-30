@@ -29,6 +29,8 @@ LAYERS = {
     "internal/tagio": 0,
     "internal/trimapi": 0,
     "internal/fswalk": 0,
+    # 路径解析原语：供业务包通过统一入口解析符号链接，不直接调用 filepath.EvalSymlinks
+    "internal/pathguard": 0,
     "internal/filetx": 0,
     "internal/pathguard": 1,
     "internal/config": 1,

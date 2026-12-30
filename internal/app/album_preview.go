@@ -37,7 +37,7 @@ type AlbumTagPreview struct {
 }
 
 // AlbumTagPreview 返回指定专辑的标签编辑建议；专辑不存在或没有曲目时第二个返回值为 false。
-func (s *Service) AlbumTagPreview(albumID string) (AlbumTagPreview, bool) {
+func (s *TracksService) AlbumTagPreview(albumID string) (AlbumTagPreview, bool) {
 	tracks := s.AlbumTracksForMetaEdit(albumID)
 	if len(tracks) == 0 {
 		return AlbumTagPreview{}, false

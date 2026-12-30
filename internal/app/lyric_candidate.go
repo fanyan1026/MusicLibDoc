@@ -11,7 +11,7 @@ import (
 )
 
 // PickLyricCandidate 从候选弹窗提交的数据定位目标歌词候选。
-func (s *Service) PickLyricCandidate(rec model.Track, cfg *store.Config, choice map[string]any) (*core.Candidate, bool) {
+func (s *LyricsService) PickLyricCandidate(rec model.Track, cfg *store.Config, choice map[string]any) (*core.Candidate, bool) {
 	src := core.Str(choice["source"])
 	cid := core.Str(choice["id"])
 	if text := core.Str(choice["text"]); text != "" {

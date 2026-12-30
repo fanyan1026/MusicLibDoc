@@ -58,13 +58,13 @@ func (s *Server) libraryView(r *http.Request) (httpkit.Response, error) {
 	compact := skel && r.URL.Query().Get("compact") == "1"
 	// HTTP 只序列化原始投影，不构造 Go 侧类型化视图：大库首屏省掉一遍
 	// 全库 AlbumView/ArtistView（及完整视图里的 TrackView）构建。
-	lib := s.App.LibraryRaw(viewer, skel, compact)
+	lib := s.appSvc().Catalog.LibraryRaw(viewer, skel, compact)
 	// ETag 同时带上投影缓存的 revision 与库数据版本：revision 只在进程内递增，
 	// 重启后从 0 开始，单靠它会让浏览器缓存里的旧正文（比如扫描前拿到的空列表）
 	// 在 304 校验后继续被沿用；dataVersion 落盘持久，内容一变 ETag 就换。
 	return httpkit.Response{
 		Body:     lib,
-		CacheKey: libraryViewCacheKey(s.App.LibraryRevision(), viewer, skel, compact, r),
+		CacheKey: libraryViewCacheKey(s.appSvc().Catalog.LibraryRevision(), viewer, skel, compact, r),
 	}, nil
 }
 
@@ -80,7 +80,7 @@ func (s *Server) libraryAlbumDetail(r *http.Request) (httpkit.Response, error) {
 	if id == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_id", "缺少 id", nil)
 	}
-	al, ok := s.App.Album(id, GatewayViewer(r))
+	al, ok := s.appSvc().Catalog.Album(id, GatewayViewer(r))
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found", "专辑不存在", nil)
 	}
@@ -89,7 +89,7 @@ func (s *Server) libraryAlbumDetail(r *http.Request) (httpkit.Response, error) {
 
 func (s *Server) tracksList(r *http.Request) (httpkit.Response, error) {
 	viewer := GatewayViewer(r)
-	out := s.App.Tracks(viewer)
+	out := s.appSvc().Catalog.Tracks(viewer)
 	return httpkit.Response{
 		Body:     tracksResponse{Tracks: out},
 		CacheKey: tracksViewCacheKey(viewer, r),
@@ -104,7 +104,7 @@ func tracksViewCacheKey(viewer bool, r *http.Request) httpkit.CacheKey {
 
 func (s *Server) trackDetail(r *http.Request) (httpkit.Response, error) {
 	id := r.URL.Query().Get("id")
-	rec, ok := s.App.Track(id, GatewayViewer(r))
+	rec, ok := s.appSvc().Catalog.Track(id, GatewayViewer(r))
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "track_not_found", "曲目不存在", nil)
 	}
@@ -125,7 +125,7 @@ func (s *Server) trackFlag(r *http.Request) (httpkit.Response, error) {
 	}
 	flag := core.Str(body["flag"])
 	val, _ := body["value"].(bool)
-	rec, code, msg, params, accepted, err := s.App.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
+	rec, code, msg, params, accepted, err := s.appSvc().Tracks.FlagTrack(core.Str(body["id"]), flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrTrackNotFound):
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "track_not_found", "曲目不存在", nil)
@@ -160,7 +160,7 @@ func (s *Server) trackFlagBatch(r *http.Request) (httpkit.Response, error) {
 	if len(ids) == 0 {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "no_tracks_selected", "未选择曲目", nil)
 	}
-	res, err := s.App.FlagTracks(ids, flag, val, dryRun)
+	res, err := s.appSvc().Tracks.FlagTracks(ids, flag, val, dryRun)
 	switch {
 	case errors.Is(err, app.ErrUnsupportedFlag):
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "unsupported_mark", "不支持的标记："+flag,

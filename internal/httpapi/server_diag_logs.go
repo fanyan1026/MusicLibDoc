@@ -14,7 +14,7 @@ type logsResponse struct {
 }
 
 func (s *Server) logs(r *http.Request) (httpkit.Response, error) {
-	return httpkit.Response{Body: logsResponse{Text: s.App.LogsText()}}, nil
+	return httpkit.Response{Body: logsResponse{Text: s.appSvc().Diag.LogsText()}}, nil
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
@@ -29,5 +29,5 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=MusicLibDoc-report.csv")
-	s.App.WriteReportCSV(w)
+	s.appSvc().Diag.WriteReportCSV(w)
 }

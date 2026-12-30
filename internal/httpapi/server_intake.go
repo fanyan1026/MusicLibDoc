@@ -20,7 +20,7 @@ import (
 // 不维护第二套状态机，避免状态漂移。
 func (s *Server) intakeRecent(r *http.Request) (httpkit.Response, error) {
 	q := parseIntakeQuery(r)
-	view, err := s.App.IntakeRecent(app.IntakeListQuery{
+	view, err := s.appSvc().Catalog.IntakeRecent(app.IntakeListQuery{
 		Limit: q.limit, Offset: q.offset, Scope: q.scope, Source: q.source, Status: q.status,
 	}, GatewayViewer(r))
 	if err != nil {
@@ -58,7 +58,7 @@ func (s *Server) intakeRevert(r *http.Request) (httpkit.Response, error) {
 	// 文件已经退回原位：先删旧路径曲目，再登记目录补扫。
 	jobs.ForgetTrackByPath(res.OldDst)
 	jobs.RequestRescan(filepath.Dir(res.OldDst))
-	s.App.InvalidateOrganizePreview()
+	s.appSvc().Organize.InvalidateOrganizePreview()
 	return httpkit.Response{Body: intakeRevertResponse{OK: true, SidecarsMoved: res.SidecarsMoved, SidecarsKept: res.SidecarsKept,
 		Note: res.Note, NoteParts: maskViewerNoteParts(r, res.NoteParts)}}, nil
 }

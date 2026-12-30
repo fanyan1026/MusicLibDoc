@@ -29,7 +29,7 @@ type DirProbeRefreshResponse struct {
 }
 
 // DirProbeSnapshot 一次拿到 results + at + running，并可按需消费 pending 告警。
-func (s *Service) DirProbeSnapshot(consumeWarnings bool) DirProbeResponse {
+func (s *DiagService) DirProbeSnapshot(consumeWarnings bool) DirProbeResponse {
 	results, at, running := store.DirProbeSnapshot(dirProbeFailedJSONCap)
 	var warns []string
 	if consumeWarnings {
@@ -43,16 +43,16 @@ func (s *Service) DirProbeSnapshot(consumeWarnings bool) DirProbeResponse {
 }
 
 // RefreshDirProbe 启动一轮全库目录体检；已有一轮在跑时返回 alreadyRunning=true。
-func (s *Service) RefreshDirProbe() bool {
+func (s *DiagService) RefreshDirProbe() bool {
 	return !store.StartDirProbe()
 }
 
-func (s *Service) CancelDirProbe() {
+func (s *DiagService) CancelDirProbe() {
 	store.CancelDirProbe()
 }
 
 // DirProbeFailedReport 生成失败目录清单的纯文本。
-func (s *Service) DirProbeFailedReport() string {
+func (s *DiagService) DirProbeFailedReport() string {
 	var b strings.Builder
 	total := 0
 	for _, p := range store.DirProbeResults() {
