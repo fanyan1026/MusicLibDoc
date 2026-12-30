@@ -55,9 +55,8 @@ func diagnoseStatFailure(path string) string {
 // HTTP 层里的等待窗口：缓存维护长轮询、网络探测拨号，
 // 以及按文件名兜底找路径的索引缓存。
 const (
-	coverGCStatusWait   = 20 * time.Second
-	coverGCStatusPoll   = 200 * time.Millisecond
-	netProbeDialTimeout = 4 * time.Second
+	coverGCStatusWait = 20 * time.Second
+	coverGCStatusPoll = 200 * time.Millisecond
 )
 
 // Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。

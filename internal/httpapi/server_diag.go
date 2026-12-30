@@ -7,19 +7,16 @@ package httpapi
 import (
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/playback"
-	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/sysids"
@@ -48,41 +45,6 @@ type diagAudioProbeView struct {
 	Bits       int    `json:"bits"`
 	Channels   int    `json:"channels"`
 	Codec      string `json:"codec,omitempty"`
-}
-
-type cookieCheckItem struct {
-	State         string         `json:"state"`
-	Message       string         `json:"message"`
-	TS            int64          `json:"ts"`
-	MessageCode   string         `json:"message_code"`
-	MessageParams map[string]any `json:"message_params"`
-}
-
-type netprobeCell struct {
-	OK  bool   `json:"ok"`
-	MS  int64  `json:"ms"`
-	Err string `json:"err,omitempty"`
-}
-
-type netprobeRow struct {
-	Host string        `json:"host"`
-	IPv4 []interface{} `json:"ipv4"`
-	TCP4 netprobeCell  `json:"tcp4"`
-	TLS4 netprobeCell  `json:"tls4"`
-	TCP6 any           `json:"tcp6"`
-	HTTP netprobeCell  `json:"http"`
-}
-
-type netprobeVerdictParams struct {
-	OK    int `json:"ok"`
-	Total int `json:"total"`
-}
-
-type netprobeResponse struct {
-	Rows          []netprobeRow         `json:"rows"`
-	Verdict       string                `json:"verdict"`
-	VerdictCode   string                `json:"verdict_code"`
-	VerdictParams netprobeVerdictParams `json:"verdict_params"`
 }
 
 func (s *Server) dirProbe(r *http.Request) (httpkit.Response, error) {
@@ -167,60 +129,11 @@ func (s *Server) cookieCheck(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	cfg := provider.NewRuntime(store.LoadConfigSnapshot()).WithContext(r.Context())
-	now := time.Now().Unix()
-	// 体检平台清单来自注册表：有 Cookie 键的平台都要体检，返回键用平台内部代号
-	// （前端传回来的也是这个键）。新增平台不需要在这里加一行。
-	out := map[string]cookieCheckItem{}
-	for _, s := range provider.Sources() {
-		if s.CookieKey == "" {
-			continue
-		}
-		cookie := provider.ProviderCookie(cfg, s.CookieKey)
-		// 只有显式粘贴了新 Cookie 才覆盖；空串表示「沿用已保存的 Cookie」。
-		// 保存后前端输入框出于安全不回显明文，若把空串当成覆盖值，重新打开
-		// 设置页的自动检测就会误报「未填写」，让人以为 Cookie 没保存上。
-		if v, ok := body[s.CookieKey]; ok {
-			if str := strings.TrimSpace(core.Str(v)); str != "" {
-				cookie = str
-			}
-		}
-		h, _ := provider.CookieHealthFor(cfg, s.Name, cookie)
-		out[s.Name] = cookieCheckItem{State: h.State, Message: h.Message, TS: now,
-			MessageCode: h.Code, MessageParams: h.Params}
-	}
-	return httpkit.Response{Body: out}, nil
+	return httpkit.Response{Body: s.App.CookieCheck(r.Context(), body)}, nil
 }
 
 func (s *Server) netprobe(r *http.Request) (httpkit.Response, error) {
-	hosts := netProbeHosts
-	var rows []netprobeRow
-	okCount := 0
-	for _, h := range hosts {
-		start := time.Now()
-		conn, err := net.DialTimeout("tcp", h, netProbeDialTimeout)
-		ms := time.Since(start).Milliseconds()
-		cell := netprobeCell{OK: err == nil, MS: ms}
-		if err != nil {
-			cell.Err = err.Error()
-		} else {
-			okCount++
-			_ = conn.Close() // 探测连接已建立，关闭失败不影响连通性结论
-		}
-		rows = append(rows, netprobeRow{Host: h, IPv4: []interface{}{}, TCP4: cell,
-			TLS4: cell, TCP6: nil, HTTP: cell})
-	}
-	verdict := "所有歌词源都连不上，检查 NAS 的出网 / DNS / 代理设置"
-	verdictCode := "netprobe_all_down"
-	if okCount == len(hosts) {
-		verdict = "所有歌词源都能直连，歌词检索应该没问题"
-		verdictCode = "netprobe_all_ok"
-	} else if okCount > 0 {
-		verdict = fmt.Sprintf("%d/%d 个源可连通，失败的源会在检索时被跳过", okCount, len(hosts))
-		verdictCode = "netprobe_partial"
-	}
-	return httpkit.Response{Body: netprobeResponse{Rows: rows, Verdict: verdict, VerdictCode: verdictCode,
-		VerdictParams: netprobeVerdictParams{OK: okCount, Total: len(hosts)}}}, nil
+	return httpkit.Response{Body: s.App.NetProbe(netProbeHosts)}, nil
 }
 
 // diagAudio 还原旧兼容入口 /api/diag/audio 的诊断结果。响应字段随 step
