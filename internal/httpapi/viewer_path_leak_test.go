@@ -14,6 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -112,7 +113,7 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 	}
 
 	viewer := viewerGetRequest("/api/intake/recent")
-	vItem := intakeItem(viewer, e, nil, nil)
+	vItem := app.New().Intake.BuildItem(e, nil, nil, GatewayViewer(viewer))
 	vRaw, _ := json.Marshal(vItem)
 	if strings.Contains(string(vRaw), root) {
 		t.Fatalf("访客备注/参数泄露根目录：%s", vRaw)
@@ -137,7 +138,7 @@ func TestIntakeNoteHidesPathFromViewer(t *testing.T) {
 
 	// 管理员保留完整路径用于排障。
 	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
-	aItem := intakeItem(admin, e, nil, nil)
+	aItem := app.New().Intake.BuildItem(e, nil, nil, GatewayViewer(admin))
 	if aItem.Note != e.Note {
 		t.Fatalf("管理员 note 应保留原文，实际 %q", aItem.Note)
 	}
@@ -173,7 +174,7 @@ func TestIntakeNoteHidesUnlistedTargetFromViewer(t *testing.T) {
 	}
 
 	viewer := viewerGetRequest("/api/intake/recent")
-	vItem := intakeItem(viewer, e, nil, nil)
+	vItem := app.New().Intake.BuildItem(e, nil, nil, GatewayViewer(viewer))
 	vRaw, _ := json.Marshal(vItem)
 	if strings.Contains(string(vRaw), newDir) {
 		t.Fatalf("访客泄露未落位新目标目录：%s", vRaw)
@@ -184,7 +185,7 @@ func TestIntakeNoteHidesUnlistedTargetFromViewer(t *testing.T) {
 
 	// 管理员保留完整新目标路径用于排障。
 	admin := newAdminRequest(http.MethodGet, "/api/intake/recent", "")
-	aItem := intakeItem(admin, e, nil, nil)
+	aItem := app.New().Intake.BuildItem(e, nil, nil, GatewayViewer(admin))
 	if !strings.Contains(aItem.Note, newDst) {
 		t.Fatalf("管理员 note 应保留新目标路径：%q", aItem.Note)
 	}
@@ -434,7 +435,8 @@ func TestIntakeItemViewerMasksTrackIssues(t *testing.T) {
 		}),
 	}
 	e := intake.Entry{ID: "e1", Source: intake.SourceAuto, Src: dst, Dst: dst, Status: intake.StatusPlaced}
-	viewerItem := intakeItem(viewerGetRequest("/api/intake/recent"), e, nil, tracks)
+	viewerReq := viewerGetRequest("/api/intake/recent")
+	viewerItem := app.New().Intake.BuildItem(e, nil, tracks, GatewayViewer(viewerReq))
 	if viewerItem.Issues == nil {
 		t.Fatal("访客条目应带 issues 字段")
 	}

@@ -3,14 +3,12 @@ package httpapi
 // 最近入库查询解析与读模型兼容包装。条目组装与访客脱敏已下沉到 internal/app。
 
 import (
-	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 )
 
 // intakeListQuery 是最近入库的查询条件。
@@ -18,14 +16,6 @@ type intakeListQuery struct {
 	limit, offset  int
 	scope          string
 	source, status string
-}
-
-func intakeAlbumKey(p string) string {
-	return app.New().Intake.AlbumKey(p)
-}
-
-func intakePage(all []intake.Entry, offset, limit int) ([]intake.Entry, bool) {
-	return app.New().Intake.Page(all, offset, limit)
 }
 
 // parseIntakeQuery 解析 limit/offset/scope 与老接口的过滤条件。
@@ -53,11 +43,6 @@ func parseIntakeQuery(r *http.Request) intakeListQuery {
 	q.source = r.URL.Query().Get("source")
 	q.status = r.URL.Query().Get("status")
 	return q
-}
-
-// intakeItem 把一条账本记录转成前端条目，命中曲库时再补曲目状态。
-func intakeItem(r *http.Request, e intake.Entry, albumCounts map[string]int, tracks map[string]model.Track) app.IntakeItemView {
-	return app.New().Intake.BuildItem(e, albumCounts, tracks, GatewayViewer(r))
 }
 
 // pathBaseName 保留包内兼容入口，跨平台取文件名规则归 app。

@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
+	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -35,7 +37,7 @@ func TestIntakeItemExposesEditablePathAndFreshTitle(t *testing.T) {
 		"track_no": "3", "disc": "1",
 	})}
 	r := httptest.NewRequest(http.MethodGet, "/api/intake/recent", nil)
-	o := intakeItem(r, e, map[string]int{}, tracks)
+	o := app.New().Intake.BuildItem(e, map[string]int{}, tracks, GatewayViewer(r))
 	if o.Path != path {
 		t.Fatalf("path 必须回填为当前文件路径，实际 %q", o.Path)
 	}
@@ -83,7 +85,10 @@ func TestSyncLibraryIndexAfterOrganizeTagsRefreshesRecord(t *testing.T) {
 	if err := media.WriteAudioTags(audio, newTags, nil, false); err != nil {
 		t.Fatalf("写入新标签失败：%v", err)
 	}
-	if err := syncLibraryIndexAfterOrganizeTagsWithRepo(audio, store.LoadConfigSnapshot(), library.Tracks); err != nil {
+	cfg := store.LoadConfigSnapshot()
+	if err := app.New().Organize.SyncLibraryIndexAfterOrganizeTag(audio, func(cur model.Track) model.Track {
+		return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
+	}); err != nil {
 		t.Fatalf("同步曲库索引失败：%v", err)
 	}
 

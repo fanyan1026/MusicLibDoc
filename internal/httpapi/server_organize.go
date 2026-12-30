@@ -14,7 +14,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -201,8 +200,12 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 	}
 	res, fail := s.appSvc().Organize.ApplyTag(app.OrganizeTagCommand{
 		Src: src, Updates: updates, Inbox: inbox,
-		SyncIndex: func() error { return syncLibraryIndexAfterOrganizeTagsWithRepo(src, cfg, s.repo()) },
-		Alive:     lease.Alive(),
+		SyncIndex: func() error {
+			return s.appSvc().Organize.SyncLibraryIndexAfterOrganizeTag(src, func(cur model.Track) model.Track {
+				return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
+			})
+		},
+		Alive: lease.Alive(),
 	})
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(statusOfTagFail(fail), fail.Code, fail.Msg, fail.Params)
@@ -212,15 +215,6 @@ func (s *Server) organizeTags(r *http.Request) (httpkit.Response, error) {
 		OK: !res.Partial, Src: viewerPath(r, src), InLibrary: res.InLibrary,
 		Written: res.Written, Partial: res.Partial, Aborted: res.Aborted,
 	}}, nil
-}
-
-// syncLibraryIndexAfterOrganizeTags 按文件当前标签重建该曲目的索引记录。
-// 走和单曲复检同一条读取口径，避免只改 title 却把 album/artist 留在旧值；
-// 专辑名/专辑艺人变化时再按扫描口径整组重算 album_id，并迁移专辑元数据。
-func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, repo library.TrackRepository) error {
-	return app.NewWithTracks(repo).Organize.SyncLibraryIndexAfterOrganizeTag(src, func(cur model.Track) model.Track {
-		return jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
-	})
 }
 
 const maxOrganizeTagBatch = app.MaxOrganizeTagBatch
@@ -272,17 +266,6 @@ func statusOfTagFail(fail *app.TagEditFail) int {
 	return 500
 }
 
-// intakeTagTarget 判断路径是不是本应用入库过、还没结案的曲目目标。
-// 只认账本里的 dst：文件后来被用户自己挪走、账本没跟着走的，一律不认。
-func intakeTagTarget(p string) bool { return app.New().Intake.TagTarget(p) }
-
-// outcomeResponse 把执行结果里的说明同时给出中文兜底和稳定 code；
-// 多条说明按顺序放在 note_parts，单条仍保留 note_code/note_params 便于旧前端。
-func outcomeResponse(out organize.Outcome) app.OutcomeReply {
-	return app.New().Intake.OutcomeResponse(out)
-}
-
-// registerOrganizeRoutes routes: 自动整理预览/执行与整理相关标签。
 func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {
 	// 自动整理预览：只算路径，不碰文件（P1）。
 	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。

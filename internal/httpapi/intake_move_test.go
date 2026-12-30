@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 )
 
 func TestRepathedSidecarsFollowsSongLyricOnly(t *testing.T) {
@@ -16,7 +18,7 @@ func TestRepathedSidecarsFollowsSongLyricOnly(t *testing.T) {
 		filepath.Join("lib", "周杰伦", "2005 - 十一月的萧邦", "cover.jpg"),
 	}
 	placed := []string{filepath.Join("lib", "华语", "周杰伦", "2005 - 十一月的萧邦", "09 - 发如雪.lrc")}
-	got := repathedSidecars(old, oldDst, placed)
+	got := app.New().Intake.RepathedSidecars(old, oldDst, placed)
 	if len(got) != 2 {
 		t.Fatalf("应保留封面 + 新歌词共 2 个，实际 %v", got)
 	}
@@ -39,7 +41,7 @@ func TestRepathedSidecarsIgnoresOtherLyrics(t *testing.T) {
 	// 同专辑另一首歌的歌词不该被当成「这首的歌词」换掉。
 	oldDst := filepath.Join("lib", "a", "a.flac")
 	other := filepath.Join("lib", "a", "b.lrc")
-	if got := repathedSidecars([]string{other}, oldDst, nil); len(got) != 1 || got[0] != other {
+	if got := app.New().Intake.RepathedSidecars([]string{other}, oldDst, nil); len(got) != 1 || got[0] != other {
 		t.Fatalf("别的歌词应原样保留，实际 %v", got)
 	}
 }

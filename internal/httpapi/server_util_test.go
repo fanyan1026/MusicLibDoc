@@ -78,7 +78,7 @@ func TestTagDetailCarriesKindAndField(t *testing.T) {
 		Field:   "lyrics",
 		Message: "DSF 不支持写入歌词字段",
 	})
-	p := tagDetail(err)
+	p := app.New().Tracks.TagDetail(err)
 	if p.DetailCode != "tagio_unsupported_field" {
 		t.Fatalf("detail_code = %#v", p.DetailCode)
 	}

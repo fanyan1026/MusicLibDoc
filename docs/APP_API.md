@@ -1,11 +1,11 @@
 # app 应用入口与 HTTP 依赖清单
 
-> 口径：`2026-12-30`（R6 结构收口后的工作树）。本文记录 `internal/app` 对外导出的入口、`internal/readmodel` 的读模型边界，以及 `internal/httpapi` 仍直接依赖的内部包与保留理由。协议形状（JSON/SQLite/HTTP）不变；这里约束的是 Go 侧入口与依赖方向。
+> 口径：`2026-12-31`（R6 收口后，`httpapi` 生产请求路径依赖注入一致性小修）。本文记录 `internal/app` 对外导出的入口、`internal/readmodel` 的读模型边界，以及 `internal/httpapi` 仍直接依赖的内部包与保留理由。协议形状（JSON/SQLite/HTTP）不变；这里约束的是 Go 侧入口与依赖方向。
 
 ## 1. 规则
 
-1. **命令类包级函数不再作为 HTTP 入口。** `httpapi` 生产代码中 `app.<命令函数>(` 为 `0`；调用方式统一为 `s.appSvc().<Service>.<Method>(cmd)`。
-2. **只允许三类调用面：** 构造器 `app.New` / `app.NewWithTracks`、`Service` 字段上的用例方法、必要的命令/视图 DTO；`app.InstallLibraryViewBuilders` 只由组合根 `cmd/musiclibdoc/serve.go` 调用一次。
+1. **命令类包级函数不再作为 HTTP 入口，生产请求路径也不构造服务。** `httpapi` 生产代码中 `app.<命令函数>(` 为 `0`；请求路径统一为 `s.appSvc().<Service>.<Method>(cmd)`，仅在包内复用的解码/转换/错误处理 helper 写成 `*Server` 方法，不再保留内部调用 `app.New()` 的兼容 wrapper。
+2. **只允许四类调用面：** 构造器 `app.New` / `app.NewWithTracks`、`Service` 字段上的用例方法、必要的命令/视图 DTO、以及进程启动/组合根的显式装配；`app.InstallLibraryViewBuilders` 只由组合根 `cmd/musiclibdoc/serve.go` 调用一次。`app.New()` 只允许出现在 `Server` 构造（`httpapi.NewServer`）、`appSvc()` 零值默认回退、进程启动/后台维护入口（`cmd/musiclibdoc/main.go` 一次性构造）和测试入口；`app.NewWithTracks` 只用于测试注入仓储。
 3. **`app` 只保留 3 个包级导出函数：** `New`、`NewWithTracks`、`InstallLibraryViewBuilders`。其余包级函数全部收为服务方法或未导出 helper。
 4. **`app.Service` 是组合根，不是 god 对象。** 它只持有 8 个按域拆分的窄服务与共享 `serviceCore`；领域逻辑在子服务内，跨服务只通过字段组合（`TracksService` 持有 `CatalogService` 以刷新视图缓存）。
 5. **读模型在 `internal/readmodel`。** `app`、`httpapi`、测试都从该包取视图 DTO 与脱敏投影；`readmodel` 不得 import `app`/`httpapi`/`jobs`/`store`/`scan`，只允许 `model`/`core`/`codec`/`intake`/`organize`/`provider` 与标准库。
@@ -15,8 +15,8 @@
 
 | 符号 | 定义 | 归属 | 调用方 | 保留理由 |
 |---|---|---|---|---|
-| `New` | `service.go` | 组合根 | `httpapi.Server` 默认构造、HTTP 兼容 wrapper、`cmd/losslessprobe` 等测试/入口 | 默认依赖的唯一无参构造入口 |
-| `NewWithTracks` | `service.go` | 组合根 | `httpapi` 整理标签后的仓储注入、app/httpapi 测试 | 用指定 `library.TrackRepository` 隔离测试/注入仓储 |
+| `New` | `service.go` | 组合根 | `httpapi.NewServer` 默认构造、`appSvc()` 零值回退、`cmd/musiclibdoc` 后台维护启动装配、测试入口 | 默认依赖的唯一无参构造入口；不进入 HTTP 请求路径 |
+| `NewWithTracks` | `service.go` | 组合根 | `app`/`httpapi` 测试入口 | 用指定 `library.TrackRepository` 隔离测试/注入仓储；生产请求路径已不再调用 |
 | `InstallLibraryViewBuilders` | `library_view_builders.go` | 组合根装配 | `cmd/musiclibdoc/serve.go` | 显式把视图构建器装入 `store` 缓存，替代旧 `init()` 注入 |
 
 包级导出常量：`MaxOrganizeTagBatch = 500`（`organize_tags.go`，归属 `Organize`；`httpapi/server_organize.go` 的兼容上限别名与整理标签请求校验、测试使用；保留理由为整理批量改标签的协议上限常量）。
@@ -57,15 +57,15 @@
 | 方法 | 定义 | 主要调用方 | 收口职责 |
 |---|---|---|---|
 | `SaveAlbumMeta` | `album_meta.go` | app 内部/测试 | 保存专辑元数据并刷新缓存 |
-| `DecodeCoverRaw` | `album_meta.go` | `httpapi/server_album_meta.go` | 解码封面 data URL 为字节与 MIME |
-| `AlbumMetaUpdates` | `album_meta.go` | `httpapi` 兼容 wrapper/测试 | 把封面覆写等操作投影成元数据更新 |
+| `DecodeCoverRaw` | `album_meta.go` | `httpapi/server_album_tags.go`、测试 | 解码封面 data URL 为字节与 MIME |
+| `AlbumMetaUpdates` | `album_meta.go` | app/httpapi 测试 | 把封面覆写等操作投影成元数据更新 |
 | `ApplyOverrideMetaFallback` | `album_meta.go` | 测试/内部调用 | 应用封面覆写后的字段回退 |
 | `ApplyAlbumTagLock` | `album_meta.go` | 测试/内部调用 | 应用专辑标签锁定字段 |
 | `AlbumMetaTargetID` | `album_meta.go` | 测试/内部调用 | 解析专辑元数据写入目标 id |
 | `SaveAlbumName` | `album_name.go` | `httpapi/server_album_routes.go` | 人工保存专辑名并重挂专辑 |
 | `UnmatchAlbums` | `album_name.go` | `httpapi/server_album_routes.go` | 取消专辑匹配 |
 | `AlbumTagPreview` | `album_preview.go` | `httpapi/server_album_tags.go` | 专辑批量标签修改预览 |
-| `TagDetail` | `album_tags.go` | `httpapi/server_util.go` | 把标签错误映射为 HTTP 失败参数 |
+| `TagDetail` | `album_tags.go` | app/httpapi 测试 | 把标签错误映射为 HTTP 失败参数 |
 | `FlagTrack` | `tracks.go` | `httpapi/server_library.go` | 单曲人工标记 |
 | `FlagTracks` | `tracks.go` | `httpapi/server_library.go` | 批量人工标记（含跳过项） |
 | `EditTracksTags` | `tracks_tags_edit.go` | `httpapi/server_album_tags.go` | 批量标签编辑（写盘/重算/保存索引） |
@@ -115,15 +115,15 @@
 | `Forget` | `intake.go` | `httpapi/server_intake.go` | 忽略入库记录 |
 | `Mark` | `intake.go` | `httpapi/server_intake.go` | 确认/标记入库复核状态 |
 | `Move` | `intake.go` | `httpapi/server_intake.go` | 移动入库落位文件并同步记录/旁文件 |
-| `RepathedSidecars` | `intake.go` | `httpapi/server_intake.go` | 计算移动后旁文件路径，供撤销/响应复用 |
+| `RepathedSidecars` | `intake.go` | `httpapi` 测试 | 计算移动后旁文件路径，供撤销/响应复用 |
 | `PathWithin` | `intake.go` | app/httpapi 测试 | 入库路径归属判断 |
-| `OutcomeResponse` | `intake.go` | `httpapi/server_organize.go` | 构造整理/入库结果响应 DTO |
+| `OutcomeResponse` | `intake.go` | `httpapi/server_organize_one.go` | 构造整理/入库结果响应 DTO |
 | `Maintenance` | `intake_maintenance.go` | `cmd/musiclibdoc/main.go`、测试 | 入库账本后台维护（过期归档/推进 scanned） |
-| `AlbumKey` | `intake_view.go` | `httpapi/server_intake_list.go` | 计算最近入库专辑归并键 |
-| `Page` | `intake_view.go` | `httpapi/server_intake_list.go` | 最近入库分页 |
+| `AlbumKey` | `intake_view.go` | `httpapi` 测试 | 计算最近入库专辑归并键 |
+| `Page` | `intake_view.go` | `httpapi` 测试 | 最近入库分页 |
 | `Recent` | `intake_view.go` | `httpapi/server_intake.go` | 最近入库聚合视图 |
-| `BuildItem` | `intake_view.go` | `httpapi/server_intake_list.go` | 单条入库记录转视图/访客脱敏 |
-| `TagTarget` | `organize.go`、`intake.go` | `httpapi/server_organize.go`、测试 | 判断整理改标签目标是否为入库记录 |
+| `BuildItem` | `intake_view.go` | `httpapi` 测试 | 单条入库记录转视图/访客脱敏 |
+| `TagTarget` | `organize.go`、`intake.go` | `httpapi` 测试 | 判断整理改标签目标是否为入库记录 |
 
 ### 3.6 `MediaService`（7 方法）
 
@@ -155,7 +155,7 @@
 | 方法 | 定义 | 主要调用方 | 收口职责 |
 |---|---|---|---|
 | `DiagAudio` | `diag_audio.go` | `httpapi/server_diag.go` | 音频试听诊断（stat/ffprobe/转码/修复缓存） |
-| `DiagnoseStatFailure` | `diag_audio.go` | `httpapi/server.go` | 把 stat 失败转成用户可读诊断步骤 |
+| `DiagnoseStatFailure` | `diag_audio.go` | `httpapi/server_media_routes.go`（`writeAudioStatError`） | 把 stat 失败转成用户可读诊断步骤 |
 | `WriteDiagCoverReport` | `diag_cover.go` | `httpapi/server_diag.go` | 封面管线诊断文本报告 |
 | `DirProbeSnapshot` | `diag_dirprobe.go` | `httpapi/server_diag.go` | 目录权限体检快照 |
 | `RefreshDirProbe` | `diag_dirprobe.go` | `httpapi/server_diag.go` | 启动/刷新目录探测 |
@@ -192,17 +192,17 @@
 | `ErrUnsupportedFlag` | `tracks.go` | `Tracks` | `httpapi/server_library.go` 错误映射 | 不支持的人工标记值 |
 | `ErrTrackNotFound` | `tracks.go` | `Tracks` | `httpapi/server_library.go` 错误映射 | 曲目不存在的统一错误 |
 
-## 5. `httpapi` 剩余直接依赖（2026-12-30 复核）
+## 5. `httpapi` 剩余直接依赖（2026-12-31 复核）
 
 当前 `httpapi` 生产代码直接 import **21 个内部包**（不追求归零）。分类与处理如下：
 
 | 分类 | 内部包（生产文件数/用途） | 处理 | 原因 |
 |---|---|---|---|
-| 协议/序列化 | `httpkit`（27 文件）、`readmodel`（7）、`model`（22）、`core`（19）、`auditmeta`（3） | 保留 | 统一 JSON/错误/ETag 响应、视图 DTO 与访客脱敏、请求/响应模型类型、审计标签 |
-| 应用用例 | `app`（20 文件） | 保留 | 只调用服务方法与 DTO；`app.<命令函数>` 调用为 0；必要时用 `app.New`/`app.NewWithTracks` 构造默认/指定仓储服务 |
+| 协议/序列化 | `httpkit`（27 文件）、`readmodel`（7）、`model`（21）、`core`（19）、`auditmeta`（3） | 保留 | 统一 JSON/错误/ETag 响应、视图 DTO 与访客脱敏、请求/响应模型类型、审计标签 |
+| 应用用例 | `app`（16 文件） | 保留 | 只通过 `s.appSvc()` 调用服务方法与 DTO；`app.<命令函数>` 调用为 0；请求路径不再用 `app.New`/`app.NewWithTracks` 构造服务 |
 | 存储/基础设施 | `store`（18 文件） | 收缩后保留（仅协议基础设施，见 §5.1） | 认证会话/登录锁、配置快照与保存、路径 ACL/根策略、操作审计、日志、数据目录/版本、SQLite 诊断快照、分页查询 DTO；不直接调用业务读写仓储方法 |
 | 任务 | `jobs`（16 文件） | 保留 | `HandlerWithManager` 注入、手动写租约适配、任务入队/查询/取消/快照、通知与周期任务 |
-| 领域/只读辅助 | `intake`（3）、`library`（3）、`playback`（3） | 保留 | 入库/整理状态常量与类型；`library.TrackRepository` 只用于默认/注入装配；试听路径与转码判定 |
+| 领域/只读辅助 | `intake`（3）、`library`（2）、`playback`（3） | 保留 | 入库/整理状态常量与类型；`library.TrackRepository` 只用于默认/注入装配；试听路径与转码判定 |
 | 领域/单点辅助 | `avio`（1）、`coverlib`（1）、`envkeys`（1）、`lyrics`（1）、`media`（1）、`model/codec`（1）、`organize`（1）、`provider`（1）、`scanstats`（1）、`trimapi`（1） | 保留 | 试听文件范围读取、封面 URL/路径、环境键名、歌词常量、媒体类型、曲库缓存 JSON 编解码、整理缓存版本、运行时/凭据类型、`/debug/metrics`、fnOS 网关身份头 |
 
 > 复核重点：`httpapi` 对 `store` 的直接 import **不承担曲库业务读写**——没有直接调用曲目/专辑/配置业务写入用例；所有业务读写都经 `app` 子服务。剩余直接使用面如下。
@@ -220,7 +220,7 @@
 ### 5.2 仍保留的边界与后续观察点
 
 - `httpapi` 仍直接调用 `jobs` 做租约/任务编排适配；任务执行与状态机仍归 `jobs`，不把整块任务管理搬进 HTTP。
-- `httpapi` 的若干兼容/测试 wrapper（`intakeAlbumKey`、`intakePage`、`tagDetail`、`decodeCoverRaw` 等）内部通过 `app.New().<Service>.<Method>` 复用用例；这是允许的默认构造入口，不新增 `app.<命令函数>` 包级导出。
+- `httpapi` 生产请求路径不再保留 `intakeAlbumKey`、`intakePage`、`tagDetail`、`decodeCoverRaw`、`outcomeResponse` 等兼容/测试 wrapper；包内复用的 helper 一律作为 `*Server` 方法，经 `s.appSvc().<Service>.<Method>` 走 `Server.App` 注入实例。测试入口直接调用 `app.New().<Service>.<Method>`，不再通过生产包级 wrapper 绕过注入实例。
 - `readmodel` 的视图投影与 `LibraryRawView` 保持 JSON 原始 map 边界（已在 `typed-boundaries` 基线登记为 `json` 边界，不属于领域类型化债务）。
 - 若后续继续压缩 `httpapi` 的 `library`/`playback` 直接引用，应先在 `app` 增加真实用例并迁移调用，再删 import；本轮不为了依赖数归零而新增转发层。
 

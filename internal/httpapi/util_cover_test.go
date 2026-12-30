@@ -267,7 +267,7 @@ func TestPlayCacheMp3FromNoFFmpegOrBadPath(t *testing.T) {
 func TestIntakeTagTargetRejects(t *testing.T) {
 	cases := []string{"", " ", ".", "./"}
 	for _, p := range cases {
-		if intakeTagTarget(p) {
+		if app.New().Intake.TagTarget(p) {
 			t.Fatalf("空/点路径必须拒绝：%q", p)
 		}
 	}

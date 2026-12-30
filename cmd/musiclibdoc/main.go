@@ -207,10 +207,11 @@ func startBackgroundGC() {
 // backgroundIntakeMaintenance 启动后跑一次，之后每小时维护入库账本。
 // 首次延迟 30 秒，避开启动阶段的扫描/整理高峰。
 func backgroundIntakeMaintenance() {
+	svc := app.New()
 	time.Sleep(30 * time.Second)
-	app.New().Intake.Maintenance()
+	svc.Intake.Maintenance()
 	for range time.NewTicker(time.Hour).C {
-		app.New().Intake.Maintenance()
+		svc.Intake.Maintenance()
 	}
 }
 

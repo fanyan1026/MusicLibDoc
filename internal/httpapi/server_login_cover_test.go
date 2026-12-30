@@ -168,6 +168,7 @@ func TestLoginFirstSetupFlow(t *testing.T) {
 // 端口文件只接受 1..65535：越界或缺失时不能写出一个让服务起不来的值。
 func TestFirstSetupWritePortValidation(t *testing.T) {
 	httpapiEnv(t)
+	srv := NewServer()
 	portFile := filepath.Join(store.DataDir(), "port")
 
 	bodies := []map[string]any{
@@ -178,7 +179,7 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 		{"listen_port": "9099"},
 	}
 	for _, body := range bodies {
-		wrote, err := firstSetupWritePort(body)
+		wrote, err := srv.firstSetupWritePort(body)
 		if err != nil || wrote {
 			t.Fatalf("非法/缺失端口不应写入成功：wrote=%v err=%v（body=%v）", wrote, err, body)
 		}
@@ -187,7 +188,7 @@ func TestFirstSetupWritePortValidation(t *testing.T) {
 		t.Fatalf("非法端口不该写文件，err=%v", err)
 	}
 
-	wrote, err := firstSetupWritePort(map[string]any{"listen_port": 9099})
+	wrote, err := srv.firstSetupWritePort(map[string]any{"listen_port": 9099})
 	if err != nil || !wrote {
 		t.Fatalf("合法端口写入失败：wrote=%v err=%v", wrote, err)
 	}

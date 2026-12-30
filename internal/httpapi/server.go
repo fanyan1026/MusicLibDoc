@@ -9,18 +9,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 )
 
 const VERSION = core.Version
-
-// diagnoseStatFailure 保留包内兼容入口，具体诊断实现归 app。
-func diagnoseStatFailure(path string) string {
-	return app.New().Diag.DiagnoseStatFailure(path)
-}
 
 // Handler 组装整个 HTTP 面：一个 Server 实例 + 按域注册的路由 + 鉴权外壳。
 // 测试可以自己 NewServer() 再换 App 里的实现，不必依赖包级全局。

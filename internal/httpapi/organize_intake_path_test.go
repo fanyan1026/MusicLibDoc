@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -443,19 +444,19 @@ func TestIntakeEndpointsRejectUnknownRecords(t *testing.T) {
 // 分页/来源判定的纯函数边界。
 func TestIntakePageAndSourceAllowed(t *testing.T) {
 	all := []intake.Entry{{ID: "1"}, {ID: "2"}, {ID: "3"}}
-	if page, more := intakePage(all, 0, 0); len(page) != 3 || more {
+	if page, more := app.New().Intake.Page(all, 0, 0); len(page) != 3 || more {
 		t.Fatalf("limit=0 应返回全部且无更多：%v %v", page, more)
 	}
-	if page, more := intakePage(all, 2, 5); len(page) != 1 || more {
+	if page, more := app.New().Intake.Page(all, 2, 5); len(page) != 1 || more {
 		t.Fatalf("offset 到末尾应返回 1 条：%v %v", page, more)
 	}
-	if page, more := intakePage(all, 9, 5); len(page) != 0 || more {
+	if page, more := app.New().Intake.Page(all, 9, 5); len(page) != 0 || more {
 		t.Fatalf("offset 越界应返回空：%v %v", page, more)
 	}
-	if page, more := intakePage(nil, 0, 5); len(page) != 0 || more {
+	if page, more := app.New().Intake.Page(nil, 0, 5); len(page) != 0 || more {
 		t.Fatalf("空集合应返回空：%v %v", page, more)
 	}
-	if got := intakeAlbumKey(filepath.Join("vol", "专辑", "a.mp3")); got != "vol/专辑" {
+	if got := app.New().Intake.AlbumKey(filepath.Join("vol", "专辑", "a.mp3")); got != "vol/专辑" {
 		t.Fatalf("专辑键应为目录的斜杠形式，实际 %q", got)
 	}
 

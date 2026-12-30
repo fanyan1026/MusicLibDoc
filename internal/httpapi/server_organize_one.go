@@ -70,15 +70,16 @@ func (s *Server) organizeOne(r *http.Request) (httpkit.Response, error) {
 		return httpkit.Response{}, httpkit.NewHandlerError(status, fail.Code, fail.Msg, fail.Params)
 	}
 	s.appSvc().Organize.InvalidateOrganizePreview()
-	return httpkit.Response{Body: buildOrganizeOneResponse(*res)}, nil
+	reply := s.appSvc().Intake.OutcomeResponse(res.Outcome)
+	return httpkit.Response{Body: buildOrganizeOneResponse(*res, reply)}, nil
 }
 
 // buildOrganizeOneResponse 统一映射结果字段；告警可能在非 placed 分支产生
 // （例如结果不明的待核对记录保存失败），因此不能只在 ExecPlaced 时透出。
 // 空字段不序列化，避免前端把空串当成存在告警。
-func buildOrganizeOneResponse(res app.OrganizeOneResult) organizeOneResponse {
+func buildOrganizeOneResponse(res app.OrganizeOneResult, reply app.OutcomeReply) organizeOneResponse {
 	resp := organizeOneResponse{
-		OutcomeReply: outcomeResponse(res.Outcome),
+		OutcomeReply: reply,
 		Dst:          res.Dst, Sidecars: len(res.Outcome.Sidecars),
 	}
 	if res.LedgerWarning != "" {

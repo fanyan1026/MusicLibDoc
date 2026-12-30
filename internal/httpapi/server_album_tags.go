@@ -62,7 +62,7 @@ func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 	if err := boolFieldsError(body, "dry_run", "has_cover"); err != nil {
 		return httpkit.Response{}, err
 	}
-	req, err := decodeTagEdit(body)
+	req, err := s.decodeTagEdit(body)
 	if err != nil {
 		return httpkit.Response{}, err
 	}
@@ -108,7 +108,7 @@ func tagEditCoverIntent(body RequestBody, cover []byte, dryRun bool) bool {
 }
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
-func decodeTagEdit(body RequestBody) (tagEditReq, error) {
+func (s *Server) decodeTagEdit(body RequestBody) (tagEditReq, error) {
 	// dry_run 的类型已在 handler 入口由 boolFieldsError 严格校验，这里只取布尔值。
 	dryRun, _ := body["dry_run"].(bool)
 	req := tagEditReq{
@@ -130,7 +130,7 @@ func decodeTagEdit(body RequestBody) (tagEditReq, error) {
 		return req, err
 	}
 	req.perTrack = perTrack
-	cover, err := decodeCoverData(body)
+	cover, err := s.decodeCoverData(body)
 	if err != nil {
 		return req, err
 	}
@@ -204,10 +204,10 @@ func decodeTagPerTrack(body RequestBody) (map[string]tagTrackEdit, error) {
 }
 
 // decodeCoverData 解码请求体里的可选统一封面；空串表示不改封面。
-func decodeCoverData(body RequestBody) ([]byte, error) {
-	b, fail := decodeCoverRaw(core.Str(body["cover_data"]))
-	if fail != nil {
-		return nil, httpkit.NewHandlerError(400, fail.code, fail.msg, fail.params)
+func (s *Server) decodeCoverData(body RequestBody) ([]byte, error) {
+	b, fail := s.appSvc().Tracks.DecodeCoverRaw(core.Str(body["cover_data"]))
+	if local := toLocalTagFail(fail); local != nil {
+		return nil, httpkit.NewHandlerError(400, local.code, local.msg, local.params)
 	}
 	return b, nil
 }

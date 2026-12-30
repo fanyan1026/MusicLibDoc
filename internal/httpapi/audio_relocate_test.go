@@ -5,12 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 )
 
 func TestDiagnoseStatFailure(t *testing.T) {
 	dir := t.TempDir()
 	// 文件真实不存在，但父目录可读 → 应判为"不存在"
-	got := diagnoseStatFailure(filepath.Join(dir, "不存在.flac"))
+	got := app.New().Diag.DiagnoseStatFailure(filepath.Join(dir, "不存在.flac"))
 	if !strings.Contains(got, "不存在") || strings.Contains(got, "权限") {
 		t.Errorf("父目录可读时应判文件不存在，得到 %q", got)
 	}

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -85,7 +84,7 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 	var setupWarnings []string
 	if !has {
 		var authErr error
-		user, setupPortWarn, setupPortWarnCode, setupWarnings, authErr = loginFirstSetup(r, body, user, pass, ip, key)
+		user, setupPortWarn, setupPortWarnCode, setupWarnings, authErr = s.loginFirstSetup(r, body, user, pass, ip, key)
 		if authErr != nil {
 			return httpkit.Response{}, authErr
 		}
@@ -138,7 +137,7 @@ func loginRateLimitError(ip, key string) *httpkit.HandlerError {
 
 // loginFirstSetup 处理「还没有管理员凭据」的首次设置，返回写入后的账号名、
 // 端口告警文案、告警码与附加告警；error 非 nil 时由调用方直接返回给 httpkit.Handle。
-func loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key string) (string, string, string, []string, error) {
+func (s *Server) loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key string) (string, string, string, []string, error) {
 	// 配置读不出来时内存里可能是默认配置，管理员凭据看起来“丢失”；继续首设
 	// 会覆盖磁盘上原本完好的 config.json，必须先修复读取权限/磁盘错误。
 	if store.ConfigReadFailed() {
@@ -181,14 +180,14 @@ func loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key stri
 	store.RemoveSetupCodeFile()
 	store.RemoveInitialPasswordFile()
 	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
-	setupWarn, setupWarnCode := firstSetupPortWarning(body)
-	return wantUser, setupWarn, setupWarnCode, app.New().Config.BroadMusicDirWarnings(map[string]any{"music_dirs": dirs}), nil
+	setupWarn, setupWarnCode := s.firstSetupPortWarning(body)
+	return wantUser, setupWarn, setupWarnCode, s.appSvc().Config.BroadMusicDirWarnings(map[string]any{"music_dirs": dirs}), nil
 }
 
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”
 // 都必须形成明确提示，避免用户按新端口访问失败却不知道原因。
-func firstSetupPortWarning(body RequestBody) (string, string) {
-	wrote, err := firstSetupWritePort(body)
+func (s *Server) firstSetupPortWarning(body RequestBody) (string, string) {
+	wrote, err := s.firstSetupWritePort(body)
 	if err != nil {
 		// 凭据已保存、设置码已删：不回滚（既成事实），但要透出端口未生效。
 		store.Logf("WARN", "First setup saved credentials but the port file was not written: "+err.Error())
@@ -241,7 +240,7 @@ func firstSetupMusicDirs(body RequestBody) []interface{} {
 // firstSetupWritePort 处理可选的监听端口：先写唯一临时文件再原子 rename 到 port。
 // 返回是否实际写入了新端口，以及写入错误：首设凭据已落盘、设置码已删，端口写失败
 // 不能再静默吞掉，否则用户按新端口访问会失败且界面无提示。
-func firstSetupWritePort(body RequestBody) (bool, error) {
+func (s *Server) firstSetupWritePort(body RequestBody) (bool, error) {
 	v, ok := body["listen_port"]
 	if !ok {
 		return false, nil
@@ -250,7 +249,7 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 	if !core.ValidPort(port) {
 		return false, nil
 	}
-	if err := app.New().Config.WritePortValue(port); err != nil {
+	if err := s.appSvc().Config.WritePortValue(port); err != nil {
 		return false, err
 	}
 	return true, nil

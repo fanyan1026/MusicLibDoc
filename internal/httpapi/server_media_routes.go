@@ -56,7 +56,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		writeAudioStatError(w, r, path, err)
+		s.writeAudioStatError(w, r, path, err)
 		return
 	}
 	if fi.IsDir() {
@@ -68,8 +68,8 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 
 // writeAudioStatError 处理试听文件缺失/权限错误。管理员响应保留诊断路径与
 // 目录说明便于排障；只读访客只给通用提示，避免从错误响应反推库内绝对路径。
-func writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, err error) {
-	diag := diagnoseStatFailure(path)
+func (s *Server) writeAudioStatError(w http.ResponseWriter, r *http.Request, path string, err error) {
+	diag := s.appSvc().Diag.DiagnoseStatFailure(path)
 	denied := os.IsPermission(err) || strings.Contains(diag, "权限")
 	if GatewayViewer(r) {
 		if denied {

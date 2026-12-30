@@ -215,11 +215,6 @@ func intakeMoveArgsError(r *http.Request) (string, string, error) {
 	return id, dst, nil
 }
 
-// repathedSidecars 保留给同包路径单测；实现已移到 app。
-func repathedSidecars(old []string, oldDst string, placed []string) []string {
-	return app.New().Intake.RepathedSidecars(old, oldDst, placed)
-}
-
 func (s *Server) registerIntakeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/intake/recent", RequireAuth(httpkit.Handle(s.intakeRecent)))
 	mux.HandleFunc("/api/intake/revert", RequireAuth(httpkit.Handle(s.intakeRevert)))

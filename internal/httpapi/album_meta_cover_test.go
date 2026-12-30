@@ -157,3 +157,9 @@ func TestDecodeCoverRawAcceptsDataURLAndRawBase64(t *testing.T) {
 		t.Fatal("两种写法应得到同一张归一化封面")
 	}
 }
+
+// 封面原始解码用例通过默认 app 服务走真实解码，再验证 HTTP 失败结构转换。
+func decodeCoverRaw(raw string) ([]byte, *tagEditFail) {
+	b, fail := app.New().Tracks.DecodeCoverRaw(raw)
+	return b, toLocalTagFail(fail)
+}

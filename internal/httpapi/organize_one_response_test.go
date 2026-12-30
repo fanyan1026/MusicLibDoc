@@ -12,7 +12,7 @@ import (
 // 告警并不只发生在 ExecPlaced：ExecUnknown 分支也可能有待核对记录保存失败的
 // ledger_warning，以及写盘后产生的 integrity_warning，响应必须原样透出。
 func TestBuildOrganizeOneResponseKeepsWarningsForUnknownOutcome(t *testing.T) {
-	resp := buildOrganizeOneResponse(app.OrganizeOneResult{
+	res := app.OrganizeOneResult{
 		Outcome:              organize.Outcome{Status: organize.ExecUnknown},
 		Dst:                  "/music/a.mp3",
 		LedgerWarning:        "入库结果不明，且待核对记录无法保存",
@@ -21,7 +21,8 @@ func TestBuildOrganizeOneResponseKeepsWarningsForUnknownOutcome(t *testing.T) {
 		IntegrityWarning:     "写入后读回校验失败",
 		IntegrityWarningCode: "integrity_readback",
 		IntegrityWarnParams:  intake.IntegrityParams{Detail: "decode"},
-	})
+	}
+	resp := buildOrganizeOneResponse(res, app.New().Intake.OutcomeResponse(res.Outcome))
 	raw, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +44,8 @@ func TestBuildOrganizeOneResponseKeepsWarningsForUnknownOutcome(t *testing.T) {
 		}
 	}
 
-	empty := buildOrganizeOneResponse(app.OrganizeOneResult{Outcome: organize.Outcome{Status: organize.ExecFailed}})
+	emptyRes := app.OrganizeOneResult{Outcome: organize.Outcome{Status: organize.ExecFailed}}
+	empty := buildOrganizeOneResponse(emptyRes, app.New().Intake.OutcomeResponse(emptyRes.Outcome))
 	raw, err = json.Marshal(empty)
 	if err != nil {
 		t.Fatal(err)

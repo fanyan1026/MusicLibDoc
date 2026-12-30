@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -47,9 +46,6 @@ func WriteErrC(w http.ResponseWriter, status int, code, msg string, params any) 
 func WriteErrE(w http.ResponseWriter, status int, err error, fallbackCode string) {
 	httpkit.WriteErrE(w, status, err, fallbackCode)
 }
-
-// tagDetail 保留 HTTP 侧入口，规则在 app 层统一维护。
-func tagDetail(err error) app.TagEditFailParams { return app.New().Tracks.TagDetail(err) }
 
 // causeDetail 把底层 DetailError 的稳定码带进 params.detail_code；调用方保留
 // 自己的外层 code（例如 lyrics_write_failed），只把「为什么失败」交给前端本地化。

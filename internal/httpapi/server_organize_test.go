@@ -3,11 +3,12 @@ package httpapi
 import (
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
 )
 
 func TestOutcomeResponseCarriesNoteCodes(t *testing.T) {
-	one := outcomeResponse(organize.Outcome{
+	one := app.New().Intake.OutcomeResponse(organize.Outcome{
 		Status: organize.ExecSkipped,
 		Note:   "源文件已不存在：no such file",
 		Notes: []organize.NotePart{{
@@ -19,7 +20,7 @@ func TestOutcomeResponseCarriesNoteCodes(t *testing.T) {
 		t.Fatalf("single note = %#v", one)
 	}
 
-	many := outcomeResponse(organize.Outcome{
+	many := app.New().Intake.OutcomeResponse(organize.Outcome{
 		Status: organize.ExecPlaced,
 		Note:   "歌词没复制 封面已存在",
 		Notes: []organize.NotePart{
