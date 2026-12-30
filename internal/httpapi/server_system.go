@@ -4,6 +4,7 @@ package httpapi
 // 抽出后 Handler 只剩路由表，单函数体量与单文件都可控。
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -109,18 +110,13 @@ func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
 	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "application/json") {
 		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusUnsupportedMediaType, "json_content_type_required", "该接口只接受 application/json 请求", nil)
 	}
-	if !store.ConfigCorrupt() {
-		return httpkit.Response{}, httpkit.NewHandlerError(409, "config_restore_not_corrupt", "配置当前不处于损坏状态，无需恢复", nil)
-	}
 	source := r.URL.Query().Get("source")
-	restored, err := store.RestoreConfigBackup(source)
+	restored, err := s.App.RestoreCorruptConfig(source, auditUserName(r))
 	if err != nil {
+		if errors.Is(err, app.ErrConfigNotCorrupt) {
+			return httpkit.Response{}, httpkit.NewHandlerError(409, "config_restore_not_corrupt", err.Error(), nil)
+		}
 		return httpkit.Response{}, httpkit.HandlerErrorFrom(400, err, "config_restore_failed")
-	}
-	// 这条路由绕过 RequireAuth，不经过统一写操作审计中间件；恢复配置属于
-	// 敏感操作，成功时必须自己补一条，否则账本里看不到谁在什么时候恢复过。
-	if err := store.AppendAudit("恢复损坏配置", "config_restore_corrupt", restored, auditUserName(r), http.StatusOK, "source="+source); err != nil {
-		store.Logf("WARN", "Failed to write the operation audit log: "+err.Error())
 	}
 	return httpkit.Response{Body: configRestoreResponse{OK: true, RestoredFrom: restored}}, nil
 }
