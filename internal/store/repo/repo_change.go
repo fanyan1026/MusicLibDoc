@@ -28,10 +28,9 @@ func (c *Change) ensure() {
 	}
 }
 
-// cloneAlbum 深拷贝一条专辑记录（经 ObjExact 往返），避免活库与调用方/扫描结果
-// 对象共享嵌套切片或 map，也不让已清空的 typed 字段从 raw 里复活。
+// cloneAlbum 深拷贝一条专辑记录，避免活库与调用方/扫描结果对象共享嵌套切片或 map。
 func cloneAlbum(a model.Album) model.Album {
-	return model.AlbumFromObj(model.CloneValue(a.ObjExact()).(map[string]any))
+	return a.Clone()
 }
 
 // SetTrack 记录一条曲目新增或更新。id 是曲库里的存储键，正常等于记录 ID；
@@ -41,7 +40,7 @@ func (c *Change) SetTrack(id string, rec model.Track) {
 		id = rec.ID
 	}
 	c.ensure()
-	cp := model.TrackFromObj(rec.ObjExact())
+	cp := rec.Clone()
 	c.Tracks[id] = &cp
 }
 
@@ -133,7 +132,7 @@ func applyChangeToLib(lib *model.Library, ch *Change) {
 		if lib.Tracks == nil {
 			lib.Tracks = map[string]model.Track{}
 		}
-		lib.Tracks[id] = model.TrackFromObj(rec.ObjExact())
+		lib.Tracks[id] = rec.Clone()
 	}
 	applyAlbumChanges(lib, ch.Albums, false)
 	applyAlbumChanges(lib, ch.AlbumMeta, true)

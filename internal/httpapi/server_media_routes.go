@@ -30,8 +30,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 		WriteErrC(w, 404, "track_not_found", "曲目不存在", nil)
 		return
 	}
-	rec := track.Obj()
-	path := core.Str(rec["path"])
+	path := track.Path
 	// 试听/拖动进度条会高频进入这里，直接复用配置缓存编译好的路径策略，
 	// 不再每个 Range 请求克隆整份配置并重新解析软链白名单。
 	policy := store.LoadRootPolicy()
@@ -48,7 +47,7 @@ func (s *Server) handleAudio(w http.ResponseWriter, r *http.Request) {
 	fi, err := os.Stat(path) // #nosec G703 -- 上面 safeInside(path, music_dirs) 已校验授权音乐目录
 	if err != nil && !os.IsPermission(err) {
 		// 库里旧路径失效：按文件名在音乐目录内重新定位同名文件，用专辑目录消歧。
-		if moved := library.DefaultRelocator.Relocate(core.Str(rec["name"]), core.Str(rec["album_dir"]), dirs); moved != "" && moved != path {
+		if moved := library.DefaultRelocator.Relocate(track.Name, track.AlbumDir, dirs); moved != "" && moved != path {
 			// 自愈后的新路径必须按当前用户复查 ACL：旧路径通过校验不代表
 			// 同名文件的新位置也有权限，直接播放会越权访问别的目录。
 			if !relocateAllowed(r, moved, policy) {

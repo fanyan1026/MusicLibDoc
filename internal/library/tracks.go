@@ -38,53 +38,68 @@ var Tracks TrackRepository = trackRepo{}
 // saveEntry 是一条待保存记录及其读取基线。批量落盘时逐条合并，避免任务用
 // 开始时的旧记录覆盖用户后来改的字段。
 type saveEntry struct {
-	Rec  map[string]any
-	Base map[string]any
+	Rec  model.Track
+	Base *model.Track
 }
 
 // MergeTrackSave 对外提供类型化的顶层三方合并：base 是任务读取时看到的记录，
 // next 是任务处理后准备写入的记录，cur 是当前曲库里最新的记录；base 或 cur 为
 // nil 表示没有读取基线/库中已不存在。任务没有改变某字段时保留 cur，任务改变了
-// 某字段时采用 next。曲目仍允许动态字段，因此逐字段比较与删除判定在
-// mergeTrackSaveObj 内通过序列化视图完成，调用方只接触 model.Track。
+// 某字段时采用 next。已知字段与 Extra 扩展字段都按结构体/键逐项比较，不再把整条
+// 曲目转成 map 再转回来。
 func MergeTrackSave(base *model.Track, next model.Track, cur *model.Track) model.Track {
 	if base == nil || cur == nil {
 		return next.Clone()
 	}
-	return model.TrackFromObj(mergeTrackSaveObj(base.Obj(), next.Obj(), cur.Obj()))
+	return mergeTrackTyped(*base, next, *cur)
 }
 
-// mergeTrackSaveObj 做顶层 map 三方合并。嵌套值（manual/issues 等）由调用方
-// 整体替换，因此用 DeepEqual 判断是否发生变化即可。
-func mergeTrackSaveObj(base, next, cur map[string]any) map[string]any {
-	if base == nil || cur == nil {
-		return next
+// mergeTrackTyped 对 model.Track 的每个已知字段做三方合并，Extra 里的未知/扩展字段
+// 按顶层键做同样的合并；嵌套值整体替换，语义与旧 map 合并保持一致。
+func mergeTrackTyped(base, next, cur model.Track) model.Track {
+	curCopy := cur.Clone()
+	nextCopy := next.Clone()
+	out := curCopy
+	vb := reflect.ValueOf(base)
+	vn := reflect.ValueOf(nextCopy)
+	vo := reflect.ValueOf(&out).Elem()
+	typ := vb.Type()
+	for i := 0; i < typ.NumField(); i++ {
+		if typ.Field(i).Name == "Extra" {
+			continue
+		}
+		if !reflect.DeepEqual(vb.Field(i).Interface(), vn.Field(i).Interface()) {
+			vo.Field(i).Set(vn.Field(i))
+		}
 	}
-	if reflect.DeepEqual(base, cur) {
-		return next
+	out.Extra = mergeTrackExtra(base.Extra, nextCopy.Extra, curCopy.Extra, next.Extra == nil)
+	return out
+}
+
+func mergeTrackExtra(base, next, cur map[string]any, nextNil bool) map[string]any {
+	if base == nil && next == nil && cur == nil {
+		return nil
 	}
-	out := core.CopyObj(next)
+	out := make(map[string]any, len(next)+len(cur))
+	for k, v := range next {
+		out[k] = v
+	}
 	for k, cv := range cur {
 		bv, inBase := base[k]
 		nv, inNext := next[k]
 		if inBase && inNext && reflect.DeepEqual(bv, nv) {
-			// 任务没有动这个字段，保留任务运行期间新写入的值。
 			out[k] = cv
 			continue
 		}
 		if inBase && !inNext {
-			// 任务删除了字段；删除是任务语义，保留删除。
 			delete(out, k)
 			continue
 		}
 		if !inBase && !inNext {
-			// 当前库新增的字段，任务不知道，保留。
 			out[k] = cv
 			continue
 		}
-		// else: 任务修改/新增了字段，采用 next。
 	}
-	// 当前库删除了某字段，而任务没有改它：删除必须保留。
 	for k, bv := range base {
 		if _, hasCur := cur[k]; hasCur {
 			continue
@@ -92,6 +107,9 @@ func mergeTrackSaveObj(base, next, cur map[string]any) map[string]any {
 		if nv, hasNext := next[k]; hasNext && reflect.DeepEqual(bv, nv) {
 			delete(out, k)
 		}
+	}
+	if len(out) == 0 && nextNil {
+		return nil
 	}
 	return out
 }
@@ -111,7 +129,7 @@ func saveTrackEntries(entries []saveEntry) error {
 		}
 	}()
 	for _, e := range entries {
-		if p := core.Str(e.Rec["cover_embedded_path"]); p != "" {
+		if p := core.Str(e.Rec.Extra["cover_embedded_path"]); p != "" {
 			if unpin := media.PinCoverPath(p); unpin != nil {
 				unpins = append(unpins, unpin)
 			}
@@ -123,8 +141,8 @@ func saveTrackEntries(entries []saveEntry) error {
 	if err == nil {
 		// 只有磁盘上的新记录已经落盘，才允许调用方丢掉 prev_id；否则重试
 		// 时无法再按 prev_id 清理旧路径，会留下旧记录 + 新记录两份。
-		for _, e := range entries {
-			delete(e.Rec, "prev_id")
+		for i := range entries {
+			entries[i].Rec.DeleteExtra("prev_id")
 		}
 	}
 	return err
@@ -133,28 +151,28 @@ func saveTrackEntries(entries []saveEntry) error {
 // planTrackEntries 先为每条记录算出合并结果与删除集合。所有 prev_id 必须等
 // 全部结果算完后再删除，否则“A 的新 id 恰好等于 B 的旧 id”的改名链会误删
 // 刚写入的新记录；最终集合里仍存在的 id 优先于删除（与旧实现“先删后写”一致）。
-func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]map[string]any, map[string]bool) {
-	merged := make([]map[string]any, len(entries))
+func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[string]model.Track, map[string]bool) {
+	merged := make([]model.Track, len(entries))
 	drop := make([]bool, len(entries))
 	for i, e := range entries {
 		merged[i], drop[i] = mergeOneTrack(tracks, e.Rec, e.Base)
 	}
 	dels := map[string]bool{}
 	for _, e := range entries {
-		if prev := core.Str(e.Rec["prev_id"]); prev != "" {
+		if prev := core.Str(e.Rec.Extra["prev_id"]); prev != "" {
 			dels[prev] = true
 		}
 	}
-	sets := make(map[string]map[string]any, len(entries))
+	sets := make(map[string]model.Track, len(entries))
 	for i, e := range entries {
 		// drop：有读取基线、但当前记录已不存在（任务期间被改名/删除/重排）。
 		// 继续写回会用旧 id 复活一条幽灵记录，与新 id 并存。保留删除、跳过保存。
 		if drop[i] {
 			continue
 		}
-		entry := core.CopyObj(merged[i])
-		delete(entry, "prev_id")
-		sets[core.Str(e.Rec["id"])] = entry
+		entry := merged[i].Clone()
+		entry.DeleteExtra("prev_id")
+		sets[e.Rec.ID] = entry
 	}
 	for id := range sets {
 		delete(dels, id)
@@ -170,30 +188,32 @@ func applyTrackEntriesChange(tracks map[string]model.Track, entries []saveEntry,
 		ch.DelTrack(id)
 	}
 	for id, rec := range sets {
-		ch.SetTrack(id, model.TrackFromObj(rec))
+		ch.SetTrack(id, rec)
 	}
 }
 
 // mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
-func mergeOneTrack(tracks map[string]model.Track, rec, base map[string]any) (map[string]any, bool) {
-	id := core.Str(rec["id"])
-	prev := core.Str(rec["prev_id"])
-	var cur map[string]any
+func mergeOneTrack(tracks map[string]model.Track, rec model.Track, base *model.Track) (model.Track, bool) {
+	id := rec.ID
+	prev := core.Str(rec.Extra["prev_id"])
+	var cur *model.Track
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {
 		if v, ok := tracks[prev]; ok {
-			cur = v.Obj()
+			c := v
+			cur = &c
 		}
 	}
 	if cur == nil {
 		if v, ok := tracks[id]; ok {
-			cur = v.Obj()
+			c := v
+			cur = &c
 		}
 	}
 	if base == nil || cur == nil {
-		return rec, base != nil
+		return rec.Clone(), base != nil
 	}
-	return mergeTrackSaveObj(base, rec, cur), false
+	return MergeTrackSave(base, rec, cur), false
 }
 
 // LrcPathOK 校验曲目的音频与歌词都落在配置的音乐目录内，

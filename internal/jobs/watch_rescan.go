@@ -121,11 +121,11 @@ func mergeWatchScanTracks(cur, prev, next []model.Track) []model.Track {
 		if hasCur {
 			cur = &c
 		}
-		out := withoutScanMark(library.MergeTrackSave(base, rec, cur).Obj())
-		if hasCur && reflect.DeepEqual(c.Obj(), out) {
+		out := withoutScanMark(library.MergeTrackSave(base, rec, cur))
+		if hasCur && reflect.DeepEqual(c, out) {
 			continue
 		}
-		merged = append(merged, model.TrackFromObj(out))
+		merged = append(merged, out)
 	}
 	return merged
 }

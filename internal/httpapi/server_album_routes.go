@@ -19,13 +19,13 @@ import (
 // pickLyricCandidate 定位用户在候选弹窗里选中的歌词候选：前端带回正文时
 // 不再检索第二次（平台限流时原实现会 404 / 任务失败）；否则按 source+id
 // / source+title 重新匹配。只服务本文件的候选保存路由，所以留在传输层。
-func pickLyricCandidate(rec map[string]any, cfg *provider.Runtime, choice map[string]any) (*core.Candidate, bool) {
+func pickLyricCandidate(rec model.Track, cfg *provider.Runtime, choice map[string]any) (*core.Candidate, bool) {
 	src := core.Str(choice["source"])
 	cid := core.Str(choice["id"])
 	if text := core.Str(choice["text"]); text != "" {
 		return &core.Candidate{Source: src, ID: cid, Text: text}, true
 	}
-	cands := provider.SearchAll(model.TrackFromObj(rec), cfg, 5)
+	cands := provider.SearchAll(rec, cfg, 5)
 	for i := range cands {
 		if cands[i].Source == src && cands[i].ID == cid {
 			return &cands[i], true
@@ -83,21 +83,20 @@ func (s *Server) candidatesSave(r *http.Request) (httpkit.Response, error) {
 	if err != nil {
 		return httpkit.Response{}, err
 	}
-	rec := track.Obj()
-	base := core.CopyObj(rec)
+	base := track.Clone()
 	choice, _ := body["choice"].(map[string]any)
 	dryRun, _ := body["dry_run"].(bool)
 	snap := store.LoadConfigSnapshot()
 	lyricOpt := core.LyricOptionsFromReq(body)
 	lyricCfg := lyricRuntimeConfigSnapshot(snap)
 	lyricCfg.Bi = lyricOpt.Bi
-	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(snap), choice)
+	hit, ok := pickLyricCandidate(track, provider.NewRuntime(snap), choice)
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "candidate_expired", "这份候选已经失效，请重新检索", nil)
 	}
 	// 单曲写入走统一任务入口（带同类队列上限）。文件层已有路径锁，写回走
 	// CommitLyrics 三方合并；这里不再占扫描槽位，避免用户扫库期间无法换歌词。
-	j := s.manager().StartLyricSave(id, model.TrackFromObj(rec), model.TrackFromObj(base), hit, dryRun, lyricCfg, lyricOpt)
+	j := s.manager().StartLyricSave(id, track, base, hit, dryRun, lyricCfg, lyricOpt)
 	if j == nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(429, "too_many_jobs", "歌词写入排队过多，请稍后再试", nil)
 	}

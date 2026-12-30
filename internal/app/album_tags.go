@@ -151,11 +151,10 @@ func (res *TagEditResult) CollectOne(t, rec model.Track, pin func(), fail *TagEd
 	if skipped {
 		return
 	}
-	tr, rr := t.Obj(), rec.Obj()
-	if core.Str(rr["album"]) != core.Str(tr["album"]) {
+	if rec.Album != t.Album {
 		res.TagsChanged = true
 	}
-	if core.Str(rr["album_artist_tag"]) != core.Str(tr["album_artist_tag"]) {
+	if core.Str(rec.Extra["album_artist_tag"]) != core.Str(t.Extra["album_artist_tag"]) {
 		res.TagsChanged = true
 		res.ArtistChanged = true
 	}
@@ -169,7 +168,7 @@ func (res *TagEditResult) Fail(t model.Track, f *TagEditFail) {
 }
 
 func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track, f *TagEditFail) {
-	name := core.Str(t.Obj()["name"])
+	name := t.Name
 	p := f.Params
 	if p.Name == "" {
 		p.Name = name
@@ -182,11 +181,10 @@ func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track,
 
 // TagWriteTarget 校验曲目可写并返回音频路径。
 func TagWriteTarget(t model.Track) (string, *TagEditFail) {
-	raw := t.Obj()
-	if b, _ := raw["tag_writable"].(bool); !b {
+	if b, _ := t.Extra["tag_writable"].(bool); !b {
 		return "", &TagEditFail{Code: "tags_unsupported_format", Msg: "该格式不支持写标签"}
 	}
-	path := core.Str(raw["path"])
+	path := t.Path
 	if path == "" {
 		return "", &TagEditFail{Code: "path_empty", Msg: "路径为空"}
 	}
@@ -220,7 +218,7 @@ func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(),
 		// TagsChanged/ArtistChanged 并追加到 Recs，零值记录会污染结果语义。
 		return t, nil, nil, false
 	}
-	rec = model.TrackFromObj(core.CopyObj(t.Obj()))
+	rec = t.Clone()
 	if len(req.Cover) > 0 {
 		var coverFail *TagEditFail
 		rec, pin, coverFail = TagEditWriteCover(rec, path, req.Cover)
@@ -239,19 +237,18 @@ func TagEditOne(t model.Track, req TagEditRequest) (rec model.Track, pin func(),
 }
 
 func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
-	raw := t.Obj()
 	updates := map[string]string{}
-	if req.AlbumName != "" && core.Str(raw["album"]) != req.AlbumName {
+	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
 	}
-	if req.AlbumArtist != "" && core.Str(raw["album_artist_tag"]) != req.AlbumArtist {
+	if req.AlbumArtist != "" && core.Str(t.Extra["album_artist_tag"]) != req.AlbumArtist {
 		updates["album_artist"] = req.AlbumArtist
 	}
-	if req.Artist != "" && core.Str(raw["artist"]) != req.Artist {
+	if req.Artist != "" && t.Artist != req.Artist {
 		updates["artist"] = req.Artist
 	}
 	title, track := req.Title, req.Track
-	if ov, ok := req.PerTrack[core.Str(raw["id"])]; ok {
+	if ov, ok := req.PerTrack[t.ID]; ok {
 		if ov.Title != "" {
 			title = ov.Title
 		}
@@ -259,10 +256,10 @@ func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
 			track = ov.Track
 		}
 	}
-	if title != "" && core.Str(raw["title"]) != title {
+	if title != "" && t.Title != title {
 		updates["title"] = title
 	}
-	if track != "" && !SameTrackNo(core.Str(raw["track_no"]), track) {
+	if track != "" && !SameTrackNo(t.TrackNo, track) {
 		updates["track"] = track
 	}
 	return updates
@@ -279,53 +276,52 @@ func SameTrackNo(a, b string) bool {
 }
 
 func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
-	raw := rec.Obj()
-	delete(raw, "cover_embedded_path")
-	delete(raw, "cover_hash")
-	delete(raw, "cover_embedded")
+	rec.DeleteExtra("cover_embedded_path")
+	rec.DeleteExtra("cover_hash")
+	rec.DeleteExtra("cover_embedded")
 	coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
 	if coverPath == "" {
-		return model.TrackFromObj(raw), nil, nil
+		return rec, nil, nil
 	}
 	if len(coverBytes) > 0 {
 		if werr := media.WriteCoverFileAtomic(coverPath, coverBytes); werr != nil {
-			return model.TrackFromObj(raw), nil, &TagEditFail{Code: "cover_cache_write_failed", Msg: "封面缓存写入失败 " + werr.Error(),
+			return rec, nil, &TagEditFail{Code: "cover_cache_write_failed", Msg: "封面缓存写入失败 " + werr.Error(),
 				Params: TagEditFailParams{Detail: werr.Error(), DetailCode: "cover_cache_write_io"}}
 		}
 	}
 	unpin := media.PinCoverPath(coverPath)
 	if unpin == nil {
-		return model.TrackFromObj(raw), nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
+		return rec, nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
 	}
-	raw["cover_embedded_path"] = coverPath
-	raw["cover_hash"] = scan.CoverHashOfPath(coverPath)
-	return model.TrackFromObj(raw), unpin, nil
+	rec.SetExtra("cover_embedded_path", coverPath)
+	rec.SetExtra("cover_hash", scan.CoverHashOfPath(coverPath))
+	return rec, unpin, nil
 }
 
 func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track {
-	raw := rec.Obj()
 	if v, ok := updates["album"]; ok {
-		raw["album"] = v
-		raw["album_name"] = scan.AlbumDisplayName(v, core.Str(raw["dir_album"]))
-		raw["album_display"] = raw["album_name"]
-		raw["is_single"] = false
+		rec.Album = v
+		albumName := scan.AlbumDisplayName(v, core.Str(rec.Extra["dir_album"]))
+		rec.SetExtra("album_name", albumName)
+		rec.SetExtra("album_display", albumName)
+		rec.SetExtra("is_single", false)
 	}
 	if v, ok := updates["album_artist"]; ok {
-		raw["album_artist_tag"] = v
-		raw["album_artist"] = scan.ArtistMainOf(v)
+		rec.SetExtra("album_artist_tag", v)
+		rec.AlbumArtist = scan.ArtistMainOf(v)
 	}
 	if v, ok := updates["title"]; ok {
-		raw["title"] = v
+		rec.Title = v
 	}
 	if v, ok := updates["artist"]; ok {
-		raw["artist"] = v
-		raw["artist_main"] = scan.ArtistMainOf(v)
-		raw["artist_feat"] = core.ToAnySlice(scan.ArtistFeatOf(v))
+		rec.Artist = v
+		rec.SetExtra("artist_main", scan.ArtistMainOf(v))
+		rec.SetExtra("artist_feat", core.ToAnySlice(scan.ArtistFeatOf(v)))
 	}
 	if v, ok := updates["track"]; ok {
-		raw["track_no"] = v
+		rec.TrackNo = v
 	}
-	return model.TrackFromObj(raw)
+	return rec
 }
 
 // TagDetail 把 tagio 的行为契约错误翻译成 detail_code + 字段参数。

@@ -200,24 +200,51 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		// 只落盘这一条记录的封面：整表 flush 会把并发请求的暂存一起消耗掉。
 		keepOldCoverOnFlushFailure(&fresh, rec)
 	}
-	src := rec.Obj()
-	out := fresh.Obj()
-	for _, k := range []string{"album_id", "artist_id", "album_artist", "album_artist_kind",
-		"album_artist_share", "artist_main", "artist_raw", "artist_feat", "artist_kind",
-		"instrumental", "instrumental_by", "manual", "perfect", "verify", "rules",
-		"fixed_actions", "prev_id", "lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
-		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
-		if v, ok := src[k]; ok {
-			out[k] = v
-		}
-	}
+	restored := fresh.Clone()
+	carryRecheckState(rec, &restored)
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
-	out["sig"] = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
-	restored := model.TrackFromObj(out)
+	restored.SetExtra("sig", scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg))
 	fix.ApplyVerdict(&restored, scan.RulesVer)
 	return restored
+}
+
+// carryRecheckState 把扫描阶段才有的归并/人工/联网核对字段从旧记录带到复检结果上。
+// 旧实现对 Obj map 的键白名单复制改为字段与 Extra 键逐项复制，保持同样的“旧记录有才覆盖”。
+func carryRecheckState(src model.Track, dst *model.Track) {
+	if src.AlbumID != "" {
+		dst.AlbumID = src.AlbumID
+	}
+	if src.ArtistID != "" {
+		dst.ArtistID = src.ArtistID
+	}
+	if src.AlbumArtist != "" {
+		dst.AlbumArtist = src.AlbumArtist
+	}
+	if src.Instrumental {
+		dst.Instrumental = true
+	}
+	if src.Perfect {
+		dst.Perfect = true
+	}
+	if src.Verify != nil {
+		dst.Verify = src.Verify.Clone()
+	}
+	if v, ok := src.Extra["manual"]; ok {
+		dst.SetExtra("manual", model.CloneValue(v))
+	} else if src.Manual {
+		dst.DeleteExtra("manual")
+	}
+	dst.Manual = src.Manual
+	for _, k := range []string{"album_artist_kind", "album_artist_share", "artist_main", "artist_raw",
+		"artist_feat", "artist_kind", "instrumental_by", "rules", "fixed_actions", "prev_id",
+		"lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
+		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
+		if v, ok := src.Extra[k]; ok {
+			dst.SetExtra(k, model.CloneValue(v))
+		}
+	}
 }
 
 // lyricReviewParams 是低覆盖直取提示的结构化参数，JSON 键保持旧协议。
@@ -229,21 +256,21 @@ type lyricReviewParams struct {
 // ApplyLyricReview 按候选复核结论写入或清除曲目上的待确认提示。
 // 返回更新后的曲目，调用方必须使用返回值（旧 map 键会一并从 Extras 中移除）。
 func ApplyLyricReview(rec model.Track, pr *match.PickResult) model.Track {
-	out := rec.Obj()
+	out := rec.Clone()
 	if pr != nil && pr.How == "direct_lowcov" {
-		out["lyric_review"] = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
-			pr.Quality.Coverage*100, pr.Quality.TailGap)
-		out["lyric_review_code"] = "lyric_review_lowcov"
-		out["lyric_review_params"] = lyricReviewParams{
+		out.SetExtra("lyric_review", fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
+			pr.Quality.Coverage*100, pr.Quality.TailGap))
+		out.SetExtra("lyric_review_code", "lyric_review_lowcov")
+		out.SetExtra("lyric_review_params", lyricReviewParams{
 			Coverage: fmt.Sprintf("%.0f", pr.Quality.Coverage*100),
 			TailGap:  fmt.Sprintf("%.0f", pr.Quality.TailGap),
-		}
-		return model.TrackFromObj(out)
+		})
+		return out
 	}
-	delete(out, "lyric_review")
-	delete(out, "lyric_review_code")
-	delete(out, "lyric_review_params")
-	return model.TrackFromObj(out)
+	out.DeleteExtra("lyric_review")
+	out.DeleteExtra("lyric_review_code")
+	out.DeleteExtra("lyric_review_params")
+	return out
 }
 
 // dbSnapshot 读取一份可安全遍历的完整曲库快照（无损检测等需要 Albums/Stats/Extra

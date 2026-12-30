@@ -216,7 +216,7 @@ func diffTracks(c *Change, prev, next *model.Library) {
 				continue
 			}
 		}
-		cp := model.TrackFromObj(t.ObjExact())
+		cp := t.Clone()
 		c.Tracks[id] = &cp
 	}
 	if prev == nil {

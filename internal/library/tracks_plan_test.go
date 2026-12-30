@@ -10,10 +10,10 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	tracks := map[string]model.Track{
 		"old": model.TrackFromObj(map[string]any{"id": "old", "path": "/music/a.mp3"}),
 	}
-	rec := map[string]any{
+	rec := model.TrackFromObj(map[string]any{
 		"id": "new", "prev_id": "old", "path": "/music/b.mp3",
 		"manual": map[string]any{"done": true},
-	}
+	})
 
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: rec}})
 
@@ -28,8 +28,8 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	if _, ok := got["prev_id"]; ok {
 		t.Fatalf("persisted record must not contain prev_id: %v", got)
 	}
-	if rec["prev_id"] != "old" {
-		t.Fatalf("caller must keep prev_id until save succeeds: %v", rec)
+	if rec.Extra["prev_id"] != "old" {
+		t.Fatalf("caller must keep prev_id until save succeeds: %v", rec.Extra)
 	}
 	if got["path"] != "/music/b.mp3" {
 		t.Fatalf("new record path wrong: %v", got)
@@ -38,13 +38,13 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 
 func TestApplyTrackSaveDoesNotMutateSourceRecord(t *testing.T) {
 	tracks := map[string]model.Track{}
-	rec := map[string]any{"id": "new", "prev_id": "old", "manual": map[string]any{"done": true}}
+	rec := model.TrackFromObj(map[string]any{"id": "new", "prev_id": "old", "manual": map[string]any{"done": true}})
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: rec}})
-	if rec["id"] != "new" || rec["prev_id"] != "old" {
-		t.Fatalf("source record changed unexpectedly: %v", rec)
+	if rec.ID != "new" || rec.Extra["prev_id"] != "old" {
+		t.Fatalf("source record changed unexpectedly: %+v", rec)
 	}
-	if _, ok := rec["manual"].(map[string]any); !ok {
-		t.Fatalf("source record lost manual field: %v", rec)
+	if _, ok := rec.Extra["manual"].(map[string]any); !ok {
+		t.Fatalf("source record lost manual field: %v", rec.Extra)
 	}
 }
 
@@ -56,6 +56,6 @@ func applyPlannedTrackEntries(tracks map[string]model.Track, entries []saveEntry
 		delete(tracks, id)
 	}
 	for id, rec := range sets {
-		tracks[id] = model.TrackFromObj(rec)
+		tracks[id] = rec
 	}
 }

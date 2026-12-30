@@ -17,12 +17,12 @@ import (
 // withoutScanMark 去掉只服务于本次扫描判定的内部字段，避免它们被写进曲库：
 // reused 是「签名未变、直接复用旧记录」的标记，落库后既无意义又会让每次
 // 扫描结果多带一个布尔值。
-func withoutScanMark(rec map[string]any) map[string]any {
-	if _, has := rec["reused"]; !has {
+func withoutScanMark(rec model.Track) model.Track {
+	if _, has := rec.Extra["reused"]; !has {
 		return rec
 	}
-	c := core.CopyObj(rec)
-	delete(c, "reused")
+	c := rec.Clone()
+	c.DeleteExtra("reused")
 	return c
 }
 
@@ -111,12 +111,12 @@ func mergeScanWithCurrentFiles(cur, next []model.Track, startedAt int64, fileExi
 
 func stripEmbeddedCovers(tracks map[string]model.Track, dirty map[string]bool) {
 	for id, t := range tracks {
-		o := t.Obj()
-		if _, has := o["cover_embedded"]; !has {
+		if _, has := t.Extra["cover_embedded"]; !has {
 			continue
 		}
-		delete(o, "cover_embedded")
-		tracks[id] = model.TrackFromObj(o)
+		c := t.Clone()
+		c.DeleteExtra("cover_embedded")
+		tracks[id] = c
 		markScanDirty(dirty, id)
 	}
 }
@@ -381,8 +381,7 @@ func preserveSkippedRecords(prev, next []model.Track, skipped []string) ([]model
 		if _, ok := have[id]; ok {
 			continue
 		}
-		co := c.Obj()
-		if !underSkippedPath(core.Str(co["path"]), skipped) {
+		if !underSkippedPath(c.Path, skipped) {
 			continue
 		}
 		next = append(next, c)

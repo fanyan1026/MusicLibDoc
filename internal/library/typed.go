@@ -1,6 +1,8 @@
 package library
 
 import (
+	"reflect"
+
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -45,13 +47,23 @@ func (trackRepo) SaveTracks(recs, bases []model.Track) error {
 	}
 	entries := make([]saveEntry, 0, len(recs))
 	for i, rec := range recs {
-		var base map[string]any
-		if i < len(bases) {
-			if b := bases[i].Obj(); len(b) > 0 {
-				base = b
-			}
+		var base *model.Track
+		if i < len(bases) && !trackBaseEmpty(bases[i]) {
+			b := bases[i].Clone()
+			base = &b
 		}
-		entries = append(entries, saveEntry{Rec: rec.Obj(), Base: base})
+		entries = append(entries, saveEntry{Rec: rec.Clone(), Base: base})
 	}
 	return saveTrackEntries(entries)
+}
+
+// trackBaseEmpty 与旧实现按 Obj() 判空等价：空字段、空 Extra 且没有显式空 Issue 列表
+// 的零值记录视为没有读取基线。
+func trackBaseEmpty(t model.Track) bool {
+	if t.Issues != nil || len(t.Extra) > 0 {
+		return false
+	}
+	t.Extra = nil
+	t.Issues = nil
+	return reflect.ValueOf(t).IsZero()
 }

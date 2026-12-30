@@ -66,7 +66,10 @@ func TestApplyTrackEntriesRenameChainUsesOwnPreviousRecord(t *testing.T) {
 	recA["id"], recA["prev_id"], recA["path"] = "b", "a", "/b.mp3"
 
 	// B 先 b→c 腾出 b，随后 A 才能 a→b；合并时 b 上仍是 B 的旧记录。
-	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: recB, Base: baseB}, {Rec: recA, Base: baseA}})
+	applyPlannedTrackEntries(tracks, []saveEntry{
+		{Rec: model.TrackFromObj(recB), Base: mergeTrackPtr(baseB)},
+		{Rec: model.TrackFromObj(recA), Base: mergeTrackPtr(baseA)},
+	})
 	if len(tracks) != 2 {
 		t.Fatalf("改名链最终 ID 错误：%v", tracks)
 	}

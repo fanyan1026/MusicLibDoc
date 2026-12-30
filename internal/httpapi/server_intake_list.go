@@ -360,7 +360,10 @@ func intakeLibFields(r *http.Request, o *intakeItemView, t model.Track) {
 	o.Lrc = intakeBoolPtr(t.LrcPath != "" || core.Str(t.Extra["inline_key"]) != "")
 	o.AutoAt = intakeNumPtr(core.NumOr(t.Extra["auto_at"], 0))
 	o.AutoTry = intakeNumPtr(core.NumOr(t.Extra["auto_try"], 0))
-	issues := any(t.Obj()["issues"])
+	var issues any
+	if t.Issues != nil {
+		issues = t.Issues
+	}
 	if GatewayViewer(r) {
 		// TrackForViewer 会递归脱敏 issues[].extra；不能直接把曲库原始 issues
 		// 交给访客，否则 target_lrc/backup 里的绝对路径会从最近入库接口漏出。

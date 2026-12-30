@@ -130,7 +130,7 @@ func TestApplyNoTimelineLyricClearsTransFlag(t *testing.T) {
 
 // 前端带回候选正文时必须直接采用，不能为了确认候选再联网检索一次。
 func TestPickLyricCandidateUsesProvidedText(t *testing.T) {
-	rec := map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"}
+	rec := model.TrackFromObj(map[string]any{"id": "t1", "title": "晴天", "artist": "周杰伦"})
 	text := "[00:01.00]故事的小黄花"
 	hit, ok := pickLyricCandidate(rec, provider.NewRuntime(store.ConfigFromObj(map[string]any{})), map[string]any{
 		"source": "netease", "id": "n1", "text": text,

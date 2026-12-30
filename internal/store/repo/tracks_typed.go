@@ -94,9 +94,9 @@ func changeTrackModels(cur, next *model.Library, changedIDs map[string]bool, ch 
 				}
 			}
 		}
-		o := t.ObjExact()
-		delete(o, "reused")
-		ch.SetTrack(id, model.TrackFromObj(o))
+		clean := t.Clone()
+		clean.DeleteExtra("reused")
+		ch.SetTrack(id, clean)
 	}
 	for id := range cur.Tracks {
 		if _, still := next.Tracks[id]; !still {

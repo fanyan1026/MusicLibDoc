@@ -129,7 +129,7 @@ func applyAlbumMetaEdits(tracks []model.Track, one func(model.Track) AlbumMetaOn
 }
 
 func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
-	ov, hasOv := req.Overrides[core.Str(t.Obj()["id"])]
+	ov, hasOv := req.Overrides[t.ID]
 	updates, cover, ovAlbum, ovArtist, fail := AlbumMetaUpdates(t, ov, hasOv, req)
 	if fail != nil {
 		return AlbumMetaOneOut{Fail: fail}
@@ -142,13 +142,13 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 		return AlbumMetaOneOut{Fail: fail}
 	}
 	if req.DryRun {
-		return AlbumMetaOneOut{Rec: model.TrackFromObj(core.CopyObj(t.Obj())),
+		return AlbumMetaOneOut{Rec: t.Clone(),
 			TagsChanged: updates["album"] != "" || updates["album_artist"] != "",
 			OvAlbum:     ovAlbum, OvArtist: ovArtist}
 	}
 	// 先写封面缓存再写音频标签：缓存写失败时音频字节保持原样，避免出现
 	// 标签已落盘但结果被计入失败、曲库记录与磁盘不一致的半完成状态。
-	rec := model.TrackFromObj(core.CopyObj(t.Obj()))
+	rec := t.Clone()
 	var pin func()
 	if len(cover) > 0 {
 		var coverFail *TagEditFail
@@ -172,32 +172,31 @@ func AlbumMetaOne(t model.Track, req AlbumMetaEditRequest) AlbumMetaOneOut {
 }
 
 func AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req AlbumMetaEditRequest) (updates map[string]string, cover []byte, ovAlbum, ovArtist bool, fail *TagEditFail) {
-	raw := t.Obj()
 	updates = map[string]string{}
-	if req.AlbumName != "" && core.Str(raw["album"]) != req.AlbumName {
+	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
 	}
-	if req.AlbumArtist != "" && core.Str(raw["album_artist_tag"]) != req.AlbumArtist {
+	if req.AlbumArtist != "" && core.Str(t.Extra["album_artist_tag"]) != req.AlbumArtist {
 		updates["album_artist"] = req.AlbumArtist
 	}
 	if !hasOv {
 		return updates, nil, false, false, nil
 	}
-	if v := strings.TrimSpace(ov.Title); v != "" && v != core.Str(raw["title"]) {
+	if v := strings.TrimSpace(ov.Title); v != "" && v != t.Title {
 		updates["title"] = v
 	}
-	if v := strings.TrimSpace(ov.Artist); v != "" && v != core.Str(raw["artist"]) {
+	if v := strings.TrimSpace(ov.Artist); v != "" && v != t.Artist {
 		updates["artist"] = v
 	}
-	if v := strings.TrimSpace(ov.Album); v != "" && v != core.Str(raw["album"]) {
+	if v := strings.TrimSpace(ov.Album); v != "" && v != t.Album {
 		updates["album"] = v
 		ovAlbum = true
 	}
-	if v := strings.TrimSpace(ov.AlbumArtist); v != "" && v != core.Str(raw["album_artist_tag"]) {
+	if v := strings.TrimSpace(ov.AlbumArtist); v != "" && v != core.Str(t.Extra["album_artist_tag"]) {
 		updates["album_artist"] = v
 		ovArtist = true
 	}
-	if v := strings.TrimSpace(ov.TrackNo); v != "" && !SameTrackNo(core.Str(raw["track_no"]), v) {
+	if v := strings.TrimSpace(ov.TrackNo); v != "" && !SameTrackNo(t.TrackNo, v) {
 		updates["track"] = v
 	}
 	cover, fail = DecodeCoverRaw(ov.CoverData)
@@ -325,7 +324,16 @@ func FirstFieldForAlbum(recs []model.Track, albumID, field string) string {
 		if rec.AlbumID != albumID {
 			continue
 		}
-		if v := core.Str(rec.Obj()[field]); v != "" {
+		var v string
+		switch field {
+		case "album_name":
+			v = core.Str(rec.Extra["album_name"])
+		case "album_artist":
+			v = rec.AlbumArtist
+		default:
+			v = core.Str(rec.Extra[field])
+		}
+		if v != "" {
 			return v
 		}
 	}
@@ -341,7 +349,7 @@ func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 		}
 		seen[aid] = true
 		extra := model.Album{}
-		if v := core.Str(rec.Obj()["album_name"]); v != "" {
+		if v := core.Str(rec.Extra["album_name"]); v != "" {
 			extra.Name = v
 		}
 		if !extra.IsEmpty() {
