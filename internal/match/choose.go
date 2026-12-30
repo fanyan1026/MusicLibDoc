@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -24,18 +25,24 @@ type Candidate = core.Candidate
 type Quality = core.Quality
 type Enriched = core.Enriched
 
-// 以下回调由 main 在启动时注入：曲库存取与专辑详情仍在 cmd/musiclibdoc。
+// 以下回调由 main 在启动时注入：平台专辑槽位与曲目表详情仍在 cmd/musiclibdoc。
 var (
-	// TrackList 读取完整曲目列表。
-	TrackList func() []model.Track
 	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位。
 	TrackSlotMap func(tracks []model.Track, meta AlbumMeta) (map[string]*Slot, string)
 	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
 	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []core.SongMeta
 )
 
-// loadAlbumMeta 默认直接读 store；测试可在同包内替换以隔离数据库。
-var loadAlbumMeta = store.LoadAlbumMeta
+var (
+	// loadAlbumMeta 默认直接读 store；测试可在同包内替换以隔离数据库。
+	loadAlbumMeta = store.LoadAlbumMeta
+	// trackList 默认直接读曲库仓储；测试可在同包内替换以隔离数据库。
+	trackList = func() []model.Track {
+		var out []model.Track
+		library.Tracks.Each(func(t model.Track) { out = append(out, t) })
+		return out
+	}
+)
 
 // PickResult 是候选选择结果。
 type PickResult struct {
@@ -56,11 +63,11 @@ func noopLog(string, string) {}
 
 // AlbumTracks 取某张专辑下的本地曲目。
 func AlbumTracks(albumID string) []model.Track {
-	if TrackList == nil {
+	if trackList == nil {
 		return nil
 	}
 	var out []model.Track
-	for _, t := range TrackList() {
+	for _, t := range trackList() {
 		if t.AlbumID == albumID {
 			out = append(out, t)
 		}
@@ -113,7 +120,7 @@ func albumCalcFor(albumID string, albumMeta map[string]model.Album) *albumCalc {
 		}
 	}
 	var tracks []model.Track
-	if TrackList != nil {
+	if trackList != nil {
 		// 测试/上游未注入回调时按「没有本地曲目」处理，不能在这里 panic。
 		tracks = AlbumTracks(albumID)
 	}

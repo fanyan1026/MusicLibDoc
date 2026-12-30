@@ -12,7 +12,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/match"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
@@ -43,11 +42,6 @@ func wireBootstrapHooks() {
 	scan.ApplyCompare = func(rec *model.Track, rules string) bool {
 		return fix.ApplyCompare(rec, rules)
 	}
-	// 带类型化的曲目列表与专辑规范名表供 scan / match / albummeta 共用。
-	scan.TrackList = trackListTyped
-	scan.TrackListReadOnly = trackListTyped
-
-	match.TrackList = trackListTyped
 	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
@@ -230,13 +224,4 @@ func applyResetAuth(resetAuth string, present, serve bool) bool {
 	}
 	fmt.Println("账号：", store.LoadConfigSnapshot().Username)
 	return serve
-}
-
-// trackListTyped 直接返回类型化曲目切片，供 scan / match / albummeta 等已类型化的内部接口共用。
-func trackListTyped() []model.Track {
-	var out []model.Track
-	library.Tracks.Each(func(t model.Track) {
-		out = append(out, t)
-	})
-	return out
 }

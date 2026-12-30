@@ -7,6 +7,7 @@ import (
 	"regexp"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -31,12 +32,14 @@ var (
 	ApplyVerdict func(rec *model.Track, rules string) bool
 	// ApplyCompare 把歌词比对结论重新挂回 issues。
 	ApplyCompare func(rec *model.Track, rules string) bool
-	// TrackList 读取完整曲目列表（曲库存取仍在 main）。
-	TrackList func() []model.Track
-	// TrackListReadOnly 与 TrackList 字段一致，但返回的切片刻意共享只读存储。
-	// 只给曲库视图构建使用；未注入时回退 TrackList。
-	TrackListReadOnly func() []model.Track
 )
+
+// trackList 默认直接读曲库仓储；测试可在同包内替换以隔离数据库。
+var trackList = func() []model.Track {
+	var out []model.Track
+	library.Tracks.Each(func(t model.Track) { out = append(out, t) })
+	return out
+}
 
 // loadAlbumMeta 默认直接读 store；测试可在同包内替换以隔离数据库。
 var loadAlbumMeta = store.LoadAlbumMeta
