@@ -37,6 +37,8 @@ LAYERS = {
     "internal/avio": 1,
     "internal/lyrics": 1,
     "internal/model": 1,
+    # 槽位映射算法叶子包：只依赖 core/model，供 albummeta 与 match 共用，避免流程包互引
+    "internal/albumslot": 1,
     # 出现位等纯常量叶子包：model 与 codec 共享定义，不反向依赖任何业务包
     "internal/model/presence": 1,
     # 持久化 codec 边界：可依赖 model 与核心领域/叶子状态类型，不依赖流程/编排包

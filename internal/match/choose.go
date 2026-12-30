@@ -27,8 +27,9 @@ type Enriched = core.Enriched
 
 // 以下回调由 main 在启动时注入：平台专辑槽位与曲目表详情仍在 cmd/musiclibdoc。
 var (
-	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位。
-	TrackSlotMap func(tracks []model.Track, meta AlbumMeta) (map[string]*Slot, string)
+	// TrackSlotMap 把本地曲目对齐到平台曲目表槽位；默认直连 internal/albumslot，
+	// 测试可在同包内替换以注入固定槽位。
+	TrackSlotMap = defaultTrackSlotMap
 	// AlbumSongsMeta 按平台专辑 id 取曲目表，无详情时返回 nil。
 	AlbumSongsMeta func(cfg *provider.Runtime, source, albumID string) []core.SongMeta
 )

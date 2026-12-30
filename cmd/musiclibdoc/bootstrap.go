@@ -38,7 +38,6 @@ func wireBootstrapHooks() {
 	scan.ApplyCompare = func(rec *model.Track, rules string) bool {
 		return fix.ApplyCompare(rec, rules)
 	}
-	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
 }
@@ -53,31 +52,6 @@ func albumSongsMeta(cfg *provider.Runtime, source, albumID string) []core.SongMe
 }
 
 // matchTrackSlotMap 把 match 类型化专辑元数据投影为 albummeta 的专辑记录再映射槽位。
-func matchTrackSlotMap(tracks []model.Track, meta match.AlbumMeta) (map[string]*match.Slot, string) {
-	songs := make([]interface{}, len(meta.Songs))
-	for i, s := range meta.Songs {
-		songs[i] = s
-	}
-	songsMeta := make([]interface{}, 0, len(meta.SongsMeta))
-	for _, s := range meta.SongsMeta {
-		songsMeta = append(songsMeta, map[string]any{"id": s.ID, "name": s.Name, "duration": s.Duration})
-	}
-	album := model.Album{
-		Name: meta.Name, Artist: meta.Artist, Source: meta.Source, PlatformID: meta.ID, Manual: meta.Manual,
-		Extra: map[string]any{"state": meta.State, "songs": songs, "songs_meta": songsMeta},
-	}
-	slots, kind := albummeta.TrackSlotMap(tracks, album)
-	out := make(map[string]*match.Slot, len(slots))
-	for id, s := range slots {
-		slot := match.Slot{No: s.No, Title: s.Title, SongID: s.SongID, Duration: s.Duration, How: s.How}
-		out[id] = &slot
-	}
-	return out, kind
-}
-
-// applyCLIActions 顺序执行所有管理动作，最后再决定要不要继续起服务。
-// 不能在前一个动作返回 false 时立刻 return：同时传 --set-music-dirs 和
-// --set-username 且没带 --serve 时，后面的动作会被整个跳过。
 func applyCLIActions(o *cliOptions) bool {
 	keepMusic := applyMusicDirFlags(o.addMusic, o.setMusic, o.serve)
 	keepAdmin := applyAdminFlags(o.username, o.adminPass, o.serve)
