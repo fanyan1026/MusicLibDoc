@@ -42,8 +42,3 @@ func TestAssignAlbumArtistsWithoutMark(t *testing.T) {
 		t.Fatalf("专辑艺人没有被推断出来：%#v", tracks[0])
 	}
 }
-
-func core_Str(v interface{}) string {
-	s, _ := v.(string)
-	return s
-}
