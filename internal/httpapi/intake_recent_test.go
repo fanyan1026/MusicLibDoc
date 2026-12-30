@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -57,7 +58,7 @@ func TestIntakeRecentArchivesConfirmedAfterRetention(t *testing.T) {
 		t.Fatalf("读接口不应触发归档：%+v", before)
 	}
 	// 后台维护跑完后才归档，已确认计数归零。
-	IntakeMaintenance()
+	app.IntakeMaintenance()
 	out := decodeIntakeRecent(t, "/api/intake/recent?scope=confirmed&limit=0")
 	if out["confirmed"] != float64(0) || len(out["items"].([]any)) != 0 {
 		t.Fatalf("超期已确认记录应已归档：%+v", out)

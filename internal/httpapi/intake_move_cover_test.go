@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -195,7 +196,7 @@ func TestIntakeMaintenanceArchivesAndKeepsUnscanned(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	IntakeMaintenance()
+	app.IntakeMaintenance()
 
 	if e, ok := led.FindByID("old1"); ok && e.Status != intake.StatusArchived {
 		t.Fatalf("超过保留期的已确认记录应归档，实际 %q", e.Status)
@@ -207,7 +208,7 @@ func TestIntakeMaintenanceArchivesAndKeepsUnscanned(t *testing.T) {
 
 	// 空账本再跑一次：什么都不做也不能崩。
 	httpapiEnv(t)
-	IntakeMaintenance()
+	app.IntakeMaintenance()
 }
 
 // 成功路径：音频搬到新位置、账本 dst 跟着改、备注里带上「路径已改」。

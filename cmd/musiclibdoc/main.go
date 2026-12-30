@@ -11,6 +11,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/envkeys"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -208,9 +209,9 @@ func startBackgroundGC() {
 // 首次延迟 30 秒，避开启动阶段的扫描/整理高峰。
 func backgroundIntakeMaintenance() {
 	time.Sleep(30 * time.Second)
-	httpapi.IntakeMaintenance()
+	app.IntakeMaintenance()
 	for range time.NewTicker(time.Hour).C {
-		httpapi.IntakeMaintenance()
+		app.IntakeMaintenance()
 	}
 }
 
