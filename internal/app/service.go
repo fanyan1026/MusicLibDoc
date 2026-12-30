@@ -7,8 +7,10 @@ package app
 // 服务层把「一次请求要算出什么」和「怎么取出来」分开：handler 调方法，方法内部
 // 决定走缓存还是回源；以后要换实现，改的是这里的实现，不是 27 个 handler 文件。
 //
-// 本片只搬「曲库」这一域：读（library / album / tracks / track / top-dirs，见
-// library.go）与写（单曲/批量改标记，见 tracks.go）。任务编排、下载、整理留在原处。
+// 本片已包含「曲库」读（library / album / tracks / track / top-dirs，见
+// library.go）、写（单曲/批量改标记，见 tracks.go），以及批量标签编辑写用例
+// （EditTracksTags / SaveAlbumMetaEdit，见 tracks_tags_edit.go）。其余任务编排、
+// 下载、整理端点按域逐步迁入，HTTP 只保留解码、租约适配与响应编码。
 
 import (
 	"sync"

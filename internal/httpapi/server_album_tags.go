@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
@@ -10,7 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
@@ -54,15 +52,6 @@ type tagEditResponse struct {
 	Partial bool   `json:"partial,omitempty"`
 	Aborted string `json:"aborted,omitempty"`
 	Skipped int    `json:"skipped,omitempty"`
-}
-
-// tagEditPartialResponse 在标签已写盘但租约失效、索引未保存时返回显式部分完成。
-func tagEditPartialResponse(dir string, res app.TagEditResult) httpkit.Response {
-	return httpkit.Response{Body: tagEditResponse{
-		OK: false, Partial: true, Aborted: "manual_write_lease_expired",
-		Dir: dir, Count: res.Total, Changed: res.Changed, Failed: res.Failed,
-		ErrorItems: res.FailedItems, Skipped: res.Skipped,
-	}}
 }
 
 type albumTagPreviewAlbum struct {
@@ -114,40 +103,37 @@ func (s *Server) tracksTagsEdit(r *http.Request) (httpkit.Response, error) {
 		}
 		defer jobs.ReleaseScanSlot("manual-write", token)
 	}
-	targets, err := selectTagEditTargetsOrErr(req, s.repo())
-	if err != nil {
-		return httpkit.Response{}, err
-	}
-	if !req.dryRun {
-		if err := manualWriteLeaseError(token); err != nil {
-			return httpkit.Response{}, err
+	outcome, fail := s.App.EditTracksTags(app.TracksTagsEditCommand{
+		Request: toAppTagEdit(req),
+		Alive:   manualWriteAlive(req.dryRun, token),
+		LeaseValid: func() bool {
+			return req.dryRun || jobs.ScanSlotLeaseValid("manual-write", token)
+		},
+	})
+	if fail != nil {
+		params := model.NoteParams{}
+		if fail.Params.Detail != "" {
+			params["detail"] = fail.Params.Detail
 		}
+		return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Msg, params)
 	}
-	res := app.ApplyTagEdits(targets, toAppTagEdit(req), manualWriteAlive(req.dryRun, token))
-	defer res.ReleasePins()
-	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
-	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致；逐首拿
-	// artist_main 计算会让合辑 / feat 专辑按演唱者裂成 N 张单曲卡。
-	// 只改封面时不算：曲库可能因别名配置变化等原因与当前投票口径存在
-	// 差异，这时重算只改到勾选曲目、同组其余曲目留在旧 id，反而裂卡。
-	recs := res.Recs
-	var reid map[string]map[string]bool
-	if !req.dryRun && (res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token)) {
-		return tagEditPartialResponse(req.dir, res), nil
-	}
-	if res.TagsChanged {
-		reid = recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), recs), recs)
-	}
-	if !req.dryRun && len(recs) > 0 {
-		if err := s.repo().SaveTracks(recs, res.Bases); err != nil {
-			return httpkit.Response{}, httpkit.NewHandlerError(500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-		}
-		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
-		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
-		migrateAlbumMetaAfterReidWithRepo(s.repo(), reid, req.albumName, res.ArtistChanged, recs)
+	res := outcome.Result
+	if outcome.Partial {
+		return httpkit.Response{Body: tagEditResponse{
+			OK: false, Partial: true, Aborted: outcome.Aborted,
+			Dir: req.dir, Count: res.Total, Changed: res.Changed, Failed: res.Failed,
+			ErrorItems: res.FailedItems, Skipped: res.Skipped,
+		}}, nil
 	}
 	return httpkit.Response{Body: tagEditResponse{OK: len(res.Failed) == 0, Dir: req.dir, Count: res.Total,
 		Changed: res.Changed, Failed: res.Failed, ErrorItems: res.FailedItems, DryRun: req.dryRun}}, nil
+}
+
+// tagEditCoverIntent 判断这次批量改标签是否需要动封面。
+// 实写时必须真的有封面字节（cover），绝不凭 has_cover 意图写空封面；
+// 预检（dry_run）允许只传 has_cover，省掉 12MB 图的 base64 往返。
+func tagEditCoverIntent(body RequestBody, cover []byte, dryRun bool) bool {
+	return len(cover) > 0 || (dryRun && core.Truthy(body["has_cover"]))
 }
 
 // decodeTagEdit 解析并校验入参：封面归一化、勾选集合、空值/超长检查。
@@ -323,24 +309,6 @@ func (s *Server) registerAlbumEditRoutes(mux *http.ServeMux) {
 	// 抽成包级函数便于单测（预检传 12MB base64 只为拿回“将会写入”不值当）。
 	mux.HandleFunc("/api/tracks/tags/edit", RequireAuth(httpkit.Handle(s.tracksTagsEdit)))
 	mux.HandleFunc("/api/album/tag/preview", RequireAuth(httpkit.Handle(s.albumTagPreview)))
-}
-
-// selectTagEditTargetsOrErr 只认曲库里真实存在的目录，杜绝传任意路径写盘。
-func selectTagEditTargetsOrErr(req tagEditReq, repo library.TrackRepository) ([]model.Track, error) {
-	dirNorm := filepath.Clean(req.dir)
-	var targets []model.Track
-	repo.Each(func(t model.Track) {
-		if tagEditTargetSelected(t, dirNorm, req.idSet) {
-			targets = append(targets, t.Clone())
-		}
-	})
-	if len(targets) > 0 {
-		return targets, nil
-	}
-	if req.idSet != nil {
-		return nil, httpkit.NewHandlerError(404, "directory_tracks_not_found", "所选曲目不在该目录下（或目录不在曲库中）", nil)
-	}
-	return nil, httpkit.NewHandlerError(404, "directory_empty", "该目录下没有曲目（或目录不在曲库中）", nil)
 }
 
 func toAppTagEdit(req tagEditReq) app.TagEditRequest {

@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"net/http"
+	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -343,13 +343,13 @@ func syncLibraryIndexAfterOrganizeTagsWithRepo(src string, cfg *store.Config, re
 	}
 	fresh := jobs.RecheckTrack(cur, cur.LrcPath, lyricRuntimeConfigSnapshot(cfg))
 	freshList := []model.Track{fresh}
-	reid := recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, freshList), freshList)
+	reid := app.RecomputeAlbumGroupsWithRepo(repo, freshList)
 	fresh = freshList[0]
 	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
 		return err
 	}
 	if len(reid) > 0 {
-		migrateAlbumMetaAfterReidWithRepo(repo, reid, fresh.Album, fresh.AlbumArtist != cur.AlbumArtist, []model.Track{fresh})
+		app.MigrateAlbumMetaAfterReidWithRepo(repo, reid, fresh.Album, fresh.AlbumArtist != cur.AlbumArtist, []model.Track{fresh})
 	}
 	return nil
 }

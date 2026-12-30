@@ -78,32 +78,16 @@ func (s *Server) albumMetaEdit(r *http.Request) (httpkit.Response, error) {
 		if res.Canceled || !jobs.ScanSlotLeaseValid("manual-write", token) {
 			return albumMetaPartialResponse(res), nil
 		}
-		if err := s.saveAlbumMetaEdit(appReq, &res, body); err != nil {
-			return httpkit.Response{}, err
+		if fail := s.App.SaveAlbumMetaEdit(appReq, res, albumMetaSaveOptions(body)); fail != nil {
+			params := model.NoteParams{}
+			if fail.Params.Detail != "" {
+				params["detail"] = fail.Params.Detail
+			}
+			return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Msg, params)
 		}
 	}
 	return httpkit.Response{Body: albumMetaEditResponse{OK: len(res.Failed) == 0, Changed: len(res.Recs), Failed: res.Failed,
 		ErrorItems: res.FailedItems, DryRun: req.dryRun}}, nil
-}
-
-// saveAlbumMetaEdit 在标签写盘后按新分组重算 album_id，再保存曲库索引与专辑元数据。
-func (s *Server) saveAlbumMetaEdit(appReq app.AlbumMetaEditRequest, res *app.AlbumMetaEditResult, body RequestBody) error {
-	// 专辑名 / 专辑艺人任一变化后按扫描口径整组重算 album_id（组内投票
-	// 专辑艺人、整组共享一个 id），保持曲库分组与下一次扫描一致，避免
-	// 混名卡 / 按演唱者裂卡。必须放在所有字段更新完之后：只用旧
-	// artist_main 算会把新专辑艺人的正确 id 算错。
-	// 只改标题/封面时不算：曲库可能因别名配置变化等原因与当前投票口径
-	// 存在差异，这时重算只改到 recs、组内其余曲目留在旧 id，反而裂卡。
-	if res.TagsChanged {
-		recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), res.Recs), res.Recs)
-	}
-	if err := s.repo().SaveTracks(res.Recs, res.Bases); err != nil {
-		return httpkit.NewHandlerError(500, "tags_saved_index_failed", "标签已写入，但曲库索引保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-	}
-	if err := s.App.SaveAlbumMeta(appReq, *res, albumMetaSaveOptions(body)); err != nil {
-		return httpkit.NewHandlerError(500, "tags_saved_album_meta_failed", "标签已写入，但专辑元数据保存失败："+err.Error(), model.NoteParams{"detail": err.Error()})
-	}
-	return nil
 }
 
 // decodeAlbumMetaEdit 校验 album_id、长度上限，收集专辑曲目与单曲级覆盖。
