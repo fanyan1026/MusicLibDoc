@@ -11,6 +11,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 var (
@@ -297,138 +298,21 @@ func writePlaceholderLrc(target, text string) error {
 	})
 }
 
-// IssueList 返回曲目的类型化问题列表；没有问题时返回空切片。
-func IssueList(rec model.Track) []model.Issue {
-	if rec.Issues == nil {
-		return []model.Issue{}
-	}
-	return rec.Issues
-}
+// 问题列表读写、标签与状态重算的实现已迁至 internal/trackissue；这里保留扫描
+// 包内部与测试使用的薄包装。
 
-// SetIssues 写回类型化问题列表，并把 nil 归一为空切片。
-func SetIssues(rec *model.Track, issues []model.Issue) {
-	if rec == nil {
-		return
-	}
-	// nil slice 序列化成 JSON null，前端直接 t.issues.length 会崩。
-	// 统一在这里归一成空数组，所有调用点都受益（含已标记/去重后清空的情况）。
-	if issues == nil {
-		issues = []model.Issue{}
-	}
-	rec.Issues = issues
-}
+func IssueList(rec model.Track) []model.Issue { return trackissue.List(rec) }
 
-// GetExtra 返回问题记录携带的扩展参数（problems[].extra 协议载荷）。
-// 参数与返回值都是类型化/命名载荷：未知字段仍保留在 Issue.Extra 中。
-func GetExtra(i model.Issue) model.NoteParams {
-	if i.Extra != nil {
-		if m, ok := i.Extra["extra"].(map[string]any); ok {
-			return model.NoteParams(m)
-		}
-	}
-	return model.NoteParams{}
-}
+func SetIssues(rec *model.Track, issues []model.Issue) { trackissue.Set(rec, issues) }
 
-// RecomputeStatus 按问题列表、人工可见性与重命名开关重算曲目状态与 issue_count。
-func RecomputeStatus(rec *model.Track) *model.Track {
-	if rec == nil {
-		return nil
-	}
-	renameOn := renameAudioOn()
-	vis := 0
-	hasHigh := false
-	for _, i := range IssueList(*rec) {
-		extra := GetExtra(i)
-		if b, _ := extra["hidden"].(bool); b {
-			continue
-		}
-		if i.Code == "instrumental" {
-			continue
-		}
-		if i.Level == "info" {
-			continue
-		}
-		if b, _ := extra["rename_only"].(bool); b && !renameOn {
-			continue
-		}
-		vis++
-		if i.Level == "high" {
-			hasHigh = true
-		}
-	}
-	rec.IssueCount = vis
-	switch {
-	case hasHigh:
-		rec.Status = "bad"
-	case vis > 0:
-		rec.Status = "warn"
-	default:
-		rec.Status = "ok"
-	}
-	return rec
-}
+func GetExtra(i model.Issue) model.NoteParams { return trackissue.Extra(i) }
 
-var renameAudioCache struct {
-	mu  sync.Mutex
-	at  time.Time
-	val bool
-}
+func RecomputeStatus(rec *model.Track) *model.Track { return trackissue.RecomputeStatus(rec) }
 
-// renameAudioCacheTTL 控制 rename_audio_with_lrc 配置的内存缓存刷新间隔。
-const renameAudioCacheTTL = 3 * time.Second
-
-func renameAudioOn() bool {
-	renameAudioCache.mu.Lock()
-	defer renameAudioCache.mu.Unlock()
-	if time.Since(renameAudioCache.at) < renameAudioCacheTTL {
-		return renameAudioCache.val
-	}
-	v := store.LoadConfigSnapshot().RenameAudioWithLRC
-	renameAudioCache.at = time.Now()
-	renameAudioCache.val = v
-	return v
-}
-
-// invalidateRenameAudioCache 在设置变更后同时清空时间与值，避免 3 秒窗口内读到旧值。
-func InvalidateRenameAudioCache() {
-	renameAudioCache.mu.Lock()
-	renameAudioCache.at = time.Time{}
-	renameAudioCache.val = false
-	renameAudioCache.mu.Unlock()
-}
-
-func DropIssue(rec *model.Track, code string) {
-	if rec == nil {
-		return
-	}
-	// 同 dropLyricIssues：nil slice 会序列化成 null 让前端 t.issues.length 崩溃。
-	keep := []model.Issue{}
-	for _, i := range IssueList(*rec) {
-		if i.Code != code {
-			keep = append(keep, i)
-		}
-	}
-	SetIssues(rec, keep)
-}
+func DropIssue(rec *model.Track, code string) { trackissue.Drop(rec, code) }
 
 func AddIssue(rec *model.Track, code, level, detail, fix string, extra model.NoteParams) {
-	if rec == nil {
-		return
-	}
-	DropIssue(rec, code)
-	nested := map[string]any{}
-	for k, v := range extra {
-		nested[k] = v
-	}
-	label := issueLabels[code]
-	if label == "" {
-		label = code
-	}
-	SetIssues(rec, append(IssueList(*rec), model.Issue{
-		Code: code, Level: level, Detail: detail, Fix: fix,
-		Extra: map[string]any{"label": label, "extra": nested},
-	}))
-	RecomputeStatus(rec)
+	trackissue.Add(rec, code, level, detail, fix, extra)
 }
 
 // ---------------- 逐曲检测 ----------------

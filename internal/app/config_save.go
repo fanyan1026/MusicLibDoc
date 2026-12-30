@@ -13,8 +13,8 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 // portConfigMu 串行化「端口临时文件预检 → 保存配置 → 端口原子提交」整段，
@@ -182,7 +182,7 @@ func configApplyPatch(patch map[string]any) (store.Obj, []string, *ConfigSaveFai
 	if err != nil {
 		return nil, nil, &ConfigSaveFailure{Status: 500, Code: "config_save_failed", Message: "保存失败", Params: model.NoteParams(core.DetailParams(err))}
 	}
-	scan.InvalidateRenameAudioCache()
+	trackissue.InvalidateRenameCache()
 	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
 	// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
 	if aliasesChanged {

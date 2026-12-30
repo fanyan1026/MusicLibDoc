@@ -4,10 +4,6 @@ import "github.com/fanyan1026/MusicLibDoc/internal/model"
 
 // 视图构建已迁至 app；这里保留扫描/领域数据辅助函数的只读导出入口。
 
-func RenameAudioOn() bool { return renameAudioOn() }
-
-func IssueLabel(code string) string { return issueLabels[code] }
-
 // CoverRefBatch 暴露旧库封面引用批写句柄给 app 视图构建使用。
 type CoverRefBatch = legacyCoverRefBatch
 

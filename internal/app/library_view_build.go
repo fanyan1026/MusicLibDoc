@@ -12,13 +12,14 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 func visibleIssues(t model.Track) []map[string]any {
-	renameOn := scan.RenameAudioOn()
+	renameOn := trackissue.RenameAudioOn()
 	var out []map[string]any
-	for _, i := range scan.IssueList(t) {
-		extra := scan.GetExtra(i)
+	for _, i := range trackissue.List(t) {
+		extra := trackissue.Extra(i)
 		if b, _ := extra["hidden"].(bool); b {
 			continue
 		}
@@ -32,7 +33,7 @@ func visibleIssues(t model.Track) []map[string]any {
 			view[k] = v
 		}
 		if core.Str(view["label"]) == "" {
-			view["label"] = scan.IssueLabel(i.Code)
+			view["label"] = trackissue.Label(i.Code)
 		}
 		out = append(out, view)
 	}

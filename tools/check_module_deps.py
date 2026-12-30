@@ -49,6 +49,8 @@ LAYERS = {
     "internal/model/codec": 2,
     # 状态与媒体
     "internal/store": 2,
+    # 曲目问题列表读写、标签映射与状态重算：依赖模型与配置快照，供 scan/app 共用
+    "internal/trackissue": 2,
     "internal/media": 2,
     "internal/library": 2,
     "internal/intake": 3,

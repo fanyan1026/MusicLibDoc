@@ -12,6 +12,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 func lyricSig(entries []Entry) []string {
@@ -318,7 +319,7 @@ func (c *inspectCtx) buildRecord() {
 
 // push 收集一条问题。
 func (c *inspectCtx) push(code, level, detail, fix string, extra map[string]any) {
-	label := issueLabels[code]
+	label := trackissue.Label(code)
 	if label == "" {
 		label = code
 	}

@@ -7,8 +7,8 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
 
 // StatusStats 是 /api/status 的曲库统计对象。字段与旧 map 协议一一对应；
@@ -103,7 +103,7 @@ func computeStatusStats(lib *model.Library) StatusStats {
 }
 
 func trackHasInfo(t model.Track) bool {
-	for _, i := range scan.IssueList(t) {
+	for _, i := range trackissue.List(t) {
 		if i.Level == "info" {
 			return true
 		}

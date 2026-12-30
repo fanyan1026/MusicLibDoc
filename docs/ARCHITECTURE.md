@@ -66,6 +66,7 @@ NAS 音乐库（只读写配置范围内的音频 / .lrc）
 | 1 文件/清单/原语 | `internal/providerkeys` | 在线平台配置键静态目录（顺序、Cookie 键、缺键即关标记），供 store 与 provider 共用，无运行期全局注入 | 标准库 |
 | 1 文件/清单/原语 | `internal/albumslot` | 专辑槽位映射算法（本地曲目对齐平台曲目表、按时长精修），供 albummeta 与 match 共享 | `core`、`model` |
 | 2 状态/媒体/仓储 | `internal/store` | 配置、会话码、操作审计、缓存与锁；路径策略与曲库仓储门面及类型别名 | 低层 0/1 + 同层 `internal/store/repo`、`internal/store/path` |
+| 2 状态/媒体/仓储 | `internal/trackissue` | 曲目问题列表读写、问题码标签映射、状态重算与重命名开关缓存 | `model`、`store` |
 | 2 状态/媒体/仓储 | `internal/model/codec` | 曲目持久化/旧记录 codec 边界：承接 `TrackRecord`、`Track`/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、出现位桥接与三方合并；模型字段分组见 [TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) | `model`（及后续允许的核心领域类型/叶子状态类型）；不依赖流程/编排包 |
 | 2 状态/媒体/仓储 | `internal/store/path` | 音乐根分类、真实路径边界、RootPolicy 与软链白名单；白名单快照与版本由子包持有 | 低层 0：`core`、`atomicfs` |
 | 2 状态/媒体/仓储 | `internal/store/repo` | 曲库持久化：JSON/SQLite 仓储、迁移、分页检索、扫描断点与坏行修复；宿主依赖经 `Hooks` 注入 | 低层 0/1：`core`、`model`、`atomicfs`、`envkeys` |

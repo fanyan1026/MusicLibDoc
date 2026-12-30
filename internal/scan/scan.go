@@ -4,7 +4,6 @@ package scan
 // 检测规则版本保持稳定，旧曲库缓存可以直接复用。
 
 import (
-
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -49,35 +48,6 @@ func pickScanLogf(hooks []func(level, msg string)) func(level, msg string) {
 	}
 	return logFallback
 }
-
-var issueLabels = map[string]string{
-	"lyric_missing":       "缺歌词",
-	"lrc_orphan":          "歌词待配对",
-	"lrc_wrong":           "歌词疑似错配",
-	"lrc_axis_doubt":      "时间轴存疑",
-	"encoding_bad":        "编码乱码",
-	"no_timeline":         "无时间轴",
-	"timeline_invalid":    "时间轴异常",
-	"filename_mismatch":   "歌词文件名与音频不一致",
-	"tag_mismatch":        "标签不符",
-	"lrc_no_title":        "歌词缺歌名",
-	"lrc_meta_missing":    "歌词缺抬头",
-	"bilingual_unmerged":  "双语未整理",
-	"bilingual_suspect":   "疑似双语（同行混排）",
-	"lyric_duplicated":    "歌词重复行",
-	"traditional_text":    "繁体歌词",
-	"instrumental":        "纯音乐",
-	"inline_mismatch":     "内嵌歌词不一致",
-	"inline_only":         "内嵌歌词待导出",
-	"fake_lossless":       "疑似假无损",
-	"audio_read_failed":   "音频读取失败",
-	"ext_format_mismatch": "疑似扩展名与实际格式不符",
-}
-
-var (
-	// 音轨号前缀的两条正则改由 core 统一持有：扫描与整理必须用同一套规则，
-	// 否则同一个文件名在两处剥出来的歌名不同（见 core/trackname.go）。
-)
 
 func isInstrumentalName(texts ...string) (bool, string) {
 	for _, t := range texts {
