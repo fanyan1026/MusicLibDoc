@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"sort"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -18,11 +17,11 @@ import (
 // reused 是「签名未变、直接复用旧记录」的标记，落库后既无意义又会让每次
 // 扫描结果多带一个布尔值。
 func withoutScanMark(rec model.Track) model.Track {
-	if _, has := rec.Extra["reused"]; !has {
+	if !rec.HasReused() {
 		return rec
 	}
 	c := rec.Clone()
-	c.DeleteExtra("reused")
+	c.ClearReused()
 	return c
 }
 
@@ -111,11 +110,11 @@ func mergeScanWithCurrentFiles(cur, next []model.Track, startedAt int64, fileExi
 
 func stripEmbeddedCovers(tracks map[string]model.Track, dirty map[string]bool) {
 	for id, t := range tracks {
-		if _, has := t.Extra["cover_embedded"]; !has {
+		if !t.HasCoverEmbedded() {
 			continue
 		}
 		c := t.Clone()
-		c.DeleteExtra("cover_embedded")
+		c.ClearCoverEmbedded()
 		tracks[id] = c
 		markScanDirty(dirty, id)
 	}
@@ -135,7 +134,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		// 当前库里的旧基线可能是秒级/旧文本格式；扫描拿到的新签名已经升级时
 		// 在这里同步改写，避免 mergeTrackState 把迁移结果又覆盖回旧文本。
-		if scan.MigrateAutoBaselines(&n, c.Extra["sig"], n.Extra["sig"]) {
+		if scan.MigrateAutoBaselines(&n, c.Sig, n.Sig) {
 			markScanDirty(dirty, id)
 		}
 		// 歌词变更后扫描已按正文指纹删除失效的 manual/perfect/notbilingual 等状态；
@@ -159,7 +158,7 @@ func mergeTrackState(cur, next map[string]model.Track, startedAt int64, fileExis
 		}
 		if trackKeepsWhole(c, n, startedAt, fileExists) {
 			kept := c.Clone()
-			if scan.MigrateAutoBaselines(&kept, c.Extra["sig"], c.Extra["sig"]) {
+			if scan.MigrateAutoBaselines(&kept, c.Sig, c.Sig) {
 				next[id] = kept
 				markScanDirty(dirty, id)
 				continue
@@ -183,99 +182,155 @@ func copyTrackStateFields(src, dst *model.Track, keys []string) bool {
 		case "perfect":
 			if dst.Perfect != src.Perfect {
 				dst.Perfect = src.Perfect
-				if !dst.Perfect {
-					// raw 里可能保留了扫描结果中的旧布尔键；清掉才能和旧 copyFields 的删除语义一致。
-					dst.DeleteExtra("perfect")
-				}
 				changed = true
 			}
 		case "instrumental":
 			if dst.Instrumental != src.Instrumental {
 				dst.Instrumental = src.Instrumental
-				if !dst.Instrumental {
-					dst.DeleteExtra("instrumental")
-				}
 				changed = true
 			}
 		case "verify":
 			if !verifyStateEqual(dst.Verify, src.Verify) {
 				dst.Verify = cloneTrackVerify(src.Verify)
-				if dst.Verify == nil {
-					dst.DeleteExtra("verify")
-				}
 				changed = true
 			}
 		case "status":
 			if dst.Status != src.Status {
 				dst.Status = src.Status
-				if dst.Status == "" {
-					dst.DeleteExtra("status")
-				}
+				changed = true
+			}
+		case "issue_count":
+			if dst.IssueCount != src.IssueCount {
+				dst.IssueCount = src.IssueCount
 				changed = true
 			}
 		case "issues":
 			if !reflect.DeepEqual(dst.Issues, src.Issues) {
 				dst.Issues = cloneTrackIssues(src.Issues)
-				if dst.Issues == nil {
-					dst.DeleteExtra("issues")
-				}
 				changed = true
 			}
+		case "instrumental_by":
+			if dst.InstrumentalBy != src.InstrumentalBy {
+				dst.InstrumentalBy = src.InstrumentalBy
+				changed = true
+			}
+		case "notbilingual":
+			if dst.NotBilingual != src.NotBilingual {
+				dst.NotBilingual = src.NotBilingual
+				changed = true
+			}
+		case "compare":
+			if !reflect.DeepEqual(dst.Compare, src.Compare) {
+				dst.Compare = src.Compare.Clone()
+				changed = true
+			}
+		case "lyric_review":
+			changed = dst.CopyLyricReviewFrom(*src) || changed
+		case "fixed_actions":
+			changed = copyFixedActions(src, dst) || changed
+		case "flags_at":
+			changed = copyInt64Field(&dst.FlagsAt, dst.HasFlagsAt, &src.FlagsAt, src.HasFlagsAt, dst.SetFlagsAt, dst.ClearFlagsAt, src.FlagsAt) || changed
+		case "edited_at":
+			changed = copyInt64Field(&dst.EditedAt, dst.HasEditedAt, &src.EditedAt, src.HasEditedAt, dst.SetEditedAt, dst.ClearEditedAt, src.EditedAt) || changed
+		case "auto_at":
+			changed = copyInt64Field(&dst.AutoAt, dst.HasAutoAt, &src.AutoAt, src.HasAutoAt, dst.SetAutoAt, dst.ClearAutoAt, src.AutoAt) || changed
+		case "auto_sig":
+			changed = copyStringField(dst.AutoSig, dst.HasAutoSig, src.AutoSig, src.HasAutoSig, dst.SetAutoSig, dst.ClearAutoSig, src.AutoSig) || changed
+		case "auto_try":
+			changed = copyIntField(&dst.AutoTry, dst.HasAutoTry, &src.AutoTry, src.HasAutoTry, dst.SetAutoTry, dst.ClearAutoTry, src.AutoTry) || changed
+		case "auto_try_sig":
+			changed = copyStringField(dst.AutoTrySig, dst.HasAutoTrySig, src.AutoTrySig, src.HasAutoTrySig, dst.SetAutoTrySig, dst.ClearAutoTrySig, src.AutoTrySig) || changed
+		case "prev_id":
+			changed = copyStringField(dst.PrevID, dst.HasPrevID, src.PrevID, src.HasPrevID, dst.SetPrevID, dst.ClearPrevID, src.PrevID) || changed
 		default:
-			changed = copyOneExtraField(src, dst, k) || changed
+			changed = false
 		}
 	}
 	return changed
 }
 
-func copyOneExtraField(src, dst *model.Track, k string) bool {
-	sv, exists := src.Extra[k]
-	dv, had := dst.Extra[k]
-	if exists {
-		if !had || !reflect.DeepEqual(sv, dv) {
-			dst.SetExtra(k, sv)
+func copyStringField(dstVal string, dstHas func() bool, srcVal string, srcHas func() bool,
+	set func(string), clear func(), next string) bool {
+	if !srcHas() {
+		if dstHas() {
+			clear()
 			return true
 		}
 		return false
 	}
-	if had {
-		dst.DeleteExtra(k)
-		return true
+	if dstHas() && dstVal == next {
+		return false
 	}
-	return false
+	set(next)
+	return true
+}
+
+func copyInt64Field(dstVal *int64, dstHas func() bool, srcVal *int64, srcHas func() bool,
+	set func(int64), clear func(), next int64) bool {
+	if !srcHas() {
+		if dstHas() {
+			clear()
+			return true
+		}
+		return false
+	}
+	if dstHas() && *dstVal == next {
+		return false
+	}
+	set(next)
+	return true
+}
+
+func copyIntField(dstVal *int, dstHas func() bool, srcVal *int, srcHas func() bool,
+	set func(int), clear func(), next int) bool {
+	if !srcHas() {
+		if dstHas() {
+			clear()
+			return true
+		}
+		return false
+	}
+	if dstHas() && *dstVal == next {
+		return false
+	}
+	set(next)
+	return true
+}
+
+func copyFixedActions(src, dst *model.Track) bool {
+	if !src.HasFixedActions() {
+		if dst.HasFixedActions() {
+			dst.ClearFixedActions()
+			return true
+		}
+		return false
+	}
+	if dst.HasFixedActions() && reflect.DeepEqual(dst.FixedActions, src.FixedActions) {
+		return false
+	}
+	if src.FixedActions == nil {
+		dst.SetFixedActions(nil)
+	} else {
+		dst.SetFixedActions(model.CloneValue(src.FixedActions).([]any))
+	}
+	return true
 }
 
 func copyManualState(src, dst *model.Track) bool {
-	sv, sHasExtra := src.Extra["manual"]
-	dv, dHasExtra := dst.Extra["manual"]
-	if sHasExtra {
-		changed := !dHasExtra || !reflect.DeepEqual(sv, dv)
-		if m, ok := sv.(map[string]any); ok {
-			if dst.Manual != (len(m) > 0) {
-				changed = true
-			}
-			dst.SetExtra("manual", sv)
-			dst.Manual = len(m) > 0
-		} else {
-			if dst.Manual != core.Truthy(sv) {
-				changed = true
-			}
-			dst.SetExtra("manual", sv)
-			dst.Manual = core.Truthy(sv)
-		}
+	if src.ManualState != nil {
+		changed := !reflect.DeepEqual(dst.ManualState, src.ManualState) || dst.Manual != src.Manual
+		dst.ManualState = src.ManualState.Clone()
+		dst.Manual = src.Manual
 		return changed
 	}
 	if src.Manual {
-		changed := dHasExtra || !dst.Manual
-		if dHasExtra {
-			dst.DeleteExtra("manual")
-		}
+		changed := dst.ManualState != nil || !dst.Manual
+		dst.ManualState = nil
 		dst.Manual = true
 		return changed
 	}
-	changed := dHasExtra || dst.Manual
-	// 即使 Extra 没有 manual，raw 也可能带扫描结果里的 manual:true；清理 raw 旧键。
-	dst.DeleteExtra("manual")
+	changed := dst.ManualState != nil || dst.Manual
+	dst.ManualState = nil
 	dst.Manual = false
 	return changed
 }
@@ -306,10 +361,7 @@ func cloneTrackIssues(in []model.Issue) []model.Issue {
 }
 
 func manualFlagInMap(rec model.Track, key string) bool {
-	if m, ok := rec.Extra["manual"].(map[string]any); ok {
-		return core.Truthy(m[key])
-	}
-	return false
+	return rec.ManualState != nil && rec.ManualState.Flag(key)
 }
 
 // scanInvalidatedState 判断扫描结果是否按歌词指纹清掉了人工标记：
@@ -319,8 +371,8 @@ func scanInvalidatedState(nt, ct model.Track) bool {
 	if (ct.Perfect || manualFlagInMap(ct, "perfect")) && !nt.Perfect {
 		return true
 	}
-	if (core.Truthy(ct.Extra["notbilingual"]) || manualFlagInMap(ct, "notbilingual")) &&
-		!core.Truthy(nt.Extra["notbilingual"]) {
+	if (ct.NotBilingual || manualFlagInMap(ct, "notbilingual")) &&
+		!nt.NotBilingual {
 		return true
 	}
 	return false
@@ -335,7 +387,7 @@ func carryRenamedTracks(cur, next map[string]model.Track, startedAt int64, fileE
 		if _, exists := next[id]; exists {
 			continue
 		}
-		if p := c.Path; p != "" && core.Str(c.Extra["prev_id"]) == "" {
+		if p := c.Path; p != "" && c.PrevID == "" {
 			ex, checked := knownFilePresent(p, fileExists)
 			if !checked {
 				ex = regularFileExists(p)
@@ -411,31 +463,41 @@ func carryAutoStateTracks(next, prev []model.Track, aliasCarried map[string]stri
 		}
 		n := next[i]
 		changed := false
-		for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-			if v, ok := old.Extra[k]; ok && !reflect.DeepEqual(n.Extra[k], v) {
-				n.SetExtra(k, v)
-				changed = true
-			}
+		if old.HasAutoSig() && (!n.HasAutoSig() || n.AutoSig != old.AutoSig) {
+			n.SetAutoSig(old.AutoSig)
+			changed = true
+		}
+		if old.HasAutoAt() && (!n.HasAutoAt() || n.AutoAt != old.AutoAt) {
+			n.SetAutoAt(old.AutoAt)
+			changed = true
+		}
+		if old.HasAutoTry() && (!n.HasAutoTry() || n.AutoTry != old.AutoTry) {
+			n.SetAutoTry(old.AutoTry)
+			changed = true
+		}
+		if old.HasAutoTrySig() && (!n.HasAutoTrySig() || n.AutoTrySig != old.AutoTrySig) {
+			n.SetAutoTrySig(old.AutoTrySig)
+			changed = true
 		}
 		// 旧秒级签名/旧文本基线迁移到新签名的规范键；只在签名等价时改写，
 		// 文件真的变了仍保留旧基线，让变更后的曲目正常进入自动刮削。
-		if scan.MigrateAutoBaselines(&n, old.Extra["sig"], n.Extra["sig"]) {
+		if scan.MigrateAutoBaselines(&n, old.Sig, n.Sig) {
 			changed = true
 		}
-		if info, ok := losslessInfoFromObj(old.Extra["lossless"]); ok {
-			carried := info.toObj()
-			if !reflect.DeepEqual(n.Extra["lossless"], carried) {
-				n.SetExtra("lossless", carried)
+		if info := old.Lossless; info != nil {
+			carried := info.Clone()
+			if !reflect.DeepEqual(n.Lossless, carried) {
+				n.Lossless = carried
 				changed = true
 			}
-			if info.Level == "fake" {
+			if carried.Level == "fake" {
 				if n.Perfect {
 					if trackHasIssueCode(n, "fake_lossless") {
 						scan.DropIssue(&n, "fake_lossless")
 						changed = true
 					}
-				} else if !trackHasIssueCodeDetail(n, "fake_lossless", info.issueDetail()) {
-					scan.AddIssue(&n, "fake_lossless", "major", info.issueDetail(), "", model.NoteParams{"cutoff_hz": info.CutoffHz})
+				} else if !trackHasIssueCodeDetail(n, "fake_lossless", carried.IssueDetail()) {
+					scan.AddIssue(&n, "fake_lossless", "major", carried.IssueDetail(), "", model.NoteParams{"cutoff_hz": carried.CutoffHz})
 					changed = true
 				}
 			}

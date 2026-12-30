@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -44,13 +43,13 @@ func CoverHashOfTrack(t model.Track) string {
 	return coverHashOfModelTrack(t)
 }
 
-// coverHashOfModelTrack 直接读类型化曲目的 Extra，避免为拿一个哈希把整条
+// coverHashOfModelTrack 直接读类型化曲目的封面字段，避免为拿一个哈希把整条
 // 曲目 Obj() 复制成 map；十万首建封面索引时这能让 GC 压力小一个量级。
 func coverHashOfModelTrack(t model.Track) string {
-	if h := core.Str(t.Extra["cover_hash"]); media.IsCoverHash(h) {
+	if h := t.CoverHash; media.IsCoverHash(h) {
 		return h
 	}
-	return CoverHashOfPath(core.Str(t.Extra["cover_embedded_path"]))
+	return CoverHashOfPath(t.CoverEmbeddedPath)
 }
 
 var (
@@ -119,7 +118,7 @@ func CoverStoreRefs() (refs map[string]bool, legacyRefs map[string]bool) {
 				refs[h] = true
 			}
 			// 旧版曲库可能只存 cover_embedded_path，文件名是 embedded-<64hex>.jpg
-			if p := core.Str(tr.Extra["cover_embedded_path"]); p != "" {
+			if p := tr.CoverEmbeddedPath; p != "" {
 				base := filepath.Base(p)
 				if strings.HasPrefix(base, "embedded-") {
 					legacyRefs[base] = true

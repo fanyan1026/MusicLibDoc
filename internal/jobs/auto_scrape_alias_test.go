@@ -50,10 +50,9 @@ func assertAutoStateClean(t *testing.T, op string) {
 		if !ok {
 			t.Fatalf("%s 后曲目丢失", op)
 		}
-		for _, k := range []string{"auto_sig", "auto_try", "auto_try_sig", "auto_at"} {
-			if _, exists := tr.Extra[k]; exists {
-				t.Fatalf("%s 写盘失败后内存 Extra 被污染：%s=%v (%v)", op, k, tr.Extra[k], tr.Extra)
-			}
+		if tr.HasAutoSig() || tr.HasAutoAt() || tr.HasAutoTry() || tr.HasAutoTrySig() {
+			t.Fatalf("%s 写盘失败后内存自动刮削字段被污染：sig=%q at=%d try=%d try_sig=%q",
+				op, tr.AutoSig, tr.AutoAt, tr.AutoTry, tr.AutoTrySig)
 		}
 	})
 }

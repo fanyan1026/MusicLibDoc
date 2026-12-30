@@ -179,9 +179,9 @@ func spectrumPayload(sp lossless.Spectrum, rec model.Track) spectrumResponse {
 		StartS:    sp.StartS,
 		Cached:    false,
 	}
-	if v, ok := rec.Extra["lossless"].(map[string]any); ok {
-		out.Stored = v
-		out.StoredLevel = core.Str(v["level"])
+	if v := rec.Lossless; v != nil {
+		out.Stored = v.ToMap()
+		out.StoredLevel = v.Level
 	}
 	return out
 }

@@ -413,7 +413,7 @@ func matchBaseTrack(t model.Track, dir, needle string) bool {
 		return true
 	}
 	hay := strings.ToLower(core.FoldWidth(t.Title + " " + t.Name + " " +
-		core.Str(t.Extra["album_name"]) + " " + t.Artist + " " + t.Path))
+		t.AlbumName + " " + t.Artist + " " + t.Path))
 	return strings.Contains(hay, needle)
 }
 
@@ -448,7 +448,7 @@ func memoryTrackLessWithKey(a model.Track, akey string, b model.Track, bkey stri
 	if ad != bd {
 		return ad < bd
 	}
-	an, bn := strings.ToLower(core.Str(a.Extra["album_name"])), strings.ToLower(core.Str(b.Extra["album_name"]))
+	an, bn := strings.ToLower(a.AlbumName), strings.ToLower(b.AlbumName)
 	if an != bn {
 		return an < bn
 	}
@@ -475,8 +475,8 @@ func memoryTrackLessWithKey(a model.Track, akey string, b model.Track, bkey stri
 }
 
 func losslessLevelTrack(t model.Track) string {
-	if lm, ok := t.Extra["lossless"].(map[string]any); ok {
-		if lv := strings.ToLower(strings.TrimSpace(core.Str(lm["level"]))); lv != "" {
+	if lm := t.Lossless; lm != nil {
+		if lv := strings.ToLower(strings.TrimSpace(lm.Level)); lv != "" {
 			return lv
 		}
 	}

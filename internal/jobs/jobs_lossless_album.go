@@ -6,7 +6,6 @@ package jobs
 import (
 	"fmt"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/lossless"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -68,9 +67,10 @@ func applyAlbumConsistency(j *Job, scope map[string]bool) (int, bool) {
 			continue
 		}
 		base := t.Clone()
+		info = info.Clone()
 		info.Reasons = append(info.Reasons, lossless.ReasonAlbumMixedSource)
 		next := t.Clone()
-		next.SetExtra("lossless", info.toObj())
+		next.Lossless = info
 		b.add(next, base)
 	}
 	b.flush()
@@ -86,17 +86,17 @@ func applyAlbumConsistency(j *Job, scope map[string]bool) (int, bool) {
 }
 
 func albumsHintCandidate(t model.Track, albums map[string]*albumStat,
-	level string) (losslessInfo, bool) {
-	info, ok := losslessInfoFromObj(t.Extra["lossless"])
-	if !ok || level != lossless.LevelOK {
-		return losslessInfo{}, false
+	level string) (*model.TrackLossless, bool) {
+	info := t.Lossless
+	if info == nil || level != lossless.LevelOK {
+		return nil, false
 	}
 	s := albums[t.AlbumID]
 	if s == nil || s.analyzed < 4 || s.bad < 2 || s.bad*3 < s.analyzed {
-		return losslessInfo{}, false
+		return nil, false
 	}
-	if info.hasReason(lossless.ReasonAlbumMixedSource) {
-		return losslessInfo{}, false
+	if info.HasReason(lossless.ReasonAlbumMixedSource) {
+		return nil, false
 	}
 	return info, true
 }
@@ -109,8 +109,8 @@ func albumLosslessStats(tracks []model.Track) (map[string]*albumStat, map[string
 	albums := map[string]*albumStat{}
 	levels := map[string]string{}
 	for _, t := range tracks {
-		info, ok := losslessInfoFromObj(t.Extra["lossless"])
-		if !ok || info.Level == "" || t.AlbumID == "" {
+		info := t.Lossless
+		if info == nil || info.Level == "" || t.AlbumID == "" {
 			continue
 		}
 		levels[t.ID] = info.Level
@@ -125,20 +125,4 @@ func albumLosslessStats(tracks []model.Track) (map[string]*albumStat, map[string
 		}
 	}
 	return albums, levels
-}
-
-// reasonsOf 把库里的 reasons（[]interface{}）转成 []string，供追加与判断用。
-func reasonsOf(raw interface{}) []string {
-	out := make([]string, 0, 8)
-	switch v := raw.(type) {
-	case []interface{}:
-		for _, x := range v {
-			if s := core.Str(x); s != "" {
-				out = append(out, s)
-			}
-		}
-	case []string:
-		out = append(out, v...)
-	}
-	return out
 }

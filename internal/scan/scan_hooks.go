@@ -26,7 +26,7 @@ func applyManualSelf(rec *model.Track) {
 	if rec == nil || ApplyManual == nil || ManualOf == nil {
 		return
 	}
-	if m, ok := rec.Extra["manual"].(map[string]any); !ok || len(m) == 0 {
+	if rec.ManualState == nil || rec.ManualState.Empty() {
 		return
 	}
 	manual := ManualOf(*rec)

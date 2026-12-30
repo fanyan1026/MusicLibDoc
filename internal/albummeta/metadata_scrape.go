@@ -128,7 +128,7 @@ func (s *tagScrape) loop() {
 		base := rec.Clone()
 		// 注意：lyricLocked（人工标记纯音乐/已处理）只保护歌词不被覆盖，
 		// 标签刮削完全不碰歌词，不应因此跳过整首——否则标过记的曲目永远拿不到标签/封面。
-		if b, _ := rec.Extra["tag_writable"].(bool); !b {
+		if !rec.TagWritable {
 			continue
 		}
 		meta := s.metas[rec.AlbumID]
@@ -182,14 +182,14 @@ func (s *tagScrape) plan(rec model.Track, meta model.Album) (map[string]string, 
 	}
 	cover := s.coverFor(rec, meta)
 	updates := map[string]string{}
-	if albumName != "" && core.Str(rec.Extra["album_name"]) != albumName {
+	if albumName != "" && rec.AlbumName != albumName {
 		updates["album"] = albumName
 	}
 	// 专辑艺人只能写 albumartist，绝不能覆盖曲目级 artist：
 	// 以前这里写 updates["artist"]，多艺人专辑/合集里每首曲目的
 	// 「A feat. B / 群星 - 某某」会被统一改成专辑艺人，写盘还是无备份的
 	// staging 替换；随后按 tag_artist 重命名，文件名也一起被污染。
-	if artist != "" && core.Str(rec.Extra["album_artist_tag"]) != artist {
+	if artist != "" && rec.AlbumArtistTag != artist {
 		updates["albumartist"] = artist
 	}
 	if rec.Title == "" {
@@ -198,7 +198,7 @@ func (s *tagScrape) plan(rec model.Track, meta model.Album) (map[string]string, 
 		// 复用扫描同一套去前缀/去歌手逻辑。
 		stem := strings.TrimSuffix(rec.Name, filepath.Ext(rec.Name))
 		if stem != "" {
-			if t := scan.TitleFromStem(stem, core.Str(rec.Extra["tag_artist"]), rec.Artist); t != "" {
+			if t := scan.TitleFromStem(stem, rec.TagArtist, rec.Artist); t != "" {
 				updates["title"] = t
 			}
 		}
@@ -267,7 +267,7 @@ func (s *tagScrape) write(rec model.Track, updates map[string]string, cover []by
 // queue 复检后收进待保存批次。
 func (s *tagScrape) queue(rec, base model.Track, updates map[string]string, cover []byte) {
 	fresh := RecheckTrack(rec, rec.LrcPath, s.lyricCfg)
-	fresh.SetExtra("edited_at", time.Now().Unix())
+	fresh.SetEditedAt(time.Now().Unix())
 	ApplyManual(&fresh, ManualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})
 }

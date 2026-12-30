@@ -71,14 +71,14 @@ func TestPushBilingualPartsUsesSourceHint(t *testing.T) {
 func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 	for _, want := range []bool{true, false} {
 		rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, InspectHint{LrcTransKnown: true, LrcTrans: want})
-		if got, ok := rec.Extra["lrc_trans"].(bool); !ok || got != want {
-			t.Fatalf("lrc_trans 应原样写回记录：want=%v got=%v", want, rec.Extra["lrc_trans"])
+		if !rec.HasLrcTrans() || rec.LrcTrans != want {
+			t.Fatalf("lrc_trans 应原样写回记录：want=%v got known=%v val=%v", want, rec.HasLrcTrans(), rec.LrcTrans)
 		}
 	}
 	// 没有提示时不写这个字段，避免把「未知」伪装成「明确没有译文」。
 	rec := InspectTrackWithHint("/music/a/b/none.flac", "", Config{}, InspectHint{})
-	if _, ok := rec.Extra["lrc_trans"]; ok {
-		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec.Extra["lrc_trans"])
+	if rec.HasLrcTrans() {
+		t.Fatalf("没有来源提示时不该写 lrc_trans：%v", rec.LrcTrans)
 	}
 }
 
@@ -86,10 +86,10 @@ func TestTransHintRoundTripsThroughInspect(t *testing.T) {
 // 歌词签名会变化，旧标记必须失效，否则双语整理会把原词当译文改坏。
 func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 	lrc := []interface{}{128, int64(1700000000), "md5-a"}
-	old := model.Track{Extra: map[string]any{
+	old := model.TrackFromObj(map[string]any{
 		"lrc_trans": true,
 		"sig":       []interface{}{[]interface{}{1, 2, "audio"}, lrc, RulesVer, "auto"},
-	}}
+	})
 	if got := transHintOf(old, true, lrc); !got.LrcTransKnown || !got.LrcTrans {
 		t.Fatalf("歌词未变时应沿用标记：%+v", got)
 	}
@@ -111,14 +111,14 @@ func TestTransHintDropsWhenLyricsChanged(t *testing.T) {
 
 func TestTransHintWithoutComparableSignature(t *testing.T) {
 	// 早期库的 sig 可能没有歌词签名，无法判断正文是否变化，保守沿用。
-	old := model.Track{Extra: map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}}}
+	old := model.TrackFromObj(map[string]any{"lrc_trans": false, "sig": []interface{}{[]interface{}{1, 2, "audio"}, "legacy"}})
 	if got := transHintOf(old, true, []interface{}{0, 0, ""}); !got.LrcTransKnown || got.LrcTrans {
 		t.Fatal("签名不可判定时应沿用旧标记")
 	}
 	if got := transHintOf(model.Track{}, false, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("没有旧记录时不应给出提示")
 	}
-	if got := transHintOf(model.Track{Extra: map[string]any{"sig": []interface{}{}}}, true, []interface{}{0, 0, ""}); got.LrcTransKnown {
+	if got := transHintOf(model.TrackFromObj(map[string]any{"sig": []interface{}{}}), true, []interface{}{0, 0, ""}); got.LrcTransKnown {
 		t.Fatal("旧记录没有 lrc_trans 时不应给出提示")
 	}
 }

@@ -276,7 +276,7 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	}
 	name := meta.Name
 	if name == "" {
-		name = core.Str(tracks[0].Extra["album_name"])
+		name = tracks[0].AlbumName
 	}
 	artist := meta.Artist
 	if artist == "" {

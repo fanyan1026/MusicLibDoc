@@ -87,15 +87,15 @@ func TestLegacySecondsSigReusesAndMarksDirty(t *testing.T) {
 	if !ok {
 		t.Fatal("秒级旧签名应对应未变更文件，必须复用")
 	}
-	if !SameSig(rec.Extra["sig"], curSig) {
-		t.Fatalf("复用后应把签名升级为纳秒格式：%v", rec.Extra["sig"])
+	if !SameSig(rec.Sig, curSig) {
+		t.Fatalf("复用后应把签名升级为纳秒格式：%v", rec.Sig)
 	}
 	if rec.Title != "旧标题" {
 		t.Fatalf("复用应保留旧记录字段：%+v", rec)
 	}
 	wantKey := SigKey(curSig)
-	if coreStr(rec.Extra["auto_sig"]) != wantKey || coreStr(rec.Extra["auto_try_sig"]) != wantKey {
-		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec.Extra["auto_sig"], rec.Extra["auto_try_sig"], wantKey)
+	if rec.AutoSig != wantKey || rec.AutoTrySig != wantKey {
+		t.Fatalf("旧签名迁移必须同步改写 auto_sig/auto_try_sig：%v / %v，期望 %s", rec.AutoSig, rec.AutoTrySig, wantKey)
 	}
 	if !dirty[id] {
 		t.Fatal("签名升级必须标脏，否则新签名不会落库，下次还要再迁移")
@@ -239,8 +239,8 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	if !MigrateAutoBaselines(&rec, oldDB, newSig) {
 		t.Fatal("旧秒级签名等价时基线应迁移")
 	}
-	if rec.Extra["auto_sig"] != newKey || rec.Extra["auto_try_sig"] != newKey {
-		t.Fatalf("基线未改写为当前规范键：%v", rec.Extra)
+	if rec.AutoSig != newKey || rec.AutoTrySig != newKey {
+		t.Fatalf("基线未改写为当前规范键：%v", rec)
 	}
 
 	// 已经升级到纳秒 sig 的库：旧基线还是秒级文本，也必须迁移。
@@ -248,8 +248,8 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	if !MigrateAutoBaselines(&rec2, newDB, newSig) {
 		t.Fatal("已升级库里的旧秒级基线文本也应迁移")
 	}
-	if rec2.Extra["auto_sig"] != newKey || rec2.Extra["auto_try_sig"] != newKey {
-		t.Fatalf("已升级库基线未改写：%v", rec2.Extra)
+	if rec2.AutoSig != newKey || rec2.AutoTrySig != newKey {
+		t.Fatalf("已升级库基线未改写：%v", rec2)
 	}
 
 	// 文件真的变了：不能把旧版本基线改写成新签名，否则变更会被跳过。
@@ -262,14 +262,14 @@ func TestMigrateAutoBaselinesEquivalentOnly(t *testing.T) {
 	if MigrateAutoBaselines(&rec3, oldDB, changed) {
 		t.Fatal("文件大小变化时不能迁移旧基线")
 	}
-	if rec3.Extra["auto_sig"] != oldText {
-		t.Fatalf("文件变化时应保留旧基线：%v", rec3.Extra["auto_sig"])
+	if rec3.AutoSig != oldText {
+		t.Fatalf("文件变化时应保留旧基线：%v", rec3.AutoSig)
 	}
 
 	// 已经是当前新签名的旧文本渲染（只是数字格式不同）应规范化为 JSON 键。
 	rec4 := model.TrackFromObj(map[string]any{"auto_sig": fmt.Sprint(changed)})
-	if !MigrateAutoBaselines(&rec4, oldDB, changed) || rec4.Extra["auto_sig"] != SigKey(changed) {
-		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4.Extra)
+	if !MigrateAutoBaselines(&rec4, oldDB, changed) || rec4.AutoSig != SigKey(changed) {
+		t.Fatalf("当前签名的旧文本渲染应规范化：%v", rec4.AutoSig)
 	}
 }
 
@@ -290,8 +290,8 @@ func TestReuseOldTrackMigratesTextBaselineUnderSameSig(t *testing.T) {
 		t.Fatal("同名新签名应复用旧记录")
 	}
 	want := SigKey(mem)
-	if rec.Extra["auto_sig"] != want || rec.Extra["auto_try_sig"] != want {
-		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec.Extra["auto_sig"], rec.Extra["auto_try_sig"])
+	if rec.AutoSig != want || rec.AutoTrySig != want {
+		t.Fatalf("同签名下旧文本基线也应迁移：%v / %v", rec.AutoSig, rec.AutoTrySig)
 	}
 	if !dirty[TrackID(path)] {
 		t.Fatal("基线迁移后必须标脏，否则无法落库")

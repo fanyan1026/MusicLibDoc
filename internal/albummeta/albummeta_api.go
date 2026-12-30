@@ -79,15 +79,15 @@ func realTagsForTrack(rec model.Track) model.Track {
 	}
 	if v := strings.TrimSpace(audio.Title); v != "" {
 		out.Title = v
-		out.SetExtra("tag_title", v)
+		out.SetTagTitle(v)
 	}
 	if v := strings.TrimSpace(audio.Artist); v != "" {
 		out.Artist = v
-		out.SetExtra("tag_artist", v)
+		out.SetTagArtist(v)
 	}
 	if v := strings.TrimSpace(audio.Album); v != "" {
 		out.Album = v
-		out.SetExtra("tag_album", v)
+		out.SetTagAlbum(v)
 	}
 	if v := strings.TrimSpace(audio.AlbumArtist); v != "" {
 		out.AlbumArtist = v
@@ -246,12 +246,12 @@ func albumQueryHint(first model.Track, albumNameQ string) string {
 		// 用户手动查询框里可能残留兜底显示名，也一并剥离。
 		return stripFallbackPrefix(q)
 	}
-	for _, v := range []string{core.Str(first.Extra["tag_album"]), first.Album} {
+	for _, v := range []string{first.TagAlbum, first.Album} {
 		if v = strings.TrimSpace(v); v != "" {
 			return stripFallbackPrefix(v)
 		}
 	}
-	return stripFallbackPrefix(strings.TrimSpace(core.Str(first.Extra["album_name"])))
+	return stripFallbackPrefix(strings.TrimSpace(first.AlbumName))
 }
 
 // stripFallbackPrefix 把「未分类专辑（X）」/「未分类专辑 (X)」还原为 X；
@@ -289,7 +289,7 @@ func AlbumVersionsForAPI(cfg *provider.Runtime, albumID, albumNameQ, artistQ, pl
 		versionsAny = append(versionsAny, v)
 	}
 	return map[string]any{
-		"album_id": albumID, "hint": core.Str(first.Extra["album_name"]), "query": hint, "artist": who,
+		"album_id": albumID, "hint": first.AlbumName, "query": hint, "artist": who,
 		"local_count": len(tracks), "local_titles": core.ToAnySlice(localTitles),
 		"current": albumMetaFor(albumID), "versions": versionsAny,
 		"artist_albums": albumArtistAlbums(cfg, who, hint, plats),
@@ -332,7 +332,7 @@ func albumArtistQuery(first model.Track, artistQ string) string {
 	if who := strings.TrimSpace(artistQ); who != "" {
 		return who
 	}
-	for _, v := range []string{core.Str(first.Extra["tag_artist"]), first.Artist, first.AlbumArtist} {
+	for _, v := range []string{first.TagArtist, first.Artist, first.AlbumArtist} {
 		if v = strings.TrimSpace(v); v != "" {
 			return v
 		}

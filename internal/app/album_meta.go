@@ -176,7 +176,7 @@ func AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req Albu
 	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
 	}
-	if req.AlbumArtist != "" && core.Str(t.Extra["album_artist_tag"]) != req.AlbumArtist {
+	if req.AlbumArtist != "" && t.AlbumArtistTag != req.AlbumArtist {
 		updates["album_artist"] = req.AlbumArtist
 	}
 	if !hasOv {
@@ -192,7 +192,7 @@ func AlbumMetaUpdates(t model.Track, ov AlbumTrackOverride, hasOv bool, req Albu
 		updates["album"] = v
 		ovAlbum = true
 	}
-	if v := strings.TrimSpace(ov.AlbumArtist); v != "" && v != core.Str(t.Extra["album_artist_tag"]) {
+	if v := strings.TrimSpace(ov.AlbumArtist); v != "" && v != t.AlbumArtistTag {
 		updates["album_artist"] = v
 		ovArtist = true
 	}
@@ -327,11 +327,11 @@ func FirstFieldForAlbum(recs []model.Track, albumID, field string) string {
 		var v string
 		switch field {
 		case "album_name":
-			v = core.Str(rec.Extra["album_name"])
+			v = rec.AlbumName
 		case "album_artist":
 			v = rec.AlbumArtist
 		default:
-			v = core.Str(rec.Extra[field])
+			v = ""
 		}
 		if v != "" {
 			return v
@@ -349,7 +349,7 @@ func SaveExtraAlbumMetas(recs []model.Track, targetMetaID, oldID string) {
 		}
 		seen[aid] = true
 		extra := model.Album{}
-		if v := core.Str(rec.Extra["album_name"]); v != "" {
+		if v := rec.AlbumName; v != "" {
 			extra.Name = v
 		}
 		if !extra.IsEmpty() {

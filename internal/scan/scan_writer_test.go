@@ -13,8 +13,8 @@ func TestWriterAssemblesFinalResult(t *testing.T) {
 		lrc:   []string{"/m/a.lrc", "/m/orphan.lrc"},
 	}
 	tracks := []model.Track{
-		{ID: "a", Path: "/m/a.flac", LrcPath: "/m/a.lrc", Status: "ok", Extra: map[string]any{"reused": true}},
-		{ID: "b", Path: "/m/b.flac", Status: "ok", Extra: map[string]any{"reused": false}},
+		{ID: "a", Path: "/m/a.flac", LrcPath: "/m/a.lrc", Status: "ok", Reused: true},
+		{ID: "b", Path: "/m/b.flac", Status: "ok", Reused: false},
 	}
 	dirty := map[string]bool{}
 	res := newScanWriter(false, false).Write(writerInput{
@@ -49,7 +49,7 @@ func TestWriterPreservesStoppedAndBadRoots(t *testing.T) {
 		stopped:  true,
 	}
 	res := newScanWriter(true, false).Write(writerInput{
-		Tracks:    []model.Track{{ID: "a", Path: "/m/a.flac", Extra: map[string]any{"reused": false}}},
+		Tracks:    []model.Track{{ID: "a", Path: "/m/a.flac", Reused: false}},
 		discovery: dis,
 	})
 	if !res.Stopped {
@@ -67,7 +67,7 @@ func TestWriterReadsStopAfterFinalize(t *testing.T) {
 	wireScanHooks(t)
 	called := false
 	res := newScanWriter(false, false).Write(writerInput{
-		Tracks:    []model.Track{{ID: "a", Path: "/m/a.flac", Extra: map[string]any{"reused": false}}},
+		Tracks:    []model.Track{{ID: "a", Path: "/m/a.flac", Reused: false}},
 		discovery: discovery{audio: []string{"/m/a.flac"}},
 		ShouldStop: func() bool {
 			called = true

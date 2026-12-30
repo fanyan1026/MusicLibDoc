@@ -48,13 +48,13 @@ func CommitLyrics(cmd LyricCommit) (model.Track, error) {
 		work.LrcName = filepath.Base(path)
 	}
 	if cmd.EditedAt {
-		work.SetExtra("edited_at", time.Now().Unix())
+		work.SetEditedAt(time.Now().Unix())
 	}
 	if cmd.SetTrans != nil {
-		work.SetExtra("lrc_trans", *cmd.SetTrans)
+		work.SetLrcTrans(*cmd.SetTrans)
 	}
 	if cmd.ClearTrans {
-		work.DeleteExtra("lrc_trans")
+		work.ClearLrcTrans()
 	}
 
 	fresh := RecheckTrack(work, path, cmd.Config)

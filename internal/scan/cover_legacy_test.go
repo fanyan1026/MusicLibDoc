@@ -231,7 +231,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 
 	batch := newLegacyCoverRefBatch()
 	defer batch.release()
-	if got := coverFromEmbeddedTracks([]model.Track{{ID: "m1", Extra: map[string]any{"cover_embedded": data}}}, batch); got != path {
+	if got := coverFromEmbeddedTracks(model.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch); got != path {
 		t.Fatalf("旧库封面应进入批量引用，got %q", got)
 	}
 
@@ -261,7 +261,7 @@ func TestLegacyCoverRefBatchKeepsManualCoverEdit(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := coverFromEmbeddedTracks([]model.Track{{ID: "m1", Extra: map[string]any{"cover_embedded": data}}}, batch2); got != path {
+	if got := coverFromEmbeddedTracks(model.TracksFromObj([]map[string]any{{"id": "m1", "cover_embedded": data}}), batch2); got != path {
 		t.Fatalf("无引用记录应能补写，got %q", got)
 	}
 	batch2.flush()

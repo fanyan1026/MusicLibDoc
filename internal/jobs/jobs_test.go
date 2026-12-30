@@ -447,8 +447,8 @@ func TestPlainTextCreditsExcludedFromSimilarity(t *testing.T) {
 
 func TestRenamedScopeIDs(t *testing.T) {
 	recs := []model.Track{
-		{ID: "new1", Extra: map[string]any{"prev_id": "old1"}},
-		{ID: "", Extra: map[string]any{"prev_id": "old2"}},
+		{ID: "new1", PrevID: "old1"},
+		{ID: "", PrevID: "old2"},
 	}
 	got := renamedScopeIDs([]string{"old1", "old2", "keep"}, recs)
 	want := []string{"new1", "old2", "keep"}

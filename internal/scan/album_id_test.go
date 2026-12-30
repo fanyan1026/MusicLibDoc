@@ -15,13 +15,11 @@ import (
 func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 	mkTrack := func(dir, album, main string) model.Track {
 		return model.Track{
-			AlbumDir: dir,
-			Album:    album,
-			Artist:   main,
-			Extra: map[string]any{
-				"album_name":  album,
-				"artist_main": main,
-			},
+			AlbumDir:   dir,
+			Album:      album,
+			Artist:     main,
+			AlbumName:  album,
+			ArtistMain: main,
 		}
 	}
 	// 组内所有曲目共享同一 album_id / artist_id，并与 AlbumGroupInfo 一致。
@@ -83,7 +81,7 @@ func TestAlbumGroupInfoMatchesScan(t *testing.T) {
 			mkTrack("/m/B", "1989", "Taylor Swift & Max Martin"),
 		}
 		for i := range tracks {
-			tracks[i].SetExtra("album_artist_tag", "Taylor Swift")
+			tracks[i].AlbumArtistTag = "Taylor Swift"
 		}
 		assignAlbumArtistsMark(tracks, nil)
 		checkGroup(t, tracks,

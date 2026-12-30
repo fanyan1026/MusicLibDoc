@@ -27,13 +27,9 @@ func artistGroupTracks(dir, albumID, artistTag string, n int) []model.Track {
 			TrackNo:     strconv.Itoa(i + 1),
 			Status:      "ok",
 			Issues:      []model.Issue{},
-			Extra: map[string]any{
-				"artist_main":         artistTag,
-				"album_name":          "Forever 新歌+精选",
-				"tag_writable":        true,
-				"inline_key":          "",
-				"cover_embedded_path": "",
-			},
+			ArtistMain:  artistTag,
+			AlbumName:   "Forever 新歌+精选",
+			TagWritable: true,
 		})
 	}
 	return out
@@ -82,8 +78,8 @@ func TestBuildLibraryFixesTrackArtistRaw(t *testing.T) {
 	store.InitPathsForTest()
 	dir := filepath.Join("C:\\music", "中文歌单", "S.H.E", "2006 - Forever 新歌+精选", "2CD", "S.H.E_Forever 新歌+精选")
 	tracks := artistGroupTracks(dir, "aid-forever", "2006 - Forever 新歌+精选 2CD", 2)
-	tracks[0].Extra["artist_raw"] = "2006 - Forever 新歌+精选 2CD"
-	tracks[1].Extra["artist_raw"] = "S.H.E feat. 某人"
+	tracks[0].ArtistRaw = "2006 - Forever 新歌+精选 2CD"
+	tracks[1].ArtistRaw = "S.H.E feat. 某人"
 	meta := map[string]any{"id": "37155", "source": "网易云", "name": "Forever 新歌+精选", "artist": "S.H.E", "state": "auto", "manual": true}
 	lib := buildLibrary(tracks, nil, map[string]any{"aid-forever": meta})
 	albums, _ := lib["albums"].([]map[string]any)
@@ -112,7 +108,7 @@ func TestBuildLibraryDirNameDropsFallbackMarker(t *testing.T) {
 	tracks := artistGroupTracks(dir, "aid-huayou", "S.H.E", 4)
 	for i := range tracks {
 		tracks[i].Album = "未分类专辑（花又开好了）"
-		tracks[i].SetExtra("album_name", "未分类专辑（花又开好了）")
+		tracks[i].AlbumName = "未分类专辑（花又开好了）"
 	}
 	meta := map[string]any{"id": "2103001", "source": "网易云", "name": "花又开好了", "artist": "S.H.E", "state": "auto", "manual": true}
 	lib := buildLibrary(tracks, nil, map[string]any{"aid-huayou": meta})
@@ -136,10 +132,10 @@ func TestBuildLibraryRestoresArtistAsTitle(t *testing.T) {
 	tracks := artistGroupTracks(dir, "aid-1989", "Taylor Swift", 2)
 	tracks[0].Name = "01 - Welcome To New York (Taylor's Version) - Taylor Swift.flac"
 	tracks[0].Title = "Taylor Swift"
-	tracks[0].SetExtra("tag_artist", "Taylor Swift")
+	tracks[0].SetTagArtist("Taylor Swift")
 	tracks[1].Name = "02 - Blank Space (Taylor's Version) - Taylor Swift.flac"
 	tracks[1].Title = "Blank Space (Taylor's Version)"
-	tracks[1].SetExtra("tag_artist", "Taylor Swift")
+	tracks[1].SetTagArtist("Taylor Swift")
 
 	old := readAudioTitleForView
 	defer func() { readAudioTitleForView = old }()

@@ -304,7 +304,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 		manual.InstrumentalAt = time.Now().Unix()
 		manual.WriteTo(rec)
 		rec.Instrumental = true
-		rec.SetExtra("instrumental_by", "手动标记")
+		rec.InstrumentalBy = "手动标记"
 		if !dryRun {
 			rec.LrcPath = p
 			rec.LrcName = core.LrcNameOf(p)
@@ -328,8 +328,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 	manual.ClearInstrumental()
 	manual.WriteTo(rec)
 	rec.Instrumental = false
-	rec.SetExtra("instrumental", false)
-	rec.SetExtra("instrumental_by", "")
+	rec.InstrumentalBy = ""
 	return true, "flag_instrumental_cleared", "已取消纯音乐标记", FlagParams{}
 }
 
@@ -350,8 +349,8 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 		manual.NotBilingualSig = sig
 		manual.NotBilingualAt = time.Now().Unix()
 		manual.WriteTo(rec)
-		rec.SetExtra("notbilingual", true)
-		rec.DeleteExtra("notbilingual_note")
+		rec.NotBilingual = true
+		rec.ClearNotBilingualNote()
 		dropIssue(rec, "bilingual_unmerged")
 		dropIssue(rec, "bilingual_suspect")
 		return true, "flag_notbilingual_set", "已标记「非双语」，这首歌不再报双语未整理", FlagParams{}
@@ -359,8 +358,8 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 	stampFlagsAt(rec)
 	manual.ClearNotBilingual()
 	manual.WriteTo(rec)
-	rec.SetExtra("notbilingual", false)
-	rec.DeleteExtra("notbilingual_note")
+	rec.NotBilingual = false
+	rec.ClearNotBilingualNote()
 	return true, "flag_notbilingual_cleared", "已取消「非双语」标记，下次扫描会重新判定", FlagParams{}
 }
 
@@ -382,7 +381,7 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 		manual.PerfectAt = time.Now().Unix()
 		manual.WriteTo(rec)
 		rec.Perfect = true
-		rec.DeleteExtra("perfect_note")
+		rec.ClearPerfectNote()
 		setIssuesEmpty(rec)
 		return true, "flag_perfect_set", "已标记为已处理，后续库没变化时跳过处理", FlagParams{}
 	}
@@ -390,8 +389,7 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 	manual.ClearPerfect()
 	manual.WriteTo(rec)
 	rec.Perfect = false
-	rec.SetExtra("perfect", false)
-	rec.DeleteExtra("perfect_note")
+	rec.ClearPerfectNote()
 	return true, "flag_perfect_cleared", "已取消「已处理」标记", FlagParams{}
 }
 
@@ -408,8 +406,7 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 	m := *manual
 	if m.Instrumental {
 		rec.Instrumental = true
-		rec.SetExtra("instrumental", true)
-		rec.SetExtra("instrumental_by", "手动标记")
+		rec.InstrumentalBy = "手动标记"
 		dropLyricIssues(rec, true)
 		if rec.LrcPath == "" {
 			if p := WritePlaceholder(rec); p != "" {
@@ -420,13 +417,13 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 	if m.NotBilingual {
 		cur := FileSig(rec.LrcPath)
 		if cur != "" && cur == m.NotBilingualSig {
-			rec.SetExtra("notbilingual", true)
-			rec.DeleteExtra("notbilingual_note")
+			rec.NotBilingual = true
+			rec.ClearNotBilingualNote()
 			dropIssue(rec, "bilingual_unmerged")
 			dropIssue(rec, "bilingual_suspect")
 		} else {
-			rec.SetExtra("notbilingual", false)
-			rec.SetExtra("notbilingual_note", "歌词文件已变更，「非双语」标记自动失效")
+			rec.NotBilingual = false
+			rec.NotBilingualNote = "歌词文件已变更，「非双语」标记自动失效"
 			m.ClearNotBilingual()
 		}
 	}
@@ -434,12 +431,11 @@ func ApplyManual(rec *model.Track, manual, recManual *Manual) *model.Track {
 		cur := FileSig(rec.LrcPath)
 		if cur != "" && cur == m.PerfectSig {
 			rec.Perfect = true
-			rec.DeleteExtra("perfect_note")
+			rec.ClearPerfectNote()
 			setIssuesEmpty(rec)
 		} else {
 			rec.Perfect = false
-			rec.SetExtra("perfect", false)
-			rec.SetExtra("perfect_note", "歌词文件已变更，已处理标记自动失效")
+			rec.PerfectNote = "歌词文件已变更，已处理标记自动失效"
 			m.ClearPerfect()
 		}
 	}
@@ -480,20 +476,20 @@ func ApplyCompare(rec *model.Track, rules string) bool {
 	if rec == nil {
 		return false
 	}
-	c := extraMap(rec, "compare")
-	if c == nil || core.Str(c["verdict"]) == "" {
+	c := rec.Compare
+	if c == nil || c.Verdict == "" {
 		return false
 	}
 	cur := FileSig(rec.LrcPath)
-	if cur == "" || !scan.SameSig(c["sig"], cur) {
+	if cur == "" || !scan.SameSig(c.Sig, cur) {
 		return false
 	}
 	dropIssue(rec, "lrc_axis_doubt")
-	if core.Str(c["verdict"]) != "doubt" {
+	if c.Verdict != "doubt" {
 		return false
 	}
-	detail := core.OrDefault(core.Str(c["detail"]), "本地与平台时间轴不一致，需试听确认")
+	detail := core.OrDefault(c.Detail, "本地与平台时间轴不一致，需试听确认")
 	addIssue(rec, "lrc_axis_doubt", "medium", detail, "replace_lyric",
-		map[string]any{"reason": "axis_doubt", "cov": core.NumOr(c["cov"], 0), "source": core.Str(c["source"]), "at": core.NumOr(c["at"], 0)})
+		map[string]any{"reason": "axis_doubt", "cov": c.Cov, "source": c.Source, "at": float64(c.At)})
 	return true
 }

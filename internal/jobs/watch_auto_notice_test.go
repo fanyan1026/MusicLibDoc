@@ -284,8 +284,8 @@ func TestMergeTrackStateKeepsWholeStillMigratesBaseline(t *testing.T) {
 	dirty := map[string]bool{}
 	got := mergeScanWithCurrentFiles([]model.Track{touched}, []model.Track{next}, 100, nil, dirty)
 	want := scan.SigKey(newSig)
-	if len(got) != 1 || got[0].Extra["auto_sig"] != want || got[0].Extra["auto_try_sig"] != want {
-		t.Fatalf("整条保留分支也应迁移旧基线：%#v", got[0].Extra)
+	if len(got) != 1 || got[0].AutoSig != want || got[0].AutoTrySig != want {
+		t.Fatalf("整条保留分支也应迁移旧基线：%v / %v", got[0].AutoSig, got[0].AutoTrySig)
 	}
 	if !dirty["t1"] || got[0].Title != "扫描期间刚编辑" {
 		t.Fatalf("迁移结果需落库且保留编辑内容：dirty=%v title=%q", dirty["t1"], got[0].Title)
@@ -317,8 +317,8 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 
 	dirty := map[string]bool{}
 	got := carryAutoStateTracks([]model.Track{nextTrack}, []model.Track{oldTrack}, nil, dirty)
-	if got[0].Extra["auto_sig"] != wantKey || got[0].Extra["auto_try_sig"] != wantKey {
-		t.Fatalf("carryAutoStateTracks 应迁移旧基线：%v / %v", got[0].Extra["auto_sig"], got[0].Extra["auto_try_sig"])
+	if got[0].AutoSig != wantKey || got[0].AutoTrySig != wantKey {
+		t.Fatalf("carryAutoStateTracks 应迁移旧基线：%v / %v", got[0].AutoSig, got[0].AutoTrySig)
 	}
 	if !dirty["t1"] {
 		t.Fatal("迁移后必须标脏")
@@ -327,8 +327,8 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 	// mergeTrackState 从当前库回填 auto 字段后也必须迁移，不能覆盖回旧文本。
 	dirty2 := map[string]bool{}
 	merged := mergeScanWithCurrentFiles([]model.Track{oldTrack}, []model.Track{nextTrack}, 100, nil, dirty2)
-	if len(merged) != 1 || merged[0].Extra["auto_sig"] != wantKey || merged[0].Extra["auto_try_sig"] != wantKey {
-		t.Fatalf("mergeTrackState 后基线仍应是规范键：%v", merged[0].Extra)
+	if len(merged) != 1 || merged[0].AutoSig != wantKey || merged[0].AutoTrySig != wantKey {
+		t.Fatalf("mergeTrackState 后基线仍应是规范键：%v / %v", merged[0].AutoSig, merged[0].AutoTrySig)
 	}
 	if !dirty2["t1"] {
 		t.Fatal("merge 阶段迁移后必须标脏")
@@ -339,8 +339,8 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 		"id": "t1", "path": "/m/a.flac", "sig": newDB, "auto_sig": oldText,
 	})
 	got2 := carryAutoStateTracks([]model.Track{nextTrack}, []model.Track{upgradedOld}, nil, map[string]bool{})
-	if got2[0].Extra["auto_sig"] != wantKey {
-		t.Fatalf("已升级库里的旧秒级基线应迁移：%v", got2[0].Extra["auto_sig"])
+	if got2[0].AutoSig != wantKey {
+		t.Fatalf("已升级库里的旧秒级基线应迁移：%v", got2[0].AutoSig)
 	}
 
 	// 文件真的变了：旧版本的基线不能被改写成新签名，否则会被当成已处理跳过。
@@ -353,8 +353,8 @@ func TestCarryAutoStateMigratesLegacyBaseline(t *testing.T) {
 		"id": "t1", "path": "/m/a.flac", "sig": changedSig,
 	})
 	got3 := carryAutoStateTracks([]model.Track{changedTrack}, []model.Track{oldTrack}, nil, map[string]bool{})
-	if got3[0].Extra["auto_sig"] != oldText {
-		t.Fatalf("文件变更时不应迁移旧基线：%v", got3[0].Extra["auto_sig"])
+	if got3[0].AutoSig != oldText {
+		t.Fatalf("文件变更时不应迁移旧基线：%v", got3[0].AutoSig)
 	}
 }
 

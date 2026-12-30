@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
 
 func TestMergeScanWithCurrentKeepsManualAndFreshLRC(t *testing.T) {
@@ -63,7 +65,7 @@ func TestMergeScanWithCurrentKeepsStatusTouchedAfterScanStart(t *testing.T) {
 	next := map[string]any{"tracks": map[string]any{"a": map[string]any{"id": "a", "status": "missing", "issue_count": float64(2)}}}
 	mergeScanForTest(cur, next, 200, nil, nil)
 	got := next["tracks"].(map[string]any)["a"].(map[string]any)
-	if got["status"] != "ok" || got["issue_count"] != float64(0) {
+	if got["status"] != "ok" || core.NumOr(got["issue_count"], -1) != 0 {
 		t.Fatalf("扫描开始后被用户标记，状态与问题列表应保留：%v", got)
 	}
 }

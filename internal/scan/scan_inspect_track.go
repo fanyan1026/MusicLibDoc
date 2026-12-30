@@ -72,20 +72,16 @@ func InspectTrackWithHint(path, lrcPath string, cfg Config, hint InspectHint) mo
 	return rec
 }
 
-// audioReadErrorKey 是 InspectTrack 的内部状态，不写曲库。RecheckTrack 需要知道
+// AudioReadFailed 判断本次 InspectTrack 是否读音频失败。RecheckTrack 需要知道
 // 「这条记录是读音频失败后的兜底记录」才能避免把旧封面当成主动删除。
-const audioReadErrorKey = "_audio_read_error"
-
-// AudioReadFailed 判断本次 InspectTrack 是否读音频失败。
 func AudioReadFailed(rec model.Track) bool {
-	_, ok := rec.Extra[audioReadErrorKey]
-	return ok
+	return rec.HasAudioReadFailed()
 }
 
-// ClearAudioReadError 清掉内部标记，避免它被写进曲库或参与三方合并。
+// ClearAudioReadError 清掉内部标记，避免它被后续流程当成持久状态。
 func ClearAudioReadError(rec *model.Track) {
 	if rec != nil {
-		rec.DeleteExtra(audioReadErrorKey)
+		rec.SetAudioReadFailed(false)
 	}
 }
 
@@ -295,28 +291,28 @@ func (c *inspectCtx) buildRecord() {
 		Issues:      []model.Issue{},
 		Status:      "ok",
 	}
-	c.rec.SetExtra("tag_title", c.tagTitle)
-	c.rec.SetExtra("tag_artist", c.tagArtist)
-	c.rec.SetExtra("tag_album", c.tagAlbum)
-	c.rec.SetExtra("tag_track", c.tagTrack)
-	c.rec.SetExtra("album_display", c.albumDisplay)
-	c.rec.SetExtra("disc_dir", c.discDir)
-	c.rec.SetExtra("dir_artist", c.dirArtist)
-	c.rec.SetExtra("dir_album", c.dirAlbum)
-	c.rec.SetExtra("tag_source", c.tagSource)
-	c.rec.SetExtra("tag_writable", c.tagWritable)
-	c.rec.SetExtra("cover_embedded_path", c.coverPath)
-	c.rec.SetExtra("cover_hash", c.coverHash)
-	c.rec.SetExtra("inline_key", c.inlineKey)
-	c.rec.SetExtra("fixed_actions", []interface{}{})
-	c.rec.SetExtra("mtime", c.audio.MTime)
+	c.rec.SetTagTitle(c.tagTitle)
+	c.rec.SetTagArtist(c.tagArtist)
+	c.rec.SetTagAlbum(c.tagAlbum)
+	c.rec.SetTagTrack(c.tagTrack)
+	c.rec.AlbumDisplay = c.albumDisplay
+	c.rec.DiscDir = c.discDir
+	c.rec.DirArtist = c.dirArtist
+	c.rec.DirAlbum = c.dirAlbum
+	c.rec.SetTagSource(c.tagSource)
+	c.rec.SetTagWritable(c.tagWritable)
+	c.rec.CoverEmbeddedPath = c.coverPath
+	c.rec.CoverHash = c.coverHash
+	c.rec.InlineKey = c.inlineKey
+	c.rec.FixedActions = []any{}
+	c.rec.Mtime = c.audio.MTime
 	if c.readErr != nil {
 		// 只作单曲复检的内部信号：读音频失败时封面字段是空的，不能据此判断
-		// 用户真的删掉了内嵌封面。全库扫描会在写库前清掉这个字段。
-		c.rec.SetExtra(audioReadErrorKey, c.readErr.Error())
+		// 用户真的删掉了内嵌封面。全库扫描会在写库前清掉该标记。
+		c.rec.SetAudioReadFailed(true)
 	}
 	if st, err := statWithMemo(c.path, c.statMemo); err == nil {
-		c.rec.SetExtra("mtime", st.ModTime().Unix())
+		c.rec.Mtime = st.ModTime().Unix()
 	}
 }
 
@@ -354,7 +350,7 @@ func (c *inspectCtx) detectInstrumental() {
 			c.instBy += "：" + c.instHit
 		}
 	}
-	c.rec.SetExtra("instrumental_by", c.instBy)
+	c.rec.InstrumentalBy = c.instBy
 }
 
 // writePlaceholderLrcIfNeeded 给没歌词的纯音乐写占位歌词（受开关控制）。
@@ -381,7 +377,7 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 			Logf("INFO", "Instrumental: writing placeholder lyrics: "+target)
 		} else {
 			Logf("WARN", "Failed to write placeholder lyrics for instrumental: "+target+"："+werr.Error())
-			c.rec.SetExtra("lrc_write_error", werr.Error())
+			c.rec.LrcWriteError = werr.Error()
 		}
 	}
 	unlock()
@@ -419,7 +415,7 @@ func (c *inspectCtx) checkLrcFile() {
 	// 判重（DuplicateLyrics）用的指纹在这里顺手算掉：扫描本来就要读
 	// 歌词正文，存进记录后判重不必再逐首 os.ReadFile 一遍，
 	// 增量扫描「不读全部歌词」的优化才不会被判重抵消。
-	c.rec.SetExtra("lrc_fp", lyricFingerprint(text))
+	c.rec.LrcFP = lyricFingerprint(text)
 	c.checkInlineDiff(parsed)
 	if info.NeedsConvert {
 		c.push("encoding_bad", "high", fmt.Sprintf("编码为 %s：%s", info.Encoding, info.Note),
@@ -534,20 +530,20 @@ func (c *inspectCtx) finish() {
 		rawArtist = strings.TrimSpace(c.dirArtist)
 	}
 	pa := parseArtist(rawArtist)
-	c.rec.SetExtra("artist_raw", rawArtist)
-	c.rec.SetExtra("artist_main", pa.Main)
-	c.rec.SetExtra("artist_feat", pa.Feat)
-	c.rec.SetExtra("artist_kind", pa.Kind)
+	c.rec.ArtistRaw = rawArtist
+	c.rec.ArtistMain = pa.Main
+	c.rec.ArtistFeat = pa.Feat
+	c.rec.ArtistKind = pa.Kind
 	c.rec.ArtistID = shortHash(ArtistNormKey(pa.Main))
 	c.rec.AlbumID = shortHash(ArtistNormKey(pa.Main) + "|" + groupKey(c.albumDisplay))
 	c.rec.AlbumArtist = pa.Main
-	c.rec.SetExtra("album_artist_tag", strings.TrimSpace(c.audio.AlbumArtist))
-	c.rec.SetExtra("album_name", c.albumDisplay)
-	c.rec.SetExtra("dir_album_raw", c.dirAlbumRaw)
+	c.rec.AlbumArtistTag = strings.TrimSpace(c.audio.AlbumArtist)
+	c.rec.AlbumName = c.albumDisplay
+	c.rec.DirAlbumRaw = c.dirAlbumRaw
 	// 来源标记要原样写回记录：全库扫描的三方合并按「旧记录有、新记录没有」删字段，
 	// 不写回来，重扫一次这个证据就丢了，「平台明确没有译文」的降级判断随之失效。
 	if c.transKnown {
-		c.rec.SetExtra("lrc_trans", c.trans)
+		c.rec.SetLrcTrans(c.trans)
 	}
 	SetIssues(&c.rec, c.issues)
 	RecomputeStatus(&c.rec)

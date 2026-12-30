@@ -239,7 +239,7 @@ func previewBase(albumID string, tracks []model.Track, meta match.AlbumMeta) (al
 	first := tracks[0]
 	albumName := meta.Name
 	if albumName == "" {
-		albumName = core.Str(first.Extra["album_name"])
+		albumName = first.AlbumName
 	}
 	if albumName == "" {
 		albumName = first.Album

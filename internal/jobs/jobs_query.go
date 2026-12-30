@@ -149,20 +149,19 @@ func issueIDList(items []jobIssueItem) []string {
 // 用户看到的是一张可能不够新的图，而不是 404。
 // 旧路径不存在（记录本来就指向失效文件）时清空，别把 404 继续留在曲库。
 func keepOldCoverOnFlushFailure(fresh *model.Track, rec model.Track) {
-	old := core.Str(rec.Extra["cover_embedded_path"])
+	old := rec.CoverEmbeddedPath
 	if old != "" {
 		if st, err := os.Stat(old); err == nil && st.Size() > 0 && st.Mode().IsRegular() {
-			fresh.SetExtra("cover_embedded_path", old)
-			if oh, ok := rec.Extra["cover_hash"]; ok {
-				fresh.SetExtra("cover_hash", oh)
+			fresh.ClearCoverRef()
+			if rec.CoverHash != "" {
+				fresh.SetCoverRef(old, rec.CoverHash)
 			} else {
-				fresh.DeleteExtra("cover_hash")
+				fresh.CoverEmbeddedPath = old
 			}
 			return
 		}
 	}
-	fresh.DeleteExtra("cover_embedded_path")
-	fresh.DeleteExtra("cover_hash")
+	fresh.ClearCoverRef()
 }
 
 // RecheckTrack 在单曲复检后保留扫描阶段才有的
@@ -171,10 +170,10 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 	path := rec.Path
 	scanCfg := scan.Config{BiMode: cfg.Bi, WriteInstrumentalLRC: cfg.WriteInstrumentalLRC}
 	hint := scan.InspectHint{}
-	if v, ok := rec.Extra["lrc_trans"].(bool); ok {
+	if rec.HasLrcTrans() {
 		// 来源标记要带进复检：复检只重算文件状态，不重新拉歌词，丢了它
 		// 「平台明确没有译文」的降级判断就失效了。
-		hint = scan.InspectHint{LrcTransKnown: true, LrcTrans: v}
+		hint = scan.InspectHint{LrcTransKnown: true, LrcTrans: rec.LrcTrans}
 	}
 	fresh := scan.InspectTrackWithHint(path, lrcPath, scanCfg, hint)
 	audioReadFailed := scan.AudioReadFailed(fresh)
@@ -188,12 +187,12 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 		// 元数据沿旧值，但旧封面字段仍要过一遍有效文件检查：封面可能已被 GC
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
 		keepOldCoverOnFlushFailure(&out, rec)
-		out.SetExtra("sig", scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg))
+		out.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 		fix.ApplyVerdict(&out, scan.RulesVer)
 		return out
 	}
 	// 读音频成功但不是每条都带封面：此时才允许用旧封面兜底落盘失败。
-	if cp := core.Str(fresh.Extra["cover_embedded_path"]); cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
+	if cp := fresh.CoverEmbeddedPath; cp != "" && !scan.FlushEmbeddedCoverPath(cp) {
 		// InspectTrack 的单曲路径只把新内嵌封面放进全局暂存，真正落盘要显式 flush；
 		// 生产上只有扫描任务会调用 ScanResult.FlushEmbeddedCovers，单曲复检这条路
 		// 不 flush 就会把「还没写出来的缓存路径」交给 SaveTrackBatch，接口随后 404。
@@ -205,7 +204,7 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg LyricConfig) model.Track 
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
-	restored.SetExtra("sig", scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg))
+	restored.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 	fix.ApplyVerdict(&restored, scan.RulesVer)
 	return restored
 }
@@ -231,45 +230,86 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	if src.Verify != nil {
 		dst.Verify = src.Verify.Clone()
 	}
-	if v, ok := src.Extra["manual"]; ok {
-		dst.SetExtra("manual", model.CloneValue(v))
-	} else if src.Manual {
-		dst.DeleteExtra("manual")
-	}
+	dst.ManualState = src.ManualState.Clone()
 	dst.Manual = src.Manual
-	for _, k := range []string{"album_artist_kind", "album_artist_share", "artist_main", "artist_raw",
-		"artist_feat", "artist_kind", "instrumental_by", "rules", "fixed_actions", "prev_id",
-		"lyric_review", "lyric_review_code", "lyric_review_params", "edited_at",
-		"auto_sig", "auto_at", "auto_try", "auto_try_sig", "lrc_trans"} {
-		if v, ok := src.Extra[k]; ok {
-			dst.SetExtra(k, model.CloneValue(v))
-		}
+	if src.AlbumArtistKind != "" {
+		dst.SetAlbumArtistKind(src.AlbumArtistKind)
+	}
+	if src.AlbumArtistShare != 0 {
+		dst.SetAlbumArtistShare(src.AlbumArtistShare)
+	}
+	if src.ArtistMain != "" {
+		dst.ArtistMain = src.ArtistMain
+	}
+	if src.ArtistRaw != "" {
+		dst.ArtistRaw = src.ArtistRaw
+	}
+	if src.ArtistFeat != nil {
+		dst.ArtistFeat = append([]string(nil), src.ArtistFeat...)
+	}
+	if src.ArtistKind != "" {
+		dst.ArtistKind = src.ArtistKind
+	}
+	if src.InstrumentalBy != "" {
+		dst.InstrumentalBy = src.InstrumentalBy
+	}
+	if src.Rules != "" {
+		dst.Rules = src.Rules
+	}
+	if src.FixedActions != nil {
+		dst.FixedActions = model.CloneValue(src.FixedActions).([]any)
+	}
+	if src.PrevID != "" {
+		dst.PrevID = src.PrevID
+	}
+	if src.LyricReview != "" {
+		dst.LyricReview = src.LyricReview
+	}
+	if src.LyricReviewCode != "" {
+		dst.LyricReviewCode = src.LyricReviewCode
+	}
+	if src.LyricReviewParams != nil {
+		p := *src.LyricReviewParams
+		dst.LyricReviewParams = &p
+	}
+	if src.EditedAt != 0 {
+		dst.EditedAt = src.EditedAt
+	}
+	if src.AutoSig != "" {
+		dst.AutoSig = src.AutoSig
+	}
+	if src.AutoAt != 0 {
+		dst.AutoAt = src.AutoAt
+	}
+	if src.AutoTry != 0 {
+		dst.AutoTry = src.AutoTry
+	}
+	if src.AutoTrySig != "" {
+		dst.AutoTrySig = src.AutoTrySig
+	}
+	if src.HasLrcTrans() {
+		dst.SetLrcTrans(src.LrcTrans)
 	}
 }
 
 // lyricReviewParams 是低覆盖直取提示的结构化参数，JSON 键保持旧协议。
-type lyricReviewParams struct {
-	Coverage string `json:"coverage"`
-	TailGap  string `json:"tail_gap"`
-}
+type lyricReviewParams = model.LyricReviewParams
 
 // ApplyLyricReview 按候选复核结论写入或清除曲目上的待确认提示。
 // 返回更新后的曲目，调用方必须使用返回值（旧 map 键会一并从 Extras 中移除）。
 func ApplyLyricReview(rec model.Track, pr *match.PickResult) model.Track {
 	out := rec.Clone()
 	if pr != nil && pr.How == "direct_lowcov" {
-		out.SetExtra("lyric_review", fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
-			pr.Quality.Coverage*100, pr.Quality.TailGap))
-		out.SetExtra("lyric_review_code", "lyric_review_lowcov")
-		out.SetExtra("lyric_review_params", lyricReviewParams{
+		out.LyricReview = fmt.Sprintf("平台槽位歌词覆盖 %.0f%%、末尾空白 %.0fs，建议试听确认",
+			pr.Quality.Coverage*100, pr.Quality.TailGap)
+		out.LyricReviewCode = "lyric_review_lowcov"
+		out.LyricReviewParams = &model.LyricReviewParams{
 			Coverage: fmt.Sprintf("%.0f", pr.Quality.Coverage*100),
 			TailGap:  fmt.Sprintf("%.0f", pr.Quality.TailGap),
-		})
+		}
 		return out
 	}
-	out.DeleteExtra("lyric_review")
-	out.DeleteExtra("lyric_review_code")
-	out.DeleteExtra("lyric_review_params")
+	out.ClearLyricReview()
 	return out
 }
 

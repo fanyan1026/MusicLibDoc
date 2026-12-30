@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -163,7 +162,7 @@ func serveTrackOwnCover(w http.ResponseWriter, r *http.Request, trackID string, 
 		// 继续尝试这首曲目自己的 cover_embedded_path，再走专辑封面兜底。
 		// 旧库字段不一致时只有 hash 失效、路径仍可用的情形只能在这里兜住。
 	}
-	if p := core.Str(track.Extra["cover_embedded_path"]); p != "" {
+	if p := track.CoverEmbeddedPath; p != "" {
 		// 官方要求：返回预览内容前按当前使用用户校验路径权限。
 		// 列表缩略图走的就是这个接口，漏掉这里等于整条 ACL 被绕过。
 		if !aclAllows(r, trackPath) {

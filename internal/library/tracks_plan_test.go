@@ -28,8 +28,8 @@ func TestApplyTrackSaveKeepsPrevIDUntilCallerClears(t *testing.T) {
 	if _, ok := got["prev_id"]; ok {
 		t.Fatalf("persisted record must not contain prev_id: %v", got)
 	}
-	if rec.Extra["prev_id"] != "old" {
-		t.Fatalf("caller must keep prev_id until save succeeds: %v", rec.Extra)
+	if rec.PrevID != "old" {
+		t.Fatalf("caller must keep prev_id until save succeeds: %q", rec.PrevID)
 	}
 	if got["path"] != "/music/b.mp3" {
 		t.Fatalf("new record path wrong: %v", got)
@@ -40,11 +40,11 @@ func TestApplyTrackSaveDoesNotMutateSourceRecord(t *testing.T) {
 	tracks := map[string]model.Track{}
 	rec := model.TrackFromObj(map[string]any{"id": "new", "prev_id": "old", "manual": map[string]any{"done": true}})
 	applyPlannedTrackEntries(tracks, []saveEntry{{Rec: rec}})
-	if rec.ID != "new" || rec.Extra["prev_id"] != "old" {
+	if rec.ID != "new" || rec.PrevID != "old" {
 		t.Fatalf("source record changed unexpectedly: %+v", rec)
 	}
-	if _, ok := rec.Extra["manual"].(map[string]any); !ok {
-		t.Fatalf("source record lost manual field: %v", rec.Extra)
+	if rec.ManualState == nil || !rec.ManualState.Flag("done") {
+		t.Fatalf("source record lost manual field: %+v", rec.ManualState)
 	}
 }
 

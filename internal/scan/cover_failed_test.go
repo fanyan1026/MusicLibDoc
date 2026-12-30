@@ -21,13 +21,10 @@ func TestDropFailedEmbeddedCovers(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("应清掉 1 首失败曲目的封面字段，实际 %d", n)
 	}
-	if _, ok := tracks[0].Extra["cover_embedded_path"]; ok {
-		t.Fatal("失败曲目的 cover_embedded_path 应被删除")
+	if tracks[0].CoverEmbeddedPath != "" || tracks[0].CoverHash != "" {
+		t.Fatal("失败曲目的封面字段应被清空")
 	}
-	if _, ok := tracks[0].Extra["cover_hash"]; ok {
-		t.Fatal("失败曲目的 cover_hash 应被删除")
-	}
-	if tracks[1].Extra["cover_hash"] != "bbb" {
+	if tracks[1].CoverHash != "bbb" {
 		t.Fatal("成功曲目的封面字段不应受影响")
 	}
 }

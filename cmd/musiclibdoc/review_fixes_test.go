@@ -163,7 +163,7 @@ func TestLrcSigArrCachedReusesOnlyUnchangedFile(t *testing.T) {
 	if got := scan.LrcSigArrCached(f, old); !scan.SameSig(got, first) {
 		t.Fatalf("文件属性未变时应复用旧签名，got=%v want=%v", got, first)
 	}
-	wrongPath := model.TrackFromObj(map[string]any{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old.Extra["sig"]})
+	wrongPath := model.TrackFromObj(map[string]any{"lrc_path": filepath.Join(filepath.Dir(f), "other.lrc"), "sig": old.Sig})
 	if got := scan.LrcSigArrCached(f, wrongPath); scan.SameSig(got, first) {
 		t.Fatal("歌词路径变化时不能复用旧签名")
 	}

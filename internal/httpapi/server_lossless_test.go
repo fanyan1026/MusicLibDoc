@@ -60,7 +60,7 @@ func TestSpectrumPayloadCarriesStoredVerdict(t *testing.T) {
 		DB: []float64{-80, -90}, CutoffHz: 19811, Level: "fake",
 		Reasons: []string{"hf_cliff"}, Segment: 1, Segments: 3, StartS: 88.5,
 	}
-	out := spectrumPayload(sp, model.Track{Extra: map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}})
+	out := spectrumPayload(sp, model.TrackFromObj(map[string]any{"lossless": map[string]any{"level": "fake", "cutoff_hz": 19811.0}}))
 	if out.Level != "fake" || out.StoredLevel != "fake" {
 		t.Fatalf("判定字段没带上：%+v", out)
 	}

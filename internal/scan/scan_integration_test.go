@@ -77,9 +77,15 @@ func TestScanLibraryInTempDir(t *testing.T) {
 	}
 }
 
-func TestAudioReadFailedUsesKeyPresence(t *testing.T) {
-	if !AudioReadFailed(model.Track{Extra: map[string]any{audioReadErrorKey: ""}}) {
-		t.Fatal("空错误消息也必须算读音频失败，不能按字符串非空判断")
+func TestAudioReadFailedUsesInternalFlag(t *testing.T) {
+	failed := model.Track{}
+	failed.SetAudioReadFailed(true)
+	if !AudioReadFailed(failed) {
+		t.Fatal("设置标记后应算读音频失败")
+	}
+	ClearAudioReadError(&failed)
+	if AudioReadFailed(failed) {
+		t.Fatal("清除标记后不应算失败")
 	}
 	if AudioReadFailed(model.Track{}) {
 		t.Fatal("没有标记的记录不应算失败")

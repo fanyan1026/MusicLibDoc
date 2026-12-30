@@ -139,7 +139,7 @@ func ActRenameAudio(track *model.Track, issue model.Issue, dryRun bool) (string,
 		stampEdited(track)
 	}
 	oldID := track.ID
-	track.SetExtra("prev_id", oldID)
+	track.SetPrevID(oldID)
 	track.Path = dest
 	track.Name = filepath.Base(dest)
 	// 曲目主键 = 路径哈希，必须一起换：只改 path 不改 id，下一次增量扫描会
@@ -199,9 +199,7 @@ func ActFixTags(track *model.Track, issue model.Issue, dryRun bool) (string, err
 	if field != "artist" && field != "album" {
 		return "", errors.New("缺少可写入的标签字段")
 	}
-	writableVal, _ := extraValue(track, "tag_writable")
-	writable, _ := writableVal.(bool)
-	if !writable {
+	if !track.TagWritable {
 		return "", fmt.Errorf("当前格式（%s）暂不支持写标签", filepath.Ext(track.Name))
 	}
 	// 真实标签只认平台刮削/手动选版本得到的专辑元数据，绝不用文件夹名覆盖。

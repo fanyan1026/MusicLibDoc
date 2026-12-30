@@ -24,6 +24,25 @@ func TestTrackJSONContract(t *testing.T) {
 	}
 }
 
+// 非 nil 空切片在旧 JSON 协议里要输出 []，不能被字段顺序快路径的 omitempty 吞掉。
+func TestTrackJSONPreservesExplicitEmptySlices(t *testing.T) {
+	tr := Track{ID: "t1", Issues: []Issue{}, FixedActions: []any{}, ArtistFeat: []string{}}
+	b, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"issues", "fixed_actions", "artist_feat"} {
+		v, ok := m[k].([]any)
+		if !ok || len(v) != 0 {
+			t.Fatalf("%s 应输出空数组，实际 %s", k, b)
+		}
+	}
+}
+
 func TestTrackObjRoundTripKeepsUnknownFields(t *testing.T) {
 	o := map[string]any{
 		"id": "t1", "path": "/music/a.flac", "title": "晴天", "duration": 269.5,

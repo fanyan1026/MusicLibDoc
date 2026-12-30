@@ -4,13 +4,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func TestRenamedScopeIDsUsesPendingRenameBeforeCallerClearsPrevID(t *testing.T) {
 	ids := []string{"old", "other"}
 	recs := []model.Track{
-		{ID: "new", Extra: map[string]any{"prev_id": "old"}},
+		{ID: "new", PrevID: "old"},
 		{ID: "other"},
 	}
 	got := renamedScopeIDs(ids, recs)
@@ -24,10 +25,13 @@ func TestRecheckTrackPreservesAutoScrapeBaseline(t *testing.T) {
 		"id": "a", "path": filepath.Join(t.TempDir(), "missing.mp3"),
 		"auto_sig": "sig", "auto_at": int64(123), "auto_try": float64(2), "auto_try_sig": "try-sig",
 	}
-	got := RecheckTrack(model.TrackFromObj(rec), "", LyricConfig{}).Obj()
-	for _, k := range []string{"auto_sig", "auto_at", "auto_try", "auto_try_sig"} {
-		if got[k] != rec[k] {
-			t.Errorf("复检丢失自动刮削字段 %s：got=%v want=%v", k, got[k], rec[k])
-		}
+	tr := RecheckTrack(model.TrackFromObj(rec), "", LyricConfig{})
+	if tr.AutoSig != "sig" || tr.AutoAt != 123 || tr.AutoTry != 2 || tr.AutoTrySig != "try-sig" {
+		t.Errorf("复检丢失自动刮削字段：sig=%q at=%d try=%d try_sig=%q", tr.AutoSig, tr.AutoAt, tr.AutoTry, tr.AutoTrySig)
+	}
+	got := tr.Obj()
+	if got["auto_sig"] != "sig" || got["auto_try_sig"] != "try-sig" ||
+		int(core.NumOr(got["auto_at"], 0)) != 123 || int(core.NumOr(got["auto_try"], 0)) != 2 {
+		t.Errorf("复检输出丢失自动刮削字段：%v", got)
 	}
 }

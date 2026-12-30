@@ -14,7 +14,7 @@ func TestAssignAlbumArtistsMarksChangedTracks(t *testing.T) {
 		Artist: "歌手", AlbumArtist: "歌手",
 		// 故意写成过期值，模拟别名表/地区规则变动后的旧库状态。
 		ArtistID: "stale", AlbumID: "stale",
-		Extra: map[string]any{"album_name": "专辑"},
+		AlbumName: "专辑",
 	}}
 	marked := map[string]bool{}
 	assignAlbumArtistsMark(tracks, func(id string) { marked[id] = true })
@@ -35,7 +35,7 @@ func TestAssignAlbumArtistsWithoutMark(t *testing.T) {
 	tracks := []model.Track{{
 		ID: "t1", Path: "/m/a/01.flac", AlbumDir: "/m/a",
 		Artist: "歌手", AlbumArtist: "歌手",
-		Extra: map[string]any{"album_name": "专辑"},
+		AlbumName: "专辑",
 	}}
 	assignAlbumArtistsMark(tracks, nil)
 	if tracks[0].AlbumArtist == "" {

@@ -23,7 +23,7 @@ func duplicateLyrics(tracks []model.Track) []DupHit {
 		if t.LrcPath == "" {
 			continue
 		}
-		fp := core.Str(t.Extra["lrc_fp"])
+		fp := t.LrcFP
 		if fp == "" {
 			// 老记录没有指纹（或指纹判定为空）：读一次并回写到记录上，
 			// 随本次写库持久化，下次扫描不再读。
@@ -35,7 +35,7 @@ func duplicateLyrics(tracks []model.Track) []DupHit {
 			if fp == "" {
 				continue
 			}
-			t.SetExtra("lrc_fp", fp)
+			t.LrcFP = fp
 		}
 		groups[fp] = append(groups[fp], t)
 	}

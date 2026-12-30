@@ -215,48 +215,64 @@ func legacyAliasTracks(cfg Config, roots []string, prevTracks map[string]model.T
 // aliasStateKeys 是随曲目保存、不依赖路径的状态：人工标记、核对结论、
 // 自动刮削基线。与 jobs 里扫描合并时保留的字段保持同一范围（不含 prev_id，
 // 它是改名流程专用的字段）。
-var aliasStateKeys = []string{
-	"manual", "perfect", "instrumental", "instrumental_by", "flags_at",
-	"notbilingual", "verify", "compare", "lyric_review", "fixed_actions",
-	"lossless", "auto_sig", "auto_at", "auto_try", "auto_try_sig", "edited_at",
-}
-
 // inheritAliasState 把别名旧记录上的状态补到新记录里；新记录已经有的不覆盖。
+// 只搬运扫描不会重新判定的字段范围，inspect 总会重算的 instrumental 不搬。
 func inheritAliasState(rec *model.Track, legacy model.Track) {
 	if rec == nil {
 		return
 	}
-	copyExtra := func(k string) {
-		if _, has := rec.Extra[k]; has {
-			return
+	if rec.ManualState == nil {
+		if legacy.ManualState != nil {
+			rec.ManualState = legacy.ManualState.Clone()
 		}
-		if v, ok := legacy.Extra[k]; ok {
-			rec.SetExtra(k, model.CloneValue(v))
+		if legacy.Manual {
+			rec.Manual = legacy.Manual
 		}
 	}
-	for _, k := range aliasStateKeys {
-		switch k {
-		case "manual":
-			if _, has := rec.Extra["manual"]; !has {
-				if v, ok := legacy.Extra["manual"]; ok {
-					rec.SetExtra("manual", model.CloneValue(v))
-				}
-				rec.Manual = legacy.Manual
-			}
-		case "perfect":
-			// 新记录本身没有 perfect 键；旧记录带有效标记时补上。
-			if !rec.Perfect && legacy.Perfect {
-				rec.Perfect = true
-			}
-		case "instrumental":
-			// inspect 总会给出本曲的 instrumental 判定，别名旧值不能覆盖。
-		case "verify":
-			if rec.Verify == nil && legacy.Verify != nil {
-				rec.Verify = legacy.Verify.Clone()
-			}
-		default:
-			copyExtra(k)
-		}
+	if !rec.Perfect && legacy.Perfect {
+		rec.Perfect = true
+	}
+	if rec.FlagsAt == 0 {
+		rec.FlagsAt = legacy.FlagsAt
+	}
+	if !rec.NotBilingual && legacy.NotBilingual {
+		rec.NotBilingual = true
+	}
+	if rec.Verify == nil && legacy.Verify != nil {
+		rec.Verify = legacy.Verify.Clone()
+	}
+	if rec.Compare == nil && legacy.Compare != nil {
+		rec.Compare = legacy.Compare.Clone()
+	}
+	if rec.LyricReview == "" && legacy.LyricReview != "" {
+		rec.LyricReview = legacy.LyricReview
+	}
+	if rec.LyricReviewCode == "" {
+		rec.LyricReviewCode = legacy.LyricReviewCode
+	}
+	if rec.LyricReviewParams == nil && legacy.LyricReviewParams != nil {
+		rec.LyricReviewParams = &model.LyricReviewParams{Coverage: legacy.LyricReviewParams.Coverage, TailGap: legacy.LyricReviewParams.TailGap}
+	}
+	if rec.FixedActions == nil && legacy.FixedActions != nil {
+		rec.FixedActions = model.CloneValue(legacy.FixedActions).([]any)
+	}
+	if rec.Lossless == nil && legacy.Lossless != nil {
+		rec.Lossless = legacy.Lossless.Clone()
+	}
+	if rec.AutoSig == "" {
+		rec.AutoSig = legacy.AutoSig
+	}
+	if rec.AutoAt == 0 {
+		rec.AutoAt = legacy.AutoAt
+	}
+	if rec.AutoTry == 0 {
+		rec.AutoTry = legacy.AutoTry
+	}
+	if rec.AutoTrySig == "" {
+		rec.AutoTrySig = legacy.AutoTrySig
+	}
+	if rec.EditedAt == 0 {
+		rec.EditedAt = legacy.EditedAt
 	}
 }
 
@@ -311,14 +327,13 @@ func dropInvalidCoverRef(rec *model.Track) {
 	if rec == nil {
 		return
 	}
-	path := core.Str(rec.Extra["cover_embedded_path"])
+	path := rec.CoverEmbeddedPath
 	if path != "" {
 		if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
 			return
 		}
 	}
-	rec.DeleteExtra("cover_embedded_path")
-	rec.DeleteExtra("cover_hash")
+	rec.ClearCoverRef()
 }
 
 func LrcSigArr(path string) []interface{} {
@@ -348,14 +363,14 @@ func LrcSigArrCached(path string, old model.Track) []interface{} {
 	if path == "" || old.LrcPath != path {
 		return lrcSigArrWith(path, nil)
 	}
-	return lrcSigArrCachedCore(path, old.Extra["sig"], nil)
+	return lrcSigArrCachedCore(path, old.Sig, nil)
 }
 
 func lrcSigArrCachedWith(path string, old model.Track, hasOld bool, memo *statMemo) []interface{} {
 	if path == "" || !hasOld || old.LrcPath != path {
 		return lrcSigArrWith(path, memo)
 	}
-	return lrcSigArrCachedCore(path, old.Extra["sig"], memo)
+	return lrcSigArrCachedCore(path, old.Sig, memo)
 }
 
 func lrcSigArrCachedCore(path string, storedSig any, memo *statMemo) []interface{} {

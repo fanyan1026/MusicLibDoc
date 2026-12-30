@@ -89,13 +89,13 @@ func changeTrackModels(cur, next *model.Library, changedIDs map[string]bool, ch 
 				continue
 			}
 			if changedIDs == nil {
-				if reused, _ := t.Extra["reused"].(bool); reused {
+				if t.Reused {
 					continue
 				}
 			}
 		}
 		clean := t.Clone()
-		clean.DeleteExtra("reused")
+		clean.ClearReused()
 		ch.SetTrack(id, clean)
 	}
 	for id := range cur.Tracks {

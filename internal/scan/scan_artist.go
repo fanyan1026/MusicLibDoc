@@ -223,8 +223,8 @@ func AlbumArtistOf(tracks []model.Track, aliases map[string]string) ArtistInfo {
 	fields := make([]albumArtistTrack, 0, len(tracks))
 	for _, t := range tracks {
 		fields = append(fields, albumArtistTrack{
-			AlbumArtistTag: core.Str(t.Extra["album_artist_tag"]),
-			ArtistMain:     core.Str(t.Extra["artist_main"]),
+			AlbumArtistTag: t.AlbumArtistTag,
+			ArtistMain:     t.ArtistMain,
 			Artist:         t.Artist,
 			AlbumArtist:    t.AlbumArtist,
 		})
@@ -383,10 +383,10 @@ func voteTop(counts map[string]int) (string, int) {
 func NormalizeFallbackAlbumNames(tracks []model.Track) {
 	normalizeFallbackAlbumNamesBy(len(tracks),
 		func(i int) string { return AlbumDirOf(tracks[i]) },
-		func(i int) string { return core.Str(tracks[i].Extra["album_name"]) },
+		func(i int) string { return tracks[i].AlbumName },
 		func(i int, target string) {
-			tracks[i].SetExtra("album_name", target)
-			tracks[i].SetExtra("album_display", target)
+			tracks[i].AlbumName = target
+			tracks[i].AlbumDisplay = target
 		})
 }
 
@@ -456,16 +456,15 @@ type albumAssignKey struct {
 }
 
 func albumAssignKeyOf(t model.Track) albumAssignKey {
-	single, _ := t.Extra["is_single"].(bool)
 	return albumAssignKey{
 		artistID:     t.ArtistID,
 		albumID:      t.AlbumID,
 		albumArtist:  t.AlbumArtist,
-		kind:         core.Str(t.Extra["album_artist_kind"]),
-		albumName:    core.Str(t.Extra["album_name"]),
-		albumDisplay: core.Str(t.Extra["album_display"]),
-		share:        core.NumOr(t.Extra["album_artist_share"], 0),
-		single:       single,
+		kind:         t.AlbumArtistKind,
+		albumName:    t.AlbumName,
+		albumDisplay: t.AlbumDisplay,
+		share:        t.AlbumArtistShare,
+		single:       t.IsSingle,
 	}
 }
 
@@ -482,7 +481,7 @@ func assignAlbumArtistsMark(tracks []model.Track, mark func(id string)) {
 	groups := map[string][]int{}
 	order := []string{}
 	for i := range tracks {
-		key := AlbumDirOf(tracks[i]) + "\x00" + core.Str(tracks[i].Extra["album_name"])
+		key := AlbumDirOf(tracks[i]) + "\x00" + tracks[i].AlbumName
 		if _, ok := groups[key]; !ok {
 			order = append(order, key)
 		}
@@ -500,9 +499,11 @@ func assignAlbumArtistsMark(tracks []model.Track, mark func(id string)) {
 			t.ArtistID = g.ArtistID
 			t.AlbumID = g.AlbumID
 			t.AlbumArtist = g.AlbumArtist
-			t.SetExtra("album_artist_kind", g.Kind)
-			t.SetExtra("album_artist_share", g.Share)
-			t.SetExtra("is_single", g.Single)
+			t.AlbumArtistKind = g.Kind
+			t.AlbumArtistShare = g.Share
+			t.SetAlbumArtistKind(g.Kind)
+			t.SetAlbumArtistShare(g.Share)
+			t.SetIsSingle(g.Single)
 		}
 	}
 	if mark == nil {
@@ -541,10 +542,10 @@ func albumGroupInfo(items []model.Track, aliases map[string]string) AlbumGroupIn
 		return AlbumGroupInfo{}
 	}
 	a := AlbumArtistOf(items, aliases)
-	albumName := core.Str(items[0].Extra["album_name"])
+	albumName := items[0].AlbumName
 	hasAlbumArtistTag := false
 	for _, t := range items {
-		if strings.TrimSpace(core.Str(t.Extra["album_artist_tag"])) != "" {
+		if strings.TrimSpace(t.AlbumArtistTag) != "" {
 			hasAlbumArtistTag = true
 			break
 		}

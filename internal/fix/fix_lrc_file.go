@@ -244,8 +244,19 @@ func ActAdoptNamedLrc(track *model.Track, issue model.Issue, dryRun bool) (strin
 func lrcMetaValue(track *model.Track, rawKey, fallbackKey string) string {
 	// 新扫描记录会带 tag_* 原始音频标签；显式存在但为空时不再回落到
 	// 文件名/目录兜底值，避免把文件名当元数据写进 LRC 抬头。
-	if v, ok := extraValue(track, rawKey); ok {
-		return strings.TrimSpace(core.Str(v))
+	switch rawKey {
+	case "tag_title":
+		if track.HasTagTitle() {
+			return strings.TrimSpace(track.TagTitle)
+		}
+	case "tag_artist":
+		if track.HasTagArtist() {
+			return strings.TrimSpace(track.TagArtist)
+		}
+	case "tag_album":
+		if track.HasTagAlbum() {
+			return strings.TrimSpace(track.TagAlbum)
+		}
 	}
 	switch fallbackKey {
 	case "title":

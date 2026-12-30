@@ -66,7 +66,7 @@ func finalizeScanTracks(tracks []model.Track, dirtyIn map[string]bool) map[strin
 	}
 	for i := range tracks {
 		t := &tracks[i]
-		if b, _ := t.Extra["reused"].(bool); !b {
+		if !t.Reused {
 			dirty[t.ID] = true
 		}
 	}
@@ -91,8 +91,8 @@ func finalizeScanTracks(tracks []model.Track, dirtyIn map[string]bool) map[strin
 
 func finalizeState(t model.Track) []interface{} {
 	return []interface{}{
-		t.Status, t.Extra["issue_count"], t.Issues, t.Extra["manual"],
-		t.Instrumental, t.Perfect, t.LrcPath, t.Extra["lrc_fp"],
+		t.Status, t.IssueCount, t.Issues, t.Manual, t.ManualState,
+		t.Instrumental, t.Perfect, t.LrcPath, t.LrcFP,
 	}
 }
 
@@ -102,9 +102,9 @@ func finalizeState(t model.Track) []interface{} {
 func stripEmbeddedCoverFields(tracks []model.Track, dirty map[string]bool) {
 	for i := range tracks {
 		t := &tracks[i]
-		if _, has := t.Extra["cover_embedded"]; has {
+		if t.HasCoverEmbedded() {
 			dirty[t.ID] = true
-			t.DeleteExtra("cover_embedded")
+			t.ClearCoverEmbedded()
 		}
 	}
 }
@@ -203,7 +203,7 @@ func scanStats(tracks []model.Track, dis discovery, orphans []string, full bool)
 		case "warn":
 			warn++
 		}
-		if b, _ := t.Extra["reused"].(bool); b {
+		if t.Reused {
 			reused++
 		} else {
 			checked++

@@ -64,7 +64,7 @@ func carryLrcPath(ct model.Track, nt *model.Track, startedAt int64, fileExists m
 	if lp == "" || lp == np {
 		return false
 	}
-	editedAt := int64(core.NumOr(ct.Extra["edited_at"], 0))
+	editedAt := ct.EditedAt
 	// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
 	// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
 	// 存在：这类路径是快照之后新写入的，不能再回锁内补 stat。
@@ -96,7 +96,7 @@ func carryLrcPath(ct model.Track, nt *model.Track, startedAt int64, fileExists m
 // trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
 // 当前任务改写（edited_at 达标），且它的歌词路径没有变成「预查为不存在」。
 func trackKeepsWhole(ct, nt model.Track, startedAt int64, fileExists map[string]bool) bool {
-	if int64(core.NumOr(ct.Extra["edited_at"], 0)) < startedAt {
+	if ct.EditedAt < startedAt {
 		return false
 	}
 	lp, np := ct.LrcPath, nt.LrcPath
@@ -121,13 +121,13 @@ func trackTouchedSince(rec model.Track, since int64) bool {
 	if since <= 0 {
 		return false
 	}
-	if int64(core.NumOr(rec.Extra["flags_at"], 0)) >= since || int64(core.NumOr(rec.Extra["edited_at"], 0)) >= since {
+	if rec.FlagsAt >= since || rec.EditedAt >= since {
 		return true
 	}
 	if rec.Verify != nil && rec.Verify.At >= since {
 		return true
 	}
-	if v, ok := rec.Extra["compare"].(map[string]any); ok && int64(core.NumOr(v["at"], 0)) >= since {
+	if rec.Compare != nil && rec.Compare.At >= since {
 		return true
 	}
 	return false

@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -147,8 +146,7 @@ func saveEmbeddedCoverRef(id string, statKey, coverPath string) bool {
 			return
 		}
 		found = true
-		tr.SetExtra("cover_embedded_path", coverPath)
-		tr.SetExtra("cover_hash", CoverHashOfPath(coverPath))
+		tr.SetCoverRef(coverPath, CoverHashOfPath(coverPath))
 		ch.SetTrack(id, tr)
 	})
 	unpin()
@@ -164,10 +162,10 @@ func saveEmbeddedCoverRef(id string, statKey, coverPath string) bool {
 // （AlbumCoverLocator）和曲库视图构建走同一口径，否则缺标记的旧库单曲会被
 // 当成合集，FindCover(top=true) 会把歌手照/截图当成封面。
 func isSingleAlbum(first model.Track, trackCount int) bool {
-	if v, _ := first.Extra["is_single"].(bool); v {
+	if first.IsSingle {
 		return true
 	}
-	return trackCount == 1 && strings.TrimSpace(core.Str(first.Extra["album_artist_tag"])) == ""
+	return trackCount == 1 && strings.TrimSpace(first.AlbumArtistTag) == ""
 }
 
 // AlbumCoverLocator 只从曲库 tracks 里取 album_id → {album_dir, single}，

@@ -376,10 +376,10 @@ func diagCoverCounts(w io.Writer, tracks []model.Track) {
 		} else {
 			noDir++
 		}
-		if core.Str(t.Extra["cover_embedded_path"]) != "" {
+		if t.CoverEmbeddedPath != "" {
 			hasEmbeddedPath++
 		}
-		if v, ok := t.Extra["cover_embedded"]; ok {
+		if v := t.CoverEmbedded; v != nil {
 			switch v.(type) {
 			case string, []byte, []interface{}:
 				hasOldEmbedded++
@@ -445,10 +445,10 @@ func diagCoverOne(w io.Writer, aid string, ts []model.Track) {
 
 // diagCoverIsSingle 判断专辑是否按单曲处理：单曲、或只有一条且没有专辑艺人标签。
 func diagCoverIsSingle(first model.Track, ts []model.Track) bool {
-	if single, _ := first.Extra["is_single"].(bool); single {
+	if first.IsSingle {
 		return true
 	}
-	return len(ts) == 1 && strings.TrimSpace(core.Str(first.Extra["album_artist_tag"])) == ""
+	return len(ts) == 1 && strings.TrimSpace(first.AlbumArtistTag) == ""
 }
 
 // registerDiagRoutes routes: 目录体检、网络探测、音频与封面诊断。

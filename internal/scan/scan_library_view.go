@@ -8,16 +8,16 @@ import (
 
 // trackView 生成单首曲目的列表行。
 func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]any {
-	var feat interface{} = x.Extra["artist_feat"]
-	if feat == nil {
-		feat = ""
+	var feat interface{} = ""
+	if x.ArtistFeat != nil {
+		feat = core.ToAnySlice(x.ArtistFeat)
 	}
 	issues := visibleIssues(x)
 	issList := make([]interface{}, 0, len(issues))
 	for _, i := range issues {
 		issList = append(issList, i)
 	}
-	tagWritable, _ := x.Extra["tag_writable"].(bool)
+	tagWritable := x.TagWritable
 	lrcName := x.LrcName
 	if lrcName == "" {
 		lrcName = core.LrcNameOf(x.LrcPath)
@@ -30,8 +30,8 @@ func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]an
 		"artist_raw":       viewArtistRaw(x, a),
 		"artist_feat":      feat,
 		"album":            x.Album,
-		"album_name":       core.Str(x.Extra["album_name"]),
-		"album_artist_tag": core.Str(x.Extra["album_artist_tag"]),
+		"album_name":       x.AlbumName,
+		"album_artist_tag": x.AlbumArtistTag,
 		"tag_writable":     tagWritable,
 		"instrumental":     x.Instrumental,
 		"verify":           viewVerify(x),
@@ -42,8 +42,8 @@ func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]an
 		"track_no":         x.TrackNo,
 		"lrc_name":         lrcName,
 		"lrc_lines":        x.LrcLines,
-		"inline_key":       core.Str(x.Extra["inline_key"]),
-		"lyric_review":     core.Str(x.Extra["lyric_review"]),
+		"inline_key":       x.InlineKey,
+		"lyric_review":     x.LyricReview,
 		"issues":           issList,
 	}
 }
@@ -54,7 +54,7 @@ func (lb *libraryBuild) trackView(a map[string]any, x model.Track) map[string]an
 func viewTitle(x model.Track) string {
 	title := x.Title
 	if title == "" || SameAudioName(title, x.Artist) ||
-		SameAudioName(title, core.Str(x.Extra["tag_artist"])) {
+		SameAudioName(title, x.TagArtist) {
 		if real := readAudioTitleForView(x.Path); real != "" {
 			title = real
 		}
@@ -69,7 +69,7 @@ func viewTitle(x model.Track) string {
 // 「2006 - Forever 新歌+精选 2CD」），用这张专辑已纠正的真实歌手替换；
 // 正常标签（含客串艺人）一律不动。
 func viewArtistRaw(x model.Track, a map[string]any) string {
-	artistRaw := core.Str(x.Extra["artist_raw"])
+	artistRaw := x.ArtistRaw
 	if artistRaw == "" {
 		artistRaw = x.Artist
 	}
@@ -101,9 +101,9 @@ func viewVerify(x model.Track) map[string]any {
 
 // viewCompare 把三方比对结论收窄成前端需要的四个字段。
 func viewCompare(x model.Track) map[string]any {
-	if v, ok := x.Extra["compare"].(map[string]any); ok {
-		return map[string]any{"verdict": core.Str(v["verdict"]), "cov": core.NumOr(v["cov"], 0),
-			"detail": core.Str(v["detail"]), "at": core.NumOr(v["at"], 0)}
+	if v := x.Compare; v != nil {
+		return map[string]any{"verdict": v.Verdict, "cov": v.Cov,
+			"detail": v.Detail, "at": float64(v.At)}
 	}
 	return map[string]any{"verdict": "", "cov": 0, "detail": "", "at": 0}
 }

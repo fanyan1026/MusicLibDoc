@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -78,8 +77,8 @@ func coverEmbeddedInputsOfTracks(tracks []model.Track) []coverEmbeddedInput {
 	for _, t := range tracks {
 		out = append(out, coverEmbeddedInput{
 			ID: t.ID, Path: t.Path,
-			EmbeddedPath: core.Str(t.Extra["cover_embedded_path"]),
-			Embedded:     t.Extra["cover_embedded"],
+			EmbeddedPath: t.CoverEmbeddedPath,
+			Embedded:     t.CoverEmbedded,
 		})
 	}
 	return out
@@ -155,10 +154,10 @@ func newLegacyCoverRefBatch() *legacyCoverRefBatch {
 // 的选择优先，不能再把旧缓存路径覆盖回去。
 func coverRefWritable(rec model.Track, path string) bool {
 	hash := CoverHashOfPath(path)
-	if cur := core.Str(rec.Extra["cover_hash"]); cur != "" && cur != hash {
+	if cur := rec.CoverHash; cur != "" && cur != hash {
 		return false
 	}
-	if cur := core.Str(rec.Extra["cover_embedded_path"]); cur != "" && cur != path {
+	if cur := rec.CoverEmbeddedPath; cur != "" && cur != path {
 		return false
 	}
 	return true
@@ -185,8 +184,7 @@ func legacyCoverRefByID(id, path string) bool {
 		if !coverRefWritable(tr, path) {
 			return
 		}
-		tr.SetExtra("cover_embedded_path", path)
-		tr.SetExtra("cover_hash", CoverHashOfPath(path))
+		tr.SetCoverRef(path, CoverHashOfPath(path))
 		ch.SetTrack(id, tr)
 	})
 	return err == nil && found
@@ -224,8 +222,7 @@ func (b *legacyCoverRefBatch) flush() {
 			if !coverRefWritable(tr, path) {
 				continue
 			}
-			tr.SetExtra("cover_embedded_path", path)
-			tr.SetExtra("cover_hash", CoverHashOfPath(path))
+			tr.SetCoverRef(path, CoverHashOfPath(path))
 			ch.SetTrack(id, tr)
 		}
 	})

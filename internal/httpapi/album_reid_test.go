@@ -35,7 +35,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 	withAlbum := func(src model.Track, album string) model.Track {
 		rec := src.Clone()
 		rec.Album = album
-		rec.SetExtra("album_name", album)
+		rec.AlbumName = album
 		return rec
 	}
 
@@ -87,7 +87,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 		recs := make([]model.Track, 0, len(all))
 		for _, tr := range all {
 			rec := tr.Clone()
-			rec.SetExtra("album_artist_tag", "合辑艺人")
+			rec.AlbumArtistTag = "合辑艺人"
 			rec.AlbumArtist = "合辑艺人"
 			recs = append(recs, rec)
 		}
@@ -122,7 +122,7 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 		recs := make([]model.Track, 0, len(all))
 		for _, tr := range all {
 			rec := tr.Clone()
-			rec.SetExtra("album_artist_tag", "合辑艺人")
+			rec.AlbumArtistTag = "合辑艺人"
 			rec.AlbumArtist = "合辑艺人"
 			recs = append(recs, rec)
 		}

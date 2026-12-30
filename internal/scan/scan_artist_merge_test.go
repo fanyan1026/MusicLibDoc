@@ -4,24 +4,21 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func artistMergeTrack(id, dir, albumName, artist string) model.Track {
 	return model.Track{
-		ID:          id,
-		AlbumDir:    dir,
-		Artist:      artist,
-		AlbumArtist: artist,
-		Extra: map[string]any{
-			"album_name":        albumName,
-			"album_display":     albumName,
-			"album_artist_tag":  artist,
-			"artist_main":       artist,
-			"artist_raw":        artist,
-			"album_artist_kind": "normal",
-		},
+		ID:              id,
+		AlbumDir:        dir,
+		Artist:          artist,
+		AlbumArtist:     artist,
+		AlbumName:       albumName,
+		AlbumDisplay:    albumName,
+		AlbumArtistTag:  artist,
+		ArtistMain:      artist,
+		ArtistRaw:       artist,
+		AlbumArtistKind: "normal",
 	}
 }
 
@@ -49,7 +46,7 @@ func TestAssignAlbumArtistsMergesFallbackInSameDir(t *testing.T) {
 		t.Fatalf("同目录兜底名应归并成 1 个 album_id，实际 %d 个", got)
 	}
 	for _, t2 := range tracks {
-		if name := core.Str(t2.Extra["album_name"]); name != "25" {
+		if name := t2.AlbumName; name != "25" {
 			t.Errorf("兜底名应被改写成真实名 25，实际 %q", name)
 		}
 	}
@@ -84,7 +81,7 @@ func TestAssignAlbumArtistsFallbackMergeScopedToDir(t *testing.T) {
 	}
 	byID := map[string]string{}
 	for _, tr := range tracks {
-		byID[tr.AlbumID] = core.Str(tr.Extra["album_name"])
+		byID[tr.AlbumID] = tr.AlbumName
 	}
 	seen := map[string]bool{}
 	for _, name := range byID {
@@ -108,7 +105,7 @@ func TestAssignAlbumArtistsAllFallbackUnchanged(t *testing.T) {
 		t.Fatalf("全兜底名目录应保持 1 个 album_id，实际 %d 个", got)
 	}
 	for _, t2 := range tracks {
-		if name := core.Str(t2.Extra["album_name"]); name != fb {
+		if name := t2.AlbumName; name != fb {
 			t.Errorf("全兜底名目录不应改写，实际 %q", name)
 		}
 	}
@@ -140,7 +137,7 @@ func TestFallbackMergeUsesPathWhenAlbumDirEmpty(t *testing.T) {
 
 	assignAlbumArtistsMark(tracks, nil)
 
-	if name := core.Str(tracks[1].Extra["album_name"]); name != "25" {
+	if name := tracks[1].AlbumName; name != "25" {
 		t.Fatalf("缺 album_dir 的兜底曲目应按 path 目录归并到 25，实际 %q", name)
 	}
 	if tracks[0].AlbumID != tracks[1].AlbumID {

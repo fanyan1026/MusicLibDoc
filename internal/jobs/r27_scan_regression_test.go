@@ -71,8 +71,8 @@ func TestScanCommitMergesConcurrentLiveVerify(t *testing.T) {
 	if got.Verify == nil || got.Verify.Status != "ok" || got.Verify.Detail != "扫描期间通过接口写入" {
 		t.Fatalf("扫描写库覆盖了并发写入的 verify：%#v", got.Verify)
 	}
-	if core.Str(got.Extra["lyric_review"]) != "approved" {
-		t.Fatalf("扫描写库覆盖了并发写入的 lyric_review：%#v", got.Extra)
+	if got.LyricReview != "approved" {
+		t.Fatalf("扫描写库覆盖了并发写入的 lyric_review：%q", got.LyricReview)
 	}
 }
 
@@ -101,8 +101,8 @@ func TestCarryAutoStateTracksSkipsFakeLosslessWhenPerfect(t *testing.T) {
 	if got[0].Status != "ok" {
 		t.Fatalf("perfect 曲目状态不应被改成 %q", got[0].Status)
 	}
-	if info, ok := losslessInfoFromObj(got[0].Extra["lossless"]); !ok || info.Level != "fake" {
-		t.Fatalf("无损结论仍应保留：%#v", got[0].Extra["lossless"])
+	if got[0].Lossless == nil || got[0].Lossless.Level != "fake" {
+		t.Fatalf("无损结论仍应保留：%#v", got[0].Lossless)
 	}
 }
 

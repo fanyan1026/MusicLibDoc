@@ -16,7 +16,7 @@ import (
 func renamedScopeIDs(ids []string, recs []model.Track) []string {
 	out := append([]string(nil), ids...)
 	for _, rec := range recs {
-		prev, next := core.Str(rec.Extra["prev_id"]), rec.ID
+		prev, next := rec.PrevID, rec.ID
 		if prev == "" || next == "" || prev == next {
 			continue
 		}

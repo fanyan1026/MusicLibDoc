@@ -13,28 +13,14 @@ type Manual = model.Manual
 
 func stampEdited(track *model.Track) {
 	if track != nil {
-		track.SetExtra("edited_at", time.Now().Unix())
+		track.SetEditedAt(time.Now().Unix())
 	}
 }
 
 func stampFlagsAt(track *model.Track) {
 	if track != nil {
-		track.SetExtra("flags_at", time.Now().Unix())
+		track.SetFlagsAt(time.Now().Unix())
 	}
-}
-
-func extraValue(track *model.Track, key string) (any, bool) {
-	if track == nil || track.Extra == nil {
-		return nil, false
-	}
-	v, ok := track.Extra[key]
-	return v, ok
-}
-
-func extraMap(track *model.Track, key string) map[string]any {
-	v, _ := extraValue(track, key)
-	m, _ := v.(map[string]any)
-	return m
 }
 
 // issueExtraMap 读取旧 issues 结构里嵌套的 extra 字段（如 target_lrc/overwrite）。

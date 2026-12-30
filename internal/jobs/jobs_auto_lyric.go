@@ -224,7 +224,7 @@ func (a *autoRun) saveDownloaded(track model.Track, pr *match.PickResult, base m
 	if lrcPath == "" {
 		lrcPath = strings.TrimSuffix(track.Path, filepath.Ext(track.Path)) + ".lrc"
 	}
-	track.SetExtra("lrc_trans", pr.Trans)
+	track.SetLrcTrans(pr.Trans)
 	track.LrcPath = lrcPath
 	track.LrcName = filepath.Base(lrcPath)
 	freshTrack := RecheckTrack(track, lrcPath, a.lyricCfg)

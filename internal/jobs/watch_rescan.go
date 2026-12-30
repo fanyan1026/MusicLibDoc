@@ -164,7 +164,7 @@ func recordIntakeOnScan(prevTracks, next []model.Track, carried map[string]strin
 		}
 		pending = append(pending, intake.Entry{
 			Source: intake.SourceManual, Src: p, Dst: p,
-			Size: int64(core.NumOr(t.Extra["size"], 0)), Status: intake.StatusScanned,
+			Size: t.Size, Status: intake.StatusScanned,
 		})
 	}
 	if _, err := led.AddMany(pending); err != nil {
@@ -218,8 +218,8 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 func collectWatchAutoIDs(tmap []model.Track) []string {
 	ids := []string{}
 	for _, t := range tmap {
-		sig := t.Extra["sig"]
-		seen := core.Str(t.Extra["auto_sig"])
+		sig := t.Sig
+		seen := t.AutoSig
 		if autoSigMatches(seen, sig) {
 			continue
 		}

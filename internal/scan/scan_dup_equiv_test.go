@@ -59,7 +59,7 @@ func TestDuplicateLyricsMatchesNaive(t *testing.T) {
 	for i, n := range names {
 		tracks = append(tracks, model.Track{
 			ID: string(rune('a' + i)), Title: n.title, Name: n.name,
-			LrcPath: "x.lrc", Extra: map[string]any{"lrc_fp": "same"},
+			LrcPath: "x.lrc", LrcFP: "same",
 		})
 	}
 	got := duplicateLyrics(tracks)

@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -270,12 +269,11 @@ func DropFailedEmbeddedCovers(tracks []model.Track, failedPaths map[string]bool)
 	dropped := 0
 	for i := range tracks {
 		t := &tracks[i]
-		p := core.Str(t.Extra["cover_embedded_path"])
+		p := t.CoverEmbeddedPath
 		if p == "" || !failedPaths[p] {
 			continue
 		}
-		t.DeleteExtra("cover_embedded_path")
-		t.DeleteExtra("cover_hash")
+		t.ClearCoverRef()
 		dropped++
 	}
 	return dropped
@@ -358,7 +356,7 @@ func RecomputeStatus(rec *model.Track) *model.Track {
 			hasHigh = true
 		}
 	}
-	rec.SetExtra("issue_count", vis)
+	rec.IssueCount = vis
 	switch {
 	case hasHigh:
 		rec.Status = "bad"

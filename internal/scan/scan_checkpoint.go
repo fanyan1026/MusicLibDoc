@@ -145,17 +145,17 @@ func (c *scanCtx) attachResumeCheckpoint(cp *scanCheckpoint, audio []string, tot
 }
 
 func (c *scanCtx) resumeRecordValid(path string, rec model.Track) bool {
-	if rec.Path != path || core.Str(rec.Extra["rules"]) != RulesVer {
+	if rec.Path != path || rec.Rules != RulesVer {
 		return false
 	}
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
 	lrcSig := lrcSigArrCachedWith(c.analyzer.pair[path], rec, true, c.analyzer.statMemo)
-	if !SameSig(rec.Extra["sig"], trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
+	if !SameSig(rec.Sig, trackSigWith(path, lrcSig, c.analyzer.cfg, c.analyzer.statMemo)) {
 		return false
 	}
-	if p := core.Str(rec.Extra["cover_embedded_path"]); p != "" {
+	if p := rec.CoverEmbeddedPath; p != "" {
 		st, err := os.Stat(p)
 		if err != nil || st.Size() == 0 || !c.analyzer.covers.pin(p) {
 			return false

@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -357,9 +356,9 @@ func maskViewerNoteParts(r *http.Request, parts []intake.NotePart, hints ...stri
 func intakeLibFields(r *http.Request, o *intakeItemView, t model.Track) {
 	o.InLibrary = true
 	o.TrackStatus = intakeStrPtr(t.Status)
-	o.Lrc = intakeBoolPtr(t.LrcPath != "" || core.Str(t.Extra["inline_key"]) != "")
-	o.AutoAt = intakeNumPtr(core.NumOr(t.Extra["auto_at"], 0))
-	o.AutoTry = intakeNumPtr(core.NumOr(t.Extra["auto_try"], 0))
+	o.Lrc = intakeBoolPtr(t.LrcPath != "" || t.InlineKey != "")
+	o.AutoAt = intakeNumPtr(float64(t.AutoAt))
+	o.AutoTry = intakeNumPtr(float64(t.AutoTry))
 	var issues any
 	if t.Issues != nil {
 		issues = t.Issues
@@ -373,7 +372,7 @@ func intakeLibFields(r *http.Request, o *intakeItemView, t model.Track) {
 	o.Album = intakeStrPtr(t.Album)
 	// 工作台要显示改标签后的标题：tag_title 是文件里的真实标题，name 是入库时
 	// 的文件名，改完标题后 name 不会变，只回填 name 会看着像没保存。
-	tagTitle := core.Str(t.Extra["tag_title"])
+	tagTitle := t.TagTitle
 	title := tagTitle
 	if title == "" {
 		title = t.Name
@@ -381,9 +380,9 @@ func intakeLibFields(r *http.Request, o *intakeItemView, t model.Track) {
 	o.Title = intakeStrPtr(title)
 	// 工作台改标签要拿库里现值回填（文件标签与曲库索引同源，扫描后一致）。
 	o.TagTitle = intakeStrPtr(tagTitle)
-	o.TagArtist = intakeStrPtr(core.Str(t.Extra["tag_artist"]))
-	o.TagAlbum = intakeStrPtr(core.Str(t.Extra["tag_album"]))
-	o.AlbumArtistTag = intakeStrPtr(core.Str(t.Extra["album_artist_tag"]))
+	o.TagArtist = intakeStrPtr(t.TagArtist)
+	o.TagAlbum = intakeStrPtr(t.TagAlbum)
+	o.AlbumArtistTag = intakeStrPtr(t.AlbumArtistTag)
 	o.Artist = intakeStrPtr(t.Artist)
 	o.TrackNo = intakeStrPtr(t.TrackNo)
 	o.Disc = intakeStrPtr(t.Disc)

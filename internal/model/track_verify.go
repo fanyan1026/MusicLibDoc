@@ -34,28 +34,18 @@ const (
 // trackJSON 是 Track 的序列化别名，避免 Track.MarshalJSON 递归调用自身。
 type trackJSON Track
 
-// MarshalJSON 统一归一空 verify：直接构造的零值结构体或 UnmarshalJSON 留下的
-// 空指针都不输出空对象，保持旧 omitempty 协议。
+// MarshalJSON 保留字段顺序快路径；存在扩展原始键/人工对象/历史空值键时走 Obj 统一输出。
 func (t Track) MarshalJSON() ([]byte, error) {
 	if t.Verify != nil && len(t.Verify.obj()) == 0 {
 		t.Verify = nil
 	}
-	b, err := json.Marshal(trackJSON(t))
-	if err != nil || len(t.Extra) == 0 {
-		return b, err
+	hasEmptySlice := (t.Issues != nil && len(t.Issues) == 0) ||
+		(t.FixedActions != nil && len(t.FixedActions) == 0) ||
+		(t.ArtistFeat != nil && len(t.ArtistFeat) == 0)
+	if len(t.Extra) == 0 && t.ManualState == nil && t.present == 0 && !hasEmptySlice {
+		return json.Marshal(trackJSON(t))
 	}
-	// Track 的已知字段列表比曲库协议窄（sig、cover_url、auto_* 等放在 Extra），
-	// 直接序列化结构体时把 Extra 补回去；已知字段优先，不被 Extra 覆盖。
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, err
-	}
-	for k, v := range t.Extra {
-		if _, exists := m[k]; !exists {
-			m[k] = v
-		}
-	}
-	return json.Marshal(m)
+	return json.Marshal(t.Obj())
 }
 
 // UnmarshalJSON 把自由形态 JSON 走 trackFromObj，空 verify:{} 直接归一成 nil，

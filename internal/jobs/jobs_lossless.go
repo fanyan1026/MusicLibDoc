@@ -318,7 +318,7 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 		return
 	}
 	rec := it.base.Clone()
-	rec.SetExtra("lossless", verdictInfo(v, it.sig).toObj())
+	rec.Lossless = verdictInfo(v, it.sig)
 	// 判成有损才挂问题；其余结论只作为字段展示，不推进「待处理」列表。
 	if v.Level == lossless.LevelFake {
 		scan.AddIssue(&rec, "fake_lossless", "major", losslessDetail(v), "", model.NoteParams{"cutoff_hz": core.Round1NonNeg(v.CutoffHz)})
@@ -381,7 +381,7 @@ func collectLosslessItemsScoped(j *Job, force bool, limit int, scope map[string]
 			continue
 		}
 		if !force {
-			if old, ok := losslessInfoFromObj(t.Extra["lossless"]); ok && old.Sig == sig {
+			if old := t.Lossless; old != nil && old.Sig == sig {
 				skipped++
 				continue
 			}
@@ -408,26 +408,8 @@ func audioSig(path string) string {
 	return fmt.Sprintf("%d-%d", st.Size(), st.ModTime().UnixNano())
 }
 
-// losslessInfo 是落库的频谱判定结论。存储与旧 JSON 协议仍以 map 保存，
-// 但在任务内部统一按结构体读写，字段语义和默认值只在一处维护。
-type losslessInfo struct {
-	Level      string
-	CutoffHz   float64
-	NyquistHz  float64
-	CliffDB    float64
-	HFDB       float64
-	EffBits    int
-	Channel    string
-	Channels   int
-	Bits       int
-	Reasons    []string
-	Sig        string
-	At         int64
-	AnalyzedAt string
-}
-
-func verdictInfo(v lossless.Verdict, sig string) losslessInfo {
-	return losslessInfo{
+func verdictInfo(v lossless.Verdict, sig string) *model.TrackLossless {
+	info := &model.TrackLossless{
 		Level:      v.Level,
 		CutoffHz:   core.Round1NonNeg(v.CutoffHz),
 		NyquistHz:  core.Round1NonNeg(v.NyquistHz),
@@ -437,76 +419,13 @@ func verdictInfo(v lossless.Verdict, sig string) losslessInfo {
 		Channel:    v.Channel,
 		Channels:   v.ContainerChannels,
 		Bits:       v.ContainerBits,
-		Reasons:    append([]string(nil), v.Reasons...),
+		Reasons:    append([]string{}, v.Reasons...),
 		Sig:        sig,
 		At:         time.Now().Unix(),
 		AnalyzedAt: time.Now().Format("2006-01-02 15:04"),
 	}
-}
-
-// toObj 转成可入库的类型化参数。字段名用 snake_case，与 JSON 输出、前端读取保持一致。
-func (v losslessInfo) toObj() model.NoteParams {
-	reasons := make([]string, 0, len(v.Reasons))
-	reasons = append(reasons, v.Reasons...)
-	return model.NoteParams{
-		"level":       v.Level,
-		"cutoff_hz":   v.CutoffHz,
-		"nyquist_hz":  v.NyquistHz,
-		"cliff_db":    v.CliffDB,
-		"hf_db":       v.HFDB,
-		"eff_bits":    v.EffBits,
-		"channel":     v.Channel,
-		"channels":    v.Channels,
-		"bits":        v.Bits,
-		"reasons":     reasons,
-		"sig":         v.Sig,
-		"at":          v.At,
-		"analyzed_at": v.AnalyzedAt,
-	}
-}
-
-func losslessInfoFromObj(raw any) (losslessInfo, bool) {
-	var m map[string]any
-	switch x := raw.(type) {
-	case map[string]any:
-		m = x
-	case model.NoteParams:
-		m = x
-	default:
-		return losslessInfo{}, false
-	}
-	return losslessInfo{
-		Level:      core.Str(m["level"]),
-		CutoffHz:   core.NumOr(m["cutoff_hz"], 0),
-		NyquistHz:  core.NumOr(m["nyquist_hz"], 0),
-		CliffDB:    core.NumOr(m["cliff_db"], 0),
-		HFDB:       core.NumOr(m["hf_db"], 0),
-		EffBits:    int(core.NumOr(m["eff_bits"], 0)),
-		Channel:    core.Str(m["channel"]),
-		Channels:   int(core.NumOr(m["channels"], 0)),
-		Bits:       int(core.NumOr(m["bits"], 0)),
-		Reasons:    reasonsOf(m["reasons"]),
-		Sig:        core.Str(m["sig"]),
-		At:         int64(core.NumOr(m["at"], 0)),
-		AnalyzedAt: core.Str(m["analyzed_at"]),
-	}, true
-}
-
-func (v losslessInfo) hasReason(code string) bool {
-	for _, r := range v.Reasons {
-		if r == code {
-			return true
-		}
-	}
-	return false
-}
-
-// issueDetail 由存量结论重建问题描述，供扫描后复原 issue 使用。
-func (v losslessInfo) issueDetail() string {
-	if v.CutoffHz > 0 {
-		return fmt.Sprintf("疑似有损转码（内容止于 %.1fkHz）", v.CutoffHz/1000)
-	}
-	return "疑似有损转码（容器内编码为有损格式）"
+	info.MarkComplete()
+	return info
 }
 
 // applyAlbumConsistency 给「同专辑里已有确定有损/升频曲目」的专辑打一条线索。

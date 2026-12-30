@@ -27,13 +27,9 @@ func testAlbumTracks(dir, albumID, albumName string, n int) []model.Track {
 			TrackNo:     strconv.Itoa(i + 1),
 			Status:      "ok",
 			Issues:      []model.Issue{},
-			Extra: map[string]any{
-				"artist_main":         "Avril Lavigne",
-				"album_name":          albumName,
-				"tag_writable":        true,
-				"inline_key":          "",
-				"cover_embedded_path": "",
-			},
+			ArtistMain:  "Avril Lavigne",
+			AlbumName:   albumName,
+			TagWritable: true,
 		})
 	}
 	return out

@@ -282,12 +282,6 @@ func MigrateAutoBaselines(rec *model.Track, oldSig, newSig interface{}) bool {
 	if rec == nil {
 		return false
 	}
-	return migrateAutoBaselinesBy(func(k string) any { return rec.Extra[k] }, func(k string, v any) {
-		rec.SetExtra(k, v)
-	}, oldSig, newSig)
-}
-
-func migrateAutoBaselinesBy(get func(string) any, set func(string, any), oldSig, newSig interface{}) bool {
 	newKey := SigKey(newSig)
 	if newKey == "" {
 		return false
@@ -295,8 +289,8 @@ func migrateAutoBaselinesBy(get func(string) any, set func(string, any), oldSig,
 	equivalent := SameSig(oldSig, newSig) || legacySigMatches(oldSig, newSig)
 	legacyNew, hasLegacy := legacySecondsSig(newSig)
 	changed := false
-	for _, k := range []string{"auto_sig", "auto_try_sig"} {
-		stored := core.Str(get(k))
+	for _, field := range []*string{&rec.AutoSig, &rec.AutoTrySig} {
+		stored := *field
 		if stored == "" || stored == newKey {
 			continue
 		}
@@ -308,7 +302,7 @@ func migrateAutoBaselinesBy(get func(string) any, set func(string, any), oldSig,
 			match = SigMatchesStored(stored, legacyNew)
 		}
 		if match {
-			set(k, newKey)
+			*field = newKey
 			changed = true
 		}
 	}

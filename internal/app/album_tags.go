@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
@@ -154,7 +153,7 @@ func (res *TagEditResult) CollectOne(t, rec model.Track, pin func(), fail *TagEd
 	if rec.Album != t.Album {
 		res.TagsChanged = true
 	}
-	if core.Str(rec.Extra["album_artist_tag"]) != core.Str(t.Extra["album_artist_tag"]) {
+	if rec.AlbumArtistTag != t.AlbumArtistTag {
 		res.TagsChanged = true
 		res.ArtistChanged = true
 	}
@@ -181,7 +180,7 @@ func AppendTagFail(failed *[]string, items *[]TagEditFailureItem, t model.Track,
 
 // TagWriteTarget 校验曲目可写并返回音频路径。
 func TagWriteTarget(t model.Track) (string, *TagEditFail) {
-	if b, _ := t.Extra["tag_writable"].(bool); !b {
+	if !t.TagWritable {
 		return "", &TagEditFail{Code: "tags_unsupported_format", Msg: "该格式不支持写标签"}
 	}
 	path := t.Path
@@ -241,7 +240,7 @@ func TagEditUpdates(t model.Track, req TagEditRequest) map[string]string {
 	if req.AlbumName != "" && t.Album != req.AlbumName {
 		updates["album"] = req.AlbumName
 	}
-	if req.AlbumArtist != "" && core.Str(t.Extra["album_artist_tag"]) != req.AlbumArtist {
+	if req.AlbumArtist != "" && t.AlbumArtistTag != req.AlbumArtist {
 		updates["album_artist"] = req.AlbumArtist
 	}
 	if req.Artist != "" && t.Artist != req.Artist {
@@ -276,9 +275,7 @@ func SameTrackNo(a, b string) bool {
 }
 
 func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track, func(), *TagEditFail) {
-	rec.DeleteExtra("cover_embedded_path")
-	rec.DeleteExtra("cover_hash")
-	rec.DeleteExtra("cover_embedded")
+	rec.ClearCoverRef()
 	coverPath, coverBytes := scan.PickEmbeddedCover(path, cover)
 	if coverPath == "" {
 		return rec, nil, nil
@@ -293,21 +290,20 @@ func TagEditWriteCover(rec model.Track, path string, cover []byte) (model.Track,
 	if unpin == nil {
 		return rec, nil, &TagEditFail{Code: "cover_cache_missing", Msg: "封面缓存文件已丢失，请重试"}
 	}
-	rec.SetExtra("cover_embedded_path", coverPath)
-	rec.SetExtra("cover_hash", scan.CoverHashOfPath(coverPath))
+	rec.SetCoverRef(coverPath, scan.CoverHashOfPath(coverPath))
 	return rec, unpin, nil
 }
 
 func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track {
 	if v, ok := updates["album"]; ok {
 		rec.Album = v
-		albumName := scan.AlbumDisplayName(v, core.Str(rec.Extra["dir_album"]))
-		rec.SetExtra("album_name", albumName)
-		rec.SetExtra("album_display", albumName)
-		rec.SetExtra("is_single", false)
+		albumName := scan.AlbumDisplayName(v, rec.DirAlbum)
+		rec.AlbumName = albumName
+		rec.AlbumDisplay = albumName
+		rec.SetIsSingle(false)
 	}
 	if v, ok := updates["album_artist"]; ok {
-		rec.SetExtra("album_artist_tag", v)
+		rec.AlbumArtistTag = v
 		rec.AlbumArtist = scan.ArtistMainOf(v)
 	}
 	if v, ok := updates["title"]; ok {
@@ -315,8 +311,8 @@ func ApplyTagEditFields(rec model.Track, updates map[string]string) model.Track 
 	}
 	if v, ok := updates["artist"]; ok {
 		rec.Artist = v
-		rec.SetExtra("artist_main", scan.ArtistMainOf(v))
-		rec.SetExtra("artist_feat", core.ToAnySlice(scan.ArtistFeatOf(v)))
+		rec.ArtistMain = scan.ArtistMainOf(v)
+		rec.ArtistFeat = scan.ArtistFeatOf(v)
 	}
 	if v, ok := updates["track"]; ok {
 		rec.TrackNo = v

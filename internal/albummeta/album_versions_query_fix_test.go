@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
@@ -39,16 +38,16 @@ func TestRealTagsForTrack(t *testing.T) {
 	}
 
 	got := realTagsForTrack(TrackList()[0])
-	if core.Str(got.Extra["tag_artist"]) != "S.H.E" {
-		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", core.Str(got.Extra["tag_artist"]))
+	if got.TagArtist != "S.H.E" {
+		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", got.TagArtist)
 	}
 	// 库里 title 被写成歌手名（扫描时文件名兜底取错段）时，必须纠正成真实
 	// 歌名——「本地多出」和命中率都用它，否则整张专辑 0 命中。
 	if got.Title != "天灰" {
 		t.Fatalf("歌名应取文件真实标签，实际 %q", got.Title)
 	}
-	if core.Str(got.Extra["tag_album"]) != "Forever 新歌+精选" {
-		t.Fatalf("专辑应取文件真实标签，实际 %q", core.Str(got.Extra["tag_album"]))
+	if got.TagAlbum != "Forever 新歌+精选" {
+		t.Fatalf("专辑应取文件真实标签，实际 %q", got.TagAlbum)
 	}
 
 	// albumQueryHint 用纠正后的 first 应得到干净专辑名。
@@ -58,7 +57,7 @@ func TestRealTagsForTrack(t *testing.T) {
 
 	// 相对路径不改，沿用库值。
 	got = realTagsForTrack(model.TrackFromObj(map[string]any{"path": "relative/song.mp3", "tag_artist": "旧歌手"}))
-	if core.Str(got.Extra["tag_artist"]) != "旧歌手" {
-		t.Fatalf("相对路径应沿用库值，实际 %q", core.Str(got.Extra["tag_artist"]))
+	if got.TagArtist != "旧歌手" {
+		t.Fatalf("相对路径应沿用库值，实际 %q", got.TagArtist)
 	}
 }

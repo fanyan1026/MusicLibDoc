@@ -58,11 +58,11 @@ func (a *trackAnalyzer) trackSigOf(j scanJob, old model.Track, hasOld bool) (str
 // reuseOldTrack 判断这条旧记录能否原样沿用（增量模式下路径、规则版本与签名都没变）。
 // 能复用时直接返回克隆的旧记录并打上 reused 标记；不复用返回 false。
 func (a *trackAnalyzer) reuseOldTrack(j scanJob, old model.Track, hasOld bool, sig []interface{}) (model.Track, bool) {
-	if a.full || !hasOld || old.Path != j.path || core.Str(old.Extra["rules"]) != RulesVer {
+	if a.full || !hasOld || old.Path != j.path || old.Rules != RulesVer {
 		return model.Track{}, false
 	}
-	oldSig, ok := old.Extra["sig"]
-	if !ok {
+	oldSig := old.Sig
+	if !old.HasSig() {
 		return model.Track{}, false
 	}
 	legacy := false
@@ -74,7 +74,7 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old model.Track, hasOld bool, s
 	}
 	rec := old.Clone()
 	// 复用记录也要带上本次签名：旧库是秒级签名时，本次会把它升级成纳秒格式。
-	rec.SetExtra("sig", sig)
+	rec.Sig = sig
 	// 自动刮削基线 auto_sig/auto_try_sig 存的也是旧签名文本；不迁移的话升级后
 	// 旧基线失配：已放弃重试的曲目重新入队、重试次数重置。旧秒级签名迁移、
 	// 已是新纳秒签名但基线仍是旧文本渲染（int64/float64）两种情况都要处理。
@@ -88,7 +88,7 @@ func (a *trackAnalyzer) reuseOldTrack(j scanJob, old model.Track, hasOld bool, s
 			a.markDirty(id)
 		}
 	}
-	rec.SetExtra("reused", true)
+	rec.Reused = true
 	return rec, true
 }
 
@@ -136,11 +136,11 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old model.Track, hasOld
 		// 路径和签名仍用本次扫描结果，下一次能读时再正常更新。本次的读取失败
 		// 问题必须带到旧记录上，否则用户在体检里看不到文件已经读不了。
 		readIssues := readFailureIssues(rec)
-		newMtime, hasMtime := rec.Extra["mtime"]
+		newMtime := rec.Mtime
 		rec = old.Clone()
 		rec.Path = j.path
-		if hasMtime {
-			rec.SetExtra("mtime", newMtime)
+		if newMtime != 0 {
+			rec.Mtime = newMtime
 		}
 		// 旧封面必须仍在磁盘上且是非空普通文件；否则清掉引用，
 		// 让前端回退到重新探测/内嵌封面，而不是指向一个 404 路径。
@@ -155,9 +155,9 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old model.Track, hasOld
 	}
 	// 读音频失败标记只服务于本次扫描判断，不进扫描结果/曲库。
 	ClearAudioReadError(&rec)
-	rec.SetExtra("sig", sig)
-	rec.SetExtra("rules", RulesVer)
-	rec.SetExtra("reused", false)
+	rec.Sig = sig
+	rec.Rules = RulesVer
+	rec.Reused = false
 	if hasOld {
 		inheritOldTrackState(&rec, old)
 	}
@@ -189,15 +189,20 @@ func inheritOldTrackState(rec *model.Track, old model.Track) {
 		rec.Verify = old.Verify.Clone()
 		applyVerdict(rec, RulesVer)
 	}
-	if oc, ok := old.Extra["compare"]; ok {
-		rec.SetExtra("compare", model.CloneValue(oc))
+	if old.Compare != nil {
+		rec.Compare = old.Compare.Clone()
 		applyCompare(rec, RulesVer)
 	}
-	if v, ok := old.Extra["edited_at"]; ok {
-		rec.SetExtra("edited_at", model.CloneValue(v))
+	if old.EditedAt != 0 {
+		rec.EditedAt = old.EditedAt
 	}
-	if v, ok := old.Extra["lyric_review"]; ok {
-		rec.SetExtra("lyric_review", model.CloneValue(v))
+	if old.LyricReview != "" || old.LyricReviewCode != "" || old.LyricReviewParams != nil {
+		rec.LyricReview = old.LyricReview
+		rec.LyricReviewCode = old.LyricReviewCode
+		if old.LyricReviewParams != nil {
+			p := *old.LyricReviewParams
+			rec.LyricReviewParams = &p
+		}
 	}
 }
 
@@ -258,12 +263,12 @@ func transHintOf(old model.Track, hasOld bool, lrcSig []interface{}) InspectHint
 	if !hasOld {
 		return InspectHint{}
 	}
-	v, ok := old.Extra["lrc_trans"].(bool)
-	if !ok {
+	if !old.HasLrcTrans() {
 		return InspectHint{}
 	}
+	v := old.LrcTrans
 	// 旧记录缺歌词签名（早期库）时无法判断正文有没有变，保守沿用原标记。
-	if sig, ok := old.Extra["sig"].([]interface{}); ok && len(sig) >= 2 {
+	if sig, ok := old.Sig.([]interface{}); ok && len(sig) >= 2 {
 		if prev, ok := sig[1].([]interface{}); ok {
 			// 只比正文 md5：touch 或只改 mtime 不算换了歌词，重扫得到的是同样的
 			// 结论，没必要把平台给出的证据丢掉。

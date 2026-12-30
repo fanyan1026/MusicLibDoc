@@ -257,34 +257,34 @@ func markAutoResult(ids []string) error {
 			}
 			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
 			next := tracks[i].Clone()
-			rawSig := next.Extra["sig"]
+			rawSig := next.Sig
 			sig := normalizeAutoSig(rawSig)
 			// try 累加：auto_try_sig 锚定"当前文件版本是否为同一个"。
 			// 文件被重写后 sig 变化 → try 重置为 1，清掉上代遗留的 auto_sig，
 			// 否则 scan 会把新文件当成上代已放弃的版本直接跳过。
 			try := 1
-			if sig != "" && autoSigMatches(core.Str(next.Extra["auto_try_sig"]), rawSig) {
-				try = int(core.NumOr(next.Extra["auto_try"], 0)) + 1
+			if sig != "" && autoSigMatches(next.AutoTrySig, rawSig) {
+				try = next.AutoTry + 1
 			} else {
-				next.SetExtra("auto_sig", "")
+				next.SetAutoSig("")
 			}
 			if !AutoNeedsAction(next) {
 				// 已修好：记录基线并清零重试次数，将来文件再变更时重新计数。
-				next.SetExtra("auto_sig", sig)
-				next.SetExtra("auto_try_sig", "")
-				next.SetExtra("auto_at", now)
-				next.SetExtra("auto_try", 0)
+				next.SetAutoSig(sig)
+				next.SetAutoTrySig("")
+				next.SetAutoAt(now)
+				next.SetAutoTry(0)
 			} else {
 				// 还有问题：必须推进 try 计数 + 写 auto_try_sig，让下一轮 scan 进来时
 				// markAutoResult 能正确判断"这是第 N 次重试"。不写 auto_sig（除非放弃），
 				// 否则 scan 看到 seen==sig 会把还没真正处理完的版本给跳过。
-				next.SetExtra("auto_try", try)
-				next.SetExtra("auto_try_sig", sig)
+				next.SetAutoTry(try)
+				next.SetAutoTrySig(sig)
 				if try >= 3 {
 					// 放弃：写 auto_sig = sig，让 scan 的 seen==sig 判断直接跳过，
 					// 停止自动重试；文件签名变化后仍会重新进入队列。
-					next.SetExtra("auto_sig", sig)
-					next.SetExtra("auto_at", now)
+					next.SetAutoSig(sig)
+					next.SetAutoAt(now)
 				}
 			}
 			ch.SetTrack(next.ID, next)
@@ -372,8 +372,8 @@ func markAutoSeen(ids []string) error {
 			}
 			// TrackList 是浅拷贝，Extra 仍和活库共享；必须先 Clone 再改，写盘失败时内存不变。
 			next := tracks[i].Clone()
-			next.SetExtra("auto_sig", normalizeAutoSig(next.Extra["sig"]))
-			next.SetExtra("auto_at", now)
+			next.SetAutoSig(normalizeAutoSig(next.Sig))
+			next.SetAutoAt(now)
 			ch.SetTrack(next.ID, next)
 		}
 	})
@@ -458,8 +458,8 @@ func autoScrapePickModels(tracks []model.Track, batch int) (candidates, markSeen
 	for i := range tracks {
 		t := tracks[i]
 		order[t.ID] = t.Path + "|" + t.ID
-		sig := t.Extra["sig"]
-		seen := core.Str(t.Extra["auto_sig"])
+		sig := t.Sig
+		seen := t.AutoSig
 		if autoSigMatches(seen, sig) {
 			continue
 		}

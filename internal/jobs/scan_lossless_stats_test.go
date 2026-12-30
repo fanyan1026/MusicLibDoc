@@ -38,15 +38,15 @@ func hasIssueCode(tr model.Track, code string) bool {
 
 func assertFakeLosslessCarried(t *testing.T, tr model.Track) {
 	t.Helper()
-	info, ok := losslessInfoFromObj(tr.Extra["lossless"])
-	if !ok || info.Level != "fake" || info.CutoffHz != 19800 {
-		t.Fatalf("无损结论未保留：%#v", tr.Extra["lossless"])
+	info := tr.Lossless
+	if info == nil || info.Level != "fake" || info.CutoffHz != 19800 {
+		t.Fatalf("无损结论未保留：%#v", info)
 	}
 	if !hasIssueCode(tr, "fake_lossless") {
 		t.Fatalf("有损条目应补回 fake_lossless issue：%#v", tr.Issues)
 	}
-	if core.Str(tr.Extra["auto_sig"]) != "auto-sig" || core.NumOr(tr.Extra["auto_try"], 0) != 2 {
-		t.Fatalf("自动刮削基线未保留：%#v", tr.Extra)
+	if tr.AutoSig != "auto-sig" || tr.AutoTry != 2 {
+		t.Fatalf("自动刮削基线未保留：sig=%q try=%d", tr.AutoSig, tr.AutoTry)
 	}
 }
 
@@ -192,8 +192,8 @@ func TestScanRunCarriesLosslessAndRecomputesStats(t *testing.T) {
 	if recB.Status != "warn" {
 		t.Fatalf("B 保留的旧记录状态应为 warn，实际 %q", recB.Status)
 	}
-	if info, ok := losslessInfoFromObj(recB.Extra["lossless"]); !ok || info.Level != "fake" {
-		t.Fatalf("B 保留记录的无损结论丢失：%#v", recB.Extra["lossless"])
+	if info := recB.Lossless; info == nil || info.Level != "fake" {
+		t.Fatalf("B 保留记录的无损结论丢失：%#v", info)
 	}
 
 	// 统计不能停留在扫描中途的 res.Stats：必须与最终曲库一致。

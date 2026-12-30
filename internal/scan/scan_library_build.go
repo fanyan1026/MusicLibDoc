@@ -331,7 +331,7 @@ func (lb *libraryBuild) artistNameFor(albumID string) (string, string) {
 	if name == "" {
 		name = aa.Main
 	}
-	kind := core.Str(first.Extra["album_artist_kind"])
+	kind := first.AlbumArtistKind
 	if kind == "" {
 		kind = aa.Kind
 	}
@@ -380,7 +380,7 @@ func (lb *libraryBuild) fillAlbumView(albumID string) map[string]any {
 // albumDirName 是专辑目录兜底名。
 func albumDirName(ts []model.Track) string {
 	first := ts[0]
-	dirName := core.Str(first.Extra["album_name"])
+	dirName := first.AlbumName
 	if dirName == "" {
 		dirName = first.Album
 	}

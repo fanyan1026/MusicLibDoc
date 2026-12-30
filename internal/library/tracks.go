@@ -10,7 +10,6 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -65,12 +64,19 @@ func mergeTrackTyped(base, next, cur model.Track) model.Track {
 	vo := reflect.ValueOf(&out).Elem()
 	typ := vb.Type()
 	for i := 0; i < typ.NumField(); i++ {
-		if typ.Field(i).Name == "Extra" {
+		f := typ.Field(i)
+		if f.Name == "Extra" {
+			continue
+		}
+		if !f.IsExported() {
 			continue
 		}
 		if !reflect.DeepEqual(vb.Field(i).Interface(), vn.Field(i).Interface()) {
 			vo.Field(i).Set(vn.Field(i))
 		}
+	}
+	if base.PresenceBits() != nextCopy.PresenceBits() {
+		out.SetPresenceBits(nextCopy.PresenceBits())
 	}
 	out.Extra = mergeTrackExtra(base.Extra, nextCopy.Extra, curCopy.Extra, next.Extra == nil)
 	return out
@@ -129,7 +135,7 @@ func saveTrackEntries(entries []saveEntry) error {
 		}
 	}()
 	for _, e := range entries {
-		if p := core.Str(e.Rec.Extra["cover_embedded_path"]); p != "" {
+		if p := e.Rec.CoverEmbeddedPath; p != "" {
 			if unpin := media.PinCoverPath(p); unpin != nil {
 				unpins = append(unpins, unpin)
 			}
@@ -142,7 +148,7 @@ func saveTrackEntries(entries []saveEntry) error {
 		// 只有磁盘上的新记录已经落盘，才允许调用方丢掉 prev_id；否则重试
 		// 时无法再按 prev_id 清理旧路径，会留下旧记录 + 新记录两份。
 		for i := range entries {
-			entries[i].Rec.DeleteExtra("prev_id")
+			entries[i].Rec.ClearPrevID()
 		}
 	}
 	return err
@@ -159,7 +165,7 @@ func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[s
 	}
 	dels := map[string]bool{}
 	for _, e := range entries {
-		if prev := core.Str(e.Rec.Extra["prev_id"]); prev != "" {
+		if prev := e.Rec.PrevID; prev != "" {
 			dels[prev] = true
 		}
 	}
@@ -171,7 +177,7 @@ func planTrackEntries(tracks map[string]model.Track, entries []saveEntry) (map[s
 			continue
 		}
 		entry := merged[i].Clone()
-		entry.DeleteExtra("prev_id")
+		entry.ClearPrevID()
 		sets[e.Rec.ID] = entry
 	}
 	for id := range sets {
@@ -195,7 +201,7 @@ func applyTrackEntriesChange(tracks map[string]model.Track, entries []saveEntry,
 // mergeOneTrack 返回合并结果，以及是否应当跳过保存（第二个返回值为 true）。
 func mergeOneTrack(tracks map[string]model.Track, rec model.Track, base *model.Track) (model.Track, bool) {
 	id := rec.ID
-	prev := core.Str(rec.Extra["prev_id"])
+	prev := rec.PrevID
 	var cur *model.Track
 	// 改名链中目标 id 可能仍是另一首曲目的旧记录，必须优先从自身旧记录合并。
 	if prev != "" {

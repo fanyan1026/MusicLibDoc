@@ -250,7 +250,7 @@ func (d *downloadRun) fetchAndWrite(track model.Track, id string, base model.Tra
 		Score: pr.Score, Lines: lines, Path: path}
 	if !d.dryRun {
 		// 平台官方译文合入的歌词，来源标记写进曲目记录：后续「双语」判定优先信它。
-		track.SetExtra("lrc_trans", pr.Trans)
+		track.SetLrcTrans(pr.Trans)
 		track.LrcPath = path
 		track.LrcName = filepath.Base(path)
 		freshTrack := RecheckTrack(track, path, d.lyricCfg)

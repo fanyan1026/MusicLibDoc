@@ -145,11 +145,22 @@ func normTrackNo(raw string) string {
 	return fmt.Sprintf("%03d", n)
 }
 
-// trackTagText 优先取音频标签原值（Extra 里的 tag_* 字段）；记录里已有
-// tag_* 字段时，即使标签为空也不再回落到文件名/目录推导出来的显示值。
+// trackTagText 优先取音频标签原值（类型化 tag_* 字段）；记录里保存过标签探测值
+// 时，即使标签为空也不再回落到文件名/目录推导出来的显示值。
 func trackTagText(track model.Track, rawKey, legacyKey string) string {
-	if v, ok := track.Extra[rawKey]; ok {
-		return strings.TrimSpace(core.Str(v))
+	switch rawKey {
+	case "tag_title":
+		if track.HasTagTitle() {
+			return strings.TrimSpace(track.TagTitle)
+		}
+	case "tag_track":
+		if track.HasTagTrack() {
+			return strings.TrimSpace(track.TagTrack)
+		}
+	case "tag_artist":
+		if track.HasTagArtist() {
+			return strings.TrimSpace(track.TagArtist)
+		}
 	}
 	switch legacyKey {
 	case "title":
@@ -159,7 +170,7 @@ func trackTagText(track model.Track, rawKey, legacyKey string) string {
 	case "artist":
 		return strings.TrimSpace(track.Artist)
 	}
-	return strings.TrimSpace(core.Str(track.Extra[legacyKey]))
+	return ""
 }
 
 // AudioRenameTarget 按音频元数据生成目标文件名：

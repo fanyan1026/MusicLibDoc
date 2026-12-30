@@ -38,9 +38,9 @@ func trackFromObj(o map[string]any) Track {
 			t.Instrumental = core.Truthy(v)
 		case "manual":
 			// 旧库 manual 是 {perfect, instrumental, notbilingual} 对象，不是 bool；
-			// 保留原对象，否则 typed 落库会把人工标记整块删掉。
+			// 对象解析进 ManualState 保留原始键，bool 形态继续由 Manual 兼容位表达。
 			if m, ok := v.(map[string]any); ok {
-				t.Extra["manual"] = core.CopyObj(m)
+				t.ManualState = manualFromMap(m)
 				t.Manual = len(m) > 0
 			} else {
 				t.Manual = core.Truthy(v)
@@ -56,7 +56,9 @@ func trackFromObj(o map[string]any) Track {
 		case "year":
 			t.Year = v
 		default:
-			t.Extra[k] = v
+			if !decodeTrackExtended(&t, k, v) {
+				t.Extra[k] = v
+			}
 		}
 	}
 	return t
@@ -150,6 +152,7 @@ func (t Track) objBase(deep bool) map[string]any {
 
 func (t Track) obj(deep bool) map[string]any {
 	o := t.objBase(deep)
+	writeTrackExtended(t, o, deep)
 	put := func(k string, v any) {
 		if v != nil && core.Str(v) != "" {
 			o[k] = v
@@ -183,10 +186,10 @@ func (t Track) obj(deep bool) map[string]any {
 	if t.Instrumental {
 		o["instrumental"] = true
 	}
-	if t.Manual {
-		if _, keep := t.Extra["manual"]; !keep {
-			o["manual"] = true
-		}
+	if t.ManualState != nil {
+		o["manual"] = t.ManualState.toMap()
+	} else if t.Manual {
+		o["manual"] = true
 	}
 	if t.Perfect {
 		o["perfect"] = true

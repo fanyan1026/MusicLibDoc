@@ -147,7 +147,7 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	})
 	display, displayArtist := map[string]string{}, map[string]string{}
 	for _, rec := range recs {
-		name := core.Str(rec.Extra["album_name"])
+		name := rec.AlbumName
 		if name == "" {
 			name = rec.Album
 		}
@@ -281,7 +281,7 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	type groupKey struct{ dir, name string }
 	groups := map[groupKey][]model.Track{}
 	for _, t := range flat {
-		k := groupKey{scan.AlbumDirOf(t), core.Str(t.Extra["album_name"])}
+		k := groupKey{scan.AlbumDirOf(t), t.AlbumName}
 		groups[k] = append(groups[k], t)
 	}
 	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
@@ -293,7 +293,7 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 		if !ok {
 			continue
 		}
-		k := groupKey{scan.AlbumDirOf(vt), core.Str(vt.Extra["album_name"])}
+		k := groupKey{scan.AlbumDirOf(vt), vt.AlbumName}
 		g := groups[k]
 		if len(g) == 0 {
 			continue
@@ -312,9 +312,9 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 		// 曲目 artist_id，只改 album_id 会让这些歌当场漏掉，等下次扫描才自愈。
 		rec.ArtistID = info.ArtistID
 		rec.AlbumArtist = info.AlbumArtist
-		rec.SetExtra("album_artist_kind", info.Kind)
-		rec.SetExtra("album_artist_share", info.Share)
-		rec.SetExtra("is_single", info.Single)
+		rec.SetAlbumArtistKind(info.Kind)
+		rec.SetAlbumArtistShare(info.Share)
+		rec.SetIsSingle(info.Single)
 		if old != info.AlbumID {
 			if reid[old] == nil {
 				reid[old] = map[string]bool{}

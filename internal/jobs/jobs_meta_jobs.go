@@ -225,8 +225,8 @@ func (r *verifyRun) verifyOne(i int, id string) {
 	res := checkTrackWithRepo(track, r.skipInstrumental, r.rt, 5, 2, 0.3, 0.55, r.j.tracks())
 	if res.Instrumental {
 		track.Instrumental = true
-		if core.Str(track.Extra["instrumental_by"]) == "" {
-			track.SetExtra("instrumental_by", "平台占位歌词")
+		if track.InstrumentalBy == "" {
+			track.InstrumentalBy = "平台占位歌词"
 		}
 	}
 	track = r.applyResult(track, res)
