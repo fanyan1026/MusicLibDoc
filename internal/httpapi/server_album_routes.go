@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
@@ -151,8 +151,8 @@ func (s *Server) albumDownloadPreview(r *http.Request) (httpkit.Response, error)
 // albumNameInputFromBody 把 /api/album/name 的请求体解析成专辑匹配命令。
 // album_meta_id 优先于旧字段 id；显式 score（包括 0）原样透传，缺失时由
 // albummeta.BuildAlbumNameMeta 使用 100 默认值。
-func albumNameInputFromBody(body RequestBody) albummeta.AlbumNameInput {
-	in := albummeta.AlbumNameInput{
+func albumNameInputFromBody(body RequestBody) app.AlbumNameInput {
+	in := app.AlbumNameInput{
 		Name:        core.Str(body["name"]),
 		Artist:      core.Str(body["artist"]),
 		Source:      core.Str(body["source"]),
@@ -189,8 +189,7 @@ func (s *Server) albumName(r *http.Request) (httpkit.Response, error) {
 	if albumID == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	meta := albummeta.BuildAlbumNameMeta(albumNameInputFromBody(body))
-	if err := albummeta.SaveAlbumMeta(albumID, meta); err != nil {
+	if err := s.App.SaveAlbumName(albumID, albumNameInputFromBody(body)); err != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "album_meta_save_failed", "保存专辑信息失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	ids := s.manager().TrackIDsInAlbum(albumID)
@@ -255,7 +254,7 @@ func (s *Server) albumUnmatch(r *http.Request) (httpkit.Response, error) {
 	if len(ids) == 0 {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	if err := albummeta.DeleteAlbumMeta(ids...); err != nil {
+	if err := s.App.UnmatchAlbums(ids); err != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(500, "unmatch_failed", "取消匹配失败："+err.Error(), model.NoteParams{"detail": err.Error()})
 	}
 	return httpkit.Response{Body: albumUnmatchResponse{OK: true, Count: len(ids)}}, nil
