@@ -26,9 +26,9 @@ func TestRealTagsForTrack(t *testing.T) {
 		t.Fatalf("写标签失败: %v", err)
 	}
 
-	old := TrackList
-	defer func() { TrackList = old }()
-	TrackList = func() []model.Track {
+	old := trackList
+	defer func() { trackList = old }()
+	trackList = func() []model.Track {
 		return []model.Track{codec.TrackFromObj(map[string]any{
 			"id": "t1", "album_id": "a1", "path": path,
 			// title 是扫描时按文件名兜底取错段的旧值（写成歌手名）。
@@ -38,7 +38,7 @@ func TestRealTagsForTrack(t *testing.T) {
 		})}
 	}
 
-	got := realTagsForTrack(TrackList()[0])
+	got := realTagsForTrack(trackList()[0])
 	if got.TagArtist != "S.H.E" {
 		t.Fatalf("歌手应取文件真实标签 S.H.E，实际 %q", got.TagArtist)
 	}

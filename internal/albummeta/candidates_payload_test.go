@@ -12,11 +12,11 @@ import (
 )
 
 func TestCandidatesPayloadAllSourcesOff(t *testing.T) {
-	old := TrackByID
-	TrackByID = func(id string) (model.Track, bool) {
+	old := trackByID
+	trackByID = func(id string) (model.Track, bool) {
 		return codec.TrackFromObj(map[string]any{"id": id, "title": "歌", "artist": "某人", "album": "", "path": ""}), true
 	}
-	t.Cleanup(func() { TrackByID = old })
+	t.Cleanup(func() { trackByID = old })
 
 	cfg := map[string]any{}
 	prov := map[string]any{}

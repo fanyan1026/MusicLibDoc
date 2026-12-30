@@ -51,15 +51,9 @@ func wireBootstrapHooks() {
 	match.TrackSlotMap = matchTrackSlotMap
 	match.AlbumSongsMeta = albumSongsMeta
 
-	albummeta.TrackList = trackListTyped
-	albummeta.TrackByID = library.Tracks.GetTrack
-	albummeta.SaveTrackBatch = library.Tracks.SaveTracks
 	albummeta.RecheckTrack = jobs.RecheckTrack
 	albummeta.ApplyManual = func(rec *model.Track, manual, recManual *model.Manual) {
 		fix.ApplyManual(rec, manual, recManual)
-	}
-	albummeta.ManualOf = func(rec model.Track) *model.Manual {
-		return fix.ManualOf(&rec)
 	}
 
 }

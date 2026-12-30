@@ -10,21 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
-	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
-// wireAlbumMeta 把 albummeta 包的回调装成空实现：这些回调由 main 在 bootstrap
-// 装配，单跑测试时是 nil，任务一进到匹配/检索就会空指针（被任务兜成 job_aborted）。
+// wireAlbumMeta 保留调用点：专辑包曲目读取已默认直连曲库仓储，无需再注入空实现。
 func wireAlbumMeta(t *testing.T) {
 	t.Helper()
-	oldList, oldByID := albummeta.TrackList, albummeta.TrackByID
-	albummeta.TrackList = func() []model.Track { return nil }
-	albummeta.TrackByID = func(string) (model.Track, bool) { return model.Track{}, false }
-	t.Cleanup(func() {
-		albummeta.TrackList, albummeta.TrackByID = oldList, oldByID
-	})
 }
 
 // waitJobEnd 等任务进入终态，超时即失败（避免用例挂住）。

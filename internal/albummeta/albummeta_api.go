@@ -33,7 +33,7 @@ type CandidateQuery struct {
 }
 
 func probeForCandidates(req CandidateQuery) model.Track {
-	probe, ok := TrackByID(req.TrackID)
+	probe, ok := trackByID(req.TrackID)
 	if !ok {
 		probe = model.Track{}
 	}
@@ -100,7 +100,7 @@ func realTagsForTrack(rec model.Track) model.Track {
 // 上下文的 provider 运行时；诊断只挂在本轮派生的运行时上，请求之间隔离。
 func CandidatesPayload(cfg *provider.Runtime, req CandidateQuery) (map[string]any, error) {
 	id := req.TrackID
-	_, ok := TrackByID(id)
+	_, ok := trackByID(id)
 	if !ok {
 		return nil, fmt.Errorf("曲目不存在")
 	}
@@ -289,7 +289,7 @@ func AlbumVersionsForAPI(cfg *provider.Runtime, albumID, albumNameQ, artistQ, pl
 // albumTracksOf 取这张专辑在库里的全部曲目（按 album_id 匹配）。
 func albumTracksOf(albumID string) []model.Track {
 	var tracks []model.Track
-	for _, t := range TrackList() {
+	for _, t := range trackList() {
 		if t.AlbumID == albumID {
 			tracks = append(tracks, t)
 		}
@@ -441,7 +441,7 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 	failedItems := map[string]model.NoteParams{}
 	local := map[string][]model.Track{}
 	var order []string
-	for _, t := range TrackList() {
+	for _, t := range trackList() {
 		aid := t.AlbumID
 		if len(albumIDs) > 0 && !core.Contains(albumIDs, aid) {
 			continue

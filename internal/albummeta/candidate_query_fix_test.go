@@ -35,9 +35,9 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 		t.Fatalf("准备测试文件失败: artist=%q err=%v", a.Artist, err)
 	}
 
-	oldTrackByID := TrackByID
-	defer func() { TrackByID = oldTrackByID }()
-	TrackByID = func(id string) (model.Track, bool) {
+	oldtrackByID := trackByID
+	defer func() { trackByID = oldtrackByID }()
+	trackByID = func(id string) (model.Track, bool) {
 		return codec.TrackFromObj(map[string]any{
 			"id": id, "path": path,
 			// 库里是被目录名污染的旧值
@@ -61,7 +61,7 @@ func TestCandidatesProbeUsesFileTags(t *testing.T) {
 	}
 
 	// 路径不是绝对路径时不读文件，沿用库值（防相对路径乱指）。
-	TrackByID = func(id string) (model.Track, bool) {
+	trackByID = func(id string) (model.Track, bool) {
 		return codec.TrackFromObj(map[string]any{"id": id, "path": "relative/song.mp3",
 			"artist": "2006 - Forever 新歌+精选 2CD", "album": "S.H.E_Forever 新歌+精选"}), true
 	}

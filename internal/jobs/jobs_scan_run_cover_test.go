@@ -26,18 +26,17 @@ func wireScanHooks(t *testing.T) {
 	t.Helper()
 	oldManualOf, oldManual := scan.ManualOf, scan.ApplyManual
 	oldVerdict, oldCompare := scan.ApplyVerdict, scan.ApplyCompare
-	oldTracks, oldMeta := scan.TrackList, scan.LoadAlbumMeta
+	oldTracks := scan.TrackList
 	t.Cleanup(func() {
 		scan.ManualOf, scan.ApplyManual = oldManualOf, oldManual
 		scan.ApplyVerdict, scan.ApplyCompare = oldVerdict, oldCompare
-		scan.TrackList, scan.LoadAlbumMeta = oldTracks, oldMeta
+		scan.TrackList = oldTracks
 	})
 	scan.ManualOf = func(rec model.Track) *model.Manual { return nil }
 	scan.ApplyManual = func(rec model.Track, manual, recManual *model.Manual) model.Track { return rec }
 	scan.ApplyVerdict = func(rec *model.Track, rules string) bool { return false }
 	scan.ApplyCompare = func(rec *model.Track, rules string) bool { return false }
 	scan.TrackList = func() []model.Track { return nil }
-	scan.LoadAlbumMeta = func() map[string]model.Album { return map[string]model.Album{} }
 }
 
 // runBodyEnv 准备干净的曲库 + 指定音乐根，供扫描/修复/下载执行体用例共用。

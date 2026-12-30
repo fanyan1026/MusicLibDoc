@@ -268,7 +268,7 @@ func (s *tagScrape) write(rec model.Track, updates map[string]string, cover []by
 func (s *tagScrape) queue(rec, base model.Track, updates map[string]string, cover []byte) {
 	fresh := RecheckTrack(rec, rec.LrcPath, s.lyricCfg)
 	fresh.SetEditedAt(time.Now().Unix())
-	ApplyManual(&fresh, ManualOf(rec), nil)
+	ApplyManual(&fresh, manualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})
 }
 
@@ -283,7 +283,7 @@ func (s *tagScrape) flush() {
 		recs = append(recs, p.rec)
 		bases = append(bases, p.base)
 	}
-	if err := SaveTrackBatch(recs, bases); err != nil {
+	if err := saveTrackBatch(recs, bases); err != nil {
 		s.saveFailed += len(s.pending)
 		if s.j != nil {
 			s.j.LogP("error", fmt.Sprintf("标签刮削：%d 首曲库保存失败：%s", len(s.pending), err.Error()), "tag_scrape_db_save_failed",

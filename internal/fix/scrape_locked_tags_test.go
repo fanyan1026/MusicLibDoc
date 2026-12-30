@@ -8,7 +8,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/fix"
 	"github.com/fanyan1026/MusicLibDoc/internal/jobs"
-	"github.com/fanyan1026/MusicLibDoc/internal/library"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
@@ -22,10 +21,6 @@ func init() {
 	albummeta.ApplyManual = func(rec *model.Track, manual, recManual *model.Manual) {
 		fix.ApplyManual(rec, manual, recManual)
 	}
-	albummeta.ManualOf = func(rec model.Track) *model.Manual {
-		return fix.ManualOf(&rec)
-	}
-	albummeta.SaveTrackBatch = library.Tracks.SaveTracks
 }
 
 func mp3ID3v23(body []byte) []byte {

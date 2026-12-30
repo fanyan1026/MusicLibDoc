@@ -210,9 +210,9 @@ func TestTrackMatchCandidates(t *testing.T) {
 }
 
 func TestAlbumVersionsForAPIMissingAlbum(t *testing.T) {
-	orig := TrackList
-	TrackList = func() []model.Track { return []model.Track{{AlbumID: "别的专辑", ID: "t1"}} }
-	defer func() { TrackList = orig }()
+	orig := trackList
+	trackList = func() []model.Track { return []model.Track{{AlbumID: "别的专辑", ID: "t1"}} }
+	defer func() { trackList = orig }()
 
 	got := AlbumVersionsForAPI(testRuntime(nil), "5001", "目标专辑", "某人", "")
 	if got["error"] == nil || core.Str(got["error"]) == "" {
@@ -237,15 +237,15 @@ func TestAlbumVersionsForAPI(t *testing.T) {
 	defer srv.Close()
 	withAlbumEndpoints(t, srv.URL)
 
-	orig := TrackList
-	TrackList = func() []model.Track {
+	orig := trackList
+	trackList = func() []model.Track {
 		return []model.Track{
 			codec.TrackFromObj(map[string]any{"id": "t1", "album_id": "5001", "album_name": "目标专辑", "title": "第一首", "tag_artist": "某人"}),
 			codec.TrackFromObj(map[string]any{"id": "t2", "album_id": "5001", "album_name": "目标专辑", "title": "第二首"}),
 			codec.TrackFromObj(map[string]any{"id": "t3", "album_id": "5001", "album_name": "目标专辑", "title": "第三首"}),
 		}
 	}
-	defer func() { TrackList = orig }()
+	defer func() { trackList = orig }()
 
 	got := AlbumVersionsForAPI(testRuntime(nil), "5001", "", "", "netease")
 	if n := int(core.NumOr(got["local_count"], -1)); n != 3 {
@@ -320,9 +320,9 @@ func (f *fakeScrapeJob) LogP(level, msg, code string, params model.NoteParams) {
 }
 
 func TestScrapeAudioTagsRangeSkips(t *testing.T) {
-	origSave := SaveTrackBatch
-	SaveTrackBatch = func(recs []model.Track, bases []model.Track) error { return nil }
-	defer func() { SaveTrackBatch = origSave }()
+	origSave := saveTrackBatch
+	saveTrackBatch = func(recs []model.Track, bases []model.Track) error { return nil }
+	defer func() { saveTrackBatch = origSave }()
 
 	source := []model.Track{
 		codec.TrackFromObj(map[string]any{"id": "t1", "name": "a.flac", "tag_writable": false}),
@@ -438,8 +438,8 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 	withAlbumEndpoints(t, srv.URL)
 	setupTempDataDir(t)
 
-	origTracks := TrackList
-	TrackList = func() []model.Track {
+	origTracks := trackList
+	trackList = func() []model.Track {
 		return []model.Track{
 			codec.TrackFromObj(map[string]any{"id": "t1", "album_id": "6001", "album_name": "目标专辑", "tag_artist": "某人", "title": "第一首"}),
 			codec.TrackFromObj(map[string]any{"id": "t2", "album_id": "6001", "album_name": "目标专辑", "title": "第二首"}),
@@ -447,7 +447,7 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 			codec.TrackFromObj(map[string]any{"id": "t4", "album_id": "6002", "album_name": "另一张", "tag_artist": "另一个人", "title": "别的"}),
 		}
 	}
-	defer func() { TrackList = origTracks }()
+	defer func() { trackList = origTracks }()
 
 	var progress [][2]int
 	var matched []string
@@ -497,9 +497,9 @@ func TestResolveAlbumsExAndResolveAlbums(t *testing.T) {
 }
 
 func TestCandidatesPayloadMissingTrack(t *testing.T) {
-	orig := TrackByID
-	TrackByID = func(id string) (model.Track, bool) { return model.Track{}, false }
-	defer func() { TrackByID = orig }()
+	orig := trackByID
+	trackByID = func(id string) (model.Track, bool) { return model.Track{}, false }
+	defer func() { trackByID = orig }()
 
 	if _, err := CandidatesPayload(testRuntime(nil), CandidateQuery{TrackID: "不存在"}); err == nil {
 		t.Fatal("曲目不存在应返回错误")
