@@ -68,7 +68,6 @@ func wireBootstrapHooks() {
 	albummeta.ManualOf = func(rec model.Track) *model.Manual {
 		return fix.ManualOf(&rec)
 	}
-	albummeta.Logf = store.Logf
 
 	// 艺人归一化为单向注入：provider 不能反向依赖 scan，由装配层推入。
 	provider.ArtistNormKey = scan.ArtistNormKey

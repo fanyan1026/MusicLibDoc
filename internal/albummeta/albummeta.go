@@ -33,8 +33,6 @@ var (
 	RecheckTrack   func(rec model.Track, lrcPath string, cfg model.LyricConfig) model.Track
 	ApplyManual    func(rec *model.Track, manual, recManual *model.Manual)
 	ManualOf       func(rec model.Track) *model.Manual
-	// Logf 写运行日志，由 main 在 bootstrap.go 装配。
-	Logf func(level, msg string)
 )
 
 // ScrapeJob 是标签刮削所需的最小任务接口，*Job 在 main 里已实现同名方法。

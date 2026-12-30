@@ -35,25 +35,20 @@ func resetAlbumMetaCaches() {
 }
 
 // withAlbumEndpoints 把网易云与 QQ 的入口全部指到本地测试服务器。
-// 同时替 Logf 装一个空实现：本包的 Logf 由 main 装配，单跑测试时是 nil，
-// 走到「所有入口都失败」的 WARN 分支会直接空指针 panic。
 func withAlbumEndpoints(t *testing.T, base string) {
 	t.Helper()
 	origHosts := provider.NeteaseHosts
 	origAlbumInfo := provider.QQAlbumInfoURL
-	origLogf := Logf
 	restoreQQ := provider.SetQQEntrypointsForTest(base+"/musicu", base+"/singlesong", base+"/smartbox")
 
 	provider.NeteaseHosts = []string{base}
 	provider.QQAlbumInfoURL = base + "/albuminfo"
-	Logf = func(level, msg string) {}
 
 	resetAlbumMetaCaches()
 	t.Cleanup(func() {
 		restoreQQ()
 		provider.NeteaseHosts = origHosts
 		provider.QQAlbumInfoURL = origAlbumInfo
-		Logf = origLogf
 		resetAlbumMetaCaches()
 	})
 }
