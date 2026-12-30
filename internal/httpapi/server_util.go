@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -109,34 +108,6 @@ func readBodyLimit(r *http.Request, max int64) (RequestBody, error) {
 		return nil, httpkit.HandlerErrorFrom(status, err, "bad_request")
 	}
 	return body, nil
-}
-
-// SameStringList 比较两份字符串列表是否包含同样的行（顺序无关）。
-// 用于判断设置页送来的 artist_aliases 是否真的变化，避免无谓地重置曲库视图缓存。
-func SameStringList(a, b interface{}) bool {
-	count := map[string]int{}
-	for _, s := range core.ParseStringList(a) {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			count[s]++
-		}
-	}
-	for _, s := range core.ParseStringList(b) {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
-		count[s]--
-		if count[s] < 0 {
-			return false
-		}
-	}
-	for _, n := range count {
-		if n != 0 {
-			return false
-		}
-	}
-	return true
 }
 
 func TrackHasInfo(t model.Track) bool {

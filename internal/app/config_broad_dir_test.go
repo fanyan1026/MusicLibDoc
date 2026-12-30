@@ -1,4 +1,4 @@
-package httpapi
+package app
 
 import (
 	"strings"
@@ -8,18 +8,18 @@ import (
 )
 
 func TestBroadMusicDirWarningsForFnOSPoolRoots(t *testing.T) {
-	body := RequestBody{"music_dirs": []interface{}{"/vol1", "/vol1/music", "/vol2/", "/music"}}
-	warns := broadMusicDirWarnings(body)
+	body := map[string]any{"music_dirs": []interface{}{"/vol1", "/vol1/music", "/vol2/", "/music"}}
+	warns := BroadMusicDirWarnings(body)
 	if len(warns) != 2 {
 		t.Fatalf("应只对 /vol1、/vol2 两个池根告警，实际 %v", warns)
 	}
 	if !strings.Contains(warns[0], "/vol1") || !strings.Contains(warns[1], "/vol2") {
 		t.Fatalf("告警应指出对应池根路径：%v", warns)
 	}
-	if got := broadMusicDirWarnings(RequestBody{"username": "alice"}); got != nil {
+	if got := BroadMusicDirWarnings(map[string]any{"username": "alice"}); got != nil {
 		t.Fatalf("未提交 music_dirs 时不应告警：%v", got)
 	}
-	allowed := broadMusicDirWarnings(RequestBody{"allowed_symlink_dirs": []interface{}{"/vol1", "/data/music"}})
+	allowed := BroadMusicDirWarnings(map[string]any{"allowed_symlink_dirs": []interface{}{"/vol1", "/data/music"}})
 	if len(allowed) != 1 || !strings.Contains(allowed[0], "软链白名单目录") || !strings.Contains(allowed[0], "/vol1") {
 		t.Fatalf("软链白名单包含池根时应告警，实际 %v", allowed)
 	}
@@ -40,7 +40,7 @@ func TestBroadPoolRootTargetResolvesSymlinkAlias(t *testing.T) {
 }
 
 func TestNewBroadMusicDirWarningsSkipsExistingEntries(t *testing.T) {
-	body := RequestBody{"music_dirs": []interface{}{"/vol1", "/vol2/"}}
+	body := map[string]any{"music_dirs": []interface{}{"/vol1", "/vol2/"}}
 	if got := newBroadMusicDirWarnings(body, nil); len(got) != 2 {
 		t.Fatalf("首次保存应提示全部池根，实际 %v", got)
 	}

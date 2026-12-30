@@ -7,13 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/app"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpkit"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -183,7 +182,7 @@ func loginFirstSetup(r *http.Request, body RequestBody, user, pass, ip, key stri
 	store.RemoveInitialPasswordFile()
 	// 锁已在 UpdateConfig 返回后释放，这里不能再 Unlock（会 fatal）。
 	setupWarn, setupWarnCode := firstSetupPortWarning(body)
-	return wantUser, setupWarn, setupWarnCode, broadMusicDirWarnings(RequestBody{"music_dirs": dirs}), nil
+	return wantUser, setupWarn, setupWarnCode, app.BroadMusicDirWarnings(map[string]any{"music_dirs": dirs}), nil
 }
 
 // firstSetupPortWarning 处理首设后的端口写入结果：写盘失败与“已保存待重启”
@@ -251,35 +250,9 @@ func firstSetupWritePort(body RequestBody) (bool, error) {
 	if !core.ValidPort(port) {
 		return false, nil
 	}
-	portFile := filepath.Join(store.DataDir(), "port")
-	f, err := os.CreateTemp(store.DataDir(), "port-*")
-	if err != nil {
+	if err := app.WritePortValue(port); err != nil {
 		return false, err
 	}
-	name := f.Name()
-	if _, err := f.WriteString(core.Str(port)); err != nil {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return false, err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return false, err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return false, err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		_ = os.Remove(name)
-		return false, err
-	}
-	if err := atomicfs.RenameRetry(name, portFile); err != nil {
-		_ = os.Remove(name)
-		return false, err
-	}
-	syncDataDirQuiet()
 	return true, nil
 }
 
