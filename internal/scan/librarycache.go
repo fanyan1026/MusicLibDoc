@@ -9,8 +9,6 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
-var LibraryCache = store.LibraryCache()
-
 // loadTracksForView 取曲目列表。视图构建只读曲目，直接使用类型化切片；
 // 有只读共享入口时优先用它，避免十万首曲目每次构建都整表深拷贝。
 func loadTracksForView() []model.Track {

@@ -186,7 +186,7 @@ func configApplyPatch(patch map[string]any) (store.Obj, []string, *ConfigSaveFai
 	// artist_aliases 存在 config.json 里、不经过曲库版本号；真的改了才让
 	// 聚合视图缓存失效，否则歌手合并结果最长 5 分钟都不会刷新。
 	if aliasesChanged {
-		scan.LibraryCache.Reset()
+		store.LibraryCache().Reset()
 	}
 	return saved, warns, nil
 }

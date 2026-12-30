@@ -16,7 +16,7 @@ import (
 	"sync"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
-	"github.com/fanyan1026/MusicLibDoc/internal/scan"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // Service 是应用服务入口。零值可用（内部缓存懒初始化）。
@@ -98,7 +98,7 @@ func (c *libCache) put(rev string, viewer, skel, compact bool, obj *LibraryView,
 }
 
 // LibraryRevision 返回曲库版本号，用于 ETag 与缓存判定。
-func (s *Service) LibraryRevision() string { return scan.LibraryCache.Revision() }
+func (s *Service) LibraryRevision() string { return store.LibraryCache().Revision() }
 
 // InvalidateLibrary 清掉投影缓存：写库后调用，下一次读会重新投影。
 // Revision 变化本身也能让缓存失效，这条用于「Revision 没变但投影必须重算」的
