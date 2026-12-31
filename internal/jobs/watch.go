@@ -133,6 +133,11 @@ func (m *Manager) StartMusicWatcher() {
 	startRescanLoop(m)
 
 	go func() {
+		defer func() {
+			m.watchMu.Lock()
+			m.watchRunning = false
+			m.watchMu.Unlock()
+		}()
 		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环
 		// 会以 30 秒间隔重新评估，重新开启时自动恢复监听。
 		// carry 是上一轮会话退出时因扫描槽位被占而没来得及触发的目录：

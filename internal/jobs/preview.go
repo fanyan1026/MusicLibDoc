@@ -267,10 +267,10 @@ func previewItems(tracks []model.Track, cfg *provider.Runtime, allMeta map[strin
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	for i := range tracks {
+		sem <- struct{}{}
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			sem <- struct{}{}
 			defer func() { <-sem }()
 			defer store.RecoverLog("整理预览", nil)
 			items[i] = previewOneTrackWithRepo(tracks[i], cfg, allMeta, meta, forceAll, repo)
