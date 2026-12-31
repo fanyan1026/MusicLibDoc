@@ -30,6 +30,9 @@ type AudioInfo struct {
 	AlbumArtist string
 	Album       string
 	Track       string
+	Disc        string
+	Year        string
+	Genre       string
 	Duration    float64
 	// DurationDeclared 表示 Duration 来自文件头的明确声明（如 MP3 的 Xing 帧数），
 	// 而不是按文件大小估算。前者可以用来判断文件是否完整，后者不行。

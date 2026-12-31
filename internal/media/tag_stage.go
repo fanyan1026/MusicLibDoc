@@ -170,6 +170,14 @@ func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
 			got = info.Album
 		case "albumartist":
 			got = info.AlbumArtist
+		case "track":
+			got = info.Track
+		case "disc":
+			got = info.Disc
+		case "year":
+			got = info.Year
+		case "genre":
+			got = info.Genre
 		default:
 			continue
 		}

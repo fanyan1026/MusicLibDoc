@@ -401,10 +401,15 @@ func parseID3Frames(body []byte, ver byte, tagUnsync bool, info *AudioInfo) {
 			info.Album = DecodeTextFrame(text)
 		case "TRCK":
 			info.Track = DecodeTextFrame(text)
+		case "TPOS":
+			info.Disc = DecodeTextFrame(text)
+		case "TCON":
+			info.Genre = DecodeTextFrame(text)
 		case "TDRC", "TYER":
 			// 年份：ID3v2.4 写 TDRC，老文件是 TYER。统一补一条 date 注释，
 			// 让只认 date/year 的整理与展示逻辑不至于把「年」这一层算空。
 			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Year = v
 				info.Mp3Text[id] = v
 				if !hasComment(info, "date") {
 					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})
@@ -472,9 +477,14 @@ func parseID3v22(body []byte, info *AudioInfo) {
 			info.Album = DecodeTextFrame(text)
 		case "TRK":
 			info.Track = DecodeTextFrame(text)
+		case "TPA":
+			info.Disc = DecodeTextFrame(text)
+		case "TCO":
+			info.Genre = DecodeTextFrame(text)
 		case "TYE":
 			// v2.2 的年份帧：和 v2.3/2.4 一样补一条 date 注释。
 			if v := strings.TrimSpace(DecodeTextFrame(text)); v != "" {
+				info.Year = v
 				info.Mp3Text["TYE"] = v
 				if !hasComment(info, "date") {
 					info.Comments = append(info.Comments, Comment{Key: "date", Value: v})

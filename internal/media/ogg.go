@@ -232,6 +232,12 @@ func applyVorbisComments(info *AudioInfo, comments []Comment) {
 			info.Album = c.Value
 		case "TRACKNUMBER":
 			info.Track = c.Value
+		case "DISCNUMBER", "DISC":
+			info.Disc = c.Value
+		case "DATE", "YEAR":
+			info.Year = c.Value
+		case "GENRE":
+			info.Genre = c.Value
 		case "METADATA_BLOCK_PICTURE":
 			// Ogg 没有独立的 picture 块，封面以 base64 编码的 FLAC 结构存在注释里。
 			if info.Cover != nil {

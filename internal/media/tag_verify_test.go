@@ -12,16 +12,38 @@ import (
 func TestVerifyTagReadbackRejectsDriftedValues(t *testing.T) {
 	lyrics := "[00:01.00]新歌词"
 	plan := tagPlan{
-		updates: map[string]string{"title": "新标题", "artist": "新歌手"},
-		lyrics:  &lyrics,
+		updates: map[string]string{
+			"title": "新标题", "artist": "新歌手", "track": "7",
+			"disc": "1", "year": "2024", "genre": "流行",
+		},
+		lyrics: &lyrics,
 	}
 	good := &AudioInfo{
 		Title:  "新标题",
 		Artist: "新歌手",
+		Track:  "7",
+		Disc:   "1",
+		Year:   "2024",
+		Genre:  "流行",
 		Lyrics: []InlineLyric{{Key: "LYRICS", Text: lyrics}},
 	}
 	if err := verifyTagReadback(good, plan); err != nil {
 		t.Fatalf("一致的回读应通过：%v", err)
+	}
+	for _, tc := range []struct {
+		name  string
+		drift func(*AudioInfo)
+	}{
+		{"track", func(a *AudioInfo) { a.Track = "6" }},
+		{"disc", func(a *AudioInfo) { a.Disc = "2" }},
+		{"year", func(a *AudioInfo) { a.Year = "2023" }},
+		{"genre", func(a *AudioInfo) { a.Genre = "摇滚" }},
+	} {
+		drifted := *good
+		tc.drift(&drifted)
+		if err := verifyTagReadback(&drifted, plan); err == nil {
+			t.Fatalf("回读 %s 与写入不一致时必须报错", tc.name)
+		}
 	}
 
 	wrongTitle := *good

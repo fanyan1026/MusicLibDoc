@@ -102,6 +102,14 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 			if text != "" {
 				info.Album = text
 			}
+		case "\xa9day":
+			if text != "" {
+				info.Year = text
+			}
+		case "\xa9gen":
+			if text != "" {
+				info.Genre = text
+			}
 		case "\xa9lyr":
 			if strings.TrimSpace(text) != "" {
 				info.Lyrics = append(info.Lyrics, InlineLyric{"LYRICS", text})
@@ -135,6 +143,13 @@ func m4aILSTItemText(data []byte, body, next int, typ string, info *AudioInfo) s
 				if len(payload) >= 4 {
 					if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
 						info.Track = fmt.Sprintf("%d", n)
+					}
+				}
+			case "disk":
+				// disk 与 trkn 同布局：2 字节保留 + 2 字节碟号 + 2 字节总数 + 2 字节保留。
+				if len(payload) >= 4 {
+					if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
+						info.Disc = fmt.Sprintf("%d", n)
 					}
 				}
 			default:

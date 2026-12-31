@@ -76,6 +76,17 @@ func readLibraryAudio(path, format, codec string) (*AudioInfo, error) {
 			info.Track = strconv.Itoa(meta.Track)
 		}
 	}
+	if meta.Disc > 0 {
+		if meta.DiscTotal > 0 {
+			info.Disc = strconv.Itoa(meta.Disc) + "/" + strconv.Itoa(meta.DiscTotal)
+		} else {
+			info.Disc = strconv.Itoa(meta.Disc)
+		}
+	}
+	if meta.Year > 0 {
+		info.Year = strconv.Itoa(meta.Year)
+	}
+	info.Genre = meta.Genre
 	if info.Rate == 0 {
 		info.Rate = rawInt(raw, "sample_rate")
 	}

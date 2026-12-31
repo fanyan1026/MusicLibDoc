@@ -56,6 +56,7 @@ func TestWriteAudioTagsRoundTrip(t *testing.T) {
 			lyrics := "[00:01.00]第一句\n[00:02.00]第二句"
 			err := WriteAudioTagsWithCover(path, map[string]string{
 				"title": "晴天", "artist": "周杰伦", "album": "七里香", "album_artist": "专辑艺人",
+				"track": "7", "disc": "1", "year": "2024", "genre": "流行",
 			}, coverFixture, &lyrics, true)
 			if err != nil {
 				t.Fatal(err)
@@ -65,9 +66,11 @@ func TestWriteAudioTagsRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			if info.Title != "晴天" || info.Artist != "周杰伦" || info.Album != "七里香" ||
-				info.AlbumArtist != "专辑艺人" {
-				t.Fatalf("标签回读不符: title=%q artist=%q album=%q albumartist=%q",
-					info.Title, info.Artist, info.Album, info.AlbumArtist)
+				info.AlbumArtist != "专辑艺人" || info.Track != "7" || info.Disc != "1" ||
+				info.Year != "2024" || info.Genre != "流行" {
+				t.Fatalf("标签回读不符: title=%q artist=%q album=%q albumartist=%q track=%q disc=%q year=%q genre=%q",
+					info.Title, info.Artist, info.Album, info.AlbumArtist,
+					info.Track, info.Disc, info.Year, info.Genre)
 			}
 			if len(info.Lyrics) == 0 || !strings.Contains(info.Lyrics[0].Text, "第一句") {
 				t.Fatalf("歌词回读不符: %+v", info.Lyrics)
