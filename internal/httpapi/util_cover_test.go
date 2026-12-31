@@ -121,19 +121,24 @@ func TestViewerSkeletonInterfaceSlices(t *testing.T) {
 		t.Fatal(err)
 	}
 	albums := decoded["albums"]
-	if len(albums) != 2 {
-		t.Fatalf("专辑数 = %d", len(albums))
+	if len(albums) != 1 {
+		t.Fatalf("非 map 元素应被丢弃，专辑数 = %d", len(albums))
 	}
 	first, _ := albums[0].(map[string]any)
 	if _, ok := first["path"]; ok {
 		t.Fatal("interface 分支也要剥掉 path")
 	}
-	if albums[1] != "原样保留的其它元素" {
-		t.Fatalf("非 Obj 元素应原样保留：%v", albums[1])
-	}
 	artists := decoded["artists"]
-	if len(artists) != 2 || artists[1] != float64(42) {
-		t.Fatalf("歌手 slice 处理错误：%v", artists)
+	if len(artists) != 1 {
+		t.Fatalf("非 map 歌手元素应被丢弃，歌手数 = %d", len(artists))
+	}
+	artist, _ := artists[0].(map[string]any)
+	artistAlbums, _ := artist["albums"].([]any)
+	if len(artistAlbums) != 1 {
+		t.Fatalf("艺人下专辑数 = %d", len(artistAlbums))
+	}
+	if _, ok := artistAlbums[0].(map[string]any)["path"]; ok {
+		t.Fatal("艺人下专辑也要剥掉 path")
 	}
 }
 
