@@ -352,3 +352,65 @@ func TestAlbumByIDFindsFullAlbum(t *testing.T) {
 		t.Fatal("不存在的 id 应返回 nil")
 	}
 }
+
+func TestViewerProjectionFailsClosedOnUnexpectedTypes(t *testing.T) {
+	secret := "/vol1/1000/secret/path.flac"
+	lib := map[string]any{
+		"albums":  map[string]any{"dir": secret},
+		"artists": map[string]any{"tracks": []any{map[string]any{"path": secret}}},
+		"orphans": secret,
+	}
+	for name, got := range map[string]map[string]any{
+		"library":  LibraryForViewerObj(lib),
+		"skeleton": ViewerSkeletonObj(lib),
+	} {
+		b, err := json.Marshal(got)
+		if err != nil {
+			t.Fatalf("%s 序列化失败：%v", name, err)
+		}
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("%s 对非预期类型保留了原始对象并泄露路径：%s", name, b)
+		}
+		if _, ok := got["artists"]; ok {
+			if name == "library" {
+				t.Fatalf("library 对非预期 artists 应删除对应 key：%v", got["artists"])
+			}
+		}
+	}
+
+	album := map[string]any{
+		"id": "a1", "dir": secret,
+		"tracks": []interface{}{
+			secret,
+			map[string]any{"name": "曲目", "path": secret},
+		},
+	}
+	proj := ViewerAlbumObj(album)
+	tracks, ok := proj["tracks"].([]interface{})
+	if !ok || len(tracks) != 1 {
+		t.Fatalf("数组内非 map 元素应丢弃，仅保留投影后的 map：%#v", proj["tracks"])
+	}
+	if strings.Contains(string(mustJSON(t, proj)), secret) {
+		t.Fatalf("专辑投影泄露路径：%s", mustJSON(t, proj))
+	}
+
+	badTracks := ViewerAlbumObj(map[string]any{"tracks": map[string]any{"path": secret}})
+	if strings.Contains(string(mustJSON(t, badTracks)), secret) {
+		t.Fatalf("未知 tracks 类型应 fail-closed：%s", mustJSON(t, badTracks))
+	}
+	badAlbumList := LibraryForViewerObj(map[string]any{
+		"albums":  []interface{}{secret, map[string]any{"id": "a1", "dir": secret}},
+		"artists": []interface{}{secret, map[string]any{"id": "ar1", "albums": []interface{}{secret}}},
+	})
+	if strings.Contains(string(mustJSON(t, badAlbumList)), secret) {
+		t.Fatalf("数组内非法元素或嵌套非法 albums 不应泄露：%s", mustJSON(t, badAlbumList))
+	}
+	badAlbums, ok := badAlbumList["albums"].([]interface{})
+	if !ok || len(badAlbums) != 1 {
+		t.Fatalf("非法数组元素应被丢弃：%#v", badAlbumList["albums"])
+	}
+	badArtists, ok := badAlbumList["artists"].([]interface{})
+	if !ok || len(badArtists) != 1 {
+		t.Fatalf("非法艺人元素应被丢弃：%#v", badAlbumList["artists"])
+	}
+}
