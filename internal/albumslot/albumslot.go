@@ -60,23 +60,69 @@ func TrackSlotMap(tracks []model.Track, meta model.Album) (map[string]TrackSlot,
 	}
 	smeta := metaSongMeta(meta)
 	slots := slotIndex(songs)
-	out := map[string]TrackSlot{}
 	used := map[int]bool{}
 	// 本地按音轨号排序，再依次做三段映射：块对齐 → 同名 → 唯一残留槽位。
+	// 内部用排序后的下标作身份，避免重复/空 Track.ID 在 map 里互相覆盖；
+	// 输出时再按 ID（空或冲突时回退 Path/序号）生成唯一键。
 	seq := orderTracksByNumber(tracks)
-	fillByBlocks(seq, songs, smeta, out, used)
-	weak := fillByTitle(seq, songs, smeta, out, used)
-	weak += fillByUniqueSlot(seq, songs, smeta, slots, out, used)
+	keys := slotKeys(seq)
+	assigned := make([]bool, len(seq))
+	slotsOut := make([]TrackSlot, len(seq))
+	fillByBlocks(seq, songs, smeta, slotsOut, assigned, used)
+	weak := fillByTitle(seq, songs, smeta, slotsOut, assigned, used)
+	weak += fillByUniqueSlot(seq, songs, smeta, slots, slotsOut, assigned, used)
 	if len(smeta) > 0 {
-		refineSlotsByDuration(seq, smeta, songs, out)
+		refineSlotsByDuration(seq, smeta, songs, slotsOut, assigned)
+	}
+	out := make(map[string]TrackSlot, len(seq))
+	mapped := 0
+	for i, ok := range assigned {
+		if !ok {
+			continue
+		}
+		out[keys[i]] = slotsOut[i]
+		mapped++
 	}
 	kind := "goods"
-	if len(out) == len(tracks) && weak == 0 {
+	if mapped == len(tracks) && weak == 0 {
 		kind = "strong"
-	} else if len(out) > 0 {
+	} else if mapped > 0 {
 		kind = "weak"
 	}
 	return out, kind
+}
+
+// slotKeys 为排序后的曲目生成输出 map 的唯一键：正常用 Track.ID，
+// 空 ID 回退 Path，重复 ID/路径再追加序号，保证对齐结果不会被 map 覆盖。
+func slotKeys(seq []model.Track) []string {
+	keys := make([]string, len(seq))
+	seen := make(map[string]bool, len(seq))
+	for i, t := range seq {
+		key := t.ID
+		if key == "" {
+			key = t.Path
+		}
+		if key == "" {
+			key = "#" + strconv.Itoa(i)
+		}
+		if seen[key] {
+			if p := t.Path; p != "" && !seen[p] {
+				key = p
+			} else {
+				base := key
+				for n := 1; ; n++ {
+					cand := base + "#" + strconv.Itoa(n)
+					if !seen[cand] {
+						key = cand
+						break
+					}
+				}
+			}
+		}
+		seen[key] = true
+		keys[i] = key
+	}
+	return keys
 }
 
 // slotSongNames 取平台曲目名列表，兼容 []interface{} 与 []string。
@@ -129,7 +175,7 @@ func elemsOf(src []string, indexes []string) []string {
 }
 
 // fillByBlocks 用最长公共块把本地曲目与平台曲目整段对齐（strong）。
-func fillByBlocks(seq []model.Track, songs []string, smeta []SongMeta, out map[string]TrackSlot, used map[int]bool) int {
+func fillByBlocks(seq []model.Track, songs []string, smeta []SongMeta, out []TrackSlot, assigned []bool, used map[int]bool) int {
 	local := make([]string, len(seq))
 	for i, t := range seq {
 		local[i] = t.Title
@@ -137,9 +183,10 @@ func fillByBlocks(seq []model.Track, songs []string, smeta []SongMeta, out map[s
 	n := 0
 	for _, blk := range core.PyBlocks(elemsOf(local, seqIndexes(len(seq))), elemsOf(songs, seqIndexes(len(songs)))) {
 		for k := 0; k < blk[2]; k++ {
-			t := seq[blk[0]+k]
+			idx := blk[0] + k
 			i := blk[1] + k + 1
-			out[t.ID] = slotInfo(songs, smeta, i, "strong")
+			out[idx] = slotInfo(songs, smeta, i, "strong")
+			assigned[idx] = true
 			used[i] = true
 			n++
 		}
@@ -157,10 +204,10 @@ func seqIndexes(n int) []string {
 }
 
 // fillByTitle 给块对齐没覆盖到的曲目按相似标题找未被占用的槽位（weak）。
-func fillByTitle(seq []model.Track, songs []string, smeta []SongMeta, out map[string]TrackSlot, used map[int]bool) int {
+func fillByTitle(seq []model.Track, songs []string, smeta []SongMeta, out []TrackSlot, assigned []bool, used map[int]bool) int {
 	n := 0
-	for _, t := range seq {
-		if _, ok := out[t.ID]; ok {
+	for idx, t := range seq {
+		if assigned[idx] {
 			continue
 		}
 		for i, s := range songs {
@@ -169,7 +216,8 @@ func fillByTitle(seq []model.Track, songs []string, smeta []SongMeta, out map[st
 				continue
 			}
 			if similarTitle(t.Title, s) {
-				out[t.ID] = slotInfo(songs, smeta, no, "weak")
+				out[idx] = slotInfo(songs, smeta, no, "weak")
+				assigned[idx] = true
 				used[no] = true
 				n++
 				break
@@ -180,10 +228,10 @@ func fillByTitle(seq []model.Track, songs []string, smeta []SongMeta, out map[st
 }
 
 // fillByUniqueSlot 标题只剩一个空槽位时直接认领（weak）。
-func fillByUniqueSlot(seq []model.Track, songs []string, smeta []SongMeta, slots map[string][]int, out map[string]TrackSlot, used map[int]bool) int {
+func fillByUniqueSlot(seq []model.Track, songs []string, smeta []SongMeta, slots map[string][]int, out []TrackSlot, assigned []bool, used map[int]bool) int {
 	n := 0
-	for _, t := range seq {
-		if _, ok := out[t.ID]; ok {
+	for idx, t := range seq {
+		if assigned[idx] {
 			continue
 		}
 		var cand []int
@@ -195,7 +243,8 @@ func fillByUniqueSlot(seq []model.Track, songs []string, smeta []SongMeta, slots
 		if len(cand) != 1 {
 			continue
 		}
-		out[t.ID] = slotInfo(songs, smeta, cand[0], "weak")
+		out[idx] = slotInfo(songs, smeta, cand[0], "weak")
+		assigned[idx] = true
 		used[cand[0]] = true
 		n++
 	}
@@ -204,39 +253,38 @@ func fillByUniqueSlot(seq []model.Track, songs []string, smeta []SongMeta, slots
 
 // slotRefiner 是按时长精修槽位的过程状态。
 type slotRefiner struct {
-	loc     []model.Track
-	smeta   []SongMeta
-	songs   []string
-	out     map[string]TrackSlot
-	byID    map[string]model.Track
-	owner   map[int]string
-	changed int
+	loc      []model.Track
+	smeta    []SongMeta
+	songs    []string
+	out      []TrackSlot
+	assigned []bool
+	owner    map[int]int
+	changed  int
 }
 
 // refineSlotsByDuration 给已映射的曲目找「标题相似且时长更贴」的槽位，必要时两首互换。
-func refineSlotsByDuration(loc []model.Track, smeta []SongMeta, songs []string, out map[string]TrackSlot) int {
-	r := &slotRefiner{loc: loc, smeta: smeta, songs: songs, out: out,
-		byID: map[string]model.Track{}, owner: map[int]string{}}
-	for _, t := range loc {
-		r.byID[t.ID] = t
-		if s, ok := out[t.ID]; ok {
-			r.owner[s.No] = t.ID
+func refineSlotsByDuration(loc []model.Track, smeta []SongMeta, songs []string, out []TrackSlot, assigned []bool) int {
+	r := &slotRefiner{loc: loc, smeta: smeta, songs: songs, out: out, assigned: assigned,
+		owner: map[int]int{}}
+	for idx := range loc {
+		if assigned[idx] {
+			r.owner[out[idx].No] = idx
 		}
 	}
-	for _, t := range loc {
-		r.refineOne(t)
+	for idx := range loc {
+		r.refineOne(idx)
 	}
 	return r.changed
 }
 
 // refineOne 为单首曲目挑最优槽位；只在扫描结束后统一改 owner/out。
-func (r *slotRefiner) refineOne(t model.Track) {
-	id := t.ID
+func (r *slotRefiner) refineOne(idx int) {
+	t := r.loc[idx]
 	curNo := 0
-	if cur, ok := r.out[id]; ok {
-		curNo = cur.No
+	if r.assigned[idx] {
+		curNo = r.out[idx].No
 	}
-	bestNo, bestSwap := curNo, ""
+	bestNo, bestSwap := curNo, -1
 	var bestCost *[2]float64
 	if curNo > 0 {
 		g, exact := r.cost(t, curNo)
@@ -256,7 +304,7 @@ func (r *slotRefiner) refineOne(t model.Track) {
 		if bestCost != nil && !(c[0] < bestCost[0] || (c[0] == bestCost[0] && c[1] < bestCost[1])) {
 			continue
 		}
-		swap, ok := r.swapWith(id, t, i, curNo)
+		swap, ok := r.swapWith(idx, t, i, curNo)
 		if !ok {
 			continue
 		}
@@ -265,31 +313,32 @@ func (r *slotRefiner) refineOne(t model.Track) {
 	if bestNo == 0 || bestNo == curNo {
 		return
 	}
-	if bestSwap != "" {
+	if bestSwap >= 0 {
 		r.out[bestSwap] = r.slotAt(curNo)
 		r.owner[curNo] = bestSwap
-	} else if curNo > 0 && r.owner[curNo] == id {
+	} else if curNo > 0 && r.owner[curNo] == idx {
 		delete(r.owner, curNo)
 	}
-	r.out[id] = r.slotAt(bestNo)
-	r.owner[bestNo] = id
+	r.out[idx] = r.slotAt(bestNo)
+	r.assigned[idx] = true
+	r.owner[bestNo] = idx
 	r.changed++
 }
 
 // swapWith 判断槽位 i 是否要靠互换腾出：被别的曲目占着且换过去对方也更好才算。
-func (r *slotRefiner) swapWith(id string, t model.Track, i, curNo int) (string, bool) {
+func (r *slotRefiner) swapWith(idx int, t model.Track, i, curNo int) (int, bool) {
 	other, taken := r.owner[i]
-	if !taken || other == id {
-		return "", true
+	if !taken || other == idx {
+		return -1, true
 	}
-	o, ok := r.byID[other]
-	if !ok || curNo == 0 {
-		return "", false
+	if curNo == 0 {
+		return -1, false
 	}
+	o := r.loc[other]
 	og, oexact := r.cost(o, curNo)
 	cg, cexact := r.cost(o, i)
 	if !(og < cg || (og == cg && float64(oexact) < float64(cexact))) {
-		return "", false
+		return -1, false
 	}
 	return other, true
 }
