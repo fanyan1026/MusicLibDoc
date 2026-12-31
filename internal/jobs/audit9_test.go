@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -10,6 +11,7 @@ func resetPreviewCache(t *testing.T) {
 	t.Helper()
 	previewCache.Lock()
 	previewCache.m = map[string]previewCacheEntry{}
+	previewCache.lastPrune = time.Time{}
 	previewCache.Unlock()
 }
 
@@ -61,6 +63,52 @@ func TestPreviewCacheExpiry(t *testing.T) {
 	previewCache.Unlock()
 	if _, ok := previewCacheGet(k); ok {
 		t.Fatal("过期项不应命中")
+	}
+}
+
+// 过期项按时间窗口批量清理，不再每次 Put 都遍历整表；条目数超过上限时收缩。
+func TestPreviewCachePruneWindowAndBound(t *testing.T) {
+	resetPreviewCache(t)
+	now := time.Now()
+	previewCache.Lock()
+	previewCache.m["expired"] = previewCacheEntry{at: now.Add(-2 * previewCacheTTL), val: albumPreview{OK: true}}
+	previewCache.m["fresh"] = previewCacheEntry{at: now, val: albumPreview{OK: true}}
+	previewCache.lastPrune = now
+	previewCache.Unlock()
+
+	// 窗口内且未超上限：Put 不应触发全表遍历。
+	previewCachePut("new", albumPreview{OK: true})
+	previewCache.Lock()
+	if _, ok := previewCache.m["expired"]; !ok {
+		previewCache.Unlock()
+		t.Fatal("清理窗口内不应每次 Put 都遍历整表")
+	}
+	previewCache.lastPrune = now.Add(-2 * previewCachePruneInterval)
+	previewCache.Unlock()
+
+	previewCachePut("new2", albumPreview{OK: true})
+	previewCache.Lock()
+	_, expiredOK := previewCache.m["expired"]
+	_, freshOK := previewCache.m["fresh"]
+	if expiredOK || !freshOK {
+		previewCache.Unlock()
+		t.Fatalf("清理窗口到达后应只删过期项：expired=%v fresh=%v", expiredOK, freshOK)
+	}
+	previewCache.Unlock()
+
+	resetPreviewCache(t)
+	for i := 0; i < previewCacheMaxEntries+16; i++ {
+		previewCachePut(fmt.Sprintf("k%d", i), albumPreview{OK: true})
+	}
+	previewCache.Lock()
+	n := len(previewCache.m)
+	_, latestOK := previewCache.m[fmt.Sprintf("k%d", previewCacheMaxEntries+15)]
+	previewCache.Unlock()
+	if n > previewCacheMaxEntries {
+		t.Fatalf("缓存条目应有权重上限：%d > %d", n, previewCacheMaxEntries)
+	}
+	if !latestOK {
+		t.Fatal("上限收缩后应保留刚写入的条目")
 	}
 }
 

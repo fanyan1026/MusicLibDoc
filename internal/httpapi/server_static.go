@@ -60,10 +60,10 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 		if redirectToLogin(w, r) {
 			return
 		}
-		if serveStaticIcon(w, r, assets) {
+		if serveStaticIcon(w, r, assets, rootID) {
 			return
 		}
-		if serveStaticIndex(w, r, assets) {
+		if serveStaticIndex(w, r, assets, rootID) {
 			return
 		}
 		if serveRetiredEntry(w, r) {
@@ -143,15 +143,29 @@ func redirectToLogin(w http.ResponseWriter, r *http.Request) bool {
 // serveStaticIcon 直接吐内置图标；没有这个文件就交回给 FileServer。
 // 图标唯一来源是 ui/icon-256.png（FPK 打包用的同一份），前端 dist/index.html
 // 用 ./ui-icon.png 当 favicon。
-func serveStaticIcon(w http.ResponseWriter, r *http.Request, assets fs.FS) bool {
+func serveStaticIcon(w http.ResponseWriter, r *http.Request, assets fs.FS, rootID string) bool {
 	if r.URL.Path != "/ui-icon.png" {
 		return false
 	}
-	b, err := fs.ReadFile(assets, "ui/icon-256.png")
-	if err != nil {
+	const rel = "ui/icon-256.png"
+	tag, ok := staticETag(assets, rootID, rel, staticETagCache)
+	if !ok {
 		return false
 	}
 	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("ETag", tag)
+	staticCacheChecks.Add(1)
+	if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
+		staticCacheNotModified.Add(1)
+		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+	b, err := fs.ReadFile(assets, rel)
+	if err != nil {
+		w.Header().Del("ETag")
+		w.Header().Del("Content-Type")
+		return false
+	}
 	_, _ = w.Write(b)
 	return true
 }
@@ -160,22 +174,28 @@ func serveStaticIcon(w http.ResponseWriter, r *http.Request, assets fs.FS) bool 
 // 入口页可能被浏览器/网关缓存，按文件内容算 ETag，升级换包后自动失效。
 // 单入口 SPA：/ 与 /login.html 返回同一份 web/dist/index.html，由前端按路径
 // 渲染主界面或登录页（登录/首次设置/首次改密）；dist 缺失说明二进制打包不完整，直接 404。
-func serveStaticIndex(w http.ResponseWriter, r *http.Request, assets fs.FS) bool {
+func serveStaticIndex(w http.ResponseWriter, r *http.Request, assets fs.FS, rootID string) bool {
 	p := r.URL.Path
 	if p != "/" && p != "/index.html" && p != "/login.html" {
 		return false
 	}
-	b, err := fs.ReadFile(assets, "web/dist/index.html")
-	if err != nil {
+	const rel = "web/dist/index.html"
+	tag, ok := staticETag(assets, rootID, rel, staticETagCache)
+	if !ok {
 		http.NotFound(w, r)
 		return true
 	}
-	tag := weakETag(VERSION, "index.html", string(b))
 	w.Header().Set("ETag", tag)
 	staticCacheChecks.Add(1)
 	if ifNoneMatch(r.Header.Get("If-None-Match"), tag) {
 		staticCacheNotModified.Add(1)
 		w.WriteHeader(http.StatusNotModified)
+		return true
+	}
+	b, err := fs.ReadFile(assets, rel)
+	if err != nil {
+		w.Header().Del("ETag")
+		http.NotFound(w, r)
 		return true
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -107,6 +107,33 @@ func TestStaticAssetsUseETag(t *testing.T) {
 	}
 }
 
+func TestStaticIndexAndIconUseETag(t *testing.T) {
+	h := staticTestHandler(t)
+	for _, p := range []string{"/", "/login.html", "/ui-icon.png"} {
+		first := getStatic(t, h, p, "")
+		if first.Code != http.StatusOK {
+			t.Fatalf("%s 首个请求应 200：%d %s", p, first.Code, first.Body.String())
+		}
+		tag := first.Header().Get("ETag")
+		if tag == "" {
+			t.Fatalf("%s 缺少 ETag", p)
+		}
+		if p == "/ui-icon.png" && first.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("图标 Content-Type 异常：%q", first.Header().Get("Content-Type"))
+		}
+		second := getStatic(t, h, p, tag)
+		if second.Code != http.StatusNotModified {
+			t.Fatalf("%s 带 If-None-Match 应 304：%d", p, second.Code)
+		}
+		if second.Body.Len() != 0 {
+			t.Fatalf("%s 的 304 不应有正文：%d 字节", p, second.Body.Len())
+		}
+		if second.Header().Get("ETag") != tag {
+			t.Fatalf("%s 的 304 应回带 ETag", p)
+		}
+	}
+}
+
 func TestRetiredClassicEntryReturnsGone(t *testing.T) {
 	h := staticTestHandler(t)
 

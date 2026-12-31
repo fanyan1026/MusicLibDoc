@@ -24,7 +24,11 @@ import (
 // 预览缓存：整张专辑预览要逐首检索平台歌词，同主机限流下 20–50 首会拖到
 // 十几秒，容易顶到反代超时。用户「打开预览→确认→再打开」是常见路径，
 // 第二次必须直接命中。键含数据版本与平台开关，库或设置变了自动失效。
-const previewCacheTTL = 5 * time.Minute
+const (
+	previewCacheTTL           = 5 * time.Minute
+	previewCachePruneInterval = time.Minute
+	previewCacheMaxEntries    = 512
+)
 
 type albumPreview struct {
 	OK        bool                `json:"ok"`
@@ -143,7 +147,8 @@ func (item trackPreviewItem) clone() trackPreviewItem {
 
 var previewCache = struct {
 	sync.Mutex
-	m map[string]previewCacheEntry
+	m         map[string]previewCacheEntry
+	lastPrune time.Time
 }{m: map[string]previewCacheEntry{}}
 
 type previewCacheEntry struct {
@@ -176,15 +181,23 @@ func previewCacheGet(key string) (albumPreview, bool) {
 }
 
 func previewCachePut(key string, val albumPreview) {
+	now := time.Now()
 	previewCache.Lock()
 	defer previewCache.Unlock()
-	// 顺手清掉过期项，避免专辑切换多了以后一直涨。
-	for k, e := range previewCache.m {
-		if time.Since(e.at) > previewCacheTTL {
-			delete(previewCache.m, k)
+	previewCache.m[key] = previewCacheEntry{at: now, val: val.clone()}
+	// 过期项按时间窗口批量清，不再每次写入都遍历整张表；超过上限时先清过期，
+	// 若仍是大量活跃条目则整表退回新条目，保证内存和单次写入开销都有上界。
+	if now.Sub(previewCache.lastPrune) >= previewCachePruneInterval || len(previewCache.m) > previewCacheMaxEntries {
+		for k, e := range previewCache.m {
+			if now.Sub(e.at) > previewCacheTTL {
+				delete(previewCache.m, k)
+			}
 		}
+		previewCache.lastPrune = now
 	}
-	previewCache.m[key] = previewCacheEntry{at: time.Now(), val: val.clone()}
+	if len(previewCache.m) > previewCacheMaxEntries {
+		previewCache.m = map[string]previewCacheEntry{key: previewCache.m[key]}
+	}
 }
 
 // previewSummary 把类型化预览结果转成任务快照使用的通用参数容器；
