@@ -14,6 +14,7 @@ type ops struct {
 	sync            func(*os.File) error
 	close           func(*os.File) error
 	remove          func(string) error
+	link            func(string, string) error
 	copy            func(io.Writer, io.Reader) (int64, error)
 	renameRetry     func(string, string) error
 	renameNoReplace func(string, string) error
@@ -25,6 +26,7 @@ var fileOps = ops{
 	sync:            func(f *os.File) error { return f.Sync() },
 	close:           func(f *os.File) error { return f.Close() },
 	remove:          os.Remove,
+	link:            os.Link,
 	copy:            io.Copy,
 	renameRetry:     atomicfs.RenameRetry,
 	renameNoReplace: atomicfs.RenameNoReplace,

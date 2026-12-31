@@ -54,7 +54,7 @@ func TrackFromObj(o map[string]any) model.Track {
 }
 
 func trackFromObj(o map[string]any) model.Track {
-	t := model.Track{Extra: map[string]any{}}
+	t := model.Track{}
 	// "disc" 是曲库规范字段；"disc_no" 是早期 typed 误写的别名。
 	if v, ok := o["disc"]; ok {
 		t.Disc = core.Str(v)
@@ -93,6 +93,9 @@ func trackFromObj(o map[string]any) model.Track {
 			t.Year = v
 		default:
 			if !decodeTrackExtended(&t, k, v) {
+				if t.Extra == nil {
+					t.Extra = make(map[string]any)
+				}
 				t.Extra[k] = v
 			}
 		}

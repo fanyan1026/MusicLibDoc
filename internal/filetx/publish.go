@@ -9,16 +9,25 @@ import (
 
 // PublishNoReplace 把已经写完的同目录临时文件发布到最终名，绝不覆盖发布瞬间
 // 才出现的同名目标；成功后移走 part，目标已存在时返回 fs.ErrExist 且保留 part。
-// 优先硬链接（原子“目标不存在才成功”），文件系统不支持硬链接时先把内容完整
-// 复制到同目录临时名并 fsync，再用硬链接或 no-replace 改名发布。
+// 优先硬链接（原子“目标不存在才成功”）；文件系统不支持硬链接时直接尝试
+// no-replace 改名，只有改名也不可用（例如跨卷）才复制到目标目录临时文件发布。
 func PublishNoReplace(part, dst string) error {
-	if err := os.Link(part, dst); err == nil {
+	if err := fileOps.link(part, dst); err == nil {
 		_ = os.Remove(part)
 		syncDirQuiet(filepath.Dir(dst))
 		return nil
 	} else if errors.Is(err, fs.ErrExist) {
 		return err
 	}
+	// 硬链接不可用（exFAT/SMB/部分 Windows 盘）时，part 与 dst 同目录且内容已写完，
+	// 直接尝试原子 no-replace 改名，避免复制整个文件造成二次写入。
+	if err := fileOps.renameNoReplace(part, dst); err == nil {
+		syncDirQuiet(filepath.Dir(dst))
+		return nil
+	} else if errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// rename 也不可用（例如跨卷）时才回退到目标目录临时文件发布。
 	if err := copyPublishNoReplace(part, dst); err != nil {
 		return err
 	}
@@ -45,7 +54,7 @@ func copyPublishNoReplace(part, dst string) error {
 		_ = os.Remove(tmpName)
 		return err
 	}
-	if err := os.Link(tmpName, dst); err == nil {
+	if err := fileOps.link(tmpName, dst); err == nil {
 		_ = os.Remove(tmpName)
 		syncDirQuiet(filepath.Dir(dst))
 		return nil

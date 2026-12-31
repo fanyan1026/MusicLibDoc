@@ -21,7 +21,7 @@ import (
 
 const (
 	oggHeadSize   = 27
-	oggHeaderScan = 4 << 20 // 头部扫描窗口初值；不够时 ReadOgg 会按需翻倍
+	oggHeaderScan = 128 << 10 // 头部扫描窗口初值；不够时 ReadOgg 会按需翻倍
 	oggTailScan   = 64 << 10
 	// 单曲时长上限（秒）：超过 24 小时的 Ogg granule 视为容器损坏，
 	// 不把天文数字写进 duration。
@@ -46,8 +46,7 @@ func ReadOgg(path string) (*AudioInfo, error) {
 	}
 
 	// 头部窗口按需扩张：内嵌大封面时 OpusTags/Vorbis 注释包会跨很多页，
-	// 固定 4MB 窗口会让整份标签（和时长）被当成「头部包不完整」丢掉，
-	// 而文件本身完全合法。最多扩到 32MB 或文件长度。
+	// 从小初值按需翻倍读取，避免普通文件也先分配 4MB 大缓冲；最多扩到 32MB 或文件长度。
 	const oggHeaderScanMax = 32 << 20
 	headLen := size
 	if headLen > oggHeaderScan {
@@ -126,7 +125,7 @@ func oggPackets(buf []byte, limit int) [][]byte {
 		if string(buf[pos:pos+4]) != "OggS" {
 			break
 		}
-		nseg := int(buf[oggHeadSize-1])
+		nseg := int(buf[pos+oggHeadSize-1])
 		if pos+oggHeadSize+nseg > len(buf) {
 			break
 		}
