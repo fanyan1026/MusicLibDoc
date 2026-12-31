@@ -136,11 +136,13 @@ func checkRevertFingerprint(path string, st os.FileInfo, expectSize, expectMTime
 			ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
 	}
 	if expectHash != "" {
-		got, err := intake.HashFile(path)
+		// 落位记录是完整 SHA-256，标签/封面改写后的 DstHash 是 s1: 采样指纹：
+		// 按期望格式分流，旧账本完整哈希仍全量校验兼容。
+		ok, err := intake.FingerprintMatches(path, expectHash)
 		if err != nil {
 			return fmt.Errorf("%w：无法读取库内文件内容指纹，已拒绝自动撤销：%v", ErrRevertNeedsConfirm, err)
 		}
-		if got != expectHash {
+		if !ok {
 			return fmt.Errorf("%w：库里该路径的文件内容与入库记录不一致（内容指纹失配），已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
 		}
 	}

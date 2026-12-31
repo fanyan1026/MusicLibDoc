@@ -3,8 +3,11 @@ package organize
 // 随行文件（封面/歌词）搬运：占位、冲突、备份与不覆盖发布。
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -291,65 +294,85 @@ func copyFileWithModeChecked(srcPath, dstPath string, mode os.FileMode, expect o
 // 期间检查租约是否仍有效。手动写入槽位超过上限被回收后，大文件复制会停止并
 // 删除半成品，而不是继续发布一个已经没有互斥保护的文件。
 func copyFileWithModeCheckedAlive(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo, alive func() bool) error {
+	_, err := copyFileWithModeCheckedAliveInto(srcPath, dstPath, mode, expect, alive, nil)
+	return err
+}
+
+// copyFileWithModeCheckedAliveHash 在复制音频的同时流式计算完整 SHA-256：
+// 整理落位只读一遍源文件就能拿到账本内容指纹，不再落位前后各全量读一次。
+func copyFileWithModeCheckedAliveHash(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo, alive func() bool) (string, error) {
+	return copyFileWithModeCheckedAliveInto(srcPath, dstPath, mode, expect, alive, sha256.New())
+}
+
+func copyFileWithModeCheckedAliveInto(srcPath, dstPath string, mode os.FileMode, expect os.FileInfo, alive func() bool, h hash.Hash) (string, error) {
 	if mode == 0 {
 		mode = 0o644
 	}
 	src, err := os.Open(srcPath) // #nosec G304 -- srcPath 为规划器给出的待整理文件
 	if err != nil {
-		return &srcReadError{err: err}
+		return "", &srcReadError{err: err}
 	}
 	defer src.Close()
 	st, err := src.Stat()
 	if err != nil {
-		return &srcReadError{err: err}
+		return "", &srcReadError{err: err}
 	}
 	if st.IsDir() {
 		// Linux 的 io.Copy 可能走 copy_file_range，把 EISDIR 报成目标 write 错误；
 		// 在进入复制前先识别源目录，统一按源读取错误处理。
-		return &srcReadError{err: fmt.Errorf("源路径是目录：%s", srcPath)}
+		return "", &srcReadError{err: fmt.Errorf("源路径是目录：%s", srcPath)}
 	}
 	if expect != nil && !sameSourceSnapshot(expect, st) {
-		return &srcReadError{err: fmt.Errorf("源文件在复制前已被替换或修改：%s", srcPath)}
+		return "", &srcReadError{err: fmt.Errorf("源文件在复制前已被替换或修改：%s", srcPath)}
 	}
 
 	// #nosec G304 -- dstPath 由规划器在音乐库根目录下拼出，且带固定中间后缀
 	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := copyFileContent(dst, src, alive); err != nil {
+	if err := copyFileContentWithHash(dst, src, alive, h); err != nil {
 		_ = dst.Close()
 		if errors.Is(err, ErrLeaseExpired) {
 			_ = os.Remove(dstPath)
 		}
-		return err
+		return "", err
 	}
 	if err := dst.Sync(); err != nil {
 		_ = dst.Close()
-		return err
+		return "", err
 	}
 	if err := dst.Close(); err != nil {
-		return err
+		return "", err
 	}
 	// 复制完成后再次确认源快照：复制期间源被改写/截断时，已写入的半成品
 	// 可能混合了新内容，调用方收到错误后会删掉半成品并保留源文件。
 	if after, statErr := src.Stat(); statErr != nil || !sameSourceSnapshot(st, after) {
 		if statErr != nil {
-			return &srcReadError{err: statErr}
+			return "", &srcReadError{err: statErr}
 		}
-		return &srcReadError{err: fmt.Errorf("源文件在复制期间已被修改：%s", srcPath)}
+		return "", &srcReadError{err: fmt.Errorf("源文件在复制期间已被修改：%s", srcPath)}
 	}
 	// 保留源文件修改时间：撤销/自动入库用 mtime 判断文件是否在撤销后又被改动，
 	// 复制时间戳会变成“新文件”而被误判。部分文件系统不支持改时间，失败静默。
 	_ = os.Chtimes(dstPath, st.ModTime(), st.ModTime())
-	return nil
+	if h == nil {
+		return "", nil
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// copyFileContent 在无租约时保留 io.Copy 的快路径（Linux 上可走
-// copy_file_range），带租约时走逐块检查的 copyOpenFileChecked。
-func copyFileContent(dst, src *os.File, alive func() bool) error {
+// copyFileContentWithHash 在无租约时走 io.Copy 快路径（不计算哈希时
+// Linux 上可走 copy_file_range），带租约时走逐块检查的
+// copyOpenFileCheckedHash；需要哈希时逐块读取顺带写入哈希。
+func copyFileContentWithHash(dst, src *os.File, alive func() bool, h hash.Hash) error {
 	if alive == nil {
-		if _, err := io.Copy(dst, src); err != nil {
+		var w io.Writer = dst
+		if h != nil {
+			// 计算哈希时无法走零拷贝快路径，逐块读取顺带写哈希。
+			w = io.MultiWriter(dst, h)
+		}
+		if _, err := io.Copy(w, src); err != nil {
 			var pe *fs.PathError
 			if errors.As(err, &pe) && pe.Op == "read" {
 				return &srcReadError{err: err}
@@ -358,11 +381,11 @@ func copyFileContent(dst, src *os.File, alive func() bool) error {
 		}
 		return nil
 	}
-	return copyOpenFileChecked(dst, src, make([]byte, 64<<10), alive)
+	return copyOpenFileCheckedHash(dst, src, make([]byte, 64<<10), alive, h)
 }
 
-// copyOpenFileChecked 按块复制已打开的源到目标，每轮读写前检查租约。
-func copyOpenFileChecked(dst, src *os.File, buf []byte, alive func() bool) error {
+// copyOpenFileCheckedHash 按块复制已打开的源到目标，每轮读写前检查租约。
+func copyOpenFileCheckedHash(dst, src *os.File, buf []byte, alive func() bool, h hash.Hash) error {
 	for {
 		if alive != nil && !alive() {
 			return ErrLeaseExpired
@@ -374,6 +397,9 @@ func copyOpenFileChecked(dst, src *os.File, buf []byte, alive func() bool) error
 			}
 			if _, werr := dst.Write(buf[:n]); werr != nil {
 				return werr
+			}
+			if h != nil {
+				_, _ = h.Write(buf[:n])
 			}
 		}
 		if rerr == io.EOF {

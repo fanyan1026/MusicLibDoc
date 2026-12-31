@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -315,7 +316,7 @@ func (s *OrganizeService) ApplyTag(cmd OrganizeTagCommand) (OrganizeTagApplyResu
 			Msg: "写标签失败：" + err.Error(), Params: tagDetail(err)}
 	}
 	if libTarget {
-		touchIntakeDst(src)
+		intake.TouchDst(src)
 	}
 	res := OrganizeTagApplyResult{InLibrary: libTarget, Written: true}
 	if cmd.Alive != nil && !cmd.Alive() {

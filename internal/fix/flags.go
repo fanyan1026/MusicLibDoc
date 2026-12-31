@@ -299,7 +299,7 @@ func setInstrumentalFlag(rec *model.Track, manual *Manual, on bool, dryRun bool,
 		}
 		stampFlagsAt(rec)
 		manual.Instrumental = true
-		manual.InstrumentalAt = time.Now().Unix()
+		manual.InstrumentalAt = time.Now().UnixNano()
 		rec.WriteManual(manual)
 		rec.Instrumental = true
 		rec.InstrumentalBy = "手动标记"
@@ -345,7 +345,7 @@ func setNotBilingualFlag(rec *model.Track, manual *Manual, on bool, logf ...LogF
 		stampFlagsAt(rec)
 		manual.NotBilingual = true
 		manual.NotBilingualSig = sig
-		manual.NotBilingualAt = time.Now().Unix()
+		manual.NotBilingualAt = time.Now().UnixNano()
 		rec.WriteManual(manual)
 		rec.NotBilingual = true
 		rec.ClearNotBilingualNote()
@@ -376,7 +376,7 @@ func setPerfectFlag(rec *model.Track, manual *Manual, on bool, logf ...LogFunc) 
 		stampFlagsAt(rec)
 		manual.Perfect = true
 		manual.PerfectSig = sig
-		manual.PerfectAt = time.Now().Unix()
+		manual.PerfectAt = time.Now().UnixNano()
 		rec.WriteManual(manual)
 		rec.Perfect = true
 		rec.ClearPerfectNote()

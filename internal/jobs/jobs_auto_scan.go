@@ -92,17 +92,10 @@ func (a *autoRun) commitScan(scanCfg scan.Config, res scan.ScanResult) bool {
 	if a.blockEmptyScan(res, len(prevTracks), emptyRoots) {
 		return false
 	}
-	// 正式提交前先落盘封面并得到已清理的曲目切片；dry-run 不落盘。
-	var next []model.Track
-	if a.dryRun {
-		next = append([]model.Track(nil), res.Tracks...)
-		a.source = append([]model.Track(nil), res.Tracks...)
-	} else {
-		var failed map[string]bool
-		next, failed = prepareScanCommit(&res)
-		a.failedCovers = failed
-		a.source = append([]model.Track(nil), next...)
-	}
+	// 纯规划阶段先用独立副本，不在骤降/取消/预查前落盘封面；真正写库前由
+	// persistScan 通过保护与预检后再 flush 并同步清理各副本。
+	next := copyScanTracks(&res)
+	a.source = copyScanTracks(&res)
 	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
 	// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
 	next = a.preserveRecords(scanCfg, prevTracks, next, res, emptyRoots)
@@ -113,7 +106,7 @@ func (a *autoRun) commitScan(scanCfg scan.Config, res scan.ScanResult) bool {
 	// 空扫描保护（同 StartScan）已在上方保留逻辑之前判断，这里不再重复。
 	lib := &model.Library{Tracks: trackIndex(next), Stats: res.Stats, Orphans: res.Orphans, Updated: time.Now().Unix()}
 	a.fillAlbums(lib, prevSnap)
-	if !a.dryRun && !a.persistScan(lib, res, next) {
+	if !a.dryRun && !a.persistScan(lib, &res, next) {
 		return false
 	}
 	if a.dryRun {
@@ -194,7 +187,7 @@ func (a *autoRun) fillAlbums(lib *model.Library, snapAlbums *model.Library) {
 	}
 	lib.Albums = next
 }
-func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []model.Track) bool {
+func (a *autoRun) persistScan(db *model.Library, res *scan.ScanResult, tracks []model.Track) bool {
 	j := a.j
 	if a.stopped() {
 		a.cancel()
@@ -209,8 +202,10 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		a.cancel()
 		return false
 	}
-	// 封面已在 commitScan 的 prepareScanCommit 中落盘并清理；这里只做防御清理，
-	// 不再产生写盘副作用（dry-run 不会进入这里）。
+	// 取消与路径预查均通过后才落盘封面（写库锁外），再同步清理已构建的曲目
+	// 切片、自动流程快照与曲库 map；dry-run 不会进入这里。
+	a.failedCovers = flushScanCovers(res)
+	dropFailedScanCovers(a.failedCovers, tracks, a.source)
 	dropFailedCoversFromLibrary(db, a.failedCovers)
 	// 与手动扫描一致：合并放进写库锁里，基于实时曲库而非扫描后的旧快照，
 	// 避免扫描/整理期间接口写入的标记或核对结果被覆盖。

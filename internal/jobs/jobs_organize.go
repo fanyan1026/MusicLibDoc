@@ -337,18 +337,16 @@ func (r *organizeRun) executeBatch(from, to int, attempts map[int]bool, prepared
 func (r *organizeRun) newLedgerEntry(it organize.Item) intake.Entry {
 	// 源大小/修改时间要在执行前取：落位成功且删源后，源已经不在了。
 	// stat 失败时大小记 -1（未知），不能记 0 让撤销误以为可以跳过校验。
+	// 内容哈希不在这里预读源文件：执行器复制时流式计算，落位成功后从
+	// Outcome.Hash 直接回填，避免 NAS 上源文件被完整多读一遍。
 	srcSize, srcMTime := int64(-1), int64(0)
-	srcHash := ""
 	if st, err := os.Stat(it.Src); err == nil {
 		srcSize = st.Size()
 		srcMTime = st.ModTime().UnixNano()
-		if h, herr := intake.HashFile(it.Src); herr == nil {
-			srcHash = h
-		}
 	}
 	return intake.Entry{
 		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize, MTime: srcMTime,
-		DstSize: srcSize, DstMTime: srcMTime, Hash: srcHash, DstHash: srcHash,
+		DstSize: srcSize, DstMTime: srcMTime,
 		Status: intake.StatusPlaced, JobID: r.j.ID,
 	}
 }
@@ -410,9 +408,13 @@ func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journ
 		DeleteSource: r.deleteSource, Root: r.root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid,
 	})
 	if out.Status == organize.ExecPlaced {
-		// 随行文件列表在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），
-		// 不再逐首 MarkPendingPlaced 造成 NAS 上每首一次 fsync。
+		// 随行文件与内容哈希在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），
+		// 不再逐首 MarkPendingPlaced 造成 NAS 上每首一次 fsync。哈希来自执行器复制时
+		// 的流式计算，零额外读盘。
 		entry.Sidecars = out.Sidecars
+		if out.Hash != "" {
+			entry.Hash, entry.DstHash = out.Hash, out.Hash
+		}
 		r.pending = append(r.pending, pendingIntake{it: it, entry: entry, out: out})
 		if len(r.pending) >= r.ledgerBatchSize() {
 			r.flushLedger()

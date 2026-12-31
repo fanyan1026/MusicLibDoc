@@ -24,15 +24,21 @@ func sameDstPath(a, b string) bool {
 	return SourceKey(a) == SourceKey(b)
 }
 
-// TouchDstFile 在应用内改写库内目标文件（标签/内嵌封面）后，把账本里该路径
-// 的活跃记录更新到最新大小与修改时间；返回是否命中记录。写盘失败会回滚内存。
+// sampleFingerprintForTest 是采样指纹的测试接缝；生产直接调用
+// SampleFileFingerprint（storage.SampledFingerprint）。
+var sampleFingerprintForTest = SampleFileFingerprint
+
+// TouchDstFile 在应用内改写库内目标文件（标签/内嵌封面/内嵌歌词）后，把账本里
+// 该路径的活跃记录更新到最新大小、修改时间与采样内容指纹；返回是否命中记录。
+// 内容指纹读取失败时仍刷新大小/mtime 并清空 DstHash，退回大小+mtime 口径，
+// 不把账本留在旧的落位完整哈希上导致后续撤销被误拒。写盘失败会回滚内存。
 func (l *Ledger) TouchDstFile(path string) (bool, error) {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return false, err
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
-	// 先在锁内快速确认存在活跃记录，避免对未入库文件做无谓的全文件哈希。
+	// 先在锁内快速确认存在活跃记录，避免对未入库文件做无谓的内容指纹读取。
 	l.mu.Lock()
 	found := false
 	for i := range l.entries {
@@ -45,9 +51,9 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 	if !found {
 		return false, nil
 	}
-	hash, herr := HashFile(path)
+	hash, herr := sampleFingerprintForTest(path)
 	if herr != nil {
-		return true, herr
+		hash = ""
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -57,7 +63,7 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 			continue
 		}
 		if e.DstSize == size && e.DstMTime == mtime && e.DstHash == hash {
-			return true, nil
+			return true, herr
 		}
 		old := cloneEntries(l.entries)
 		e.DstSize, e.DstMTime, e.DstHash = size, mtime, hash
@@ -65,18 +71,23 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 			l.entries = old
 			return true, err
 		}
-		return true, nil
+		return true, herr
 	}
 	return false, nil
 }
 
 // DestinationHash 返回撤销指纹校验应使用的内容哈希：优先用标签/封面改写后
-// 刷新的 DstHash，旧记录退回落位时的 Hash；都没有时返回空串（旧口径兼容）。
+// 刷新的 DstHash；仅当目标指纹尚未刷新（DstSize==0，旧账本）时退回落位 Hash。
+// TouchDstFile 指纹读取失败会清空 DstHash 但保留 DstSize，此时返回空串让撤销
+// 自动退回大小+mtime 口径，而不是继续拿落位旧哈希误拒。
 func (e Entry) DestinationHash() string {
 	if e.DstHash != "" {
 		return e.DstHash
 	}
-	return e.Hash
+	if e.DstSize <= 0 {
+		return e.Hash
+	}
+	return ""
 }
 
 // DestinationFingerprint 返回撤销校验完整指纹（大小、修改时间、内容哈希）。

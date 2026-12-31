@@ -153,3 +153,75 @@ func TestAlbumDetailCacheIsUnifiedAndBoundedForAllEntries(t *testing.T) {
 func detailTestKey(i int) string {
 	return primaryAlbumSourceName() + "\x00album-" + string(rune('A'+i%26)) + string(rune('0'+i/26))
 }
+
+func TestAlbumDetailFetchPanicReleasesWaitersAndFlight(t *testing.T) {
+	AlbumDetailCacheMu.Lock()
+	oldCache, oldSeq, oldClock, oldFlys := AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys
+	AlbumDetailCache = map[string]AlbumDetailHit{}
+	albumDetailSeq = map[string]uint64{}
+	albumDetailClock = 0
+	albumDetailFlys = map[string]*albumDetailFlight{}
+	AlbumDetailCacheMu.Unlock()
+	t.Cleanup(func() {
+		AlbumDetailCacheMu.Lock()
+		AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys = oldCache, oldSeq, oldClock, oldFlys
+		AlbumDetailCacheMu.Unlock()
+	})
+
+	const key = "boom\x00album"
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	leaderDone := make(chan any, 1)
+	go func() {
+		defer func() { leaderDone <- recover() }()
+		detailCachedWithFetcher(nil, "boom", "album", func(*provider.Runtime, string) *core.AlbumDetail {
+			close(entered)
+			<-release
+			panic("fetch exploded")
+		})
+	}()
+	<-entered
+	waiterDone := make(chan *core.AlbumDetail, 1)
+	go func() {
+		waiterDone <- detailCachedWithFetcher(nil, "boom", "album", func(*provider.Runtime, string) *core.AlbumDetail {
+			t.Error("等待者不应重新回源")
+			return nil
+		})
+	}()
+	// 等等待者挂到同一个 flight 上后再让 leader panic。
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	select {
+	case r := <-leaderDone:
+		if r == nil {
+			t.Fatal("fetch panic 应继续向上传播")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("leader 未返回")
+	}
+	select {
+	case got := <-waiterDone:
+		if got != nil {
+			t.Fatalf("leader panic 后等待者应得到 nil：%#v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("同键等待者在 leader panic 后永久阻塞")
+	}
+	AlbumDetailCacheMu.Lock()
+	_, inFlight := albumDetailFlys[key]
+	_, cached := AlbumDetailCache[key]
+	AlbumDetailCacheMu.Unlock()
+	if inFlight {
+		t.Fatal("panic 后 flight 未清理")
+	}
+	if cached {
+		t.Fatal("panic 不应写入缓存")
+	}
+
+	// panic 不毒化同键后续请求。
+	det := &core.AlbumDetail{Name: "恢复正常", Songs: []string{"歌"}}
+	got := detailCachedWithFetcher(nil, "boom", "album", func(*provider.Runtime, string) *core.AlbumDetail { return det })
+	if got != det {
+		t.Fatalf("panic 后同键再次请求应正常返回：%#v", got)
+	}
+}

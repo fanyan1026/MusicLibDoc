@@ -97,6 +97,9 @@ type Outcome struct {
 	Notes []NotePart
 	// Sidecars 是这次真正落位的随行文件目标路径（歌词、封面），供账本登记与撤销。
 	Sidecars []string
+	// Hash 是落位音频内容的完整 SHA-256：复制时顺带流式计算，账本直接复用，
+	// 不再在落位前后重复全量读取源/目标文件。
+	Hash string
 	// TargetMayBeNew 表示 Status=unknown 时目标位置可能已经是本次的新文件
 	// （例如覆盖发布失败后目标仍存在、或交换未能回退）。调用方必须保留预写日志、
 	// 把新记录登记为待核对并作废旧账本里指向同一目标的记录，避免旧记录被撤销时
@@ -119,6 +122,7 @@ type execRun struct {
 	// before 是源文件的 stat 结果，用于大小与修改时间比对、权限继承。
 	before       os.FileInfo
 	part         string
+	partHash     string
 	targetExists bool
 	// targetBefore 是规划/检查时目标的快照，覆盖提交前复核目标未被替换。
 	targetBefore os.FileInfo
@@ -328,7 +332,8 @@ func (r *execRun) makePart() bool {
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.part = part
-	if err := copyFileWithModeCheckedAlive(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive); err != nil {
+	partHash, err := copyFileWithModeCheckedAliveHash(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive)
+	if err != nil {
 		_ = os.Remove(part)
 		if errors.Is(err, ErrLeaseExpired) {
 			return r.fail("manual_write_lease_expired", core.ManualWriteLeaseMsg, nil)
@@ -342,6 +347,7 @@ func (r *execRun) makePart() bool {
 		detail := storage.WrapDirWriteErrorDir(err, r.it.DstDir).Error()
 		return r.fail("organize_copy_failed", "复制失败："+detail, model.NoteParams{"detail": detail})
 	}
+	r.partHash = partHash
 	partInfo, err := os.Stat(part)
 	if err != nil || partInfo.Size() != r.before.Size() {
 		_ = os.Remove(part)
@@ -431,6 +437,7 @@ func (r *execRun) commit() bool {
 	// 新文件属主对齐源文件：降权运行时会失败，但不影响落位结果。
 	store.PreserveOwner(r.it.Dst, r.it.Src)
 	r.out.Status = ExecPlaced
+	r.out.Hash = r.partHash
 	return true
 }
 

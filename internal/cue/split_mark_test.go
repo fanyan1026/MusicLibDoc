@@ -4,10 +4,13 @@ package cue
 // 只改 cue 的标签不该被当成「已切好」跳过；同一目录并发切分不能共用固定临时名。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // 改了专辑标签后（源音频、时间轴都没变）必须重切，不能按旧标记跳过。
@@ -116,6 +119,124 @@ func TestContentFingerprintDetectsHeadMiddleAndTailTamper(t *testing.T) {
 			t.Fatalf("%s部篡改后指纹应变化：%q %v", name, got, err)
 		}
 		buf[idx] = orig
+	}
+}
+
+// 旧版完成标记存的是完整 SHA-256：升级后仍能命中跳过，并顺手升级为 s1: 采样指纹。
+func TestResumeLegacyFullHashMarkHitsAndUpgrades(t *testing.T) {
+	dir := t.TempDir()
+	writeAudio(t, dir, "专辑.flac")
+	out := t.TempDir()
+	useFakeFFmpeg(t, "ok")
+	sh := twoTrackSheet("专辑.flac")
+	if _, err := SplitAll(sh, dir, SplitOptions{OutDir: out, Total: 200}); err != nil {
+		t.Fatalf("首遍切分失败：%v", err)
+	}
+	first := filepath.Join(out, "01 - 第一首.flac")
+	mp := doneMarkPath(first)
+	raw, err := os.ReadFile(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m doneMark
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(m.DstHash, storage.SampledFingerprintPrefix) {
+		t.Fatalf("新标记应使用采样指纹：%q", m.DstHash)
+	}
+	legacy, err := storage.SHA256File(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.DstHash = legacy
+	raw, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mp, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 续切时 ffmpeg fail：若旧格式命中跳过就不会调用 ffmpeg。
+	useFakeFFmpeg(t, "fail")
+	var steps []string
+	if _, err := SplitAll(sh, dir, SplitOptions{
+		OutDir: out, Total: 200, Resume: true,
+		Progress: func(i, total int, msg string) { steps = append(steps, msg) },
+	}); err != nil {
+		t.Fatalf("旧版完整哈希标记应命中跳过，不应重切：%v（steps=%v）", err, steps)
+	}
+	if len(steps) == 0 || !strings.Contains(strings.Join(steps, "\n"), "已存在，跳过") {
+		t.Fatalf("应记录跳过进度：%v", steps)
+	}
+	upgradedRaw, err := os.ReadFile(mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upgraded doneMark
+	if err := json.Unmarshal(upgradedRaw, &upgraded); err != nil {
+		t.Fatal(err)
+	}
+	if upgraded.DstHash == legacy || !strings.HasPrefix(upgraded.DstHash, storage.SampledFingerprintPrefix) {
+		t.Fatalf("旧标记命中后应升级为 s1: 采样指纹：%q", upgraded.DstHash)
+	}
+}
+
+// 已知边界：s1: 是采样指纹，只覆盖头/中/尾窗口；窗口之间空洞被同大小改写
+// 不会被发现，续切仍会跳过。需要绝对内容完整性时应走完整 SHA-256。
+func TestResumeSampledHashKnownBoundaryGapNotDetected(t *testing.T) {
+	dir := t.TempDir()
+	audio := writeAudio(t, dir, "专辑.flac")
+	out := t.TempDir()
+	sh := twoTrackSheet("专辑.flac")
+	dst := filepath.Join(out, "01 - 第一首.flac")
+	buf := make([]byte, markSampleBytes*5)
+	for i := range buf {
+		buf[i] = byte(i * 3)
+	}
+	if err := os.WriteFile(dst, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ai, err := os.Stat(audio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &splitRun{sh: sh, outDir: out, opt: SplitOptions{OutDir: out, Total: 200, Resume: true}}
+	h, err := fileContentHash(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := doneMark{
+		Src: filepath.Base(audio), Size: ai.Size(), Mod: ai.ModTime().UnixNano(),
+		Start: sh.Tracks[0].Start, Dur: 100, Tags: run.tagFingerprint(sh.Tracks[0]),
+		DstSize: st.Size(), DstMod: st.ModTime().UnixNano(), DstHash: h,
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(doneMarkPath(dst), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 修改头窗口与中窗口之间的空洞（64KB–128KB），并还原 mtime。
+	gap := markSampleBytes + markSampleBytes/4
+	buf[gap] ^= 0xff
+	if err := os.WriteFile(dst, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dst, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if !run.resumeHit(dst, "01 - 第一首.flac", 0, audio, sh.Tracks[0], 100) {
+		t.Fatal("采样指纹已知边界：空洞区域改动不在采样窗口内，不应被误认为能检测")
+	}
+	if len(run.out) != 1 || run.out[0] != dst {
+		t.Fatalf("命中的输出应记入结果：%v", run.out)
 	}
 }
 

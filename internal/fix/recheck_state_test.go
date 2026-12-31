@@ -8,6 +8,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/state"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 )
 
 // 复检只重算文件状态：扫描/人工/联网核对阶段写入的归并、无损结论、人工备注
@@ -91,6 +92,54 @@ func TestRecheckTrackPreservesDerivedStateAndReappliesCompare(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("歌词未变时复检应重新挂回 lrc_axis_doubt 问题：%#v", got.Issues)
+	}
+}
+
+// 旧库记录只有顶层人工标记、没有 ManualState：复检必须按旧行为保留声明，
+// 不能因为缺少指纹而清空；同时 Rules 属于文件派生字段，必须更新为当前版本。
+func TestRecheckTrackKeepsLegacyTopLevelManualFlagsAndUpdatesRules(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "legacy.flac")
+	flac := append([]byte{'f', 'L', 'a', 'C', 0x80, 0, 0, 34}, make([]byte, 34)...)
+	if err := os.WriteFile(audio, flac, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lrc := filepath.Join(dir, "legacy.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]歌词\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := model.Track{ID: "legacy1", Path: audio, LrcPath: lrc}
+	rec.Rules = "old-rules"
+	rec.Manual = true
+	rec.Instrumental = true
+	rec.InstrumentalBy = "手动标记"
+	rec.Perfect = true
+	rec.PerfectNote = "旧已处理备注"
+	rec.NotBilingual = true
+	rec.NotBilingualNote = "旧非双语备注"
+	if rec.ManualState != nil {
+		t.Fatal("测试前提：旧记录不应有 ManualState")
+	}
+	got := RecheckTrack(rec, lrc, model.LyricConfig{})
+	if !got.Manual || !got.Instrumental || !got.Perfect || !got.NotBilingual {
+		t.Fatalf("旧格式顶层人工标记应原样保留：%#v", got)
+	}
+	if got.InstrumentalBy != "手动标记" || got.PerfectNote != "旧已处理备注" || got.NotBilingualNote != "旧非双语备注" {
+		t.Fatalf("旧人工提示字段应保留：%q %q %q", got.InstrumentalBy, got.PerfectNote, got.NotBilingualNote)
+	}
+	if got.ManualState != nil {
+		t.Fatalf("旧格式记录不应凭空生成 ManualState：%#v", got.ManualState)
+	}
+	if got.Rules != scan.RulesVer {
+		t.Fatalf("Rules 应更新为当前规则版本 %q，实际 %q", scan.RulesVer, got.Rules)
+	}
+
+	// 音频不可读的提前返回分支同样必须把 Rules 更新为当前版本。
+	missing := model.Track{ID: "legacy2", Path: filepath.Join(dir, "missing.flac")}
+	missing.Rules = "old-rules"
+	gotMissing := RecheckTrack(missing, "", model.LyricConfig{})
+	if gotMissing.Rules != scan.RulesVer {
+		t.Fatalf("不可读提前返回的 Rules 应更新为 %q，实际 %q", scan.RulesVer, gotMissing.Rules)
 	}
 }
 

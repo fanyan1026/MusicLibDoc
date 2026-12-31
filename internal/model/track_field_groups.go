@@ -18,8 +18,11 @@ var trackFieldClasses = map[string]TrackFieldClass{
 	// 基础文件字段
 	"ID": TrackFieldFileDerived, "Path": TrackFieldFileDerived, "Rel": TrackFieldFileDerived,
 	"Name": TrackFieldFileDerived, "Title": TrackFieldFileDerived, "Artist": TrackFieldFileDerived,
-	"Album": TrackFieldFileDerived, "AlbumArtist": TrackFieldFileDerived,
-	"AlbumID": TrackFieldState, "ArtistID": TrackFieldState,
+	"Album": TrackFieldFileDerived,
+	// AlbumArtist 是全库扫描按专辑分组重算的归并结果（群星/别名归并等），
+	// 单曲复检看不到整张专辑，必须保留旧归并值，因此属于 State 而非 FileDerived。
+	"AlbumArtist": TrackFieldState,
+	"AlbumID":     TrackFieldState, "ArtistID": TrackFieldState,
 	"AlbumDir": TrackFieldFileDerived, "TrackNo": TrackFieldFileDerived, "Disc": TrackFieldFileDerived,
 	"Year": TrackFieldFileDerived, "Duration": TrackFieldFileDerived,
 	"LrcPath": TrackFieldFileDerived, "LrcName": TrackFieldFileDerived,

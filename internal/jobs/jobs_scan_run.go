@@ -192,7 +192,9 @@ func (r *scanRun) execute(releaseSlot func()) {
 	if !r.guardEmpty(releaseSlot) {
 		return
 	}
-	r.prepared, r.failedCovers = prepareScanCommit(&r.res)
+	// 纯规划阶段：只复制扫描曲目切片，不落盘；骤降保护、取消检查与歌词路径
+	// 预查都在此之后、封面落盘之前完成。
+	r.prepared = copyScanTracks(&r.res)
 	r.groupTracks()
 	r.preserveSkipped()
 	if !r.guardDrop(releaseSlot) {
@@ -204,7 +206,12 @@ func (r *scanRun) execute(releaseSlot func()) {
 	if scanRunBeforeCommitHook != nil {
 		scanRunBeforeCommitHook()
 	}
-	if !r.commitDB() {
+	mergeFiles, ok := r.precheckCommit()
+	if !ok {
+		return
+	}
+	r.flushScanCommitCovers()
+	if !r.commitPrepared(mergeFiles) {
 		return
 	}
 	r.finishJob(releaseSlot)
@@ -477,23 +484,54 @@ func scanCompleteForRecovery(res scan.ScanResult) bool {
 }
 
 // commitDB 提交曲库；返回 false 表示取消或写库失败。
+// commitDB 供只需要一次性提交的测试/内部调用组合三步；生产 Run 会在
+// precheckCommit 与 commitPrepared 之间插入 flushScanCommitCovers。
 func (r *scanRun) commitDB() bool {
+	mergeFiles, ok := r.precheckCommit()
+	if !ok {
+		return false
+	}
+	r.flushScanCommitCovers()
+	return r.commitPrepared(mergeFiles)
+}
+
+// precheckCommit 是写库前的纯预检：路径变化歌词的磁盘存在性预查（在写锁外）
+// 与取消/租约复核。必须在封面落盘与写库事务之前完成，任何失败都不产生写盘副作用。
+func (r *scanRun) precheckCommit() (map[string]bool, bool) {
 	// 先把路径发生变化的歌词在写锁外查完，再进写锁；合并回调里不再做 NAS stat。
 	mergeFiles, prefetched := lrcPathExistsFromPaths(r.j.tracks().CurrentLrcPaths(r.db), r.db, r.j.stopRequested)
 	if !prefetched {
 		r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
-		return false
+		return nil, false
 	}
 	// 预查可能耗时；在提交写库前再检查一次取消/lease，避免用户刚点取消或槽位
 	// 已被回收时曲库仍被旧 worker 替换成扫描结果。
 	if r.j.stopRequested() {
 		r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
 		r.j.SetStatus("cancelled")
-		return false
+		return nil, false
 	}
-	// 封面落盘已在 prepareScanCommit（保护检查通过后、复制曲目前）完成；
-	// 这里只做防御性清理，不再产生写盘副作用。
+	return mergeFiles, true
+}
+
+// flushScanCommitCovers 在通过保护与取消预检后、写库锁外落盘封面，并同步
+// 清理规划阶段复制出的各份曲目切片与曲库 map。封面写入目录是缓存目录：
+// 写库事务内最终 scanCommitGuard 即使拦下提交，孤儿封面也会被 GC 回收，
+// 影响远小于音乐目录写盘；这个极小竞态窗口可以接受。
+func (r *scanRun) flushScanCommitCovers() {
+	r.failedCovers = flushScanCovers(&r.res)
+	if len(r.failedCovers) == 0 {
+		return
+	}
+	dropFailedScanCovers(r.failedCovers, r.prepared, r.tracks, r.scanned)
+	dropFailedCoversFromLibrary(r.db, r.failedCovers)
+}
+
+// commitPrepared 在写库锁内合并并提交已经过预检与封面清理的扫描结果。
+func (r *scanRun) commitPrepared(mergeFiles map[string]bool) bool {
+	// 封面已在 flushScanCommitCovers 落盘并清理各份切片；这里保留 map 兜底，
+	// 不再产生写盘副作用。
 	dropFailedCoversFromLibrary(r.db, r.failedCovers)
 	// 合并必须在写锁内面对实时曲库：r.prevTracks 是扫描启动时的旧快照，
 	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。

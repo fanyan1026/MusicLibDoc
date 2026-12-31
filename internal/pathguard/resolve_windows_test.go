@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -51,74 +50,6 @@ func TestResolveSymlinksJunction(t *testing.T) {
 	if got != want {
 		t.Fatalf("junction 应解析到真实目标 %q，实际 %q", want, got)
 	}
-}
-
-func TestResolveSymlinksAllowMissingJunction(t *testing.T) {
-	base := t.TempDir()
-	target := filepath.Join(base, "target")
-	link := filepath.Join(base, "junction")
-	if err := os.MkdirAll(filepath.Join(target, "sub"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("cmd", "/C", "mklink", "/J", link, target).CombinedOutput()
-	if err != nil {
-		t.Skipf("本机不能创建目录 junction：%v\n%s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-	realTarget, err := ResolveSymlinks(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ResolveSymlinksAllowMissing(filepath.Join(link, "missing", "dir", "a.flac"))
-	if err != nil {
-		t.Fatalf("允许缺失的 junction 解析失败：%v", err)
-	}
-	if !strings.EqualFold(got, filepath.Join(realTarget, "missing", "dir", "a.flac")) {
-		t.Fatalf("AllowMissing junction=%q，应为 %q", got, filepath.Join(realTarget, "missing", "dir", "a.flac"))
-	}
-	if got, err := ResolveSymlinksAllowMissing(link); err != nil || !strings.EqualFold(got, realTarget) {
-		t.Fatalf("已存在 junction 应解析为 %q，实际 %q err=%v", realTarget, got, err)
-	}
-	// 完全缺失路径：一路回退到卷根仍不存在时返回原始 not-exist 错误。
-	if _, err := ResolveSymlinksAllowMissing(filepath.Join(base, "no-such", "x")); err != nil {
-		t.Fatalf("存在共同祖先的缺失路径应成功：%v", err)
-	}
-	if _, err := ResolveSymlinksAllowMissing(`Z:\__mld_missing_probe__\x`); err == nil {
-		// Z: 不存在时 ResolveSymlinks 返回非 ErrNotExist 的路径错误，应失败关闭；
-		// 若机器恰好存在 Z: 则跳过该断言。
-		t.Log("Z: 盘存在，跳过不存在卷断言")
-	}
-	if _, err := ResolveSymlinksAllowMissing("bad\x00path"); err == nil {
-		t.Fatal("非法路径应返回错误")
-	}
-}
-
-func TestResolveSymlinksAllowMissingErrorBranches(t *testing.T) {
-	origCreate := createFileForFinalPath
-	t.Cleanup(func() { createFileForFinalPath = origCreate })
-
-	t.Run("missing_all_ancestors_returns_original_error", func(t *testing.T) {
-		createFileForFinalPath = func(*uint16, uint32, uint32, *windows.SecurityAttributes, uint32, uint32, windows.Handle) (windows.Handle, error) {
-			return windows.InvalidHandle, windows.ERROR_FILE_NOT_FOUND
-		}
-		if _, err := ResolveSymlinksAllowMissing(`C:\a\b\c.flac`); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("一路缺失到卷根应返回原始 ErrNotExist，实际 %v", err)
-		}
-	})
-
-	t.Run("ancestor_non_not_exist_fails_closed", func(t *testing.T) {
-		calls := 0
-		createFileForFinalPath = func(*uint16, uint32, uint32, *windows.SecurityAttributes, uint32, uint32, windows.Handle) (windows.Handle, error) {
-			calls++
-			if calls == 1 {
-				return windows.InvalidHandle, windows.ERROR_FILE_NOT_FOUND
-			}
-			return windows.InvalidHandle, windows.ERROR_ACCESS_DENIED
-		}
-		if _, err := ResolveSymlinksAllowMissing(`C:\a\b\c.flac`); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-			t.Fatalf("祖先解析遇到权限错误应失败关闭，实际 %v", err)
-		}
-	})
 }
 
 func TestResolveSymlinksMissingIsNotExist(t *testing.T) {

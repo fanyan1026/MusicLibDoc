@@ -451,18 +451,24 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		Note:      note,
 		NoteParts: noteParts,
 	}
-	// 落位成功后立即记录目标指纹与内容哈希：之后应用改标签/封面会通过
-	// TouchDstFile 刷新；未刷新前撤销也能按这里的指纹判定仍是同一首。
+	// 落位成功后立即记录目标指纹与内容哈希：哈希优先复用执行器复制时流式计算
+	// 的结果，不再对目标文件整首重读；只有注入执行器未带哈希的兼容路径才回退。
 	dstSize, dstMTime := size, mtime
+	hash := out.Hash
 	if dst := out.Item.Dst; dst != "" {
 		if st, serr := os.Stat(dst); serr == nil && !st.IsDir() {
 			dstSize, dstMTime = st.Size(), st.ModTime().UnixNano()
-			if h, herr := intake.HashFile(dst); herr == nil {
-				entry.Hash, entry.DstHash = h, h
+			if hash == "" {
+				if h, herr := intake.HashFile(dst); herr == nil {
+					hash = h
+				}
 			}
 		}
 	}
 	entry.DstSize, entry.DstMTime = dstSize, dstMTime
+	if hash != "" {
+		entry.Hash, entry.DstHash = hash, hash
+	}
 	// 覆盖入库的旧记录作废与新增记录在同一次落盘里原子完成；失败时
 	// AddManyWithSupersede 保留内存 unknown + 旧记录 superseded 的互斥视图。
 	if _, err := r.led.AddManyWithSupersede([]intake.Entry{entry}, []bool{organizeOverwrite(it)}); err != nil {

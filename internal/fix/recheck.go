@@ -53,6 +53,9 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 		// 删除或原本就是目录，不能把一条失效路径继续留在曲库。
 		keepOldCoverOnFlushFailure(&out, rec)
 		out.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
+		// Rules 属于文件派生字段：即使音频不可读也应标记为当前规则版本，
+		// 不能沿用旧记录的版本号。
+		out.Rules = scan.RulesVer
 		trackstate.ApplyVerdict(&out, scan.RulesVer)
 		return out
 	}
@@ -66,6 +69,8 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 	}
 	restored := fresh.Clone()
 	carryRecheckState(rec, &restored)
+	// Rules 由本次复检的规则版本决定，不继承旧值；其余文件派生字段来自 fresh。
+	restored.Rules = scan.RulesVer
 	// 复检可能换了歌词文件：人工标记需按当前歌词指纹重新判定是否失效，
 	// 不能把旧的「非双语 / 已处理」原样挂回去。
 	trackstate.ApplyManual(&restored, nil, restored.ManualState)
@@ -107,6 +112,17 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	}
 	if src.ManualState != nil {
 		dst.ManualState = src.ManualState.Clone()
+	} else if src.Manual || src.Instrumental || src.Perfect || src.NotBilingual {
+		// 旧库只有顶层人工标记、没有 ManualState（也就没有歌词指纹）：按旧行为
+		// 原样保留，避免升级后一次复检顺手清空用户多年积累的人工声明；只有
+		// 存在 ManualState 时才按当前歌词指纹重新判定失效。
+		dst.Manual = src.Manual
+		dst.Instrumental = src.Instrumental
+		dst.InstrumentalBy = src.InstrumentalBy
+		dst.Perfect = src.Perfect
+		dst.PerfectNote = src.PerfectNote
+		dst.NotBilingual = src.NotBilingual
+		dst.NotBilingualNote = src.NotBilingualNote
 	}
 	if src.Extra != nil {
 		dst.Extra = model.CloneValue(src.Extra).(map[string]any)
@@ -128,9 +144,6 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	}
 	if src.ArtistKind != "" {
 		dst.ArtistKind = src.ArtistKind
-	}
-	if src.Rules != "" {
-		dst.Rules = src.Rules
 	}
 	if src.FixedActions != nil {
 		dst.FixedActions = model.CloneValue(src.FixedActions).([]any)

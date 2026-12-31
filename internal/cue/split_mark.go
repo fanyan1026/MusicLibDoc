@@ -5,16 +5,13 @@ package cue
 // 超过单文件行数门禁。
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 // doneMark 记录源整轨与时间轴指纹，外加这一轨实际写入的标签指纹。
@@ -39,50 +36,10 @@ type doneMark struct {
 // 全量 SHA-256 会额外读完整磁盘数据；改为头/中/尾固定窗口采样（小文件仍
 // 全量读取），写入标记与续切校验都只需约 192KB/首，同时仍能发现同大小、
 // mtime 被还原的首字节/中段/尾部篡改。
-const markSampleBytes = 64 << 10
+const markSampleBytes = storage.FingerprintSampleBytes
 
 func fileContentHash(path string) (string, error) {
-	f, err := os.Open(path) // #nosec G304 -- path 为切分完成标记对应的目标文件，调用方已校验在输出目录内
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	h := sha256.New()
-	var meta [8]byte
-	if st.Size() < 0 {
-		return "", os.ErrInvalid
-	}
-	binary.BigEndian.PutUint64(meta[:], uint64(st.Size())) // #nosec G115 -- 上面已拒绝负的 st.Size()
-	_, _ = h.Write(meta[:])
-	readSample := func(off, n int64) error {
-		if n <= 0 {
-			return nil
-		}
-		buf := make([]byte, n)
-		r := io.NewSectionReader(f, off, n)
-		got, rerr := io.ReadFull(r, buf)
-		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
-			return rerr
-		}
-		_, _ = h.Write(buf[:got])
-		return nil
-	}
-	if st.Size() <= 3*markSampleBytes {
-		if err := readSample(0, st.Size()); err != nil {
-			return "", err
-		}
-	} else {
-		for _, off := range []int64{0, (st.Size() - markSampleBytes) / 2, st.Size() - markSampleBytes} {
-			if err := readSample(off, markSampleBytes); err != nil {
-				return "", err
-			}
-		}
-	}
-	return "s1:" + hex.EncodeToString(h.Sum(nil)), nil
+	return storage.SampledFingerprint(path)
 }
 
 // tagFingerprint 用 0x1f 拼接这一轨会写进文件的全部标签值。
@@ -153,9 +110,27 @@ func (r *splitRun) resumeHit(dst, name string, i int, audio string, t Track, dur
 	if m.DstHash == "" || m.DstSize != st.Size() || m.DstMod != st.ModTime().UnixNano() {
 		return false
 	}
-	dstHash, herr := fileContentHash(dst)
+	legacyHash := !strings.HasPrefix(m.DstHash, storage.SampledFingerprintPrefix)
+	var dstHash string
+	var herr error
+	if legacyHash {
+		// 旧版标记存的是完整 SHA-256：升级后首次续切按全量校验兼容，命中后
+		// 顺手升级为 s1: 采样指纹，后续续切不再整文件读。
+		dstHash, herr = storage.SHA256File(dst)
+	} else {
+		dstHash, herr = fileContentHash(dst)
+	}
 	if herr != nil || dstHash != m.DstHash {
 		return false
+	}
+	if legacyHash {
+		if upgraded, uerr := fileContentHash(dst); uerr == nil {
+			m.DstHash = upgraded
+			if b, merr := json.Marshal(m); merr == nil {
+				// 升级写失败不影响本次跳过：下次续切仍走旧格式兼容校验。
+				_ = filetx.WriteFile(doneMarkPath(dst), b, filetx.Options{SyncDir: true})
+			}
+		}
 	}
 	r.out = append(r.out, dst)
 	r.noteProgress(i, name+"（已存在，跳过）")

@@ -247,6 +247,7 @@ var (
 type sourceKeyCaseEntry struct {
 	insensitive bool
 	at          time.Time
+	last        time.Time
 }
 
 const (
@@ -256,12 +257,14 @@ const (
 
 func sourceDirCaseInsensitive(dir string) bool {
 	now := time.Now()
-	sourceKeyCaseMu.RLock()
-	ent, ok := sourceKeyCaseCache[dir]
-	sourceKeyCaseMu.RUnlock()
-	if ok && now.Sub(ent.at) < sourceKeyCaseCacheTTL {
+	sourceKeyCaseMu.Lock()
+	if ent, ok := sourceKeyCaseCache[dir]; ok && now.Sub(ent.at) < sourceKeyCaseCacheTTL {
+		ent.last = now
+		sourceKeyCaseCache[dir] = ent
+		sourceKeyCaseMu.Unlock()
 		return ent.insensitive
 	}
+	sourceKeyCaseMu.Unlock()
 	insensitive := sourceKeyCaseProbe(dir)
 	sourceKeyCaseMu.Lock()
 	if len(sourceKeyCaseCache) >= sourceKeyCaseCacheMax {
@@ -270,11 +273,25 @@ func sourceDirCaseInsensitive(dir string) bool {
 				delete(sourceKeyCaseCache, k)
 			}
 		}
-		if len(sourceKeyCaseCache) >= sourceKeyCaseCacheMax {
-			sourceKeyCaseCache = map[string]sourceKeyCaseEntry{}
+	}
+	if _, exists := sourceKeyCaseCache[dir]; !exists && len(sourceKeyCaseCache) >= sourceKeyCaseCacheMax {
+		// 容量满且没有过期项：只淘汰最久未使用的一项，不再整表清空造成缓存抖动。
+		var oldestKey string
+		var oldest time.Time
+		for k, v := range sourceKeyCaseCache {
+			used := v.last
+			if used.Before(v.at) {
+				used = v.at
+			}
+			if oldestKey == "" || used.Before(oldest) {
+				oldestKey, oldest = k, used
+			}
+		}
+		if oldestKey != "" {
+			delete(sourceKeyCaseCache, oldestKey)
 		}
 	}
-	sourceKeyCaseCache[dir] = sourceKeyCaseEntry{insensitive: insensitive, at: now}
+	sourceKeyCaseCache[dir] = sourceKeyCaseEntry{insensitive: insensitive, at: now, last: now}
 	sourceKeyCaseMu.Unlock()
 	return insensitive
 }

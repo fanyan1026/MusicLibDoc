@@ -89,6 +89,48 @@ func TestSourceKeyCachesCaseProbePerDirectory(t *testing.T) {
 	}
 }
 
+func TestSourceDirCaseInsensitiveEvictsOldestLRUOnly(t *testing.T) {
+	resetSourceKeyCaseCacheForTest(t)
+	probed := map[string]int{}
+	sourceKeyCaseProbe = func(dir string) bool { probed[dir]++; return false }
+	base := time.Now().Add(-2 * time.Second)
+	sourceKeyCaseMu.Lock()
+	for i := 0; i < sourceKeyCaseCacheMax; i++ {
+		ts := base.Add(time.Duration(i) * time.Millisecond)
+		key := "k" + strconv.Itoa(i)
+		sourceKeyCaseCache[key] = sourceKeyCaseEntry{insensitive: false, at: base, last: ts}
+	}
+	sourceKeyCaseMu.Unlock()
+	// 访问最旧的 k0 使其成为最近使用；不得触发重新探测。
+	if sourceDirCaseInsensitive("k0") {
+		t.Fatal("缓存命中应返回原值 false")
+	}
+	if probed["k0"] != 0 {
+		t.Fatalf("缓存命中不应重新探测：%v", probed)
+	}
+	if sourceDirCaseInsensitive("fresh") {
+		t.Fatal("fresh 应探测为 false")
+	}
+	sourceKeyCaseMu.Lock()
+	_, hasK0 := sourceKeyCaseCache["k0"]
+	_, hasK1 := sourceKeyCaseCache["k1"]
+	_, hasFresh := sourceKeyCaseCache["fresh"]
+	n := len(sourceKeyCaseCache)
+	sourceKeyCaseMu.Unlock()
+	if n != sourceKeyCaseCacheMax {
+		t.Fatalf("容量应保持 %d，实际 %d", sourceKeyCaseCacheMax, n)
+	}
+	if !hasK0 {
+		t.Fatal("刚访问过的 k0 不应被淘汰")
+	}
+	if hasK1 {
+		t.Fatal("最久未使用的 k1 应被淘汰")
+	}
+	if !hasFresh {
+		t.Fatal("新项 fresh 应写入缓存")
+	}
+}
+
 func TestSourceDirCaseInsensitiveExpiresAndBoundsCache(t *testing.T) {
 	resetSourceKeyCaseCacheForTest(t)
 	calls := 0

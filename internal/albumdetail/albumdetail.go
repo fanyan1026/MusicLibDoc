@@ -146,6 +146,25 @@ func detailCachedWithFetcher(cfg *provider.Runtime, source, albumID string, fetc
 	albumDetailFlys[ck] = fly
 	AlbumDetailCacheMu.Unlock()
 
+	// fetch panic 时也要清理 in-flight 并唤醒等待者，否则同键等待者会永久阻塞、
+	// flight 也不会被移除；异常继续向上传播，不把失败写进缓存。
+	defer func() {
+		if r := recover(); r != nil {
+			AlbumDetailCacheMu.Lock()
+			if albumDetailFlys[ck] == fly {
+				delete(albumDetailFlys, ck)
+			}
+			fly.det = nil
+			select {
+			case <-fly.done:
+			default:
+				close(fly.done)
+			}
+			AlbumDetailCacheMu.Unlock()
+			panic(r)
+		}
+	}()
+
 	det := fetch(cfg, albumID)
 	// 平台可能返回「成功但 0 曲目」（QQ 风控/专辑下架）：按成功缓存 12 小时会让
 	// has_detail 长期为 false。这里降级成失败，10 分钟后自动重试。

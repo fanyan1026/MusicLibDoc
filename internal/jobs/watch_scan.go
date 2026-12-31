@@ -93,9 +93,9 @@ func (r *watchRun) execute(releaseSlot func()) {
 	if !r.guardResult() {
 		return
 	}
-	// 提交前先落盘封面并拿到已清理的扫描结果，plan 只从这份切片构建
-	// scanned/tmap，不再先复制后补清理。
-	r.prepared, r.failedCovers = prepareScanCommit(&r.res)
+	// 纯规划阶段只复制扫描结果，不落盘；封面在 commitDB 通过取消检查后、
+	// 进入写库事务前才 flush 并同步清理已构建的切片。
+	r.prepared = copyScanTracks(&r.res)
 	r.plan()
 	if !r.commitDB() {
 		return
@@ -149,7 +149,7 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-	// prepared 已由 prepareScanCommit 完成封面落盘与失败引用清理。
+	// scanned/tmap 是纯规划副本；真正落盘封面在 commitDB 通过取消预检之后。
 	r.scanned = r.prepared
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
@@ -245,8 +245,11 @@ func (r *watchRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	// 封面已在 plan 之前的 prepareScanCommit 落盘并清理；tmap/scanned 都从
-	// 已清理的 prepared 构建，这里不再做“复制后再同步清理”的补丁。
+	// 取消预检通过后才落盘封面（写库锁外），并同步清理规划阶段复制出的
+	// scanned/prepared 与 tmap；落盘失败映射到缓存目录，事务内最终 guard
+	// 若拦下提交留下的孤儿封面由 GC 回收，不影响音乐目录。
+	r.failedCovers = flushScanCovers(&r.res)
+	dropFailedScanCovers(r.failedCovers, r.prepared, r.scanned, r.tmap)
 	if err := store.DbTracksChangeErr(func(_ *model.Library, tracks []model.Track, ch *store.Change) error {
 		if err := r.j.scanCommitGuard(); err != nil {
 			return err
