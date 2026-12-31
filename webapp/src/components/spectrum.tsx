@@ -316,6 +316,9 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
   useEffect(() => {
     let cancelled = false;
     const ac = new AbortController();
+    // 切曲目立即清掉上一首的全曲谱与旧错误：加载中/失败时不能继续展示上一首的图。
+    setData(null);
+    setError("");
     // 全曲谱面：一次算出整首的时频谱和平均曲线，两个页签共用。
     // 关闭弹窗/切曲目时中止请求，让后端的排队等待也能响应取消。
     get<Spectrum>(`/api/track/fullspectrum?track=${encodeURIComponent(trackId)}`, ac.signal, FULL_SPECTRUM_TIMEOUT_MS, true)
@@ -323,7 +326,10 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
         if (!cancelled) setData(d);
       })
       .catch((e) => {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled) {
+          setData(null);
+          setError((e as Error).message);
+        }
       });
     return () => {
       cancelled = true;
@@ -338,7 +344,6 @@ export function SpectrumModal({ trackId, title, onClose }: { trackId: string; ti
     frameInFlight.current = false;
     setFrame(null);
     setFrameBusy(false);
-    setError("");
   }, [trackId]);
 
   useEffect(() => {

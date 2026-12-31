@@ -245,6 +245,28 @@ func TestCacheFlacFixAndNoFFmpeg(t *testing.T) {
 	}
 }
 
+func TestListCacheEntriesReclaimsStaleOrphanTemp(t *testing.T) {
+	c, dir := testCache(t)
+	oldTmp := filepath.Join(dir, "abc123.mp3.998877.tmp")
+	youngTmp := filepath.Join(dir, "def456.mp3.112233.tmp")
+	for _, p := range []string{oldTmp, youngTmp} {
+		if err := os.WriteFile(p, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * transcodeTimeout)
+	if err := os.Chtimes(oldTmp, old, old); err != nil {
+		t.Fatal(err)
+	}
+	items, total := c.listCacheEntries()
+	if len(items) != 1 || items[0].path != oldTmp || total != int64(len("partial")) {
+		t.Fatalf("应只回收超龄构建残留并忽略新临时文件：%+v total=%d", items, total)
+	}
+	if orphanCacheTemp("notatemp.txt", old) {
+		t.Fatal("非 .tmp 文件不应被当成构建残留")
+	}
+}
+
 func TestLimitsAndHumanBytes(t *testing.T) {
 	t.Setenv(envkeys.PlayCacheMaxMB, "100")
 	t.Setenv(envkeys.PlayCacheWatermarkMB, "60")

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -392,6 +393,12 @@ func PruneEmptyDirs(dir, root string) {
 			return
 		}
 		if dir == "." || dir == string(os.PathSeparator) {
+			return
+		}
+		// 目录软链/junction 不能当空目录删：os.ReadDir 会跟随链接看到目标为空，
+		// 再 Remove 就会把用户自己的链接条目删掉（甚至沿链继续往上清）。
+		li, err := os.Lstat(dir)
+		if err != nil || li.Mode()&os.ModeSymlink != 0 || atomicfs.MaybeDirLink(li) || !li.IsDir() {
 			return
 		}
 		ents, err := os.ReadDir(dir)

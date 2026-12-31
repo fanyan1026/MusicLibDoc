@@ -71,7 +71,12 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 		}
 		if distServer != nil && distAssets != nil && strings.HasPrefix(r.URL.Path, "/assets/") {
 			rel := strings.TrimPrefix(r.URL.Path, "/assets/")
-			if _, err := fs.Stat(distAssets, rel); err == nil {
+			if st, err := fs.Stat(distAssets, rel); err == nil {
+				if st.IsDir() {
+					// 目录请求（含 /assets/ 本身）禁止交给 FileServer 列举文件名。
+					http.NotFound(w, r)
+					return
+				}
 				// 打包资产也走内容 ETag：embed.FS 没有修改时间，FileServer 自己
 				// 不会产生 Last-Modified/ETag，升级后浏览器只能每次整包重传。
 				if tag, ok := staticETag(distAssets, rootID+"-dist", rel, staticETagCache); ok {

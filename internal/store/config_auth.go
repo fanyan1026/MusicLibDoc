@@ -215,16 +215,9 @@ func randomInitialPassword() string {
 }
 
 func MustChangePassword(cfg Obj) bool {
-	switch v := cfg["must_change_password"].(type) {
-	case bool:
-		return v
-	case string:
-		s := strings.ToLower(strings.TrimSpace(v))
-		return s == "1" || s == "true" || s == "yes" || s == "on"
-	case float64:
-		return v != 0
-	}
-	return false
+	// 与 ConfigFromObj / 其它布尔配置共用 core.Truthy 口径，避免快照与
+	// map 版本对 " YES " 之类写法判断分叉。
+	return core.Truthy(cfg["must_change_password"])
 }
 
 // EnsureInitialAuth 在没有任何管理员凭据时创建内置 admin 账号和一次性随机
@@ -258,16 +251,18 @@ func EnsureInitialAuth() (string, bool) {
 				return pw, false
 			}
 			// 标记还在但文件丢了（升级或误删）：重新生成一个，避免用户被锁死。
+			// 不能把用户名强制改回 admin：用户可能已自定义过用户名。
 			pw := randomInitialPassword()
-			cfg["username"] = "admin"
 			cfg["must_change_password"] = true
 			SetPassword(cfg, pw)
-			if err := SaveConfig(cfg); err != nil {
-				Logf("WARN", "Failed to generate the initial password: "+err.Error())
+			if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
+				Logf("ERROR", "Failed to write the initial password file: "+err.Error())
 				return "", false
 			}
-			if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
-				Logf("WARN", "Failed to write the initial password file: "+err.Error())
+			if err := SaveConfig(cfg); err != nil {
+				RemoveInitialPasswordFile()
+				Logf("WARN", "Failed to generate the initial password: "+err.Error())
+				return "", false
 			}
 			return pw, true
 		}
@@ -282,12 +277,16 @@ func EnsureInitialAuth() (string, bool) {
 	cfg["music_dirs_user_set"] = false
 	SetPassword(cfg, pw)
 	ClearSetupCode(cfg)
-	if err := SaveConfig(cfg); err != nil {
-		Logf("WARN", "Failed to create the default administrator: "+err.Error())
+	// 先落初始密码文件再保存管理员配置：文件写失败时不能悄悄保存一个
+	// 用户永远拿不到密码的管理员账号。
+	if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
+		Logf("ERROR", "Failed to write the initial password file: "+err.Error())
 		return "", false
 	}
-	if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
-		Logf("WARN", "Failed to write the initial password file: "+err.Error())
+	if err := SaveConfig(cfg); err != nil {
+		RemoveInitialPasswordFile()
+		Logf("WARN", "Failed to create the default administrator: "+err.Error())
+		return "", false
 	}
 	RemoveSetupCodeFile()
 	return pw, true

@@ -130,6 +130,13 @@ func RestoreConfigBackup(source string) (string, error) {
 	if err := validateRestoredConfigPaths(parsed); err != nil {
 		return "", err
 	}
+	// 根目录已有更精确的错误分类；其余字段（端口、整理目录、软链白名单）
+	// 复用设置页同一套 ValidateConfigPatch 校验。目录存在性以恢复源自身为准：
+	// 备份里的离线/未挂载音乐目录不应被当成「新增目录」拒绝。
+	cur := &Config{MusicDirs: core.ParseStringList(parsed["music_dirs"])}
+	if verr := ValidateConfigPatch(parsed, cur); verr != nil {
+		return "", core.NewAppError(verr.Code, "恢复源配置校验失败："+verr.Message, verr.Params)
+	}
 	snapshotOK, err := commitConfigPair(cfgPath(), b, b)
 	if err != nil {
 		return "", core.NewAppError("config_restore_write_failed", "写回配置失败："+err.Error(), model.NoteParams{"detail": err.Error()})
@@ -137,8 +144,7 @@ func RestoreConfigBackup(source string) (string, error) {
 	// 恢复同样走事务对：从手工修复的 .corrupt 恢复时刷新 .lastgood，
 	// 避免下一次恢复又退回更早的旧快照；失败时事务文件留待下次读盘重放。
 	configSnapshotted.Store(snapshotOK)
-	resetConfigCache()
-	setAllowedSymlinkTargets(core.ParseStringList(parsed["allowed_symlink_dirs"]))
+	resetConfigCacheWithAllowed(core.ParseStringList(parsed["allowed_symlink_dirs"]))
 	configCorrupt.Store(false)
 	configCorruptBackup.Store("")
 	clearConfigReadFailed()

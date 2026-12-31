@@ -363,13 +363,15 @@ func MathRound(v float64, n int) float64 {
 	return math.Round(v*pow) / pow
 }
 
-// Truthy 把配置里的开关值归一成布尔：true、"true"/"1"/"on"、非零数字为真。
+// Truthy 把配置里的开关值归一成布尔：true、"true"/"1"/"yes"/"on"（忽略大小写
+// 与首尾空白）、非零数字为真。全仓配置布尔必须走同一口径。
 func Truthy(v interface{}) bool {
 	switch x := v.(type) {
 	case bool:
 		return x
 	case string:
-		return strings.EqualFold(x, "true") || x == "1" || x == "on"
+		s := strings.ToLower(strings.TrimSpace(x))
+		return s == "true" || s == "1" || s == "yes" || s == "on"
 	case float64:
 		return x != 0
 	case int:

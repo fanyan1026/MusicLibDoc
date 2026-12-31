@@ -282,7 +282,7 @@ func remapPaths(paths []string, realRoot, logicalRoot string) []string {
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
 		rel, err := filepath.Rel(realRoot, p)
-		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		if err != nil || rel == "." || relEscapesRoot(rel) {
 			out = append(out, p)
 			continue
 		}
@@ -298,7 +298,7 @@ func remapSkipped(list []skippedDir, realRoot, logicalRoot string) []skippedDir 
 	out := make([]skippedDir, 0, len(list))
 	for _, sk := range list {
 		rel, err := filepath.Rel(realRoot, sk.path)
-		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		if err != nil || rel == "." || relEscapesRoot(rel) {
 			out = append(out, sk)
 			continue
 		}
@@ -448,11 +448,13 @@ type ScanResult struct {
 	coverSession *embeddedCoverSession
 }
 
-// FlushEmbeddedCovers 在调用方确认要提交曲库后批量写封面，并清掉失败路径。
+// FlushEmbeddedCovers 在调用方确认要提交曲库后批量写封面，并清掉 r.Tracks
+// 中落盘失败曲目的封面字段；返回失败路径集合，调用方若已复制过曲目切片
+// （任务层为了保留/合并会复制），必须用 DropFailedEmbeddedCovers 同步清理。
 // 取消、坏根、空扫描或 dry-run 不调用本方法，直接 ReleaseEmbeddedCovers 即可。
-func (r *ScanResult) FlushEmbeddedCovers() {
+func (r *ScanResult) FlushEmbeddedCovers() map[string]bool {
 	if r.coverSession == nil {
-		return
+		return nil
 	}
 	failed, failedPaths := flushEmbeddedCoverWork(&r.coverSession.work, r.coverSession.pin)
 	if dropped := DropFailedEmbeddedCovers(r.Tracks, failedPaths); dropped > 0 {
@@ -462,6 +464,7 @@ func (r *ScanResult) FlushEmbeddedCovers() {
 		logFallback("WARN", "Total "+strconv.Itoa(failed)+" embedded covers failed to save; check write permission on data/covers/obj")
 	}
 	r.Stats["cover_failed"] = failed
+	return failedPaths
 }
 
 // ReleaseEmbeddedCovers 释放本次扫描的全部 pin 与未提交暂存，重复调用安全。

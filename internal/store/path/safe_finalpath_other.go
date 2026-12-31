@@ -2,9 +2,9 @@
 
 package path
 
-import "path/filepath"
+import "github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 
-// 非 Windows 平台没有 junction，filepath.EvalSymlinks 已能展开符号链接。
+// safeFinalPath 统一走 pathguard 的符号链接解析。
 func safeFinalPath(p string) (string, error) {
-	return filepath.EvalSymlinks(p)
+	return pathguard.ResolveSymlinks(p)
 }

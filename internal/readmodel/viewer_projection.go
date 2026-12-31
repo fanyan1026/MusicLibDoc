@@ -16,10 +16,17 @@ import (
 // 固定只带 detail_code=internal_error，由前端按 detail.<code> 本地化通用说明；
 // 模板需要 {detail}/{detail_text} 时由 API 参数适配层用 detail_code 填充。
 func ViewerDetailParams(params model.NoteParams) model.NoteParams {
-	out := model.NoteParams{"detail_code": core.InternalDetailCode}
+	out := make(model.NoteParams, len(params)+1)
 	for k, v := range params {
+		// 访客错误详情只能由 detail_code 推导通用文案：调用方原始错误详情
+		// （detail/detail_text）和自定义 detail_code 一律剥掉，防止拿入参覆盖成内部错误文本。
+		switch k {
+		case "detail", "detail_text", "detail_code":
+			continue
+		}
 		out[k] = v
 	}
+	out["detail_code"] = core.InternalDetailCode
 	return out
 }
 

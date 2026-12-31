@@ -34,7 +34,47 @@ var (
 var (
 	AlbumDetailCacheMu sync.Mutex
 	AlbumDetailCache   = map[string]AlbumDetailHit{}
+	// 访问顺序与在途请求表都由 AlbumDetailCacheMu 保护。有界 LRU 避免
+	// 超过容量时整表清空导致全部热请求同时回源；singleflight 让同键并发只取一次。
+	albumDetailSeq   = map[string]uint64{}
+	albumDetailClock uint64
+	albumDetailFlys  = map[string]*albumDetailFlight{}
 )
+
+const (
+	albumDetailCacheMax = 200
+)
+
+type albumDetailFlight struct {
+	done chan struct{}
+	det  *core.AlbumDetail
+}
+
+func albumDetailTouchLocked(key string) {
+	albumDetailClock++
+	albumDetailSeq[key] = albumDetailClock
+}
+
+func albumDetailPutLocked(key string, hit AlbumDetailHit) {
+	AlbumDetailCache[key] = hit
+	albumDetailTouchLocked(key)
+	for len(AlbumDetailCache) > albumDetailCacheMax {
+		oldest := ""
+		var oldestSeq uint64
+		first := true
+		for k := range AlbumDetailCache {
+			s := albumDetailSeq[k]
+			if first || s < oldestSeq {
+				oldest, oldestSeq, first = k, s, false
+			}
+		}
+		if oldest == "" {
+			break
+		}
+		delete(AlbumDetailCache, oldest)
+		delete(albumDetailSeq, oldest)
+	}
+}
 
 const detailOKTTL = 12 * time.Hour
 const detailBadTTL = 10 * time.Minute
@@ -100,24 +140,35 @@ func DetailCached(cfg *provider.Runtime, source, albumID string) *core.AlbumDeta
 			ttl = detailBadTTL
 		}
 		if time.Since(hit.At) < ttl {
+			albumDetailTouchLocked(ck)
 			AlbumDetailCacheMu.Unlock()
 			return hit.Det
 		}
 	}
+	if fly, ok := albumDetailFlys[ck]; ok {
+		AlbumDetailCacheMu.Unlock()
+		<-fly.done
+		return fly.det
+	}
+	fly := &albumDetailFlight{done: make(chan struct{})}
+	albumDetailFlys[ck] = fly
 	AlbumDetailCacheMu.Unlock()
+
 	det := AlbumDetailFor(cfg, source, albumID)
 	// 平台可能返回「成功但 0 曲目」（QQ 风控/专辑下架）：按成功缓存 12 小时会让
 	// has_detail 长期为 false。这里降级成失败，10 分钟后自动重试。
 	if det != nil && len(det.Songs) == 0 && len(det.SongsMeta) == 0 {
 		det = nil
 	}
+	AlbumDetailCacheMu.Lock()
 	if det != nil || provider.ContextErr(cfg) == nil {
-		AlbumDetailCacheMu.Lock()
-		if len(AlbumDetailCache) > 200 {
-			AlbumDetailCache = map[string]AlbumDetailHit{}
-		}
-		AlbumDetailCache[ck] = AlbumDetailHit{At: time.Now(), Det: det}
-		AlbumDetailCacheMu.Unlock()
+		albumDetailPutLocked(ck, AlbumDetailHit{At: time.Now(), Det: det})
 	}
+	if albumDetailFlys[ck] == fly {
+		delete(albumDetailFlys, ck)
+	}
+	fly.det = det
+	close(fly.done)
+	AlbumDetailCacheMu.Unlock()
 	return det
 }

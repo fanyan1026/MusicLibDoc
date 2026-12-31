@@ -39,6 +39,50 @@ func TestResumeRecutsWhenCueTagsChanged(t *testing.T) {
 	}
 }
 
+// 目标输出被外部改写成同样大小、甚至把 mtime 改回原值，也必须靠内容哈希失配重切。
+func TestResumeRecutsWhenTargetContentTampered(t *testing.T) {
+	dir := t.TempDir()
+	writeAudio(t, dir, "专辑.flac")
+	out := t.TempDir()
+	useFakeFFmpeg(t, "ok")
+	if _, err := SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{OutDir: out, Total: 200}); err != nil {
+		t.Fatalf("首遍切分失败：%v", err)
+	}
+	first := filepath.Join(out, "01 - 第一首.flac")
+	st, err := os.Stat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) == 0 {
+		t.Fatal("假 ffmpeg 应生成非空输出")
+	}
+	b[0] ^= 0xff
+	if err := os.WriteFile(first, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(first, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	useFakeFFmpeg(t, "fail")
+	var steps []string
+	_, err = SplitAll(twoTrackSheet("专辑.flac"), dir, SplitOptions{
+		OutDir: out, Total: 200, Resume: true,
+		Progress: func(i, total int, msg string) { steps = append(steps, msg) },
+	})
+	if err == nil {
+		t.Fatal("目标内容被篡改仍被当成已完成跳过")
+	}
+	for _, m := range steps {
+		if strings.Contains(m, "已存在，跳过") {
+			t.Fatalf("内容失配的轨不应跳过：%v", steps)
+		}
+	}
+}
+
 // 完成标记的临时文件必须是唯一名：固定 ".tmp" 在并发下会互相截断。
 func TestDoneMarkTempNameUnique(t *testing.T) {
 	dir := t.TempDir()

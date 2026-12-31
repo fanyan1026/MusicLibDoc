@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -47,7 +48,7 @@ func (g *probeGate) addStuck(delta int) {
 	g.mu.Unlock()
 }
 
-func (g *probeGate) acquire() bool {
+func (g *probeGate) acquireContext(ctx context.Context) bool {
 	if g == nil || g.sem == nil {
 		return true
 	}
@@ -56,6 +57,8 @@ func (g *probeGate) acquire() bool {
 	select {
 	case g.sem <- struct{}{}:
 		return true
+	case <-ctx.Done():
+		return false
 	case <-timer.C:
 		return false
 	}
@@ -97,27 +100,51 @@ func (s *probeSlotState) finish(g *probeGate) {
 	}
 }
 
+type probeRunResult struct {
+	info     ProbeInfo
+	ok       bool
+	complete bool
+}
+
 // run 在并发槽保护下执行一次实际探测，等待槽位或执行超时即返回失败。
-// 第三个返回值表示失败是否应写入短期失败缓存；熔断快速失败不应缓存，
-// 否则槽位恢复后相关曲目规格仍会空白到缓存过期。
+// 第三个返回值表示探测是否真正完成（只有完成的结果才写缓存）；等待槽位超时、
+// 熔断快速失败与执行超时都属于「未完成」，不能写入失败缓存。
 func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
-	if g == nil {
+	return g.runContext(context.Background(), func(ctx context.Context) (ProbeInfo, bool, bool) {
 		info, ok := fn()
 		return info, ok, true
+	})
+}
+
+// runContext 与 run 相同，但等待槽位、等待结果与底层探测都响应 ctx 取消。
+func (g *probeGate) runContext(ctx context.Context, fn func(context.Context) (ProbeInfo, bool, bool)) (ProbeInfo, bool, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return ProbeInfo{}, false, false
+	}
+	if g == nil {
+		info, ok, complete := fn(ctx)
+		return info, ok, complete
 	}
 	if g.allStuck() {
 		return ProbeInfo{}, false, false
 	}
-	if !g.acquire() {
-		// 只是等待并发槽超时，未真正探测，不能把「未探测」写成失败缓存。
+	if !g.acquireContext(ctx) {
+		// 等待并发槽超时或被取消，未真正探测，不能把「未探测」写成失败缓存。
 		return ProbeInfo{}, false, false
 	}
 	state := &probeSlotState{}
-	result := make(chan probeResult, 1)
+	result := make(chan probeRunResult, 1)
+	// 子 ctx 在超时/取消返回时由 defer 取消：底层阻塞探测必须收到取消信号
+	// 尽快退出并释放槽位，不能把 goroutine 永远挂在那里。
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	go func() {
 		defer g.release()
-		info, ok := fn()
-		result <- probeResult{info: info, ok: ok}
+		info, ok, complete := fn(probeCtx)
+		result <- probeRunResult{info: info, ok: ok, complete: complete}
 		state.finish(g)
 	}()
 	timer := time.NewTimer(g.wait())
@@ -125,16 +152,25 @@ func (g *probeGate) run(fn func() (ProbeInfo, bool)) (ProbeInfo, bool, bool) {
 	select {
 	case r := <-result:
 		state.finish(g)
-		return r.info, r.ok, true
+		return r.info, r.ok, r.complete
+	case <-ctx.Done():
+		select {
+		case r := <-result:
+			state.finish(g)
+			return r.info, r.ok, r.complete
+		default:
+		}
+		state.timeout(g)
+		return ProbeInfo{}, false, false
 	case <-timer.C:
 		// 定时器与结果同时就绪时优先取已完成的结果，避免把已成功的探测误判为超时。
 		select {
 		case r := <-result:
 			state.finish(g)
-			return r.info, r.ok, true
+			return r.info, r.ok, r.complete
 		default:
 		}
 		state.timeout(g)
-		return ProbeInfo{}, false, true
+		return ProbeInfo{}, false, false
 	}
 }

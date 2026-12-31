@@ -60,15 +60,25 @@ func PlayCacheGCKeep(keep string) (int, int64) { return playCache.GCKeep(keep) }
 
 // ServeAudio 提供带 Range 的音频流。
 func ServeAudio(w http.ResponseWriter, r *http.Request, path string) {
-	prepared := playback.Prepare(path, playback.PrepareDeps{
+	prepared := playback.PrepareContext(r.Context(), path, playback.PrepareDeps{
 		BadPicture:     playback.BadPicture,
-		FlacFix:        playCache.FlacFix,
-		Probe:          audioProber.ProbeIdentity,
+		FlacFixCtx:     playCache.FlacFixContext,
+		ProbeCtx:       audioProber.ProbeIdentityContext,
 		NeedsTranscode: playback.NeedsTranscode,
-		Mp3From:        playCache.Mp3From,
-		M4A:            playCache.M4AFaststart,
+		Mp3FromCtx:     playCache.Mp3FromContext,
+		M4ACtx:         playCache.M4AFaststartContext,
 	})
+	if r.Context().Err() != nil {
+		// 客户端断开/切歌取消了试听准备：不再写响应，也避免占着转码槽位回写错误。
+		return
+	}
 	switch prepared.ErrorCode {
+	case "play_probe_unavailable":
+		WriteErrC(w, http.StatusServiceUnavailable, prepared.ErrorCode, "试听参数探测超时，请稍后重试", nil)
+		return
+	case "play_request_canceled":
+		WriteErrC(w, http.StatusServiceUnavailable, prepared.ErrorCode, "试听准备已取消，请重试", nil)
+		return
 	case "play_dsd_ffmpeg_missing":
 		WriteErrC(w, 415, prepared.ErrorCode, "DSD 试听需要服务器上的 ffmpeg（且包含 DSD 解码器）；请先在飞牛应用中心安装/修复 ffmpeg，或把该曲目转成 FLAC 后再试听", nil)
 		return

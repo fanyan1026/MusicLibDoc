@@ -19,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -189,25 +188,23 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 
 var errNewFileReplaced = errors.New("目标路径已不是本次创建的文件")
 
-// txFileID 保存跨平台文件身份：Windows 用卷序列号+文件索引，Unix 用 dev+ino；
-// 读取失败时退回 os.FileInfo + os.SameFile。
+// txFileID 保存从已打开句柄读取的文件身份（Windows 卷序列号+文件索引 /
+// Unix dev+ino），后续只通过 os.SameFile 比较。身份必须来自句柄的 f.Stat()，
+// 不能先按路径 Stat 再按路径取 DirID：两次路径解析之间文件可能被并发替换。
 type txFileID struct {
-	info  os.FileInfo
-	id    atomicfs.DirID
-	hasID bool
+	info os.FileInfo
 }
 
 func captureTxFileID(path string) (txFileID, error) {
-	info, err := os.Stat(path)
+	f, err := os.Open(path) // #nosec G304 -- path 为调用方校验后的目标文件
 	if err != nil {
 		return txFileID{}, err
 	}
-	id, ok := atomicfs.DirIDOf(path, info)
-	return txFileID{info: info, id: id, hasID: ok}, nil
+	defer f.Close()
+	return captureOpenTxFileID(f)
 }
 
-// captureOpenTxFileID 直接从已打开的句柄读取身份，返回的 txFileID 仅依赖
-// FileInfo 的 os.SameFile 判断，避免按路径再取 DirID 时遇到路径替换窗口。
+// captureOpenTxFileID 直接从已打开的句柄读取身份，避免按路径二次解析。
 func captureOpenTxFileID(f *os.File) (txFileID, error) {
 	info, err := f.Stat()
 	if err != nil {
@@ -216,12 +213,7 @@ func captureOpenTxFileID(f *os.File) (txFileID, error) {
 	return txFileID{info: info}, nil
 }
 
-func (id txFileID) matches(path string, cur os.FileInfo) bool {
-	if id.hasID {
-		if cid, ok := atomicfs.DirIDOf(path, cur); ok {
-			return cid == id.id
-		}
-	}
+func (id txFileID) matches(cur os.FileInfo) bool {
 	return id.info != nil && os.SameFile(id.info, cur)
 }
 
@@ -235,7 +227,7 @@ func removeNewFileIfOwned(path string, owned txFileID) error {
 		}
 		return err
 	}
-	if !owned.matches(path, cur) {
+	if !owned.matches(cur) {
 		return errNewFileReplaced
 	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

@@ -138,36 +138,36 @@ func trailingID3HeaderNeed(h []byte) (int64, bool) {
 }
 
 // trailingID3ScanChunk 在单个 64KB 缓冲区里从后往前找以 EOF 结束的 ID3 标签。
-// 合法头但声明长度超过剩余字节时返回截断错误，保持与旧版严格口径一致。
-func trailingID3ScanChunk(buf []byte, start, fileSize int64) (int64, error) {
+// 音频数据里偶然出现 "ID3" 极字节，或某个候选声明长度超过文件剩余字节（截断/
+// 偶然匹配）时跳过该候选继续向前找，不能因为一个假候选让整首文件读取失败；
+// 只有文件头 metadata pointer 指定的标签才严格报错。
+func trailingID3ScanChunk(buf []byte, start, fileSize int64) int64 {
 	if len(buf) < 10 {
-		return -1, nil
+		return -1
 	}
 	limit := len(buf) - 10
 	for limit >= 0 {
 		idx := bytes.LastIndex(buf[:limit+3], []byte("ID3"))
 		if idx < 0 {
-			return -1, nil
+			return -1
 		}
 		if need, ok := trailingID3HeaderNeed(buf[idx : idx+10]); ok {
 			abs := start + int64(idx)
 			if abs+need == fileSize {
-				return abs, nil
-			}
-			if abs+need > fileSize {
-				return -1, fmt.Errorf("ID3 标签不完整（偏移 %d，声明 %d 字节，剩余 %d 字节）", abs, need, fileSize-abs)
+				return abs
 			}
 		}
 		if idx == 0 {
-			return -1, nil
+			return -1
 		}
 		limit = idx - 1
 	}
-	return -1, nil
+	return -1
 }
 
 // trailingID3OffsetStrict 在文件末尾 32MB 内按 64KB 分块反向扫描，块间保留
 // 10 字节重叠覆盖跨块标签头；命中即停，只接受恰好结束于 EOF 的标签。
+// 返回错误只代表磁盘读取失败，不把截断/偶发候选当成错误。
 func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 	if fileSize < 10 {
 		return -1, nil
@@ -190,9 +190,8 @@ func trailingID3OffsetStrict(f *os.File, fileSize int64) (int64, error) {
 		if _, err := f.ReadAt(buf[:n], start); err != nil {
 			return -1, err
 		}
-		off, err := trailingID3ScanChunk(buf[:n], start, fileSize)
-		if err != nil || off >= 0 {
-			return off, err
+		if off := trailingID3ScanChunk(buf[:n], start, fileSize); off >= 0 {
+			return off, nil
 		}
 		if start == windowStart {
 			break

@@ -62,7 +62,9 @@ export default function PendingView() {
   const run = async () => {
     setBusy(true);
     try {
-      await post("/api/organize/run", {});
+      // 左栏选中某个文件夹时只整理该目录（服务端校验范围并只处理其下文件），
+      // 未选文件夹才表示整个待整理目录。
+      await post("/api/organize/run", folder ? { folder } : {});
       useUi.getState().toastOk("已开始整理，进度见任务条");
       void loadPending();
     } catch (e) {

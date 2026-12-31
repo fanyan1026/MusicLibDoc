@@ -125,11 +125,16 @@ func cachedRootPolicy() (*RootPolicy, bool) {
 	return e.rootPolicy, true
 }
 
-// storeConfigCacheAt 只在「读到的内容」与「读前记下的签名」仍一致时调用，
-// 避免把过期内容冠上新签名。路径策略与配置在同一次发布中构建，后续读取不再
-// 重复编译根列表与白名单。
-func storeConfigCacheAt(cfg Obj, sig configSig) {
-	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
+// storeConfigCacheAt 只在「读到的内容」与「读前记下的签名」仍一致时发布。
+// 文件签名复核、allowed_symlink_dirs 同步、路径策略构建与缓存发布全部在
+// cfgCacheMu 同一临界区内完成，避免并发保存/恢复把旧白名单配新缓存发布出去。
+func storeConfigCacheAt(cfg Obj, sig configSig) bool {
+	cfgCacheMu.Lock()
+	defer cfgCacheMu.Unlock()
+	if !configFileSig().equal(sig) {
+		return false
+	}
+	storepath.SetAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 	allowedTargets, allowedVersion := storepath.AllowedSymlinkSnapshot()
 	policy := storepath.NewRootPolicyWithResolvedSymlinks(core.ParseStringList(cfg["music_dirs"]), allowedTargets)
 	entry := &configCacheEntry{
@@ -140,15 +145,23 @@ func storeConfigCacheAt(cfg Obj, sig configSig) {
 		rootPolicy:     policy,
 		allowedVersion: allowedVersion,
 	}
-	cfgCacheMu.Lock()
 	cfgCache = entry
-	cfgCacheMu.Unlock()
 	configSnapshotVersion.Add(1)
+	return true
 }
 
 func resetConfigCache() {
 	cfgCacheMu.Lock()
 	cfgCache = nil
+	cfgCacheMu.Unlock()
+	configSnapshotVersion.Add(1)
+}
+
+// resetConfigCacheWithAllowed 在同一临界区作废缓存并同步白名单，供保存/恢复使用。
+func resetConfigCacheWithAllowed(dirs []string) {
+	cfgCacheMu.Lock()
+	cfgCache = nil
+	storepath.SetAllowedSymlinkTargets(dirs)
 	cfgCacheMu.Unlock()
 	configSnapshotVersion.Add(1)
 }

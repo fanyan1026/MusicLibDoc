@@ -5,7 +5,10 @@ package cue
 // 超过单文件行数门禁。
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +27,24 @@ type doneMark struct {
 	// 的标签、源音频与时间轴没动时，旧标记必须失配才会重切，否则跳过的是
 	// 带旧标签的文件。老版本标记没有这个字段，会失配一次、保守重切。
 	Tags string `json:"tags"`
+	// 目标输出本身的指纹：同名文件被外部替换/截断/改写时必须判定失配重切；
+	// 老版本标记缺这些字段，同样按一次失配保守重切。
+	DstSize int64  `json:"dst_size"`
+	DstMod  int64  `json:"dst_mtime"`
+	DstHash string `json:"dst_hash"`
+}
+
+func fileContentHash(path string) (string, error) {
+	f, err := os.Open(path) // #nosec G304 -- path 为切分完成标记对应的目标文件，调用方已校验在输出目录内
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // tagFingerprint 用 0x1f 拼接这一轨会写进文件的全部标签值。
@@ -40,8 +61,17 @@ func (r *splitRun) writeDoneMark(dst, audio string, t Track, dur float64) error 
 	if err != nil {
 		return err
 	}
+	di, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
+	dstHash, err := fileContentHash(dst)
+	if err != nil {
+		return err
+	}
 	m := doneMark{Src: filepath.Base(audio), Size: fi.Size(), Mod: fi.ModTime().UnixNano(),
-		Start: t.Start, Dur: dur, Tags: r.tagFingerprint(t)}
+		Start: t.Start, Dur: dur, Tags: r.tagFingerprint(t),
+		DstSize: di.Size(), DstMod: di.ModTime().UnixNano(), DstHash: dstHash}
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -80,6 +110,13 @@ func (r *splitRun) resumeHit(dst, name string, i int, audio string, t Track, dur
 	}
 	if m.Src != filepath.Base(audio) || m.Size != fi.Size() || m.Mod != fi.ModTime().UnixNano() ||
 		m.Start != t.Start || m.Dur != dur || m.Tags != r.tagFingerprint(t) {
+		return false
+	}
+	if m.DstHash == "" || m.DstSize != st.Size() || m.DstMod != st.ModTime().UnixNano() {
+		return false
+	}
+	dstHash, herr := fileContentHash(dst)
+	if herr != nil || dstHash != m.DstHash {
 		return false
 	}
 	r.out = append(r.out, dst)

@@ -81,7 +81,7 @@ func TestReadDSFIgnoresStaleFileSize(t *testing.T) {
 	}
 }
 
-func TestReadDSFReportsTruncatedTrailingTag(t *testing.T) {
+func TestReadDSFSkipsTruncatedTrailingTagCandidate(t *testing.T) {
 	path := writeMinimalDSF(t, 0, true)
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -90,8 +90,29 @@ func TestReadDSFReportsTruncatedTrailingTag(t *testing.T) {
 	if err := os.WriteFile(path, raw[:len(raw)-3], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadDSF(path); err == nil {
-		t.Fatal("尾部 ID3 被截断时应报错，不能返回空标签")
+	// 尾部的 ID3 候选被截断时跳过即可，不能把整首 DSF 判成读取失败。
+	info, err := ReadDSF(path)
+	if err != nil {
+		t.Fatalf("截断的尾部 ID3 候选不应让整首文件读取失败：%v", err)
+	}
+	if info.Title != "" {
+		t.Fatalf("截断候选不应解析出标题=%q", info.Title)
+	}
+}
+
+// 真正的尾部 ID3 标签内部末尾混入一段像 ID3 头但声明长度越界的字节，
+// 反向扫描命中该伪候选时应跳过继续向前，最终找到完整标签而不是整首失败。
+func TestReadDSFSkipsTruncatedCandidateBeforeValidTag(t *testing.T) {
+	valid := id3v23PaddedTag("Earlier Valid", 200)
+	fake := []byte{'I', 'D', '3', 3, 0, 0, 0, 0, 0, 32} // 声明长度 42，但后面只剩 10 字节
+	copy(valid[len(valid)-10:], fake)
+	path := writeDSFWithTrailingTag(t, valid)
+	info, err := ReadDSF(path)
+	if err != nil {
+		t.Fatalf("伪截断候选之前的完整标签应被找到：%v", err)
+	}
+	if info.Title != "Earlier Valid" {
+		t.Fatalf("应命中前面的完整标签，标题=%q", info.Title)
 	}
 }
 

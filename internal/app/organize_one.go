@@ -244,6 +244,7 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtim
 	}
 	entry := intake.Entry{
 		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
+		DstSize: size, DstMTime: mtime,
 		Status: intake.StatusPlaced, Note: "手动入库",
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,
@@ -265,6 +266,7 @@ func recordOrganizeOneUnresolved(src, dst string, size, mtime int64, out organiz
 	}
 	entry := intake.Entry{
 		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
+		DstSize: size, DstMTime: mtime,
 		Note: out.Note, JobID: "manual", Sidecars: out.Sidecars,
 	}
 	if len(out.Notes) > 0 {

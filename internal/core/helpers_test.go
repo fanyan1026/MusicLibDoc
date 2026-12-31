@@ -335,7 +335,8 @@ func TestTruthyNormalizesConfigSwitches(t *testing.T) {
 		{"TRUE", true},
 		{"1", true},
 		{"on", true},
-		{"yes", false}, // 只认这几种写法，避免误把任意字符串当开关
+		{"yes", true},
+		{" YES ", true},
 		{"2", false},
 		{float64(1), true},
 		{float64(0), false},

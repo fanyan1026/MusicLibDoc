@@ -2,10 +2,9 @@
 
 package organize
 
-import "runtime"
+import "github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 
-// caseInsensitiveFS 在 Windows 与 macOS 上按常见的默认大小写不敏感语义处理；
-// 其它平台按大小写敏感处理。
+// caseInsensitiveFS 统一走 pathguard.CaseInsensitive，与入库账本路径口径一致。
 func caseInsensitiveFS(path string) bool {
-	return runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+	return pathguard.CaseInsensitive(path)
 }

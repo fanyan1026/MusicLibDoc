@@ -1,6 +1,9 @@
 package playback
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestPrepareBranches(t *testing.T) {
 	const src = "/music/a.flac"
@@ -73,6 +76,46 @@ func TestPrepareBranches(t *testing.T) {
 				t.Fatalf("Prepare=%+v，应为 %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestPrepareContextProbeUnavailableAndCanceled(t *testing.T) {
+	const src = "/music/a.flac"
+	// 探测超时/未完成：不能把零值规格当普通音频直出，也不能走缓存。
+	got := PrepareContext(context.Background(), src, PrepareDeps{
+		ProbeCtx: func(context.Context, string, string) (ProbeInfo, bool) {
+			return ProbeInfo{}, false
+		},
+	})
+	if got.ErrorCode != "play_probe_unavailable" {
+		t.Fatalf("探测未完成应返回 play_probe_unavailable：%+v", got)
+	}
+	// 请求已取消：不执行任何探测/转码，返回取消错误码。
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	got = PrepareContext(ctx, src, PrepareDeps{
+		ProbeCtx: func(context.Context, string, string) (ProbeInfo, bool) {
+			called = true
+			return ProbeInfo{}, true
+		},
+	})
+	if called {
+		t.Fatal("已取消的请求不应再探测")
+	}
+	if got.ErrorCode != "play_request_canceled" {
+		t.Fatalf("已取消请求应返回 play_request_canceled：%+v", got)
+	}
+	// 探测期间被取消：即使探测恰好返回完成，也按请求取消处理。
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	got = PrepareContext(ctx2, src, PrepareDeps{
+		ProbeCtx: func(context.Context, string, string) (ProbeInfo, bool) {
+			cancel2()
+			return ProbeInfo{}, true
+		},
+	})
+	if got.ErrorCode != "play_request_canceled" {
+		t.Fatalf("探测期间取消应返回 play_request_canceled：%+v", got)
 	}
 }
 

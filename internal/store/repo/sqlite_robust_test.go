@@ -130,16 +130,25 @@ func TestSqliteExternalDeleteRebuildsSchema(t *testing.T) {
 	}
 	_ = os.Remove(path + "-wal")
 	_ = os.Remove(path + "-shm")
+	// 替换成 0 字节文件后，增量写必须识别为外部重建并拒绝，不能把旧库悄悄写残；
+	// 随后的整库重写应重建 schema 与数据。
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.SaveChange(second, &Change{
 		Tracks: map[string]*model.Track{"t3": {ID: "t3", Path: "/m/c.flac"}},
-	}); err != nil {
-		t.Fatalf("0 字节库替换后保存失败：%v", err)
+	}); !errors.Is(err, ErrRepoReplaced) {
+		t.Fatalf("0 字节库替换后增量写应返回 ErrRepoReplaced，实际：%v", err)
 	}
-	if _, err := r.Load(); err != nil {
+	if err := r.Save(nil, second); err != nil {
+		t.Fatalf("0 字节库替换后整库重写失败：%v", err)
+	}
+	got2, err := r.Load()
+	if err != nil {
 		t.Fatalf("0 字节库重建后读取失败：%v", err)
+	}
+	if _, ok := got2.Tracks["t2"]; !ok {
+		t.Fatal("整库重建后应包含重写的数据")
 	}
 }
 

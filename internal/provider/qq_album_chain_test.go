@@ -196,6 +196,20 @@ func TestQqAlbumListBySingerClipsToLimit(t *testing.T) {
 	}
 }
 
+func TestQqAlbumListBySingerDefaultLimit(t *testing.T) {
+	for _, limit := range []int{0, -5} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(`{"req_0":{"data":{"total":2,"albumList":[{"albumMid":"a1"},{"albumMid":"a2"}]}}}`))
+		}))
+		withQQAlbumEndpoints(t, srv.URL)
+		items := QqAlbumListBySinger(runtimeFromObj(map[string]any{}), "sm", limit)
+		srv.Close()
+		if len(items) != 2 {
+			t.Fatalf("limit=%d 时应按平台默认返回专辑，实际 %+v", limit, items)
+		}
+	}
+}
+
 func TestQqAlbumSearchUsesSmartboxAlbumsThenSongFallback(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

@@ -105,14 +105,29 @@ func ParseFile(path string) (*Sheet, error) {
 }
 
 func decodeText(b []byte) string {
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	// UTF-8/UTF-16 BOM 与无 BOM 的 UTF-16 先处理：UTF-16 文本里大量 0 字节
+	// 会被单字节中文解码器当成合法 UTF-8（纯 ASCII）或解出乱码。
+	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) {
+		b = b[3:]
+	} else if bytes.HasPrefix(b, []byte{0xFF, 0xFE}) {
+		return core.DecodeUTF16(b[2:], true)
+	} else if bytes.HasPrefix(b, []byte{0xFE, 0xFF}) {
+		return core.DecodeUTF16(b[2:], false)
+	} else if s, ok := decodeUTF16NoBOM(b); ok {
+		return s
+	}
 	if utf8.Valid(b) {
 		return string(b)
 	}
-	// GBK 解不动的（四字节 GB18030 字符）再试 GB18030；港澳台的 cue 可能是 Big5。
-	// 都失败时才回落到原始字节串，至少不会整份 cue 直接读不出来。
+	// 老中文 cue 常见 GB18030 或 Big5（港澳台唱片）。GB18030 几乎能“成功”
+	// 解任何字节，先按固定顺序取第一个成功会让 Big5 永远不可达；这里用与
+	// 歌词相同的质量评分二选一，避免繁体 cue 解成一屏生僻字。
+	info := core.DetectEncoding(b)
+	if info.Encoding == "gb18030" || info.Encoding == "big5" {
+		return info.Text
+	}
+	// 兜底走原始顺序，至少能读出结构。
 	for _, dec := range []*encoding.Decoder{
-		simplifiedchinese.GBK.NewDecoder(),
 		simplifiedchinese.GB18030.NewDecoder(),
 		traditionalchinese.Big5.NewDecoder(),
 	} {
@@ -121,6 +136,36 @@ func decodeText(b []byte) string {
 		}
 	}
 	return string(b)
+}
+
+// decodeUTF16NoBOM 识别没有 BOM 的 UTF-16 cue。cue 一定含 TRACK/FILE/INDEX
+// 等 ASCII 关键字，UTF-16 编码下对应字节一半是 0；结合关键字校验避免把
+// 恰好偶数长度且有连续 0 的 GB18030 文本误判。
+func decodeUTF16NoBOM(b []byte) (string, bool) {
+	if len(b) < 8 || len(b)%2 != 0 {
+		return "", false
+	}
+	pairs := len(b) / 2
+	for _, little := range []bool{true, false} {
+		zeros := 0
+		for i := 0; i+1 < len(b); i += 2 {
+			if (little && b[i+1] == 0) || (!little && b[i] == 0) {
+				zeros++
+			}
+		}
+		if zeros*4 < pairs {
+			continue
+		}
+		text := core.DecodeUTF16(b, little)
+		if strings.ContainsRune(text, '\ufffd') {
+			continue
+		}
+		up := strings.ToUpper(text)
+		if strings.Contains(up, "TRACK") || strings.Contains(up, "FILE") || strings.Contains(up, "INDEX") {
+			return text, true
+		}
+	}
+	return "", false
 }
 
 // cueParser 是逐行解析 cue 的状态：当前正在填充的轨与整张表。

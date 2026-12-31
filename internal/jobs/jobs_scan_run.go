@@ -146,7 +146,7 @@ func (m *Manager) startScan(full, force, forceRecovery bool, title string, bi st
 		// 否则扫描断点的指纹对不上（指纹含 full），会退化成从头扫一遍。
 		j.Request = RequestParams{"full": full, "force": force, "force_recovery": forceRecovery, "bi": bi}
 	})
-	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi, started: time.Now().Unix()}
+	r := &scanRun{j: j, full: full, force: force, forceRecovery: forceRecovery, bi: bi}
 	return m.SubmitTask(j, r)
 }
 
@@ -241,7 +241,11 @@ func (r *scanRun) prepareDirs() bool {
 }
 
 // scan 跑扫描主体，进度回调转发给任务条。
+// 扫描起点取真正开始扫描（快照已取）后的时间，而不是任务入队时间：
+// 排队期间的编辑已经落在扫描快照/扫描结果里，不能被误当成“扫描期间并发编辑”
+// 整条覆盖扫描结果并跳过写库。
 func (r *scanRun) scan() {
+	r.started = time.Now().Unix()
 	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
 	}, r.j.stopRequested, r.j.Logf)
@@ -483,7 +487,11 @@ func (r *scanRun) commitDB() bool {
 		return false
 	}
 	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
-	r.res.FlushEmbeddedCovers()
+	// 任务层的 tracks/scanned/db 在 flush 之前已复制，失败封面清空必须同步到
+	// 实际提交副本，否则库内仍会留下指向不存在文件的 cover_* 字段。
+	failedCovers := r.res.FlushEmbeddedCovers()
+	dropFailedCoversFromSlices(failedCovers, r.tracks, r.scanned)
+	dropFailedCoversFromLibrary(r.db, failedCovers)
 	// 合并必须在写锁内面对实时曲库：r.prevTracks 是扫描启动时的旧快照，
 	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。
 	// 此前在锁外拿 r.prevTracks 合并（再叠加收尾提前清空快照）会把并发修改丢掉。

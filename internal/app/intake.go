@@ -151,7 +151,8 @@ func revertIntake(id string, confirm bool, alive func() bool) (IntakeRevertResul
 	}
 	// 撤销同样是「文件先退回、账本后写」，中途断了没人知道点了什么；先记意图。
 	ticket := intentTicket(intent.KindIntakeRevert, e.Dst, e.Src)
-	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, e.Size, e.MTime, confirm, alive); err != nil {
+	expectDstSize, expectDstMTime := e.DestinationStamp()
+	if err := organize.RevertItemConfirmed(e.Src, e.Dst, root, allowed, expectDstSize, expectDstMTime, confirm, alive); err != nil {
 		intentSettle(ticket, false, "撤销未完成")
 		return IntakeRevertResult{}, revertIntakeError(err)
 	}

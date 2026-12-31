@@ -81,6 +81,11 @@ func placeLyricAlive(src, dst string, alive func() bool) (placed []string, lyric
 		if sameFileContent(src, dst) {
 			return nil, true, []NotePart{{Text: "库里已有同名歌词且内容一致，未覆盖", Code: "organize_lyric_same"}}
 		}
+		if _, serr := os.Lstat(src); errors.Is(serr, fs.ErrNotExist) {
+			// 同名不同扩展的两首歌共用一份歌词时，前一轨落位后已把源歌词搬走；
+			// 此时不能再报「源歌词未删除」——源本来就不存在了。
+			return nil, true, []NotePart{{Text: "库里已有同名歌词，源歌词已不存在（可能已随同目录其他曲目落位），未覆盖库里的版本", Code: "organize_lyric_source_gone"}}
+		}
 		return nil, false, []NotePart{{Text: "库里已有同名歌词但内容不同，保留库里的版本（源歌词未删除）", Code: "organize_lyric_differs"}}
 	}
 	if err := copySidecarAlive(src, dst, alive); err != nil {
@@ -325,6 +330,14 @@ func copyFileWithModeCheckedAlive(srcPath, dstPath string, mode os.FileMode, exp
 	}
 	if err := dst.Close(); err != nil {
 		return err
+	}
+	// 复制完成后再次确认源快照：复制期间源被改写/截断时，已写入的半成品
+	// 可能混合了新内容，调用方收到错误后会删掉半成品并保留源文件。
+	if after, statErr := src.Stat(); statErr != nil || !sameSourceSnapshot(st, after) {
+		if statErr != nil {
+			return &srcReadError{err: statErr}
+		}
+		return &srcReadError{err: fmt.Errorf("源文件在复制期间已被修改：%s", srcPath)}
 	}
 	// 保留源文件修改时间：撤销/自动入库用 mtime 判断文件是否在撤销后又被改动，
 	// 复制时间戳会变成“新文件”而被误判。部分文件系统不支持改时间，失败静默。

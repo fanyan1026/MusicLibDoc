@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +44,16 @@ func ProviderTransport(preferIPv4 bool, proxy *url.URL) *http.Transport {
 		tr.DialContext = dialIPv4
 	}
 	return tr
+}
+
+// isDialIPv4Transport 判断 Transport 是否处于「直连优先 IPv4」模式。
+// cover.go 为防 DNS rebinding 替换 DialContext 时须保留这个偏好，
+// 否则用户勾选的优先 IPv4 会被静默丢掉。
+func isDialIPv4Transport(tr *http.Transport) bool {
+	if tr == nil || tr.DialContext == nil {
+		return false
+	}
+	return reflect.ValueOf(tr.DialContext).Pointer() == reflect.ValueOf(dialIPv4).Pointer()
 }
 
 var (

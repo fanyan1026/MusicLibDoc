@@ -2,6 +2,7 @@ package playback
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -95,10 +96,10 @@ func TestProberCacheLRUEvictsOldest(t *testing.T) {
 func TestProberCachesFailedProbeAndSingleflights(t *testing.T) {
 	oldProbe := probeExecutableFn
 	var calls atomic.Int32
-	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+	probeExecutableFn = func(context.Context, string, string) (ProbeInfo, bool, bool) {
 		calls.Add(1)
 		time.Sleep(60 * time.Millisecond)
-		return ProbeInfo{}, false
+		return ProbeInfo{}, false, true
 	}
 	t.Cleanup(func() { probeExecutableFn = oldProbe })
 
@@ -138,9 +139,9 @@ func TestProberCachesFailedProbeAndSingleflights(t *testing.T) {
 func TestProbeRejectsNonRegularFile(t *testing.T) {
 	oldProbe := probeExecutableFn
 	var calls atomic.Int32
-	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+	probeExecutableFn = func(context.Context, string, string) (ProbeInfo, bool, bool) {
 		calls.Add(1)
-		return ProbeInfo{}, false
+		return ProbeInfo{}, false, true
 	}
 	t.Cleanup(func() { probeExecutableFn = oldProbe })
 	p := NewProber(func() string { return "ffprobe" })
@@ -157,11 +158,12 @@ func TestProberBreakerFastFailsWhenSlotsStuck(t *testing.T) {
 	release := make(chan struct{})
 	entered := make(chan struct{}, probeMaxConcurrency)
 	var calls atomic.Int32
-	probeExecutableFn = func(string, string) (ProbeInfo, bool) {
+	// 模拟底层 IO 连取消也不响应（例如内核态卡死）的挂起探测：只有 release 才返回。
+	probeExecutableFn = func(_ context.Context, _ string, _ string) (ProbeInfo, bool, bool) {
 		calls.Add(1)
 		entered <- struct{}{}
 		<-release
-		return ProbeInfo{}, false
+		return ProbeInfo{}, false, true
 	}
 	closed := false
 	defer func() {
@@ -307,6 +309,7 @@ func TestIntOfAndCtype(t *testing.T) {
 	}
 	ctypes := map[string]string{
 		"a.mp3": "audio/mpeg", "a.flac": "audio/flac", "a.m4a": "audio/mp4",
+		"a.m4b": "audio/mp4", "a.mp4": "audio/mp4",
 		"a.ogg": "audio/ogg", "a.wav": "audio/wav", "a.dsf": "audio/x-dsf",
 		"a.unknown": "application/octet-stream",
 	}

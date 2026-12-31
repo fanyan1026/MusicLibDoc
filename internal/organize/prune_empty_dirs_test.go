@@ -45,6 +45,27 @@ func TestPruneEmptyDirsStopsAtRootAndNonEmpty(t *testing.T) {
 	}
 }
 
+// 目录软链/junction 即使指向空目录也不能被 PruneEmptyDirs 当成空目录删掉。
+func TestPruneEmptyDirsSkipsDirectorySymlink(t *testing.T) {
+	root := t.TempDir()
+	target := t.TempDir()
+	link := filepath.Join(root, "Album", "Link")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("本机不能创建目录软链：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+	PruneEmptyDirs(link, root)
+	if _, err := os.Lstat(link); err != nil {
+		t.Fatalf("目录软链不应被删除：%v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("软链目标不应被影响：%v", err)
+	}
+}
+
 // Windows 上根路径与待清理目录大小写写法不同（盘符或目录名）时，
 // 仍应认作在根内并清理空目录。
 func TestPruneEmptyDirsCaseInsensitiveRootOnWindows(t *testing.T) {

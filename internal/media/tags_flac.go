@@ -72,15 +72,16 @@ func IsLyricField(key string) bool {
 	return false
 }
 
-// lyricRank 用于挑“主要歌词字段”：LYRICS 优先，其次 unsynced 之类。
+// lyricRank 用于挑“主要歌词字段”：通用 LYRICS 最优先，其次带时间轴的
+// SYNCEDLYRICS，无时间轴的 UNSYNCEDLYRICS/USLT 排后；排序按 rank 升序取最小。
 func lyricRank(key string) int {
 	k := strings.ToLower(strings.TrimSpace(key))
 	switch k {
 	case "lyrics":
 		return 0
-	case "unsyncedlyrics", "unsynced_lyrics":
-		return 1
 	case "syncedlyrics":
+		return 1
+	case "unsyncedlyrics", "unsynced_lyrics":
 		return 2
 	case "uslt":
 		return 3

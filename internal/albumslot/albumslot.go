@@ -5,10 +5,10 @@ package albumslot
 import (
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 )
 
 type SongMeta = core.SongMeta
@@ -397,15 +397,17 @@ func (r *slotRefiner) slotAt(i int) TrackSlot {
 }
 
 // metaSongMeta 解析平台曲目元信息（时长用于逐首比对）。
+// 与 songs 列表保持同长度：缺项/畸形项写零值占位，避免后续槽位整体左移错配。
 func metaSongMeta(meta model.Album) []SongMeta {
 	list, ok := meta.Extra["songs_meta"].([]interface{})
 	if !ok {
 		return nil
 	}
-	var smeta []SongMeta
+	smeta := make([]SongMeta, 0, len(list))
 	for _, x := range list {
 		m, _ := x.(map[string]any)
 		if m == nil {
+			smeta = append(smeta, SongMeta{})
 			continue
 		}
 		smeta = append(smeta, SongMeta{ID: core.Str(m["id"]), Name: core.Str(m["name"]),
@@ -414,11 +416,15 @@ func metaSongMeta(meta model.Album) []SongMeta {
 	return smeta
 }
 
-// orderTracksByNumber 按曲目号排序（号相同再看标题），返回副本，不改入参。
+// orderTracksByNumber 按碟号、曲目号排序（号相同再看标题），返回副本，不改入参。
 func orderTracksByNumber(tracks []model.Track) []model.Track {
 	seq := make([]model.Track, len(tracks))
 	copy(seq, tracks)
 	sort.SliceStable(seq, func(i, j int) bool {
+		di, dj := naming.DiscNo(seq[i].Disc), naming.DiscNo(seq[j].Disc)
+		if di != dj {
+			return di < dj
+		}
 		ni, nj := trackNoOf(seq[i]), trackNoOf(seq[j])
 		if ni != nj {
 			return ni < nj
@@ -428,14 +434,10 @@ func orderTracksByNumber(tracks []model.Track) []model.Track {
 	return seq
 }
 
-// trackNoOf 解析 track_no（去掉前导 0）；解析不出按 0。
+// trackNoOf 解析 track_no（支持 "7/12" 等写法）；解析不出按 0。
 func trackNoOf(t model.Track) int {
-	s := strings.TrimLeft(t.TrackNo, "0")
-	if s == "" {
-		return 0
-	}
-	n, err := strconv.Atoi(s)
-	if err != nil {
+	n, ok := naming.ParseTrackNo(t.TrackNo)
+	if !ok {
 		return 0
 	}
 	return n

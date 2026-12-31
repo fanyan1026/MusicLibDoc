@@ -258,11 +258,9 @@ func loadConfig(cfgLocked bool) Obj {
 		if ConfigReadFailed() {
 			return lastGoodOrFallback(cfg)
 		}
-		if !configFileSig().equal(sig) {
+		if !storeConfigCacheAt(cfg, sig) {
 			continue
 		}
-		setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
-		storeConfigCacheAt(cfg, sig)
 		return cloneCfg(cfg)
 	}
 	sig := configFileSig()
@@ -270,7 +268,7 @@ func loadConfig(cfgLocked bool) Obj {
 	if ConfigReadFailed() {
 		return lastGoodOrFallback(cfg)
 	}
-	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
+	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"])) // 兜底路径不发布缓存，只同步白名单
 	// 返回深拷贝：调用方常拿 LoadConfig 的结果就地改字段再 SaveConfig，
 	// 直接返回缓存对象会让这些改动悄悄污染缓存。
 	return cloneCfg(cfg)

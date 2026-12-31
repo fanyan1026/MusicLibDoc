@@ -314,6 +314,9 @@ func (s *OrganizeService) ApplyTag(cmd OrganizeTagCommand) (OrganizeTagApplyResu
 		return OrganizeTagApplyResult{}, &TagEditFail{Status: 500, Code: "tag_write_failed",
 			Msg: "写标签失败：" + err.Error(), Params: tagDetail(err)}
 	}
+	if libTarget {
+		touchIntakeDst(src)
+	}
 	res := OrganizeTagApplyResult{InLibrary: libTarget, Written: true}
 	if cmd.Alive != nil && !cmd.Alive() {
 		// 待整理文件没有索引要同步，写完即成功；库内曲目不能无租约改索引，

@@ -25,7 +25,57 @@ var (
 	rescanMu       sync.Mutex
 	rescanPending  = map[string]bool{}
 	rescanLoopOnce sync.Once
+
+	// 实时监控自动刮削的待处理曲目：某一批失败/超时时，本批及后续批次不能直接丢弃，
+	// 留给下一次监控事件或重扫触发时继续处理。
+	watchAutoPendingMu sync.Mutex
+	watchAutoPending   []string
 )
+
+func enqueueWatchAutoPending(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	watchAutoPendingMu.Lock()
+	defer watchAutoPendingMu.Unlock()
+	seen := make(map[string]bool, len(watchAutoPending)+len(ids))
+	for _, id := range watchAutoPending {
+		seen[id] = true
+	}
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		watchAutoPending = append(watchAutoPending, id)
+	}
+}
+
+func takeWatchAutoPending() []string {
+	watchAutoPendingMu.Lock()
+	defer watchAutoPendingMu.Unlock()
+	if len(watchAutoPending) == 0 {
+		return nil
+	}
+	out := watchAutoPending
+	watchAutoPending = nil
+	return out
+}
+
+func mergeWatchAutoIDs(groups ...[]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, group := range groups {
+		for _, id := range group {
+			if id == "" || seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
 
 func sortedUniqueDirs(dirs []string) []string {
 	seen := map[string]bool{}
@@ -333,7 +383,7 @@ func mergeJobSummary(dst, src *notify.JobSummary) {
 func runWatchAutoScrape(m *Manager, snap *store.Config, tmap []model.Track) {
 	defer AutoScrapeBusy.Store(false)
 	defer store.RecoverLog("自动刮削", nil)
-	ids := collectWatchAutoIDs(tmap)
+	ids := mergeWatchAutoIDs(takeWatchAutoPending(), collectWatchAutoIDs(tmap))
 	if len(ids) == 0 {
 		return
 	}
@@ -346,6 +396,9 @@ func runWatchAutoScrape(m *Manager, snap *store.Config, tmap []model.Track) {
 			end = len(ids)
 		}
 		if !runWatchAutoBatch(m, snap, ids[start:end], notice) {
+			// 本批失败或超时后，本批与后续批次都还没完成，放回待处理队列，
+			// 不能因为一次失败把剩余待刮削曲目静默丢掉。
+			enqueueWatchAutoPending(ids[start:])
 			return
 		}
 	}

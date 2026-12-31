@@ -6,7 +6,9 @@ package playback
 
 import (
 	"container/list"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -46,8 +48,9 @@ type probeCacheEntry struct {
 }
 
 type probeCall struct {
-	done chan struct{}
-	info ProbeInfo
+	done      chan struct{}
+	info      ProbeInfo
+	completed bool
 }
 
 // ProbeStats 是 Prober 的累计计数，供 /debug/metrics 诊断缓存命中与探测失败情况。
@@ -171,16 +174,31 @@ func (p *Prober) rememberLocked(key string, r ProbeInfo, expires time.Time) {
 
 // Probe 返回音频规格；ffprobe 不可用时回退到内置解析。
 func (p *Prober) Probe(path string) ProbeInfo {
-	return p.ProbeIdentity(path, path)
+	info, _ := p.ProbeIdentityContext(context.Background(), path, path)
+	return info
 }
 
 // ProbeIdentity 以 identity（源文件）的状态做缓存键，实际探测 path。
 // path 可能是 playcache 派生的无损副本，其 mtime 会被刷新；用源文件做键
 // 才能保证同一份源音频的每个 Range/试听请求都命中同一份规格缓存。
 func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
+	info, _ := p.ProbeIdentityContext(context.Background(), identity, path)
+	return info
+}
+
+// ProbeIdentityContext 是支持取消与「探测是否完成」状态的版本。
+// completed=false 表示等待槽位/执行超时或被取消，调用方不能把零值规格当成
+// 「不需要转码」直接放原文件，应返回可重试错误。
+func (p *Prober) ProbeIdentityContext(ctx context.Context, identity, path string) (ProbeInfo, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ProbeInfo{}, false
+	}
 	st, err := os.Stat(path) // #nosec G703 -- path 为 API 层已校验音乐目录后的曲目/缓存路径
 	if err != nil || !st.Mode().IsRegular() {
-		return ProbeInfo{}
+		return ProbeInfo{}, true
 	}
 	p.stats.requests.Add(1)
 	keyPath, keyStat := probeKeyIdentity(identity, path, st)
@@ -189,7 +207,7 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	ks := probeCacheKey(keyPath, path, keyStat.Size(), keyStat.ModTime().UnixNano())
 	if v, ok := p.lookup(ks); ok {
 		p.stats.cacheHits.Add(1)
-		return v
+		return v, true
 	}
 	p.stats.cacheMisses.Add(1)
 	p.mu.Lock()
@@ -199,18 +217,18 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	if call, ok := p.inflight[ks]; ok {
 		p.mu.Unlock()
 		p.stats.coalesced.Add(1)
-		return p.waitProbeCall(call)
+		return p.waitProbeCallContext(ctx, call)
 	}
 	call := &probeCall{done: make(chan struct{})}
 	p.inflight[ks] = call
 	p.mu.Unlock()
 
-	info, ok, cacheFailure := p.probePath(path)
+	info, ok, completed := p.probePathContext(ctx, path)
 	if ok {
 		p.stats.success.Add(1)
 	} else {
 		p.stats.failure.Add(1)
-		if !cacheFailure {
+		if !completed {
 			p.stats.uncachedFails.Add(1)
 		}
 	}
@@ -222,17 +240,20 @@ func (p *Prober) ProbeIdentity(identity, path string) ProbeInfo {
 	if sameCall {
 		if ok {
 			p.rememberLocked(ks, info, time.Time{})
-		} else if cacheFailure {
+		} else if completed {
+			// 只有真正完成的失败（损坏/不支持）才写短期失败缓存；
+			// 执行超时/取消/熔断未完成，不能缓存，否则恢复后仍空白 30 秒。
 			p.rememberLocked(ks, ProbeInfo{}, time.Now().Add(probeFailureTTL))
 		}
 	}
 	call.info = info
+	call.completed = completed
 	close(call.done)
 	p.mu.Unlock()
 	if !ok {
-		return ProbeInfo{}
+		return ProbeInfo{}, completed
 	}
-	return info
+	return info, true
 }
 
 // probeKeyIdentity 计算缓存键使用的源身份：identity 可 stat 时用其状态，
@@ -251,15 +272,17 @@ func probeCacheKey(identity, path string, size, mtime int64) string {
 	return identity + "\x00" + path + "\x00" + strconv.FormatInt(size, 10) + "\x00" + strconv.FormatInt(mtime, 10)
 }
 
-// waitProbeCall 等待同键在途探测结果，超时后放弃等待，不把请求永久挂住。
-func (p *Prober) waitProbeCall(call *probeCall) ProbeInfo {
+// waitProbeCall 等待同键在途探测结果，超时或取消后放弃等待，不把请求永久挂住。
+func (p *Prober) waitProbeCallContext(ctx context.Context, call *probeCall) (ProbeInfo, bool) {
 	timer := time.NewTimer(p.probeWait())
 	defer timer.Stop()
 	select {
 	case <-call.done:
-		return call.info
+		return call.info, call.completed
+	case <-ctx.Done():
+		return ProbeInfo{}, false
 	case <-timer.C:
-		return ProbeInfo{}
+		return ProbeInfo{}, false
 	}
 }
 
@@ -271,52 +294,62 @@ func (p *Prober) probeWait() time.Duration {
 }
 
 // probeExecutableFn 供测试替换实际可执行探测；生产固定为 probeExecutable。
+// 返回 (规格, 是否找到音频流, 是否完成)；超时/取消时 completed=false。
 var probeExecutableFn = probeExecutable
 
-type probeResult struct {
-	info ProbeInfo
-	ok   bool
-}
-
-// probePath 在并发槽与超时保护下执行实际探测；挂起槽位占满后的熔断逻辑
+// probePathContext 在并发槽与超时保护下执行实际探测；挂起槽位占满后的熔断逻辑
 // 统一由 probeGate 负责，这里只负责把探测函数交进去。
-func (p *Prober) probePath(path string) (ProbeInfo, bool, bool) {
+func (p *Prober) probePathContext(ctx context.Context, path string) (ProbeInfo, bool, bool) {
 	gate := p.gate
 	if gate == nil {
 		// 零值 Prober 也保留超时保护（旧实现 sem 为空时仍走计时等待）。
 		gate = &probeGate{}
 	}
-	return gate.run(func() (ProbeInfo, bool) {
-		return p.probeOnce(path)
+	return gate.runContext(ctx, func(ctx context.Context) (ProbeInfo, bool, bool) {
+		return p.probeOnce(ctx, path)
 	})
 }
 
-func (p *Prober) probeOnce(path string) (info ProbeInfo, ok bool) {
+func (p *Prober) probeOnce(ctx context.Context, path string) (info ProbeInfo, ok bool, completed bool) {
 	defer func() {
 		if recover() != nil {
-			info, ok = ProbeInfo{}, false
+			info, ok, completed = ProbeInfo{}, false, true
 		}
 	}()
+	if ctx.Err() != nil {
+		return ProbeInfo{}, false, false
+	}
 	if p.ffprobe != nil {
 		if exe := strings.TrimSpace(p.ffprobe()); exe != "" {
-			if r, found := probeExecutableFn(path, exe); found {
-				return r, true
+			r, found, done := probeExecutableFn(ctx, path, exe)
+			if !done {
+				return ProbeInfo{}, false, false
+			}
+			if found {
+				return r, true, true
 			}
 		}
 	}
-	if r, found := probeFallback(path); found {
-		return r, true
+	if ctx.Err() != nil {
+		return ProbeInfo{}, false, false
 	}
-	return ProbeInfo{}, false
+	if r, found := probeFallback(path); found {
+		return r, true, true
+	}
+	return ProbeInfo{}, false, true
 }
 
-func probeExecutable(path, exe string) (ProbeInfo, bool) {
-	out, err := avio.Run(exe, probeTimeout,
+func probeExecutable(ctx context.Context, path, exe string) (ProbeInfo, bool, bool) {
+	out, err := avio.RunLimitContext(ctx, exe, probeTimeout, avio.DefaultMaxOutput,
 		"-v", "quiet", "-print_format", "json", "-show_streams", "-select_streams", "a:0", path)
 	if err != nil {
-		return ProbeInfo{}, false
+		if ctx.Err() != nil || errors.Is(err, avio.ErrTimeout) {
+			return ProbeInfo{}, false, false
+		}
+		return ProbeInfo{}, false, true
 	}
-	return parseProbeJSON(out)
+	info, found := parseProbeJSON(out)
+	return info, found, true
 }
 
 func parseProbeJSON(out []byte) (ProbeInfo, bool) {

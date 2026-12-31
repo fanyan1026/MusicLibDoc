@@ -9,6 +9,50 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
+func TestAlbumDetailCacheEvictsLRUNotWholeTable(t *testing.T) {
+	AlbumDetailCacheMu.Lock()
+	oldCache := AlbumDetailCache
+	oldSeq := albumDetailSeq
+	oldClock := albumDetailClock
+	oldFlys := albumDetailFlys
+	AlbumDetailCache = map[string]AlbumDetailHit{}
+	albumDetailSeq = map[string]uint64{}
+	albumDetailClock = 0
+	albumDetailFlys = map[string]*albumDetailFlight{}
+	AlbumDetailCacheMu.Unlock()
+	t.Cleanup(func() {
+		AlbumDetailCacheMu.Lock()
+		AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys = oldCache, oldSeq, oldClock, oldFlys
+		AlbumDetailCacheMu.Unlock()
+	})
+
+	AlbumDetailCacheMu.Lock()
+	for i := 0; i < albumDetailCacheMax; i++ {
+		k := "key-" + string(rune('A'+i%26)) + string(rune('0'+i/26))
+		albumDetailPutLocked(k, AlbumDetailHit{At: time.Now(), Det: &core.AlbumDetail{Name: k}})
+	}
+	// 访问最早写入的条目，使其成为最近使用；再插入一条只淘汰最久未用的一条。
+	first := "key-A0"
+	if _, ok := AlbumDetailCache[first]; !ok {
+		t.Fatalf("前置条目缺失：%s", first)
+	}
+	albumDetailTouchLocked(first)
+	albumDetailPutLocked("new-key", AlbumDetailHit{At: time.Now(), Det: &core.AlbumDetail{Name: "new"}})
+	if len(AlbumDetailCache) != albumDetailCacheMax {
+		t.Fatalf("缓存应保持有界 %d，实际 %d", albumDetailCacheMax, len(AlbumDetailCache))
+	}
+	if _, ok := AlbumDetailCache[first]; !ok {
+		t.Fatal("刚访问过的热条目不应被整表清空/淘汰")
+	}
+	if _, ok := AlbumDetailCache["new-key"]; !ok {
+		t.Fatal("新条目应写入缓存")
+	}
+	if _, ok := AlbumDetailCache["key-B0"]; ok {
+		t.Fatal("应只淘汰最久未用的那一条")
+	}
+	AlbumDetailCacheMu.Unlock()
+}
+
 func TestAlbumDetailCachedHitsWithoutFetching(t *testing.T) {
 	AlbumDetailCacheMu.Lock()
 	old := AlbumDetailCache

@@ -231,51 +231,66 @@ func patchM4AChunkOffsetsAtOrAfter(data []byte, start, end int, delta, cutoff in
 // PatchM4AChunkOffsetsInRange 只调整原偏移位于 [cutoff, upper) 的媒体块；upper=0 表示不设上限。
 // 32 位 stco 调整后溢出时返回错误，调用方必须中止写入，不能留下静默错位的偏移表。
 func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upper int64) error {
-	for pos := start; pos+8 <= end; {
+	if start < 0 || end > len(data) || start > end {
+		return fmt.Errorf("M4A 偏移表范围非法（%d..%d，长度 %d）", start, end, len(data))
+	}
+	for pos := start; pos < end; {
+		if pos+8 > end {
+			// 容器尾不足一个 box 头：只有全 0 对齐填充才视为正常结束，
+			// 其它残片说明偏移表被截断，继续写标签会提交错位偏移。
+			if allZeroBytes(data[pos:end]) {
+				break
+			}
+			return fmt.Errorf("M4A box 头被截断（偏移 %d，结束 %d）", pos, end)
+		}
 		typ, body, next, ok := MP4BoxAt(data, pos, end)
 		if !ok {
-			return nil
+			return fmt.Errorf("M4A box 结构损坏（偏移 %d，结束 %d）", pos, end)
 		}
 		switch typ {
 		case "stco", "co64":
-			if body+8 <= next {
-				cnt := int(binary.BigEndian.Uint32(data[body+4 : body+8]))
-				step := 4
-				if typ == "co64" {
-					step = 8
-				}
-				for i := 0; i < cnt && body+8+(i+1)*step <= next; i++ {
-					p := body + 8 + i*step
-					if step == 4 {
-						v := int64(binary.BigEndian.Uint32(data[p : p+4]))
-						if v < cutoff || (upper != 0 && v >= upper) {
-							continue
-						}
-						sum, ok := addInt64(v, delta)
-						if !ok || sum < 0 || sum > int64(^uint32(0)) {
-							return fmt.Errorf("M4A stco 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
-						}
-						binary.BigEndian.PutUint32(data[p:p+4], uint32(sum))
-					} else {
-						raw := binary.BigEndian.Uint64(data[p : p+8])
-						// 先按 uint64 做范围筛选，再转 int64 检查溢出：范围外的大偏移
-						// 本来就不会被改动，不能因为它畸形就拒绝整次写标签。
-						if cutoff > 0 && raw < uint64(cutoff) {
-							continue
-						}
-						if upper > 0 && raw >= uint64(upper) {
-							continue
-						}
-						if raw > uint64(maxInt64) {
-							return fmt.Errorf("M4A co64 偏移超出可调整范围：%d", raw)
-						}
-						v := int64(raw)
-						sum, ok := addInt64(v, delta)
-						if !ok || sum < 0 {
-							return fmt.Errorf("M4A co64 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
-						}
-						binary.BigEndian.PutUint64(data[p:p+8], uint64FromInt64(sum))
+			if body+8 > next {
+				return fmt.Errorf("M4A %s box 缺少条目数（偏移 %d）", typ, pos)
+			}
+			cnt := int(binary.BigEndian.Uint32(data[body+4 : body+8]))
+			step := 4
+			if typ == "co64" {
+				step = 8
+			}
+			if cnt > (next-body-8)/step {
+				return fmt.Errorf("M4A %s 条目数 %d 超出 box 范围", typ, cnt)
+			}
+			for i := 0; i < cnt; i++ {
+				p := body + 8 + i*step
+				if step == 4 {
+					v := int64(binary.BigEndian.Uint32(data[p : p+4]))
+					if v < cutoff || (upper != 0 && v >= upper) {
+						continue
 					}
+					sum, ok := addInt64(v, delta)
+					if !ok || sum < 0 || sum > int64(^uint32(0)) {
+						return fmt.Errorf("M4A stco 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
+					}
+					binary.BigEndian.PutUint32(data[p:p+4], uint32(sum))
+				} else {
+					raw := binary.BigEndian.Uint64(data[p : p+8])
+					// 先按 uint64 做范围筛选，再转 int64 检查溢出：范围外的大偏移
+					// 本来就不会被改动，不能因为它畸形就拒绝整次写标签。
+					if cutoff > 0 && raw < uint64(cutoff) {
+						continue
+					}
+					if upper > 0 && raw >= uint64(upper) {
+						continue
+					}
+					if raw > uint64(maxInt64) {
+						return fmt.Errorf("M4A co64 偏移超出可调整范围：%d", raw)
+					}
+					v := int64(raw)
+					sum, ok := addInt64(v, delta)
+					if !ok || sum < 0 {
+						return fmt.Errorf("M4A co64 偏移调整溢出（原偏移 %d，变化量 %d）", v, delta)
+					}
+					binary.BigEndian.PutUint64(data[p:p+8], uint64FromInt64(sum))
 				}
 			}
 		default:
@@ -288,6 +303,15 @@ func PatchM4AChunkOffsetsInRange(data []byte, start, end int, delta, cutoff, upp
 		pos = next
 	}
 	return nil
+}
+
+func allZeroBytes(b []byte) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // m4aWriter 是一次 M4A 写标签的状态：已打开的文件与定位到的 moov。

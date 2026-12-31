@@ -22,6 +22,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -113,9 +114,14 @@ type Entry struct {
 	Size   int64  `json:"size"`
 	// MTime 是落位源文件的修改时间（UnixNano），仅用于账本缺少可靠大小时
 	// 撤销前的同一性复核；旧账本没有该字段时为 0。
-	MTime  int64  `json:"mtime,omitempty"`
-	Status string `json:"status"`
-	Note   string `json:"note"`
+	MTime int64 `json:"mtime,omitempty"`
+	// DstSize/DstMTime 是库内目标文件最近一次由本应用写标签/封面后的指纹。
+	// 撤销按它校验目标文件，避免正常改标签后大小变化被误判成被别的歌替换；
+	// 旧账本没有这两个字段时回退到 Size/MTime。
+	DstSize  int64  `json:"dst_size,omitempty"`
+	DstMTime int64  `json:"dst_mtime,omitempty"`
+	Status   string `json:"status"`
+	Note     string `json:"note"`
 	// NoteParts 给前端逐段本地化；旧账本没有这个字段时退回 Note 中文原文。
 	NoteParts []NotePart `json:"note_parts,omitempty"`
 	// JobID 关联的整理任务，撤销和执行排查时用。
@@ -212,7 +218,7 @@ func handledSourceStatus(status string) bool {
 // 再按大小写不敏感折叠，使同一文件的不同大小写写法命中同一条记录。
 func SourceKey(p string) string {
 	k := filepath.Clean(p)
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == "windows" || pathguard.CaseInsensitive(k) {
 		return strings.ToLower(k)
 	}
 	return k

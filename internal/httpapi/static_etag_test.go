@@ -32,6 +32,7 @@ func staticTestHandler(t *testing.T) http.Handler {
 		"web/dist/index.html":          {Data: []byte(`<script type="module" crossorigin src="./assets/index-a1.js"></script>`)},
 		"web/dist/assets/index-a1.js":  {Data: []byte(`console.log("a1");`)},
 		"web/dist/assets/index-a1.css": {Data: []byte("body{margin:0}")},
+		"web/dist/assets/sub/keep.txt": {Data: []byte("secret-list-entry")},
 		"ui/icon-256.png":              {Data: []byte("\x89PNG")},
 	})
 }
@@ -49,7 +50,7 @@ func getStatic(t *testing.T, h http.Handler, path, ifNoneMatch string) *httptest
 
 func TestStaticDirectoryListingIsNotFound(t *testing.T) {
 	h := staticTestHandler(t)
-	for _, p := range []string{"/dist/", "/dist", "/dist/assets/"} {
+	for _, p := range []string{"/dist/", "/dist", "/dist/assets/", "/assets/", "/assets/sub/"} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, p, nil)
 		h.ServeHTTP(rec, req)

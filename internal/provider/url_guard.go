@@ -67,6 +67,10 @@ func CheckExternalURL(raw string) error {
 // 到内网（rebinding），请求照样打到内网。这里把「校验的地址」和「连的地址」
 // 合成同一次解析，堵住这条缝。
 func dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialCheckedWithIPv4(ctx, network, addr, false)
+}
+
+func dialCheckedWithIPv4(ctx context.Context, network, addr string, preferIPv4 bool) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w：地址格式异常", ErrUnsafeURL)
@@ -98,7 +102,15 @@ func dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {
 		if blockedIP(ip) {
 			continue
 		}
-		conn, derr := providerDialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		dialNet := network
+		if preferIPv4 {
+			if ip.To4() == nil {
+				lastErr = fmt.Errorf("跳过非 IPv4 地址 %s", ip)
+				continue
+			}
+			dialNet = "tcp4"
+		}
+		conn, derr := providerDialer.DialContext(ctx, dialNet, net.JoinHostPort(ip.String(), port))
 		if derr == nil {
 			return conn, nil
 		}
@@ -119,6 +131,7 @@ func dialChecked(ctx context.Context, network, addr string) (net.Conn, error) {
 //   - 192.0.2.0/24、198.51.100.0/24、203.0.113.0/24  文档示例网段
 //   - 240.0.0.0/4     保留（含 255.255.255.255 以外的 E 类）
 //   - 64:ff9b::/96    NAT64，`64:ff9b::a00:1` 实际连的是内网 10.0.0.1
+//   - ::/96           IPv4-compatible IPv6，`::127.0.0.1` 等可被系统当成内网 IPv4
 //   - 2002::/16       6to4，IPv4 地址嵌在 IPv6 里，同样可指向内网
 //   - 2001::/32       Teredo，同上
 var blockedNets = func() []*net.IPNet {
@@ -126,7 +139,7 @@ var blockedNets = func() []*net.IPNet {
 	for _, s := range []string{
 		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15",
 		"192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"2001:db8::/32", "64:ff9b::/96", "2002::/16", "2001::/32",
+		"2001:db8::/32", "64:ff9b::/96", "::/96", "2002::/16", "2001::/32",
 	} {
 		if _, n, err := net.ParseCIDR(s); err == nil {
 			out = append(out, n)

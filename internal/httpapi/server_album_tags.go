@@ -217,7 +217,9 @@ func (s *Server) albumTagPreview(r *http.Request) (httpkit.Response, error) {
 	if albumID == "" {
 		return httpkit.Response{}, httpkit.NewHandlerError(400, "missing_album_id", "缺少 album_id", nil)
 	}
-	preview, ok := s.appSvc().Tracks.AlbumTagPreview(albumID)
+	preview, ok := s.appSvc().Tracks.AlbumTagPreviewACL(albumID, func(t model.Track) bool {
+		return TrackACLAllows(r, t)
+	})
 	if !ok {
 		return httpkit.Response{}, httpkit.NewHandlerError(404, "album_not_found_or_empty", "专辑不存在或没有曲目", nil)
 	}

@@ -13,14 +13,15 @@ import (
 // 通用管线前后需要的特殊准备（如 MP3 清旧歌词、M4A 补容器）和库失败时的
 // 回退修复器，新增格式先登记到这里，不在管线里继续加格式分支。
 type audioCodec struct {
-	read         func(path string) (*AudioInfo, error)
-	prepareWrite func(staging string, plan tagPlan) error
-	repairWrite  func(path string, plan tagPlan) error
+	read          func(path string) (*AudioInfo, error)
+	prepareWrite  func(staging string, plan tagPlan) error
+	finalizeWrite func(staging string, plan tagPlan) error
+	repairWrite   func(path string, plan tagPlan) error
 }
 
 var audioCodecs = map[string]audioCodec{
 	".flac": {read: ReadFLAC, repairWrite: repairFlacTags},
-	".mp3":  {read: ReadMP3, prepareWrite: prepareMP3Staging, repairWrite: repairMP3Tags},
+	".mp3":  {read: ReadMP3, prepareWrite: prepareMP3Staging, finalizeWrite: syncMP3ID3v1, repairWrite: repairMP3Tags},
 	".m4a":  {read: ReadM4A, prepareWrite: prepareM4AStaging, repairWrite: repairM4ATags},
 	".m4b":  {read: ReadM4A, prepareWrite: prepareM4AStaging, repairWrite: repairM4ATags},
 	".mp4":  {read: ReadM4A, prepareWrite: prepareM4AStaging, repairWrite: repairM4ATags},

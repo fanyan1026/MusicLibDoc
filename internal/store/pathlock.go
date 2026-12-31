@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 )
 
 // 写路径锁：同一路径（含软链、Windows 大小写等价写法）在进程内互斥。
@@ -31,10 +33,10 @@ func normalizeLockKey(path string) string {
 	if err != nil {
 		key = filepath.Clean(path)
 	}
-	if resolved, err := filepath.EvalSymlinks(key); err == nil {
+	if resolved, err := pathguard.ResolveSymlinks(key); err == nil {
 		key = resolved
-	} else if resolvedDir, err := filepath.EvalSymlinks(filepath.Dir(key)); err == nil {
-		// 新建 .lrc 时目标还不存在，EvalSymlinks 会失败；至少解析父目录的软链。
+	} else if resolvedDir, err := pathguard.ResolveSymlinks(filepath.Dir(key)); err == nil {
+		// 新建 .lrc 时目标还不存在，解析会失败；至少解析父目录的软链/junction。
 		key = filepath.Join(resolvedDir, filepath.Base(key))
 	}
 	if runtime.GOOS == "windows" {

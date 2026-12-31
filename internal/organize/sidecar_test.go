@@ -3,6 +3,7 @@ package organize
 // 随行文件（同名 .lrc / 专辑封面）单测：认文件、算目标、跟着落位、跟着撤回。
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -24,6 +25,54 @@ func TestSidecarCopyNoteExplainsLateTarget(tt *testing.T) {
 	}
 	if strings.Contains(note.Text, "写") {
 		tt.Fatalf("目标已存在不应被说成目录写入问题：%s", note.Text)
+	}
+}
+
+// 同目录同名不同扩展的两首歌共用一份 .lrc：第一首落位并删源歌词后，第二首
+// 不能再说「源歌词未删除」，而要说明源歌词已随其他曲目落位。
+func TestExecuteSharedLyricSecondTrackDoesNotClaimSourceKept(tt *testing.T) {
+	root := tt.TempDir()
+	inbox := filepath.Join(root, "inbox")
+	if err := os.MkdirAll(inbox, 0o755); err != nil {
+		tt.Fatal(err)
+	}
+	src1 := filepath.Join(inbox, "01 - 测试.wav")
+	src2 := filepath.Join(inbox, "01 - 测试.flac")
+	lyric := filepath.Join(inbox, "01 - 测试.lrc")
+	if err := makeWAV(src1, 1); err != nil {
+		tt.Fatal(err)
+	}
+	minimalFLAC := append([]byte{'f', 'L', 'a', 'C', 0x80, 0, 0, 34}, make([]byte, 34)...)
+	if err := os.WriteFile(src2, minimalFLAC, 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	if err := os.WriteFile(lyric, []byte("[00:01]同一份歌词\n"), 0o644); err != nil {
+		tt.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	it1 := Item{Src: src1, Dst: filepath.Join(dstDir, "01 - 测试.wav"), DstDir: dstDir, DstName: "01 - 测试.wav", Lyric: lyric}
+	if out := ExecuteItem(it1, ExecOptions{DeleteSource: true}); out.Status != ExecPlaced {
+		tt.Fatalf("第一首应落位：%s %#v", out.Status, out.Notes)
+	}
+	if _, err := os.Stat(lyric); !errors.Is(err, os.ErrNotExist) {
+		tt.Fatalf("第一首落位后源歌词应删除：%v", err)
+	}
+	it2 := Item{Src: src2, Dst: filepath.Join(dstDir, "01 - 测试.flac"), DstDir: dstDir, DstName: "01 - 测试.flac", Lyric: lyric}
+	out2 := ExecuteItem(it2, ExecOptions{DeleteSource: true})
+	if out2.Status != ExecPlaced {
+		tt.Fatalf("第二首应落位：%s %#v", out2.Status, out2.Notes)
+	}
+	codes := noteCodes(out2.Notes)
+	if !containsStr(codes, "organize_lyric_source_gone") {
+		tt.Fatalf("应说明源歌词已不存在：%v %#v", codes, out2.Notes)
+	}
+	for _, n := range out2.Notes {
+		if strings.Contains(n.Text, "源歌词未删除") {
+			tt.Fatalf("源已不存在时不能提示源歌词未删除：%s", n.Text)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dstDir, "01 - 测试.lrc")); err != nil || !strings.Contains(string(b), "同一份歌词") {
+		tt.Fatalf("库里歌词应保留：%v %q", err, b)
 	}
 }
 

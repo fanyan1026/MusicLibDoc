@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -102,7 +103,14 @@ func FetchCoverImage(cfg *Runtime, u string) []byte {
 	// Transport 走代理，必须按这次请求实际问一次 Proxy 才能判断。
 	if tr, ok := client.Transport.(*http.Transport); ok && !transportUsesProxy(tr, req) {
 		tr = tr.Clone()
-		tr.DialContext = dialChecked
+		preferIPv4 := isDialIPv4Transport(tr)
+		if preferIPv4 {
+			tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return dialCheckedWithIPv4(ctx, network, addr, true)
+			}
+		} else {
+			tr.DialContext = dialChecked
+		}
 		client.Transport = tr
 		// 本次请求专用的克隆 Transport 用完立即清掉空闲连接，避免每次封面下载
 		// 都留下独立连接池，长时间运行后累积空闲连接与读写协程。

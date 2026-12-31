@@ -177,6 +177,36 @@ describe("PendingView 待整理项交互", () => {
     expect(screen.getByRole("button", { name: t("ui.common.select_all") })).toBeTruthy();
   });
 
+  it("开始整理：选中文件夹时只提交该目录范围，未选时提交整个待整理目录", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/organize/run" && init?.method === "POST") return jsonResponse(200, { ok: true });
+      if (url.startsWith("/api/organize/preview")) return jsonResponse(200, pending());
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<PendingView />);
+    useTools.setState({ folder: "/inbox" });
+    await waitFor(() => expect(screen.getByText("/inbox")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.start_organizing") }));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => String(u) === "/api/organize/run");
+      expect(call).toBeTruthy();
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ folder: "/inbox" });
+    });
+
+    useTools.setState({ folder: "" });
+    fetchMock.mockClear();
+    await waitFor(() => expect((screen.getByRole("button", { name: t("ui.common.start_organizing") }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.start_organizing") }));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u]) => String(u) === "/api/organize/run");
+      expect(call).toBeTruthy();
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({});
+    });
+  });
+
   it("开始整理提交整批任务，失败时提示错误", async () => {
     let fail = false;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

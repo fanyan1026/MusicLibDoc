@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
+	"github.com/fanyan1026/MusicLibDoc/internal/model"
 )
 
 func writeSparseLyric(t *testing.T, path string, size int64) {
@@ -40,6 +41,27 @@ func TestCheckLrcFileTooLargeUsesDedicatedIssue(t *testing.T) {
 	}
 	if got := core.Str(c.issues[0].Extra["label"]); got != "歌词文件过大" {
 		t.Fatalf("超限歌词应带中文标签，实际 %q", got)
+	}
+}
+
+func TestDuplicateLyricsSkipsOversizedWithoutUnreadableWarn(t *testing.T) {
+	oldLog := logFallback
+	var logs []string
+	logFallback = func(level, msg string) { logs = append(logs, level+"|"+msg) }
+	t.Cleanup(func() { logFallback = oldLog })
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "huge.lrc")
+	writeSparseLyric(t, path, core.MaxLyricFileBytes+1)
+	tracks := []model.Track{
+		{ID: "t1", Name: "A", LrcPath: path},
+		{ID: "t2", Name: "B", LrcPath: path},
+	}
+	if hits := duplicateLyrics(tracks); len(hits) != 0 {
+		t.Fatalf("超限歌词不应进入正文指纹判重：%+v", hits)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("超限歌词属于预期降级，不应再按不可读告警：%v", logs)
 	}
 }
 

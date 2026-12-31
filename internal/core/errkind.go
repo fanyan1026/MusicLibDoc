@@ -113,6 +113,7 @@ var errKindTable = map[string]ErrKind{
 	"music_dir_invalid":                    ErrKindManual,
 	"music_dirs_empty":                     ErrKindManual,
 	"organize_bad_config":                  ErrKindManual,
+	"organize_folder_outside_inbox":        ErrKindFatal,
 	"organize_dir_access_denied":           ErrKindManual,
 	"organize_inbox_unset":                 ErrKindManual,
 	"tag_write_failed":                     ErrKindManual,
@@ -124,6 +125,8 @@ var errKindTable = map[string]ErrKind{
 	"play_dsd_ffmpeg_missing":              ErrKindManual,
 	"play_wma_ffmpeg_missing":              ErrKindManual,
 	"play_transcode_failed":                ErrKindManual,
+	"play_probe_unavailable":               ErrKindTransient,
+	"play_request_canceled":                ErrKindTransient,
 
 	// ————————————————— fatal：请求不成立或状态终局 —————————————————
 	// 参数与路径

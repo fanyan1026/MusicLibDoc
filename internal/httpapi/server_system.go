@@ -118,6 +118,10 @@ func (s *Server) configRestore(r *http.Request) (httpkit.Response, error) {
 		}
 		return httpkit.Response{}, httpkit.HandlerErrorFrom(400, err, "config_restore_failed")
 	}
+	// 恢复的是整份配置：用户名/密码/鉴权方式可能都变了，旧会话必须全部作废；
+	// 任务并行度等运行时配置也按新配置刷新。
+	resetAllAuthSessions()
+	s.manager().RefreshParallelism()
 	return httpkit.Response{Body: configRestoreResponse{OK: true, RestoredFrom: restored}}, nil
 }
 

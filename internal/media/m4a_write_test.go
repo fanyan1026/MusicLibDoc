@@ -537,3 +537,42 @@ func TestPatchM4AChunkOffsetsCo64SkipsOutOfRangeHugeOffset(t *testing.T) {
 		t.Fatal("范围内的 co64 溢出仍必须报错")
 	}
 }
+
+func TestPatchM4AChunkOffsetsRejectsMalformedBox(t *testing.T) {
+	// 声明长度超出容器范围：以前 MP4BoxAt 失败会 return nil 静默成功。
+	bad := make([]byte, 16)
+	binary.BigEndian.PutUint32(bad[0:4], 1024)
+	copy(bad[4:8], "moov")
+	copy(bad[8:12], "trak")
+	binary.BigEndian.PutUint32(bad[8:12], 1024)
+	copy(bad[12:16], "stco")
+	if err := media.PatchM4AChunkOffsetsInRange(bad, 0, len(bad), 10, 0, 0); err == nil {
+		t.Fatal("截断/畸形 box 必须返回错误，不能静默提交错位偏移")
+	}
+	// 容器尾不足 8 字节的全 0 填充视为正常结束；非 0 残片必须报错。
+	ok := m4aSTCO(100)
+	ok = append(ok, 0, 0, 0)
+	ok[4] = 'm'
+	ok[5] = 'o'
+	ok[6] = 'o'
+	ok[7] = 'v'
+	ok[0] = 0
+	ok[1] = 0
+	ok[2] = 0
+	ok[3] = uint8(len(ok))
+	if err := media.PatchM4AChunkOffsetsInRange(ok, 0, len(ok), 10, 0, 0); err != nil {
+		t.Fatalf("全 0 对齐填充不应报错：%v", err)
+	}
+	badTail := m4aSTCO(100)
+	// 声明的 box 到 20 字节为止，后面多出的 3 个非 0 字节是容器尾残片。
+	badTail = append(badTail, 1, 2, 3)
+	if err := media.PatchM4AChunkOffsetsInRange(badTail, 0, len(badTail), 10, 0, 0); err == nil {
+		t.Fatal("非 0 尾部残片必须返回错误")
+	}
+	// stco 声明条目数超过 box 实际容纳数量。
+	shortCount := m4aSTCO(100)
+	binary.BigEndian.PutUint32(shortCount[12:16], 5)
+	if err := media.PatchM4AChunkOffsetsInRange(shortCount, 0, len(shortCount), 10, 0, 0); err == nil {
+		t.Fatal("stco 条目数超出 box 范围必须报错")
+	}
+}

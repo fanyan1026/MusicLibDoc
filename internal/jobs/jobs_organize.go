@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -55,6 +56,9 @@ type organizeRun struct {
 	policy *store.RootPolicy
 	root   string
 	inbox  string
+	// folder 非空时只处理待整理目录下该子目录（含更深层）的文件；用于预览页
+	// 选中某个文件夹后只整理当前范围，避免误把整个 inbox 的文件搬走/删源。
+	folder string
 
 	items     []organize.Item
 	sum       organize.Summary
@@ -81,6 +85,13 @@ func (r *organizeRun) ledgerBatchSize() int {
 // StartOrganize 启动一次整理入库。override 是调用方带来的整理配置快照
 // （用户改了表单但没点保存），为空则用已保存配置。返回 nil 表示已有重任务在跑。
 func (m *Manager) StartOrganize(deleteSource bool, title string, override json.RawMessage) *Job {
+	return m.StartOrganizeScoped(deleteSource, title, override, "")
+}
+
+// StartOrganizeScoped 启动一次限定目录范围的整理入库；folder 为空表示整个
+// 待整理目录。范围由 HTTP 层校验位于 inbox 内，这里再按源文件路径过滤一次，
+// 保证 delete_source 只作用于所选目录。
+func (m *Manager) StartOrganizeScoped(deleteSource bool, title string, override json.RawMessage, folder string) *Job {
 	scanLease, scanMeta, ok := reserveScanJobSlot()
 	if !ok {
 		return nil
@@ -88,7 +99,7 @@ func (m *Manager) StartOrganize(deleteSource bool, title string, override json.R
 	j := m.newJobEx(core.OrDefault(title, "整理入库"), "organize", true, func(j *Job) {
 		attachScanLease(j, scanLease, scanMeta)
 	})
-	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override)}
+	r := &organizeRun{j: j, deleteSource: deleteSource, override: decodeRawObject(override), folder: strings.TrimSpace(folder)}
 	return m.SubmitTask(j, r)
 }
 
@@ -187,6 +198,16 @@ func (r *organizeRun) collect() bool {
 	}
 	for _, w := range res.Warnings {
 		r.j.LogP("warn", w, "organize_warning", model.NoteParams{"detail": w})
+	}
+	if r.folder != "" {
+		items := res.Items[:0]
+		for _, it := range res.Items {
+			if store.RelateLexical(it.Src, r.folder) == store.PathInside {
+				items = append(items, it)
+			}
+		}
+		res.Items = items
+		res.Total = len(items)
 	}
 	if len(res.Items) == 0 {
 		r.j.SetStage("完成", "待整理目录里没有音频文件")
@@ -321,6 +342,7 @@ func (r *organizeRun) newLedgerEntry(it organize.Item) intake.Entry {
 	}
 	return intake.Entry{
 		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize, MTime: srcMTime,
+		DstSize: srcSize, DstMTime: srcMTime,
 		Status: intake.StatusPlaced, JobID: r.j.ID,
 	}
 }

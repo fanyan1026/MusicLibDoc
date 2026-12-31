@@ -1,5 +1,5 @@
 /** 歌词编辑器：整段原文编辑 + 偏移微调，保存前跑一次 dry_run 看会写几行。 */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post } from "../../api/client";
 import { Modal, useAsync } from "../../components";
 import { useUi } from "../../stores/ui";
@@ -21,6 +21,8 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   const [loadErr, setLoadErr] = useState("");
   const [find, setFind] = useState("");
   const [repl, setRepl] = useState("");
+  // 并发/切歌时只接受最新一次完整歌词请求的响应，旧响应晚到不能覆盖当前正文。
+  const loadSeqRef = useRef(0);
 
   // 编辑内容只认 /api/lrc/edit 返回的完整 text：/api/lyrics 的 raw 是给预览用的
   // 截断版（前 3000 字），拿它回写会把长歌词（双语等）静默截断。
@@ -32,9 +34,11 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   const max = n(range.max_ms ?? 3600000);
 
   const loadFull = useCallback(() => {
+    const seq = ++loadSeqRef.current;
     setLoadErr("");
     return get<Row>(`/api/lrc/edit?track_id=${encodeURIComponent(track.id)}`)
       .then((d) => {
+        if (seq !== loadSeqRef.current) return false;
         setScan(d);
         const t = s(d.text);
         setText(t);
@@ -42,6 +46,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         return true;
       })
       .catch((e) => {
+        if (seq !== loadSeqRef.current) return false;
         // 偏移成功后重载失败时，旧正文已经落后于磁盘；清空并让 loaded=false，
         // 保存/预检会随按钮禁用，避免把旧时间轴写回覆盖刚应用的偏移。
         setText(null);
@@ -57,6 +62,9 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
     setPreview("");
     setOffset(0);
     void loadFull();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [loadFull]);
 
   // 关闭/ESC/点遮罩都要先确认未保存修改，避免刚编辑的正文无提示丢失。
@@ -66,6 +74,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   }, [dirty, onClose]);
 
   const reloadFromDisk = () => {
+    if (busy) return;
     if (dirty && !window.confirm(t("ui.album_lyric_editor.you_have_unsaved_changes_reloading"))) return;
     void loadFull().then((ok) => {
       if (ok) useUi.getState().toastOk("已从磁盘重新载入完整歌词");
@@ -85,6 +94,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
 
   /** 查找替换只改本地文本框，仍然要「保存到 .lrc」才落盘，可先「预检」。 */
   const applyReplace = () => {
+    if (busy) return;
     if (!loaded) {
       useUi.getState().toastWarn("歌词还没载入完成，稍后再试");
       return;
@@ -103,6 +113,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   };
 
   const save = async (dry: boolean) => {
+    if (busy) return;
     if (!loaded) {
       useUi.getState().toastWarn("歌词还没载入完成，不能保存");
       return;
@@ -124,6 +135,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
   };
 
   const applyOffset = async () => {
+    if (busy) return;
     if (!loaded) {
       useUi.getState().toastWarn("歌词还没载入完成，稍后再试");
       return;
@@ -200,11 +212,11 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         );
       })()}
       <div className="row-inline wrap">
-        <input className="input" placeholder={t("ui.album_lyric_editor.find")} value={find} onChange={(e) => setFind(e.target.value)} />
-        <input className="input" placeholder={t("ui.album_lyric_editor.replace_with_blank_delete")} value={repl} onChange={(e) => setRepl(e.target.value)} />
+        <input className="input" placeholder={t("ui.album_lyric_editor.find")} value={find} disabled={!!busy} onChange={(e) => setFind(e.target.value)} />
+        <input className="input" placeholder={t("ui.album_lyric_editor.replace_with_blank_delete")} value={repl} disabled={!!busy} onChange={(e) => setRepl(e.target.value)} />
         <button className="btn ghost" disabled={!!busy || !loaded || !raw} onClick={applyReplace}>
           {t("ui.common.replace_all")}</button>
-        <button className="btn ghost" onClick={reloadFromDisk}>
+        <button className="btn ghost" disabled={!!busy} onClick={reloadFromDisk}>
           {t("ui.common.reload_from_disk")}</button>
       </div>
       <textarea
@@ -212,6 +224,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         rows={16}
         value={raw}
         placeholder={loaded ? "" : t("ui.album_lyric_editor.loading_full_lyrics")}
+        disabled={!!busy}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
       />
@@ -223,6 +236,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
           min={min}
           max={max}
           step={50}
+          disabled={!!busy}
           onChange={(e) => setOffset(Number(e.target.value) || 0)}
         />
         <span className="muted">{t("ui.album_lyric_editor.ms_range", { min: min, max: max })}</span>

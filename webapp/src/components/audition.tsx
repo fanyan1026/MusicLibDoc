@@ -17,6 +17,9 @@ export function TrackAudition({ trackId }: { trackId: string }) {
   const [cur, setCur] = useState(-1);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const editVersion = useRef(0);
+  const trackRef = useRef(trackId);
+  trackRef.current = trackId;
   const [vol, setVol] = useState(() => {
     try {
       const raw = localStorage.getItem("mld.auditionVolume");
@@ -51,6 +54,8 @@ export function TrackAudition({ trackId }: { trackId: string }) {
     setRows([]);
     setCur(-1);
     setDirty(false);
+    setSaving(false);
+    editVersion.current += 1;
     // /api/lyrics 给的是显示用歌词；/api/lrc/edit 给整段原文，打点写回时必须用它，
     // 才能保留 [ti:] 等元信息行和空行，不会只存回带时间轴的那几行。
     Promise.all([
@@ -135,7 +140,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
 
   /** 把第 i 句起点改成当前播放位置；后面的句子按同一差值平移，保留原有间距。 */
   const stamp = (i: number) => {
-    if (!canWrite) return;
+    if (!canWrite || saving) return;
     const a = audio.current;
     const line = lines[i];
     if (!a || !line) return;
@@ -153,20 +158,27 @@ export function TrackAudition({ trackId }: { trackId: string }) {
       prev = next[j].ms;
     }
     applyRows(next);
+    editVersion.current += 1;
     setDirty(true);
   };
 
   const saveLrc = async () => {
-    if (!canWrite || !rows.length) return;
+    if (!canWrite || !rows.length || saving) return;
+    const saveTrack = trackId;
+    const saveVersion = editVersion.current;
+    const text = rowsToLrc(rows);
     setSaving(true);
     try {
-      await post("/api/lrc/save", { id: trackId, text: rowsToLrc(rows), dry_run: false });
+      await post("/api/lrc/save", { id: saveTrack, text, dry_run: false });
+      if (trackRef.current !== saveTrack) return;
       useUi.getState().toastOk("时间轴已保存到 .lrc");
-      setDirty(false);
+      // 保存期间打点按钮禁用；仍用版本号兜底，避免极端情况下清掉新编辑。
+      if (editVersion.current === saveVersion) setDirty(false);
     } catch (e) {
+      if (trackRef.current !== saveTrack) return;
       useUi.getState().toastErr((e as Error).message);
     } finally {
-      setSaving(false);
+      if (trackRef.current === saveTrack) setSaving(false);
     }
   };
 
@@ -257,6 +269,7 @@ export function TrackAudition({ trackId }: { trackId: string }) {
                   {canWrite ? (
                     <button
                       className="btn tiny ghost lyric-stamp"
+                      disabled={saving}
                       onClick={(e) => {
                         e.stopPropagation();
                         stamp(i);
@@ -293,22 +306,36 @@ function fmtTimeMs(ms: number) {
 
 type LrcRow = { ms: number; text: string };
 
-/** 一行 .lrc：ms < 0 表示没有时间轴（空行、[ti:] 等元信息），原样保留写回。 */
+/** 一行 .lrc：ms < 0 表示没有时间轴（空行、[ti:] 等元信息），原样保留写回。
+ * 行首可能带多个时间戳（如 [00:12.00][00:15.30]副歌），每个时间戳都要保留。 */
 function parseLrc(text: string): LrcRow[] {
-  return text.split(/\r?\n/).map((ln) => {
-    const m = ln.match(/^\[(\d{1,4}):(\d{1,2}(?:[.:]\d{1,3})?)\](.*)$/);
-    if (!m) return { ms: -1, text: ln };
-    const sec = Number(m[2].replace(":", "."));
-    return { ms: Math.round(Number(m[1]) * 60000 + sec * 1000), text: m[3] };
-  });
+  const out: LrcRow[] = [];
+  const stampRe = /^\[(\d{1,4}):(\d{1,2}(?:[.:]\d{1,3})?)\]/;
+  for (const ln of text.split(/\r?\n/)) {
+    let rest = ln;
+    const msList: number[] = [];
+    for (;;) {
+      const m = rest.match(stampRe);
+      if (!m) break;
+      const sec = Number(m[2].replace(":", "."));
+      msList.push(Math.round(Number(m[1]) * 60000 + sec * 1000));
+      rest = rest.slice(m[0].length);
+    }
+    if (!msList.length) {
+      out.push({ ms: -1, text: ln });
+      continue;
+    }
+    for (const ms of msList) out.push({ ms, text: rest });
+  }
+  return out;
 }
 
 function lrcStamp(ms: number): string {
   const total = Math.max(0, Math.round(ms));
   const m = Math.floor(total / 60000);
   const sec = Math.floor((total % 60000) / 1000);
-  const cs = Math.floor((total % 1000) / 10);
-  return `[${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(cs).padStart(2, "0")}]`;
+  const frac = total % 1000;
+  return `[${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}.${String(frac).padStart(3, "0")}]`;
 }
 
 function rowsToLrc(rows: LrcRow[]): string {

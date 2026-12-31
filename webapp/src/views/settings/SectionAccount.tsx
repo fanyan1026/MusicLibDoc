@@ -33,11 +33,11 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
       // 非首次改密成功后后端会清空所有会话，当前页面已经失效；清理前端登录态并回登录页，
       // 避免用户继续停留在无法保存的界面反复报未登录。
       useAuth.setState({ role: "unknown", viewer: true, loaded: false });
-      useUi.getState().toastOk("密码已修改，请重新登录");
+      useUi.getState().toastOk(t("ui.settings_section_account.password_changed_relogin"));
       window.location.replace(apiUrl("/login.html"));
       return;
     } catch (e) {
-      useUi.getState().toastErr(`改密码失败：${(e as Error).message}`);
+      useUi.getState().toastErr(t("ui.settings_section_account.change_password_failed", { detail: (e as Error).message }));
     } finally {
       passBusyRef.current = false;
       setPassBusy(false);
@@ -59,9 +59,9 @@ export function SectionAccount({ draft, set, save, saving, viewer, cfg }: Props)
     setNotifyBusy(true);
     try {
       const r = await post<Record<string, unknown>>("/api/notify/test", {});
-      useUi.getState().toastOk(asText(r.message) || "测试通知已发送");
+      useUi.getState().toastOk(asText(r.message) || t("ui.settings_section_account.test_notification_sent"));
     } catch (e) {
-      useUi.getState().toastErr(`测试通知失败：${(e as Error).message}`);
+      useUi.getState().toastErr(t("ui.settings_section_account.test_notification_failed", { detail: (e as Error).message }));
     } finally {
       setNotifyBusy(false);
     }

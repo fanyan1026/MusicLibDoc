@@ -135,7 +135,7 @@ func retryFailedWatches(watcher *fsnotify.Watcher, watched map[string]bool, excl
 		watchRuntime.failedWatchRetries.Add(uint64(len(failed)))
 	}
 	for _, dir := range failed {
-		if watched[dir] {
+		if watchWatchedContains(watched, dir) {
 			clearWatchFailed(dir)
 			continue
 		}
@@ -211,7 +211,7 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 
 // watchSubscribeDir 幂等订阅一个目录；失败记录到重试表，不能静默漏掉变化。
 func watchSubscribeDir(watcher *fsnotify.Watcher, p string, watched map[string]bool) {
-	if watched[p] {
+	if watchWatchedContains(watched, p) {
 		return
 	}
 	err := watcher.Add(p)
@@ -470,7 +470,7 @@ func (s *watchSession) addMusicRoot(d string) {
 		return
 	}
 	real := s.roots.add(d)
-	if !s.watched[real] {
+	if !watchWatchedContains(s.watched, real) {
 		addWatchTreeWithAllowed(s.watcher, real, s.watched, s.excludes, s.dirs)
 	}
 	// 新根里可能已经有文件；先进防抖队列补一次扫描，避免订阅前的内容变化漏掉。
@@ -536,7 +536,7 @@ func (s *watchSession) retryFailedAndSubscribeRoots() {
 		}
 		dc := filepath.Clean(d)
 		real := s.roots.add(d)
-		if s.watched[real] {
+		if watchWatchedContains(s.watched, real) {
 			continue
 		}
 		before := len(s.watched)

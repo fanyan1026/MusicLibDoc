@@ -249,8 +249,9 @@ const (
 	coverHashMemoMax = 8192 // 超过就整体清空：一个库的专辑数远到不了这个量级
 )
 
-// coverSample 取首尾各 2KB 拼起来的指纹，用于快速判断两张图是否同一份。
-// 只在本文件里用来给缓存键做二次校验，不外露。
+// coverSample 取首部、中部、尾部各最多 2KB 拼起来的指纹，用于快速判断两张图是否同一份。
+// 只比首尾会让「同目录同长度、首尾相同、中段不同」的两张图复用同一个哈希；
+// 加入中部窗口堵住这种中段差异，同时仍避免每次全量 sha256。
 func coverSample(data []byte) [32]byte {
 	n := coverSampleBytes
 	if len(data) < n {
@@ -258,6 +259,15 @@ func coverSample(data []byte) [32]byte {
 	}
 	h := sha256.New()
 	h.Write(data[:n])
+	if len(data) > n*2 {
+		mid := len(data)/2 - n/2
+		if mid < 0 {
+			mid = 0
+		}
+		if mid+n <= len(data) {
+			h.Write(data[mid : mid+n])
+		}
+	}
 	h.Write(data[len(data)-n:])
 	var out [32]byte
 	copy(out[:], h.Sum(nil))

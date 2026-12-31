@@ -7,20 +7,26 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/albummeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
+	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
 
 // minimalWAVBytes 造一个能被 media 读写标签的最小 WAV（44 字节头 + 4 字节数据）。
@@ -617,5 +623,54 @@ func TestAlbumTagPreviewReadsTracks(t *testing.T) {
 	}
 	if rec := serveAdmin(t, http.MethodGet, "/api/album/tag/preview?album_id=nope", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("空专辑应 404，实际 %d", rec.Code)
+	}
+}
+
+func TestAlbumTagPreviewFiltersByUserACL(t *testing.T) {
+	_, ids := tagEditFixture(t, "alb-preview-acl")
+	allowedPath := core.Str(httpTestTrackObj(ids[0])["path"])
+	if allowedPath == "" {
+		t.Fatal("fixture 曲目缺少路径")
+	}
+	oldAvail, oldCheck, oldShared, oldEnv := trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv
+	trimAPIAvailable = func() bool { return true }
+	getSharedFolders = func(context.Context) ([]string, error) { return nil, nil }
+	authorizedPathEnv = func() []string { return nil }
+	allowSet := map[string]bool{}
+	if abs, err := filepath.Abs(allowedPath); err == nil {
+		allowSet[strings.ToLower(filepath.Clean(abs))] = true
+	}
+	if real, err := pathguard.ResolveSymlinks(allowedPath); err == nil {
+		allowSet[strings.ToLower(filepath.Clean(real))] = true
+	}
+	checkUserACL = func(_ context.Context, uid int, paths []string) ([]trimapi.ACL, error) {
+		p := strings.ToLower(filepath.Clean(paths[0]))
+		return []trimapi.ACL{{Path: paths[0], Readable: allowSet[p]}}, nil
+	}
+	resetACLGate(t)
+	t.Cleanup(func() {
+		trimAPIAvailable, checkUserACL, getSharedFolders, authorizedPathEnv = oldAvail, oldCheck, oldShared, oldEnv
+		resetACLGate(t)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/album/tag/preview?album_id=alb-preview-acl", nil)
+	req = req.WithContext(context.WithValue(req.Context(), gatewayCtxKey{}, true))
+	req.Header.Set("X-Trim-Userid", "1001")
+	rec := httptest.NewRecorder()
+	Handler(fstest.MapFS{}).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("应 200，实际 %d：%s", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	tracks, _ := body["tracks"].([]any)
+	if len(tracks) != 1 {
+		t.Fatalf("无权曲目必须被过滤，实际 tracks=%v", tracks)
+	}
+	item, _ := tracks[0].(map[string]any)
+	if core.Str(item["id"]) != ids[0] {
+		t.Fatalf("只应保留有权曲目 %s，实际 %v", ids[0], item)
 	}
 }

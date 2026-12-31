@@ -164,7 +164,7 @@ describe("TrackAudition 试听与歌词同步", () => {
     await waitFor(() => expect(lastToast()).toMatchObject({ kind: "ok", text: "时间轴已保存到 .lrc" }));
     expect(api.post).toHaveBeenCalledWith("/api/lrc/save", {
       id: "t1",
-      text: "[ti:晨曲]\n[ar:歌手甲]\n[00:01.50]第一句\n[00:04.20]第二句\n[00:06.45]第三句",
+      text: "[ti:晨曲]\n[ar:歌手甲]\n[00:01.500]第一句\n[00:04.200]第二句\n[00:06.450]第三句",
       dry_run: false,
     });
     await waitFor(() => expect(screen.queryByRole("button", { name: "保存打轴" })).toBeNull());
@@ -224,6 +224,30 @@ describe("TrackAudition 试听与歌词同步", () => {
     mockRaw("[ti:只有元信息]\n", null);
     render(<TrackAudition trackId="t5" />);
     expect(await screen.findByText("这首歌没有 .lrc 歌词，点「智能匹配」或「编辑歌词」补一份。")).toBeTruthy();
+  });
+
+  it("多时间戳歌词行全部保留，保存时写回三位毫秒，保存中禁止继续打点", async () => {
+    mockRaw("[00:01.5][00:03.250]副歌");
+    const saved = deferred<unknown>();
+    api.post.mockReturnValueOnce(saved.promise);
+    render(<TrackAudition trackId="t9" />);
+    expect(await screen.findAllByText("副歌")).toHaveLength(2);
+    expect(screen.getByText("0:01.50")).toBeTruthy();
+    expect(screen.getByText("0:03.25")).toBeTruthy();
+    audioEl().currentTime = 4.321;
+    fireEvent.click(screen.getAllByRole("button", { name: "打点" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "保存打轴" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "保存中…" })).toBeTruthy());
+    const stampBtn = screen.getAllByRole("button", { name: "打点" })[0] as HTMLButtonElement;
+    expect(stampBtn.disabled).toBe(true);
+    fireEvent.click(stampBtn);
+    saved.resolve({ ok: true });
+    await waitFor(() => expect(lastToast()).toMatchObject({ kind: "ok", text: "时间轴已保存到 .lrc" }));
+    expect(api.post).toHaveBeenCalledWith("/api/lrc/save", {
+      id: "t9",
+      text: "[00:04.321]副歌\n[00:06.071]副歌",
+      dry_run: false,
+    });
   });
 
   it("切换曲目会重新拉取歌词并重置滚动位置", async () => {

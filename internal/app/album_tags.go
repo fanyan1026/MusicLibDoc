@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/artistmeta"
 	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -201,7 +202,20 @@ func tagWriteTags(path string, updates map[string]string, cover []byte) *TagEdit
 	if err := media.WriteAudioTagsWithCover(path, updates, cover, nil, false); err != nil {
 		return &TagEditFail{Code: "tag_write_failed", Msg: "写标签失败 " + err.Error(), Params: tagDetail(err)}
 	}
+	touchIntakeDst(path)
 	return nil
+}
+
+// touchIntakeDst 在标签/封面写盘成功后刷新入库账本的目标指纹；失败只记日志，
+// 不影响已经成功的写盘，撤销时用户仍可按旧指纹确认差异。
+func touchIntakeDst(path string) {
+	led, err := intake.Default()
+	if err != nil {
+		return
+	}
+	if _, err := led.TouchDstFile(path); err != nil {
+		store.Logf("WARN", "Failed to update intake destination fingerprint: "+err.Error())
+	}
 }
 
 // tagEditOne 处理单首曲目：算改动 → 校验可写 → 写封面缓存 → 写标签 → 回填字段。

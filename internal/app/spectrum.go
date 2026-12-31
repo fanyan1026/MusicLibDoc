@@ -149,9 +149,8 @@ type FullSpectrumResponse struct {
 }
 
 // TrackFullSpectrum 串行算一次全曲谱面并附带已入库判定。
-// 排队可取消：前一张正在算时，等的人一关弹窗（ctx 取消）就退出，不再白占
-// 一个位置、也不白算一遍。注意：拿到槽位后 FullAt 不接收 ctx，算的这几秒
-// （600 秒曲目实测约 3-5 秒）不响应取消，会一路算完再释放槽位；单用户场景可接受。
+// 排队与计算都可取消：等槽位或计算中关掉弹窗（ctx 取消）会杀掉 ffmpeg 并退出，
+// 不再白算一遍，也不再占着串行槽位。
 func (s *MediaService) TrackFullSpectrum(ctx context.Context, rec model.Track, ffmpegPath, ffprobePath string) (FullSpectrumResponse, error) {
 	sem := s.spectroSlot()
 	// 排到槽位之前就退出，不留空占位。
@@ -161,7 +160,7 @@ func (s *MediaService) TrackFullSpectrum(ctx context.Context, rec model.Track, f
 		return FullSpectrumResponse{}, ctx.Err()
 	}
 	defer func() { <-sem }()
-	fs, err := lossless.FullAt(ffmpegPath, ffprobePath, rec.Path, spectroWidth, spectroHeight, spectroBins)
+	fs, err := lossless.FullAtContext(ctx, ffmpegPath, ffprobePath, rec.Path, spectroWidth, spectroHeight, spectroBins)
 	if err != nil {
 		return FullSpectrumResponse{}, err
 	}

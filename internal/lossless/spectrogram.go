@@ -8,6 +8,7 @@ package lossless
 // 结果不入库、不缓存：算完发给前端，弹窗关掉就没了。
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -52,7 +53,19 @@ type Full struct {
 
 // FullAt 解整首（最多 spectrogramSeconds 秒）并一次算出平均曲线与时频谱。
 func FullAt(ffmpegPath, ffprobePath, file string, width, height, bins int) (Full, error) {
-	p, err := ProbeParams(ffprobePath, file)
+	return FullAtContext(context.Background(), ffmpegPath, ffprobePath, file, width, height, bins)
+}
+
+// FullAtContext 与 FullAt 相同，但 ffprobe/ffmpeg 解码与 STFT 计算都响应 ctx 取消，
+// 客户端关掉频谱弹窗后会及时结束并释放串行槽位。
+func FullAtContext(ctx context.Context, ffmpegPath, ffprobePath, file string, width, height, bins int) (Full, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return Full{}, err
+	}
+	p, err := ProbeParamsContext(ctx, ffprobePath, file)
 	if err != nil {
 		return Full{}, err
 	}
@@ -71,7 +84,7 @@ func FullAt(ffmpegPath, ffprobePath, file string, width, height, bins int) (Full
 		Rate: rate, NyquistHz: float64(rate) / 2, Seconds: seconds,
 		Width: maxInt(width, 64), Height: maxInt(height, 32), Frame: spectrogramFrame,
 	}
-	src, err := decodeWhole(ffmpegPath, file, rate, seconds)
+	src, err := decodeWholeContext(ctx, ffmpegPath, file, rate, seconds)
 	if err != nil {
 		return out, err
 	}
@@ -79,7 +92,10 @@ func FullAt(ffmpegPath, ffprobePath, file string, width, height, bins int) (Full
 		return out, fmt.Errorf("时长过短，算不出谱面")
 	}
 	out.Hop = spectroHop(src.samples(), out.Width)
-	avg, data := stftPass(src, rate, out.Width, out.Height, out.Hop)
+	avg, data, err := stftPassContext(ctx, src, rate, out.Width, out.Height, out.Hop)
+	if err != nil {
+		return out, err
+	}
 	out.Data = data
 	binHz := float64(rate) / float64(spectrogramFrame)
 	out.Freqs, out.DB = downsampleSpectrum(avg, binHz, out.NyquistHz, bins)
@@ -134,12 +150,19 @@ func (p pcm16) fill(ch, start int, dst []float64) bool {
 // decodeWhole 把整首解成 16bit 交错 PCM，采样率按 rate 重采样（只降，不升）。
 // 固定两声道：时域下混会让左右反相的段落互相抵消，整张图出现一条假的空洞。
 func decodeWhole(ffmpegPath, file string, rate int, seconds float64) (pcm16, error) {
+	return decodeWholeContext(context.Background(), ffmpegPath, file, rate, seconds)
+}
+
+func decodeWholeContext(ctx context.Context, ffmpegPath, file string, rate int, seconds float64) (pcm16, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if rate <= 0 {
 		rate = spectrogramMaxRate
 	}
 	// 输出上限与预计 PCM 长度对齐（2 声道 16bit = 4B/帧），并留少量重采样余量。
 	maxOut := int64(seconds*float64(rate))*4 + 64*1024
-	out, err := avio.RunLimit(ffmpegPath, spectrogramDecodeTimeout, maxOut,
+	out, err := avio.RunLimitContext(ctx, ffmpegPath, spectrogramDecodeTimeout, maxOut,
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-t", strconv.FormatFloat(seconds, 'f', 3, 64),
 		"-i", file,
@@ -170,6 +193,14 @@ func spectroHop(n, width int) int {
 // stftPass 一遍扫完所有帧，同时累计「全曲平均谱」和「时频谱每格功率」。
 // 两件事共用一次 FFT，打开弹窗只付一次解码+分析的钱。
 func stftPass(src pcm16, rate, width, height, hop int) ([]float64, []byte) {
+	avg, data, _ := stftPassContext(context.Background(), src, rate, width, height, hop)
+	return avg, data
+}
+
+func stftPassContext(ctx context.Context, src pcm16, rate, width, height, hop int) ([]float64, []byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	win := hannWindow(spectrogramFrame)
 	binHz := float64(rate) / float64(spectrogramFrame)
 	nyq := float64(rate) / 2
@@ -180,6 +211,11 @@ func stftPass(src pcm16, rate, width, height, hop int) ([]float64, []byte) {
 	powers := make([]float64, height)
 	scratch := make([]float64, spectrogramFrame)
 	for f := 0; f < frames; f++ {
+		if f&15 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, nil, err
+			}
+		}
 		db := framePowerMeanDB(src, f*hop, win, scratch)
 		if db == nil {
 			continue
@@ -212,7 +248,7 @@ func stftPass(src pcm16, rate, width, height, hop int) ([]float64, []byte) {
 			colN[col]++
 		}
 	}
-	return avgToDB(avgAcc, frames), colBytes(colAcc, colN, width, height)
+	return avgToDB(avgAcc, frames), colBytes(colAcc, colN, width, height), nil
 }
 
 // framePowerMeanDB 把一帧的多条声道按功率平均成一条 dB 谱。

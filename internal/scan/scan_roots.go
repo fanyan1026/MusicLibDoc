@@ -234,6 +234,13 @@ func mapToConfiguredRoot(real string, configured []scanRoot) (string, bool) {
 	return filepath.Join(best.logical, rel), true
 }
 
+// relEscapesRoot 判断 filepath.Rel 结果是否真的跳出了根目录。
+// 不能只用 strings.HasPrefix(rel, "..")：文件名以 ".." 开头（如 "..foo.flac"）
+// 是根目录内的合法普通文件。
+func relEscapesRoot(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel)
+}
+
 func pathContains(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	if err != nil {

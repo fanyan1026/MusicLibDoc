@@ -190,6 +190,16 @@ func TestLoopbackClientIgnoresProxyForwardedFor(t *testing.T) {
 	if !LoopbackClient(r) {
 		t.Fatal("直连回环应识别为本机")
 	}
+	for _, h := range []struct{ key, val string }{
+		{"Forwarded", "for=203.0.113.9"},
+		{"X-Real-IP", "203.0.113.9"},
+	} {
+		r.Header.Set(h.key, h.val)
+		if LoopbackClient(r) {
+			t.Fatalf("带 %s 的请求不应按回环直连处理", h.key)
+		}
+		r.Header.Del(h.key)
+	}
 }
 
 // 回归：设置页用 GET 拉的只读接口不能被当成写接口，否则页面直接「读取失败」。

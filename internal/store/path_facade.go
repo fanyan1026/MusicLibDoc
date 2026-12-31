@@ -136,6 +136,9 @@ func IsPathAbsentError(err error) bool { return storepath.IsPathAbsentError(err)
 
 // setAllowedSymlinkTargets 同步白名单并递增本包配置快照版本。
 func setAllowedSymlinkTargets(dirs []string) {
+	// 与配置缓存发布/失效共用 cfgCacheMu，保证白名单版本与缓存快照不会互相错配。
+	cfgCacheMu.Lock()
 	storepath.SetAllowedSymlinkTargets(dirs)
+	cfgCacheMu.Unlock()
 	configSnapshotVersion.Add(1)
 }

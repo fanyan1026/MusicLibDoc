@@ -499,3 +499,60 @@ func TestRevertIntakeLegacyNeedsConfirmThenSucceeds(t *testing.T) {
 		t.Fatalf("确认撤销后文件应退回源目录：%v", err)
 	}
 }
+
+// 入库后在应用内改标签/内嵌封面，账本目标指纹应随写盘更新，
+// 不能把正常改过的歌误判成“已被替换”而卡在 409 无法撤销。
+func TestRevertIntakeAfterTagEditRefreshesDestinationStamp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	store.InitPathsForTest()
+	root := filepath.Join(dir, "music")
+	inbox := filepath.Join(dir, "inbox")
+	src := filepath.Join(inbox, "song.flac")
+	dst := filepath.Join(root, "album", "song.flac")
+	writeTestFLAC(t, dst)
+	oldfi, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := store.LoadConfig()
+	cfg["music_dirs"] = []interface{}{root}
+	org, ok := cfg["organize"].(map[string]any)
+	if !ok {
+		t.Fatalf("配置缺少 organize 段：%v", cfg["organize"])
+	}
+	org["root"] = root
+	org["inbox"] = inbox
+	if err := store.SaveConfig(cfg); err != nil {
+		t.Fatalf("保存测试配置失败：%v", err)
+	}
+	led, err := intake.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.Add(intake.Entry{
+		Source: intake.SourceInbox, Src: src, Dst: dst,
+		Size: oldfi.Size(), MTime: oldfi.ModTime().UnixNano(),
+		DstSize: oldfi.Size(), DstMTime: oldfi.ModTime().UnixNano(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fail := tagWriteTags(dst, map[string]string{"title": "改后的标题"}, nil); fail != nil {
+		t.Fatalf("写入标签失败：%+v", fail)
+	}
+	after, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := led.FindByID(e.ID)
+	if !ok || got.DstSize != after.Size() || got.DstMTime != after.ModTime().UnixNano() {
+		t.Fatalf("改标签后账本目标指纹未刷新：entry=%+v stat=%d/%d", got, after.Size(), after.ModTime().UnixNano())
+	}
+	if _, fail := New().Intake.Revert(IntakeRevertCommand{ID: e.ID}); fail != nil {
+		t.Fatalf("改标签后撤销不应要求额外确认：%+v", fail)
+	}
+	if st, err := os.Stat(src); err != nil || st.Size() != after.Size() {
+		t.Fatalf("撤销后退回文件应保持改标签后的内容大小：err=%v st=%v", err, st)
+	}
+}

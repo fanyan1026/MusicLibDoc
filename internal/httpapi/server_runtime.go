@@ -281,6 +281,11 @@ func profileGuard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func profileAllowed(r *http.Request) bool {
+	// 初始密码未修改前只允许真正的本机回环访问调试端点；普通登录会话
+	// 或网关管理员都必须先完成改密，不能被 profileGuard 绕过 RequireAuth。
+	if MustChangePassword() && !LoopbackClient(r) {
+		return false
+	}
 	if LoopbackClient(r) || GatewayAdmin(r) {
 		return true
 	}

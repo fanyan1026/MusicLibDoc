@@ -12,7 +12,7 @@ func Ctype(path string) string {
 		return "audio/mpeg"
 	case ".flac":
 		return "audio/flac"
-	case ".m4a":
+	case ".m4a", ".m4b", ".mp4":
 		return "audio/mp4"
 	case ".aac":
 		return "audio/aac"

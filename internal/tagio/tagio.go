@@ -64,7 +64,9 @@ const (
 	FieldStyle       Field = "style"
 	FieldLyrics      Field = "lyrics"
 	FieldCover       Field = "cover"
-	FieldComment     Field = "comment"
+	// 说明：底层写入库只暴露读取 Comment()，没有可清的 comment Field 常量，
+	// 因此这里不导出 FieldComment（避免出现 clearFieldMap/IsKnownField 都不认识
+	// 的“看起来可写”的字段）。
 )
 
 // ClearField 是显式清空字段的领域名。保留别名是为了让写标签调用点

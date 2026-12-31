@@ -75,3 +75,47 @@ func NormTrackNo(raw string) string {
 	}
 	return fmt.Sprintf("%03d", n)
 }
+
+// ParseTrackNo 解析标签里的曲号：支持 "7"、"07"、"7/12"、"1-05" 等写法。
+// 返回解析出的非负整数与是否成功；解析不出时不把未知值当成 0。
+func ParseTrackNo(raw string) (int, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	if i := strings.IndexAny(s, "/／\\"); i >= 0 {
+		s = s[:i]
+	}
+	if m := discTrackTagRe.FindStringSubmatch(s); m != nil {
+		s = m[1]
+	}
+	m := trackNoQuickRe.FindString(s)
+	if m == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// DiscNo 解析碟号（支持 "2"、"2/3"、"Disc 2" 等）；解析不出返回 0。
+func DiscNo(raw string) int {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0
+	}
+	if i := strings.IndexAny(s, "/／\\"); i >= 0 {
+		s = s[:i]
+	}
+	m := trackNoQuickRe.FindString(s)
+	if m == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(m)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}

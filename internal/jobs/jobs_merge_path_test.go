@@ -22,7 +22,7 @@ import (
 
 func TestMergeScanKeepsManualStateAndDropsMissingFiles(t *testing.T) {
 	cur := map[string]any{"tracks": map[string]any{
-		// t1：扫描开始后用户改过（edited_at>=startedAt），整条以当前记录为准。
+		// t1：扫描开始后用户改过（edited_at>startedAt），整条以当前记录为准。
 		"t1": map[string]any{"id": "t1", "path": "/m/t1.flac", "lrc_path": "/m/t1-old.lrc",
 			"manual": true, "status": "warn", "edited_at": 200, "cover_embedded": "BASE64"},
 		// t2：扫描前就有旧路径，但旧歌词已不存在，应采信本次扫描发现的新路径。
@@ -190,6 +190,7 @@ func TestTrackTouchedSince(t *testing.T) {
 		{"没有起点", map[string]any{"edited_at": 500}, false},
 		{"标记在扫描后", map[string]any{"flags_at": 200}, true},
 		{"编辑在扫描后", map[string]any{"edited_at": 200}, true},
+		{"同秒边界不算扫描期间", map[string]any{"edited_at": 100, "flags_at": 100}, false},
 		{"核对在扫描后", map[string]any{"verify": map[string]any{"at": 200}}, true},
 		{"比对在扫描后", map[string]any{"compare": map[string]any{"at": 200}}, true},
 		{"都早于扫描", map[string]any{"edited_at": 1, "flags_at": 2}, false},

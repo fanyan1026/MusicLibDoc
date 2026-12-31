@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"testing"
@@ -36,5 +38,25 @@ func TestTransportUsesProxy(t *testing.T) {
 	}
 	if !transportUsesProxy(ProviderTransport(false, p), req) {
 		t.Fatal("配置了 net.proxy 的 Transport 应判定走代理")
+	}
+}
+
+func TestIsDialIPv4Transport(t *testing.T) {
+	if !isDialIPv4Transport(ProviderTransport(true, nil)) {
+		t.Fatal("优先 IPv4 的直连 Transport 应被识别")
+	}
+	if isDialIPv4Transport(ProviderTransport(false, nil)) {
+		t.Fatal("未勾选优先 IPv4 时不应误判")
+	}
+	if isDialIPv4Transport(ProviderTransport(true, nil).Clone()) == false {
+		t.Fatal("克隆 Transport 后仍应识别优先 IPv4")
+	}
+	other := http.DefaultTransport.(*http.Transport).Clone()
+	other.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) { return nil, nil }
+	if isDialIPv4Transport(other) {
+		t.Fatal("自定义拨号不能被误判为优先 IPv4")
+	}
+	if isDialIPv4Transport(nil) {
+		t.Fatal("nil Transport 不应判定为优先 IPv4")
 	}
 }

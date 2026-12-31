@@ -95,7 +95,7 @@ func TestIsKnownFieldAndUnsupportedWrite(t *testing.T) {
 			t.Fatalf("%q 应属于规范字段", f)
 		}
 	}
-	for _, f := range []Field{"custom_key", ""} {
+	for _, f := range []Field{"comment", "custom_key", ""} {
 		if IsKnownField(f) {
 			t.Fatalf("%q 不该被当成规范字段（应按自定义标签处理）", f)
 		}

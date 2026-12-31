@@ -39,6 +39,15 @@ func TestRemapPathsKeepsLogicalRoot(t *testing.T) {
 	if out[1] != paths[1] {
 		t.Fatalf("不在真实根下的路径应原样保留，得到 %s", out[1])
 	}
+	// "..foo.flac" 只是以两个点开头的普通文件名，仍应映射回逻辑根。
+	dotFile := filepath.Join(realRoot, "..foo.flac")
+	got := remapPaths([]string{dotFile}, realRoot, logical)
+	if got[0] != filepath.Join(logical, "..foo.flac") {
+		t.Fatalf("以 .. 开头的文件名不应被当成越界：%s", got[0])
+	}
+	if sk := remapSkipped([]skippedDir{{path: filepath.Join(realRoot, "..bar")}}, realRoot, logical); sk[0].path != filepath.Join(logical, "..bar") {
+		t.Fatalf("跳过目录以 .. 开头也不应被当成越界：%s", sk[0].path)
+	}
 }
 
 // 软链根能被扫到：本机不允许建软链时跳过（Windows 未开开发者模式）。

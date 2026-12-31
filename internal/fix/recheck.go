@@ -66,11 +66,15 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 	}
 	restored := fresh.Clone()
 	carryRecheckState(rec, &restored)
+	// 复检可能换了歌词文件：人工标记需按当前歌词指纹重新判定是否失效，
+	// 不能把旧的「非双语 / 已处理」原样挂回去。
+	trackstate.ApplyManual(&restored, nil, restored.ManualState)
 	// scan.InspectTrack 只负责读取文件状态，不生成扫描签名；复检后必须按当前文件
 	// 重新计算 sig，否则歌词/标签写完后曲库仍留着旧签名，下一次增量扫描会
 	// 误判为“文件没变”，合并时也会把旧签名带回去。
 	restored.Sig = scan.TrackSig(path, scan.LrcSigArr(lrcPath), scanCfg)
 	trackstate.ApplyVerdict(&restored, scan.RulesVer)
+	trackstate.ApplyCompare(&restored, scan.RulesVer)
 	return restored
 }
 
@@ -95,8 +99,23 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	if src.Verify != nil {
 		dst.SetVerify(src.Verify.Clone())
 	}
+	if src.Compare != nil {
+		dst.SetCompare(src.Compare.Clone())
+	}
+	if src.Lossless != nil {
+		dst.SetLossless(src.Lossless.Clone())
+	}
+	if src.HasFlagsAt() {
+		dst.SetFlagsAt(src.FlagsAt)
+	}
 	dst.ManualState = src.ManualState.Clone()
 	dst.Manual = src.Manual
+	dst.NotBilingual = src.NotBilingual
+	dst.NotBilingualNote = src.NotBilingualNote
+	dst.PerfectNote = src.PerfectNote
+	if src.Extra != nil {
+		dst.Extra = model.CloneValue(src.Extra).(map[string]any)
+	}
 	if src.AlbumArtistKind != "" {
 		dst.SetAlbumArtistKind(src.AlbumArtistKind)
 	}

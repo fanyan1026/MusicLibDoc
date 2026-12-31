@@ -5,6 +5,7 @@ package lossless
 // 几十秒，抽 3 段各 8 秒就够看清高频形态。
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -83,7 +84,12 @@ var lossyCodecs = map[string]bool{
 // media 按扩展名分派解析器，一个 MP3 改名成 .flac 会直接报读头失败，
 // 而这里要的是文件真实编码，才能做 L1。
 func ProbeParams(ffprobePath, file string) (Params, error) {
-	out, err := avio.Run(ffprobePath, probeTimeout,
+	return ProbeParamsContext(context.Background(), ffprobePath, file)
+}
+
+// ProbeParamsContext 与 ProbeParams 相同，ffprobe 进程响应 ctx 取消/超时。
+func ProbeParamsContext(ctx context.Context, ffprobePath, file string) (Params, error) {
+	out, err := avio.RunContext(ctx, ffprobePath, probeTimeout,
 		"-v", "error",
 		"-select_streams", "a:0",
 		"-show_entries", "stream=codec_name,sample_rate,channels,bits_per_raw_sample,bits_per_sample,duration:format=duration",
@@ -186,7 +192,7 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 
 	// 位深注水：只对 20–32bit、且不是 DSD 的文件查。>32bit（如 64bit 浮点）
 	// 解码容器是 s32le，按 64bit 统计尾零没有意义，直接跳过。
-	if p.Bits >= 20 && p.Bits <= 32 && !strings.HasPrefix(p.Codec, "dsd") {
+	if p.Bits >= 20 && p.Bits <= 32 && !isDSDCodec(p.Codec) {
 		if eff, padded := probeBitDepthAcrossSegments(ffmpegPath, file, p.Bits, starts); padded {
 			v.Reasons = append(v.Reasons, ReasonBitDepthPadded)
 			if v.Level == LevelOK || v.Level == LevelSuspect {
@@ -262,10 +268,17 @@ func segmentStarts(duration float64, count int) []float64 {
 	return out
 }
 
+// isDSDCodec 识别 DSD 系编码：DSF 报 dsd_lsbf/dsd_msbf，DFF 的压缩 DST
+// 报 dst；两者都是 1-bit 高码率流，需要按 DSD 规则降采样分析。
+func isDSDCodec(codec string) bool {
+	c := strings.ToLower(strings.TrimSpace(codec))
+	return strings.HasPrefix(c, "dsd") || c == "dst"
+}
+
 // rejectRate 判断是否按采样率上限拒绝：DSD 豁免（走 analysisRate 降采样），
 // 普通 PCM 超过 maxPcmAnalysisRate 才视为伪造/损坏。
 func rejectRate(p Params) bool {
-	if strings.HasPrefix(p.Codec, "dsd") {
+	if isDSDCodec(p.Codec) {
 		return false
 	}
 	return p.Rate > maxPcmAnalysisRate
@@ -276,7 +289,7 @@ func rejectRate(p Params) bool {
 // 内存打满；DSD 的音乐内容远低于 88.2k，降到 176.4k 不影响台阶判据。
 // 其余格式必须保持原生——重采样会抹掉「44.1k 升到 48k」这条证据。
 func analysisRate(p Params) int {
-	if strings.HasPrefix(p.Codec, "dsd") && p.Rate > dsdAnalysisRate {
+	if isDSDCodec(p.Codec) && p.Rate > dsdAnalysisRate {
 		return dsdAnalysisRate
 	}
 	return 0

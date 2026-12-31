@@ -6,6 +6,7 @@ package playback
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -135,16 +136,28 @@ type flacBlock struct {
 // StripPictures 去掉 PICTURE 块、音频帧原样拷贝（无损、纯 IO）。syncDir 可为 nil，
 // 用于发布后 best-effort 同步父目录。
 func StripPictures(src, dst string, syncDir func(string)) bool {
+	return StripPicturesContext(context.Background(), src, dst, syncDir)
+}
+
+// StripPicturesContext 与 StripPictures 相同，拷贝音频帧阶段响应 ctx 取消；
+// 取消时临时文件由 defer 清理，不发布半截缓存。
+func StripPicturesContext(ctx context.Context, src, dst string, syncDir func(string)) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return false
+	}
 	f, err := os.Open(src) // #nosec G304 G703 -- src 为已校验音乐目录后的音频源文件，仅无损拷贝
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	blocks, audioAt, ok := readFlacBlocks(f)
-	if !ok {
+	if !ok || ctx.Err() != nil {
 		return false
 	}
-	return writeFlacWithoutPictures(f, blocks, audioAt, dst, syncDir)
+	return writeFlacWithoutPictures(ctx, f, blocks, audioAt, dst, syncDir)
 }
 
 func readFlacBlocks(f *os.File) ([]flacBlock, int64, bool) {
@@ -185,7 +198,10 @@ func readFlacBlocks(f *os.File) ([]flacBlock, int64, bool) {
 	return blocks, audioAt, true
 }
 
-func writeFlacWithoutPictures(src *os.File, blocks []flacBlock, audioAt int64, dst string, syncDir func(string)) bool {
+func writeFlacWithoutPictures(ctx context.Context, src *os.File, blocks []flacBlock, audioAt int64, dst string, syncDir func(string)) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	o, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.tmp")
 	if err != nil {
 		return false
@@ -219,7 +235,11 @@ func writeFlacWithoutPictures(src *os.File, blocks []flacBlock, audioAt int64, d
 		_ = o.Close()
 		return false
 	}
-	if _, err := io.Copy(o, src); err != nil {
+	if _, err := io.Copy(o, ctxReader{ctx: ctx, r: src}); err != nil {
+		_ = o.Close()
+		return false
+	}
+	if ctx.Err() != nil {
 		_ = o.Close()
 		return false
 	}
@@ -228,6 +248,9 @@ func writeFlacWithoutPictures(src *os.File, blocks []flacBlock, audioAt int64, d
 		return false
 	}
 	if err := o.Close(); err != nil {
+		return false
+	}
+	if ctx.Err() != nil {
 		return false
 	}
 	if st, err := os.Stat(tmp); err == nil && st.Size() > 1024 { // #nosec G703 -- dst/tmp 都在 data/playcache 下，文件名是曲目路径的哈希键，非请求可控
@@ -239,4 +262,17 @@ func writeFlacWithoutPictures(src *os.File, blocks []flacBlock, audioAt int64, d
 		}
 	}
 	return false
+}
+
+// ctxReader 在每次 Read 前检查取消，让多 GB 的无损拷贝也能及时退出。
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }

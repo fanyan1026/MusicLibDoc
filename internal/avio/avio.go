@@ -29,7 +29,11 @@ const killGrace = 2 * time.Second
 // 子进程并返回错误，避免损坏/恶意输入让解码输出无限膨胀。
 const DefaultMaxOutput int64 = 64 << 20
 
-var errOutputLimit = errors.New("command output exceeds limit")
+var (
+	errOutputLimit = errors.New("command output exceeds limit")
+	// ErrTimeout 表示单命令超时被杀；调用方可用 errors.Is 区分超时与其它失败。
+	ErrTimeout = errors.New("timeout")
+)
 
 // cappedBuffer 是有上限的 stdout 收集器；超限时触发回调（杀进程）并返回错误，
 // 让 os/exec 的拷贝 goroutine 尽快退出。
@@ -172,7 +176,28 @@ func Run(exe string, timeout time.Duration, args ...string) ([]byte, error) {
 
 // RunLimit 与 Run 相同，但允许调用方按解码估算指定 stdout 字节上限（<=0 表示不限）。
 func RunLimit(exe string, timeout time.Duration, maxOutput int64, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	return RunLimitContext(context.Background(), exe, timeout, maxOutput, args...)
+}
+
+// RunContext 与 Run 相同，但整个命令受 ctx 取消控制（调用方取消/断开时杀掉子进程）。
+func RunContext(ctx context.Context, exe string, timeout time.Duration, args ...string) ([]byte, error) {
+	return RunLimitContext(ctx, exe, timeout, DefaultMaxOutput, args...)
+}
+
+// RunLimitContext 同时支持调用方 ctx 取消与单命令超时；二者触发都会杀掉子进程，
+// 取消返回 ctx.Err()，内部超时保持原有的 "timeout" 文案。
+func RunLimitContext(parent context.Context, exe string, timeout time.Duration, maxOutput int64, args ...string) ([]byte, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := parent.Err(); err != nil {
+		return nil, err
+	}
+	ctx := parent
+	var cancel context.CancelFunc = func() {}
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(parent, timeout)
+	}
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 G702 -- exe 只来自固定候选/LookPath，args 为受控音频与缓存路径
 	lowerChildPriority(cmd)
@@ -182,6 +207,9 @@ func RunLimit(exe string, timeout time.Duration, maxOutput int64, args ...string
 	out := &cappedBuffer{limit: maxOutput, onLimit: guard.kill}
 	cmd.Stdout = out
 	if err := cmd.Start(); err != nil {
+		if parent.Err() != nil {
+			return nil, parent.Err()
+		}
 		return nil, err
 	}
 	guard.setProcess(cmd.Process)
@@ -189,8 +217,11 @@ func RunLimit(exe string, timeout time.Duration, maxOutput int64, args ...string
 	if out.exceeded {
 		return nil, fmt.Errorf("%w（上限 %d 字节）", errOutputLimit, maxOutput)
 	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return nil, fmt.Errorf("timeout")
+	if parent.Err() != nil {
+		return nil, parent.Err()
+	}
+	if timeout > 0 && ctx.Err() == context.DeadlineExceeded {
+		return nil, ErrTimeout
 	}
 	return out.buf.Bytes(), err
 }

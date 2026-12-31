@@ -111,7 +111,8 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 	// 任何未提交返回都在清理前核对 staging 是否仍与原文件共享同一份数据并记审计。
 	defer auditSharedStaging(staging, realPath, before, &committed)
 
-	if codec, ok := codecForExt(plan.format); ok && codec.prepareWrite != nil {
+	codec, hasCodec := codecForExt(plan.format)
+	if hasCodec && codec.prepareWrite != nil {
 		if err := codec.prepareWrite(staging, plan); err != nil {
 			return err
 		}
@@ -127,6 +128,11 @@ func writeAudioTagsWithCover(path string, updates map[string]string, cover []byt
 		libraryUsed = false
 		if repairErr := writeTagsWithRepair(staging, plan); repairErr != nil {
 			return fmt.Errorf("写入音频标签失败: %w；回退修复也失败: %v", err, repairErr)
+		}
+	}
+	if hasCodec && codec.finalizeWrite != nil {
+		if err := codec.finalizeWrite(staging, plan); err != nil {
+			return err
 		}
 	}
 	if err := verifyStagedTags(staging, plan, libraryUsed); err != nil {

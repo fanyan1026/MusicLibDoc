@@ -24,20 +24,6 @@ func TestSafeFinalPath(t *testing.T) {
 	}
 }
 
-func TestTrimExtendedPrefix(t *testing.T) {
-	cases := map[string]string{
-		`\\?\C:\Music\a.mp3`:            `C:\Music\a.mp3`,
-		`\\?\UNC\nas\share\Music\a.mp3`: `\\nas\share\Music\a.mp3`,
-		`C:\Music\a.mp3`:                `C:\Music\a.mp3`,
-		`\\nas\share\Music\a.mp3`:       `\\nas\share\Music\a.mp3`,
-	}
-	for in, want := range cases {
-		if got := trimExtendedPrefix(in); got != want {
-			t.Errorf("trimExtendedPrefix(%q) = %q，应为 %q", in, got, want)
-		}
-	}
-}
-
 // samePath 用文件身份比较，不直接比字符串：Windows 的 GetFinalPathName 会
 // 把 8.3 短名（RUNNER~1）展开成长名（runneradmin），两者其实是同一目录。
 func samePath(a, b string) bool {

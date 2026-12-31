@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
 	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
@@ -165,7 +166,7 @@ func ProbeRootFull(opts Options) Result {
 	// 会跟随软链，但 WalkDir 不跟随，直接遍历软链根只会得到「1 directories、全绿」的假结论。
 	// 这里按真实路径遍历，报告时用逻辑路径显示回用户配置的根。
 	walkRoot := root
-	if li, err := os.Lstat(root); err == nil && li.Mode()&os.ModeSymlink != 0 {
+	if li, err := os.Lstat(root); err == nil && (li.Mode()&os.ModeSymlink != 0 || atomicfs.MaybeDirLink(li)) {
 		real, err := pathguard.ResolveSymlinks(root)
 		if err != nil || real == "" {
 			// 软链解析不了（目标不存在/中途断开）时不能退回 WalkDir(root)：

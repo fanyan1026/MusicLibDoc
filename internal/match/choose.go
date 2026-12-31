@@ -90,30 +90,70 @@ var (
 	albumCalcMu  sync.Mutex
 	albumCalcGen uint64
 	albumCalcMap = map[string]*albumCalc{}
+	// 同键并发只算一次：多个歌词任务同时处理同一专辑时，等待者复用首个结果。
+	albumCalcFlys = map[string]*albumCalcFlight{}
 )
+
+type albumCalcFlight struct {
+	done chan struct{}
+	c    *albumCalc
+	gen  uint64
+}
 
 // albumCalcFor 取（或首次计算）某专辑的共享结果。键含专辑 id、平台版本
 // id/source 与曲库版本号：写库（保存歌词会改 lyric_path）后版本号变化，
-// 缓存自然失效，不会拿到旧曲目。
+// 缓存自然失效，不会拿到旧曲目。同一代次内并发请求按 singleflight 合并。
 func albumCalcFor(albumID string, albumMeta map[string]model.Album) *albumCalc {
 	if albumID == "" {
 		return nil
 	}
-	m := AlbumMetaFor(albumMeta, albumID)
-	key := albumID + "\x00" + m.ID + "\x00" + m.Source +
-		"\x00" + strconv.Itoa(len(m.Songs)) + "\x00" + strconv.Itoa(len(m.SongsMeta))
-	gen := store.DataVersion()
-	albumCalcMu.Lock()
-	if albumCalcGen != gen {
-		albumCalcMap = map[string]*albumCalc{}
-		albumCalcGen = gen
-	}
-	if c, ok := albumCalcMap[key]; ok {
+	for {
+		m := AlbumMetaFor(albumMeta, albumID)
+		key := albumID + "\x00" + m.ID + "\x00" + m.Source +
+			"\x00" + strconv.Itoa(len(m.Songs)) + "\x00" + strconv.Itoa(len(m.SongsMeta))
+		gen := store.DataVersion()
+		albumCalcMu.Lock()
+		if albumCalcGen != gen {
+			albumCalcMap = map[string]*albumCalc{}
+			albumCalcFlys = map[string]*albumCalcFlight{}
+			albumCalcGen = gen
+		}
+		if c, ok := albumCalcMap[key]; ok {
+			albumCalcMu.Unlock()
+			return c
+		}
+		if fly, ok := albumCalcFlys[key]; ok {
+			albumCalcMu.Unlock()
+			<-fly.done
+			if fly.c != nil && fly.gen == store.DataVersion() {
+				return fly.c
+			}
+			// 等待期间曲库写版本已变化：按新代次重算，不能复用旧曲目快照。
+			continue
+		}
+		fly := &albumCalcFlight{done: make(chan struct{}), gen: gen}
+		albumCalcFlys[key] = fly
 		albumCalcMu.Unlock()
-		return c
-	}
-	albumCalcMu.Unlock()
 
+		c := computeAlbumCalc(albumID, m)
+
+		albumCalcMu.Lock()
+		if albumCalcGen == gen && store.DataVersion() == gen {
+			albumCalcMap[key] = c
+			fly.c = c
+		}
+		if albumCalcFlys[key] == fly {
+			delete(albumCalcFlys, key)
+		}
+		close(fly.done)
+		albumCalcMu.Unlock()
+		if fly.c != nil {
+			return c
+		}
+	}
+}
+
+func computeAlbumCalc(albumID string, m AlbumMeta) *albumCalc {
 	if len(m.SongsMeta) == 0 && m.ID != "" && m.Source != "" {
 		if det := albumdetail.AlbumDetailFor(provider.NewRuntime(store.LoadConfigSnapshot()), m.Source, m.ID); det != nil && len(det.SongsMeta) > 0 {
 			m.SongsMeta = det.SongsMeta
@@ -132,9 +172,6 @@ func albumCalcFor(albumID string, albumMeta map[string]model.Album) *albumCalc {
 		len(c.tracks) > 0 && len(c.tracks) == len(m.Songs) {
 		c.perfect = len(c.slotMap) == len(c.tracks)
 	}
-	albumCalcMu.Lock()
-	albumCalcMap[key] = c
-	albumCalcMu.Unlock()
 	return c
 }
 

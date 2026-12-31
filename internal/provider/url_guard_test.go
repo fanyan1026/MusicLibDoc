@@ -13,6 +13,9 @@ func TestCheckExternalURLBlocksInternalTargets(t *testing.T) {
 		"http://10.0.0.1:2375/containers/json",
 		"http://[::1]/",
 		"http://169.254.169.254/latest/meta-data/",
+		"http://[::ffff:127.0.0.1]/",
+		"http://[::127.0.0.1]/",
+		"http://[::169.254.169.254]/",
 		"http://0.0.0.1/",
 		"http://[64:ff9b::a00:1]/",
 		"http://[2002:0a00:0001::]/",
@@ -35,6 +38,7 @@ func TestBlockedIPReservedAndTransitionNets(t *testing.T) {
 		"0.0.0.1", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.1.1",
 		"192.168.0.50", "198.18.0.1", "203.0.113.9", "240.0.0.1", "255.255.255.255",
 		"::1", "fe80::1", "2001:db8::1", "64:ff9b::a00:1", "2002:0a00:0001::1", "2001:0000::1",
+		"::127.0.0.1", "::169.254.169.254", "::ffff:10.0.0.1",
 	}
 	for _, s := range blocked {
 		if ip := net.ParseIP(s); ip == nil || !blockedIP(ip) {

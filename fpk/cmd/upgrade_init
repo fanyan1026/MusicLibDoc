@@ -30,6 +30,19 @@ if [ ! -x "$CMD_DIR/main" ]; then
     echo "升级失败：找不到可执行的 $CMD_DIR/main" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
     exit 1
 fi
+STOPPED=0
+# 停服后任何一步失败都必须尽量把旧服务拉起来：升级中止时用户至少还能继续用旧版。
+fail_after_stop() {
+    echo "$1" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+    if [ "$STOPPED" = 1 ]; then
+        if "$CMD_DIR/main" start >/dev/null 2>&1; then
+            echo "已尝试恢复旧服务。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        else
+            echo "警告：旧服务恢复失败，请手动启动应用。" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
+        fi
+    fi
+    exit 1
+}
 if ! "$CMD_DIR/main" stop; then
     echo "升级失败：停止旧服务失败，已终止升级（避免新旧进程抢端口）" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
     exit 1
@@ -39,6 +52,7 @@ if "$CMD_DIR/main" status >/dev/null 2>&1; then
     echo "升级失败：旧进程仍在运行，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
     exit 1
 fi
+STOPPED=1
 # 再确认端口已释放：进程可能没有 PID 文件（手工启动/异常退出），
 # 只要旧监听还在，覆盖二进制后新版就起不来。
 PORT="${TRIM_SERVICE_PORT:-${PORT:-8899}}"
@@ -57,13 +71,11 @@ if [ "$PORT" -lt 1 ] || [ "$PORT" -gt 65535 ] 2>/dev/null; then
 fi
 if command -v ss >/dev/null 2>&1; then
     if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
-        echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-        exit 1
+        fail_after_stop "升级失败：端口 $PORT 仍被占用，已终止升级"
     fi
 elif command -v netstat >/dev/null 2>&1; then
     if netstat -ltn 2>/dev/null | awk '{print $4}' | grep -qE ":${PORT}$"; then
-        echo "升级失败：端口 $PORT 仍被占用，已终止升级" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-        exit 1
+        fail_after_stop "升级失败：端口 $PORT 仍被占用，已终止升级"
     fi
 fi
 
@@ -75,16 +87,14 @@ fi
 if [ -n "$PKGVAR" ] && [ -d "$PKGVAR" ]; then
     DATA_PREV="$PKGVAR/backups/data.prev"
     mkdir -p "$PKGVAR/backups" && rm -rf "$DATA_PREV" && mkdir -p "$DATA_PREV" || {
-        echo "升级失败：无法准备数据备份目录 $DATA_PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-        exit 1
+        fail_after_stop "升级失败：无法准备数据备份目录 $DATA_PREV"
     }
     for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.sqlite-journal \
         tracks.json config.json config.json.lastgood config.json.txn \
         intake.json intake.json.pending intent.jsonl; do
         if [ -f "$PKGVAR/$f" ]; then
             cp -p "$PKGVAR/$f" "$DATA_PREV/$f" || {
-                echo "升级失败：备份数据文件 $f 失败，已终止升级以免无法回滚" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-                exit 1
+                fail_after_stop "升级失败：备份数据文件 $f 失败，已终止升级以免无法回滚"
             }
         fi
     done

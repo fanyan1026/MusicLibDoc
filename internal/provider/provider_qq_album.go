@@ -264,6 +264,11 @@ func QqAlbumListBySinger(cfg *Runtime, singerMid string, limit int) []core.Album
 	if singerMid == "" {
 		return nil
 	}
+	if limit <= 0 {
+		// limit<=0 表示平台默认：取满最多 3 页（每页 100），不能因为
+		// len(out)>=limit 恒真在第一页后就截成空列表。
+		limit = 300
+	}
 	var out []core.AlbumItem
 	seen := map[string]bool{}
 	begin := 0

@@ -4,6 +4,7 @@ package playback
 // 这里只重排 box 顺序，不改音频数据。
 
 import (
+	"context"
 	"io"
 	"os"
 
@@ -17,6 +18,17 @@ const maxFaststartMoovBytes = 64 << 20
 // StreamM4AFaststart 把文件尾的 moov 移到 mdat 之前，只把 moov 读入内存，
 // 前缀与 mdat 正文用 Seek + io.CopyN 流式写入，避免额外复制整首音频。
 func StreamM4AFaststart(src *os.File, dst io.Writer) (bool, error) {
+	return StreamM4AFaststartContext(context.Background(), src, dst)
+}
+
+// StreamM4AFaststartContext 与 StreamM4AFaststart 相同，流式复制阶段响应 ctx 取消。
+func StreamM4AFaststartContext(ctx context.Context, src *os.File, dst io.Writer) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	st, err := src.Stat()
 	if err != nil {
 		return false, err
@@ -52,10 +64,13 @@ func StreamM4AFaststart(src *os.File, dst io.Writer) (bool, error) {
 		if start >= end {
 			return nil
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if _, err := src.Seek(int64(start), io.SeekStart); err != nil {
 			return err
 		}
-		_, err := io.CopyN(dst, src, int64(end-start))
+		_, err := io.CopyN(dst, ctxReader{ctx: ctx, r: src}, int64(end-start))
 		return err
 	}
 	if err := copyRange(0, firstMdat.Start); err != nil {

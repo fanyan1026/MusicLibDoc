@@ -4,6 +4,7 @@ package intake
 // 记录更新都经由 saveOrRestore 保持内存与落盘一致。
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,6 +22,44 @@ import (
 // 其他系统 Strict。
 func sameDstPath(a, b string) bool {
 	return SourceKey(a) == SourceKey(b)
+}
+
+// TouchDstFile 在应用内改写库内目标文件（标签/内嵌封面）后，把账本里该路径
+// 的活跃记录更新到最新大小与修改时间；返回是否命中记录。写盘失败会回滚内存。
+func (l *Ledger) TouchDstFile(path string) (bool, error) {
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() {
+		return false, err
+	}
+	size, mtime := st.Size(), st.ModTime().UnixNano()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.entries {
+		e := &l.entries[i]
+		if !IsActionable(*e) || !sameDstPath(e.Dst, path) {
+			continue
+		}
+		if e.DstSize == size && e.DstMTime == mtime {
+			return true, nil
+		}
+		old := cloneEntries(l.entries)
+		e.DstSize, e.DstMTime = size, mtime
+		if err := l.saveLocked(); err != nil {
+			l.entries = old
+			return true, err
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// DestinationStamp 返回撤销指纹校验应使用的大小与修改时间：优先用标签/封面
+// 改写后更新的目标指纹，旧账本没有目标指纹时退回入库时的 Size/MTime。
+func (e Entry) DestinationStamp() (int64, int64) {
+	if e.DstSize > 0 {
+		return e.DstSize, e.DstMTime
+	}
+	return e.Size, e.MTime
 }
 
 const relocatedNotePrefix = "路径已更新："

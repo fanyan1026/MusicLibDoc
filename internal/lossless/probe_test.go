@@ -193,6 +193,9 @@ func TestAnalysisRate(t *testing.T) {
 	if got := analysisRate(Params{Codec: "dsd_lsbf", Rate: 2822400}); got != dsdAnalysisRate {
 		t.Fatalf("DSD 应降到 %d，实际 %d", dsdAnalysisRate, got)
 	}
+	if got := analysisRate(Params{Codec: "dst", Rate: 2822400}); got != dsdAnalysisRate {
+		t.Fatalf("DST 应跟 DSD 一样降到 %d，实际 %d", dsdAnalysisRate, got)
+	}
 	if got := analysisRate(Params{Codec: "flac", Rate: 96000}); got != 0 {
 		t.Fatalf("PCM 不应重采样，实际要求 %d", got)
 	}
@@ -215,6 +218,8 @@ func TestRejectRate(t *testing.T) {
 	}{
 		{"DSD64 豁免", "dsd_lsbf", 2822400, false},
 		{"DSD128 豁免", "dsd128", 5644800, false},
+		{"DST 压缩流豁免", "dst", 2822400, false},
+		{"大写 DST 豁免", "DST", 2822400, false},
 		{"384k PCM 放行", "flac", 384000, false},
 		{"352.8k PCM 放行", "flac", 352800, false},
 		{"44.1k PCM 放行", "flac", 44100, false},

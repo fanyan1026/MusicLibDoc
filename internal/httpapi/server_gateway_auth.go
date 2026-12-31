@@ -88,8 +88,14 @@ func LoopbackClient(r *http.Request) bool {
 	if ip == nil || !ip.IsLoopback() {
 		return false
 	}
-	if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" {
-		return false
+	// 常见反代头都表示请求可能被转发：只挡 X-Forwarded-For 会漏掉 RFC 7239
+	// Forwarded 与 X-Real-IP，反代只补其中一个头时本机免码就被绕过。
+	for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP"} {
+		for _, v := range r.Header.Values(name) {
+			if strings.TrimSpace(v) != "" {
+				return false
+			}
+		}
 	}
 	return true
 }

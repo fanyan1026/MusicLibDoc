@@ -30,6 +30,11 @@ func duplicateLyrics(tracks []model.Track) []DupHit {
 			// 随本次写库持久化，下次扫描不再读。
 			raw, err := core.ReadRaw(t.LrcPath)
 			if err != nil {
+				if errors.Is(err, core.ErrFileTooLarge) {
+					// 与 LrcSigArr 的超限降级口径保持一致：不读正文、不用内容指纹判重；
+					// 超限文件的大小/mtime 变化仍由签名负责发现，这里只避免多余读盘告警。
+					continue
+				}
 				if !errors.Is(err, os.ErrNotExist) {
 					logFallback("WARN", "Duplicate lyric check skipped unreadable lyrics: "+t.LrcPath+"："+err.Error())
 				}

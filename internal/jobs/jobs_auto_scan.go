@@ -38,7 +38,6 @@ func (a *autoRun) loadSelected() bool {
 func (a *autoRun) scanStage() bool {
 	j := a.j
 	j.SetStage("扫描", "正在扫描曲库…")
-	a.scanStarted = time.Now().Unix()
 	scanCfg := scan.ConfigFromSnapshot(a.cfgSnap)
 	scanCfg.BiMode = a.lyricOpt.Bi
 	if a.dryRun {
@@ -47,6 +46,8 @@ func (a *autoRun) scanStage() bool {
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
 	defer restorePrio()
+	// 起点按真正开始扫描（取快照）的时刻算，排队期间的编辑已经包含在快照里。
+	a.scanStarted = time.Now().Unix()
 	res := scan.ScanLibraryDeferred(scanCfg, dbScanSnapshot(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
@@ -199,7 +200,9 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		return false
 	}
 	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
-	res.FlushEmbeddedCovers()
+	failedCovers := res.FlushEmbeddedCovers()
+	dropFailedCoversFromSlices(failedCovers, tracks, a.source)
+	dropFailedCoversFromLibrary(db, failedCovers)
 	// 与手动扫描一致：合并放进写库锁里，基于实时曲库而非扫描后的旧快照，
 	// 避免扫描/整理期间接口写入的标记或核对结果被覆盖。
 	scanTracks := tracks

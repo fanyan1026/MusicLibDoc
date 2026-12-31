@@ -6,6 +6,7 @@ package playback
 // 层只持有全局实例，测试可以为每个用例造独立目录。
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -144,13 +145,39 @@ func (c *Cache) lockPath(key string) func() {
 
 // lock 取某个缓存文件的构建锁（先键锁再进全局信号量）。
 func (c *Cache) lock(key string) func() {
+	unlock, _ := c.lockContext(context.Background(), key)
+	return unlock
+}
+
+// lockContext 与 lock 相同，但等待键锁与全局转码槽位时都响应 ctx 取消，
+// 客户端断开后不会继续排队或白占槽位。
+func (c *Cache) lockContext(ctx context.Context, key string) (func(), error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	l := c.retainLock(key)
-	l.mu.Lock()
-	c.buildSema <- struct{}{}
-	return func() {
-		<-c.buildSema
+	for !l.mu.TryLock() {
+		select {
+		case <-ctx.Done():
+			c.dropLock(key, l)
+			return nil, ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	select {
+	case c.buildSema <- struct{}{}:
+		return func() {
+			<-c.buildSema
+			l.mu.Unlock()
+			c.dropLock(key, l)
+		}, nil
+	case <-ctx.Done():
 		l.mu.Unlock()
 		c.dropLock(key, l)
+		return nil, ctx.Err()
 	}
 }
 
@@ -240,11 +267,25 @@ func (c *Cache) Path(identity, ext string) (string, bool) {
 
 // FlacFix 坏封面 FLAC 的无损拷贝缓存：<cache>/<hash>.nopic.flac。
 func (c *Cache) FlacFix(path string) string {
+	return c.FlacFixContext(context.Background(), path)
+}
+
+// FlacFixContext 与 FlacFix 相同，但等待锁与去封面拷贝响应 ctx 取消。
+func (c *Cache) FlacFixContext(ctx context.Context, path string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
 	out, ok := c.Path(path, ".nopic.flac")
 	if !ok {
 		return ""
 	}
-	unlock := c.lock(out)
+	unlock, err := c.lockContext(ctx, out)
+	if err != nil {
+		return ""
+	}
 	defer unlock()
 	c.markFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > minValidBytes { // #nosec G703 -- out 在 playcache 下
@@ -253,12 +294,14 @@ func (c *Cache) FlacFix(path string) string {
 		return out
 	}
 	_ = os.MkdirAll(filepath.Dir(out), 0o750) // #nosec G703 -- out 在 playcache 下
-	if StripPictures(path, out, c.syncDir) {
+	if StripPicturesContext(ctx, path, out, c.syncDir) {
 		c.log("INFO", "Playback: fixing cover metadata: "+filepath.Base(path))
 		c.GCKeep(out)
 		return out
 	}
-	c.log("WARN", "Playback: failed to remove the cover: "+path)
+	if ctx.Err() == nil {
+		c.log("WARN", "Playback: failed to remove the cover: "+path)
+	}
 	return ""
 }
 
@@ -266,6 +309,17 @@ func (c *Cache) FlacFix(path string) string {
 // identity 用来算缓存键（源文件），path 是实际要转码的文件
 // （链式场景下是修封面后的 .nopic.flac）。
 func (c *Cache) Mp3From(identity, path string) string {
+	return c.Mp3FromContext(context.Background(), identity, path)
+}
+
+// Mp3FromContext 与 Mp3From 相同，但等待锁/转码进程/临时文件提交都响应 ctx 取消。
+func (c *Cache) Mp3FromContext(ctx context.Context, identity, path string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
 	exe := strings.TrimSpace(c.ffmpeg())
 	if exe == "" {
 		return ""
@@ -274,7 +328,10 @@ func (c *Cache) Mp3From(identity, path string) string {
 	if !ok {
 		return ""
 	}
-	unlock := c.lock(out)
+	unlock, err := c.lockContext(ctx, out)
+	if err != nil {
+		return ""
+	}
 	defer unlock()
 	c.markFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > 0 { // #nosec G703 -- out 在 playcache 下
@@ -292,10 +349,15 @@ func (c *Cache) Mp3From(identity, path string) string {
 		return ""
 	}
 	defer func() { _ = os.Remove(tmp) }()
-	_, err = avio.Run(exe, transcodeTimeout, "-v", "error", "-y", "-i", path, "-vn",
+	_, err = avio.RunContext(ctx, exe, transcodeTimeout, "-v", "error", "-y", "-i", path, "-vn",
 		"-map", "0:a:0", "-ac", "2", "-ar", "48000", "-b:a", "192k", "-f", "mp3", tmp)
 	if err != nil {
-		c.log("WARN", "Playback: transcode failed: "+path+" "+err.Error())
+		if ctx.Err() == nil {
+			c.log("WARN", "Playback: transcode failed: "+path+" "+err.Error())
+		}
+		return ""
+	}
+	if ctx.Err() != nil {
 		return ""
 	}
 	if st, err := os.Stat(tmp); err == nil && st.Size() > minValidBytes { // #nosec G703 -- tmp 在 playcache 下
@@ -313,11 +375,25 @@ func (c *Cache) Mp3From(identity, path string) string {
 
 // M4AFaststart 生成 faststart 副本缓存：<cache>/<hash>.fast.m4a。
 func (c *Cache) M4AFaststart(path string) string {
+	return c.M4AFaststartContext(context.Background(), path)
+}
+
+// M4AFaststartContext 与 M4AFaststart 相同，但等待锁与流式重排响应 ctx 取消。
+func (c *Cache) M4AFaststartContext(ctx context.Context, path string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
 	out, ok := c.Path(path, ".fast.m4a")
 	if !ok {
 		return ""
 	}
-	unlock := c.lock(out)
+	unlock, err := c.lockContext(ctx, out)
+	if err != nil {
+		return ""
+	}
 	defer unlock()
 	c.markFresh(out)
 	if st, err := os.Stat(out); err == nil && st.Size() > minValidBytes { // #nosec G703 -- out 在 playcache 下
@@ -336,9 +412,9 @@ func (c *Cache) M4AFaststart(path string) string {
 		_ = tmpFile.Close()
 		return ""
 	}
-	changed, err := StreamM4AFaststart(src, tmpFile)
+	changed, err := StreamM4AFaststartContext(ctx, src, tmpFile)
 	_ = src.Close()
-	if err != nil || !changed {
+	if err != nil || !changed || ctx.Err() != nil {
 		_ = tmpFile.Close()
 		return ""
 	}
@@ -500,17 +576,36 @@ func (c *Cache) listCacheEntries() ([]cacheItem, int64) {
 			continue
 		}
 		name := e.Name()
-		if !(strings.HasSuffix(name, ".nopic.flac") || strings.HasSuffix(name, ".mp3") || strings.HasSuffix(name, ".fast.m4a")) {
-			continue
-		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		known := strings.HasSuffix(name, ".nopic.flac") || strings.HasSuffix(name, ".mp3") || strings.HasSuffix(name, ".fast.m4a")
+		// 进程被杀残留的转码/重排临时文件也纳入 GC，但只回收超过单次转码上限
+		// 的旧文件，避免误删仍在构建中的输出。
+		if !known && orphanCacheTemp(name, info.ModTime()) {
+			known = true
+		}
+		if !known {
 			continue
 		}
 		items = append(items, cacheItem{filepath.Join(dir, name), info.Size(), info.ModTime()})
 		total += info.Size()
 	}
 	return items, total
+}
+
+// orphanCacheTemp 识别 <hash>.mp3.<rand>.tmp 等构建残留，且只认足够旧的文件。
+func orphanCacheTemp(name string, mtime time.Time) bool {
+	if !strings.HasSuffix(name, ".tmp") {
+		return false
+	}
+	for _, marker := range []string{".mp3.", ".nopic.flac.", ".fast.m4a."} {
+		if strings.Contains(name, marker) {
+			return time.Since(mtime) > transcodeTimeout
+		}
+	}
+	return false
 }
 
 func (c *Cache) evictCache(items []cacheItem, total, watermarkBytes int64, keep string) (freed int, saved, left int64) {

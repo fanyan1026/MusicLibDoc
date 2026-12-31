@@ -17,6 +17,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trimapi"
 )
@@ -315,7 +316,7 @@ func aclRealPath(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	real, err := filepath.EvalSymlinks(abs)
+	real, err := pathguard.ResolveSymlinks(abs)
 	if err != nil {
 		return "", false
 	}

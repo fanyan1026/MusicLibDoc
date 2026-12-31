@@ -145,9 +145,9 @@ func saveConfigLocked(cfg Obj) ([]string, error) {
 		return nil, core.NewDetailError("config_write_failed", err, model.NoteParams{"detail": err.Error()})
 	}
 	configSnapshotted.Store(snapshotOK)
-	// 写成功就把缓存作废，下一次 LoadConfig 直接读到新内容。
-	resetConfigCache()
-	setAllowedSymlinkTargets(core.ParseStringList(cfg["allowed_symlink_dirs"]))
+	// 写成功就把缓存作废并同步白名单；两件事在同一临界区完成，避免读者看到
+	// 旧缓存配新白名单或新缓存配旧白名单。
+	resetConfigCacheWithAllowed(core.ParseStringList(cfg["allowed_symlink_dirs"]))
 	// music_dirs 真的变了就把上一次目录体检标记 stale：同进程内刚改完配置
 	// 继续显示旧目录列表的体检结果会误导用户。只对目录变化触发，其他字段
 	// （比如 cover_cache_max_mb / smtp）不影响体检有效性。

@@ -106,7 +106,7 @@ func TestM4AFaststartCacheBuildsAndHits(t *testing.T) {
 		return append(b, payload...)
 	}
 	// moov 放在文件尾，正是 ffmpeg 默认产出的形态
-	raw := append(append(box("ftyp", []byte("isom0000")), box("mdat", bytes.Repeat([]byte{0x11}, 2000))...), box("moov", []byte("MVHD"))...)
+	raw := append(append(box("ftyp", []byte("isom0000")), box("mdat", bytes.Repeat([]byte{0x11}, 2000))...), box("moov", nil)...)
 	src := filepath.Join(t.TempDir(), "a.m4a")
 	if err := os.WriteFile(src, raw, 0o600); err != nil {
 		t.Fatal(err)

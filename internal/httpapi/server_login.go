@@ -502,6 +502,15 @@ func passwordApply(r *http.Request, user, pass, curUser, curPass string, mustCha
 	return nil, nil
 }
 
+// resetAllAuthSessions 让所有现有登录会话失效并递增凭据版本；配置恢复可能
+// 换掉用户名/密码/鉴权开关，必须在恢复成功后调用。
+func resetAllAuthSessions() {
+	sessMu.Lock()
+	authEpoch++
+	sessions = map[string]session{}
+	sessMu.Unlock()
+}
+
 // passwordChangedMessage 只决定回显文案：首改是「改完直接进主界面」。
 func passwordChangedMessage(mustChange bool) (string, string) {
 	if mustChange {

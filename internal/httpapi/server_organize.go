@@ -145,8 +145,20 @@ func (s *Server) organizeRun(r *http.Request) (httpkit.Response, error) {
 			}
 		}
 	}
+	folder := strings.TrimSpace(core.Str(body["folder"]))
+	if folder != "" {
+		orgCfg := organizeConfigFromBody(store.LoadConfigSnapshot(), body)
+		// 只允许整理待整理目录内的子文件夹，且用户要能访问该目录；否则
+		// 预览页选中文件夹后的“开始整理”会退化成整理整个 inbox（可能删源）。
+		if orgCfg.Inbox == "" || !pathInside(folder, orgCfg.Inbox) {
+			return httpkit.Response{}, httpkit.NewHandlerError(400, "organize_folder_outside_inbox", "所选整理范围不在待整理目录内，请重新预览后再试", nil)
+		}
+		if !aclAllows(r, folder) {
+			return httpkit.Response{}, httpkit.NewHandlerError(403, "organize_dir_access_denied", "当前用户无权访问所选待整理目录", nil)
+		}
+	}
 	s.appSvc().Organize.InvalidateOrganizePreview()
-	job := s.manager().StartOrganize(deleteSource, core.Str(body["title"]), override)
+	job := s.manager().StartOrganizeScoped(deleteSource, core.Str(body["title"]), override, folder)
 	if job == nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(409, "organize_busy", "已有扫描或全自动任务在进行，请等它结束后再整理", nil)
 	}

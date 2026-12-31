@@ -9,6 +9,7 @@ package match
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -167,6 +168,61 @@ func TestSlotCacheReusesAndResets(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatalf("Reset 后应重新计算一次，实际 %d 次", calls)
+	}
+}
+
+// 同一专辑并发取槽位只计算一次：等待者复用首个结果而不是各自重跑 TrackSlotMap。
+func TestSlotCacheSingleflightConcurrent(t *testing.T) {
+	t.Cleanup(func() {
+		trackList, loadAlbumMeta, TrackSlotMap = nil, nil, nil
+		AlbumCalcCacheReset()
+	})
+	AlbumCalcCacheReset()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var mu sync.Mutex
+	calls := 0
+	meta := map[string]model.Album{"a1": {
+		PlatformID: "100", Source: "网易云", Manual: true,
+		Extra: map[string]any{
+			"songs":      []interface{}{"歌"},
+			"songs_meta": []interface{}{map[string]any{"id": "123", "name": "歌", "duration": 200}},
+		},
+	}}
+	trackList = func() []model.Track { return []model.Track{{ID: "t1", AlbumID: "a1"}} }
+	TrackSlotMap = func(tracks []model.Track, m AlbumMeta) (map[string]*Slot, string) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(entered)
+			<-release
+		}
+		return map[string]*Slot{"t1": {SongID: "123"}}, ""
+	}
+	var wg sync.WaitGroup
+	results := make([]*Slot, 8)
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			results[i] = SlotForTrack(model.Track{ID: "t1", AlbumID: "a1"}, meta)
+		}(i)
+	}
+	<-entered
+	close(release)
+	wg.Wait()
+	mu.Lock()
+	got := calls
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("并发同专辑只应计算一次，实际 %d 次", got)
+	}
+	for i, s := range results {
+		if s == nil || s.SongID != "123" {
+			t.Fatalf("第 %d 个并发请求应拿到同一槽位结果：%#v", i, s)
+		}
 	}
 }
 

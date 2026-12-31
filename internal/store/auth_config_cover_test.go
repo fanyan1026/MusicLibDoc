@@ -355,6 +355,35 @@ func TestEnsureInitialAuthRegeneratesLostPasswordFile(t *testing.T) {
 	}
 }
 
+func TestEnsureInitialAuthRegenerateKeepsCustomUsername(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPaths()
+
+	EnsureInitialAuth()
+	cfg := LoadConfig()
+	cfg["username"] = "alice"
+	cfg["must_change_password"] = true
+	SetPassword(cfg, "old-password")
+	if err := SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(InitialPasswordPath()); err != nil {
+		t.Fatal(err)
+	}
+	newPw, created := EnsureInitialAuth()
+	if !created || newPw == "" {
+		t.Fatalf("初始密码文件丢失应重新生成：%v %q", created, newPw)
+	}
+	user, has := AuthOf(LoadConfig())
+	if !has || user != "alice" {
+		t.Fatalf("重新生成初始密码不得把自定义用户名覆盖为 admin：user=%q has=%v", user, has)
+	}
+	if !PasswordOK(LoadConfig(), newPw) {
+		t.Fatal("新密码应能登录")
+	}
+}
+
 func TestEnsureInitialAuthRefusesCorruptConfig(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TRIM_PKGVAR", dir)

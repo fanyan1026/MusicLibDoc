@@ -5,6 +5,8 @@ package media
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -188,4 +190,50 @@ func buildID3v1(old id3v1Tag, texts map[string]string) []byte {
 	}
 	b.WriteByte(t.genre)
 	return b.Bytes()
+}
+
+// syncMP3ID3v1 在正常标签写入完成后同步文件尾部的 ID3v1，避免老播放器/车机
+// 仍读取旧标题或已清空字段。没有 ID3v1 的文件不新增；只更新 v1 支持的文本字段。
+func syncMP3ID3v1(path string, plan tagPlan) error {
+	v1, ok := readID3v1(path)
+	if !ok {
+		return nil
+	}
+	texts := map[string]string{}
+	for _, key := range []string{"title", "artist", "album"} {
+		if v, ok := plan.updates[key]; ok {
+			texts[key] = v
+		}
+		for _, clearKey := range plan.clear {
+			if clearKey == key {
+				texts[key] = ""
+			}
+		}
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	tag := buildID3v1(v1, texts)
+	f, err := os.OpenFile(path, os.O_RDWR, 0) // #nosec G304 -- path 为本次写入的 staging 文件
+	if err != nil {
+		return fmt.Errorf("同步 MP3 ID3v1 标签失败: %w", err)
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("读取 MP3 文件状态失败: %w", err)
+	}
+	if st.Size() < 128 {
+		return errors.New("MP3 尾部 ID3v1 标签长度异常")
+	}
+	if len(tag) != 128 {
+		return fmt.Errorf("生成的 MP3 ID3v1 标签长度异常：%d", len(tag))
+	}
+	if _, err := f.WriteAt(tag, st.Size()-128); err != nil {
+		return fmt.Errorf("写入 MP3 ID3v1 标签失败: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("同步 MP3 ID3v1 标签失败: %w", err)
+	}
+	return nil
 }

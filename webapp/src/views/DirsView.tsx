@@ -94,11 +94,30 @@ export default function DirsView() {
   const [lyricsOpen, setLyricsOpen] = useState(false);
 
   const dirRef = useRef(dir);
+  const selectSeq = useRef(0);
+  const selectAbort = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
+  const scopeKey = `${dir}\u0000${q.trim()}`;
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      selectSeq.current += 1;
+      selectAbort.current?.abort();
+    };
+  }, []);
   useEffect(() => {
     if (dirRef.current !== dir) {
       dirRef.current = dir;
       if (params.get("page")) updateParams({ page: null });
     }
+    // 切换目录/搜索词后，之前“全选”请求的结果不再属于当前列表，必须作废。
+    selectSeq.current += 1;
+    selectAbort.current?.abort();
+    selectAbort.current = null;
+    setBusy((b) => (b === "select" ? "" : b));
     setSel(new Set());
     setKnown({});
   }, [dir, q]);
@@ -171,25 +190,41 @@ export default function DirsView() {
 
   const selectAll = async (on: boolean) => {
     if (!on) {
+      selectSeq.current += 1;
+      selectAbort.current?.abort();
+      selectAbort.current = null;
+      setBusy((b) => (b === "select" ? "" : b));
       setSel(new Set());
       setKnown({});
       return;
     }
     if (!total) return;
+    const req = ++selectSeq.current;
+    selectAbort.current?.abort();
+    const ctrl = new AbortController();
+    selectAbort.current = ctrl;
+    const startedScope = scopeKey;
     setBusy("select");
     try {
       const qs = new URLSearchParams({ ids_only: "1" });
       if (dir) qs.set("dir", dir);
       if (q.trim()) qs.set("q", q.trim());
-      const res = await get<{ tracks?: Track[] }>(`/api/tracks/page?${qs.toString()}`);
+      const res = await get<{ tracks?: Track[] }>(`/api/tracks/page?${qs.toString()}`, ctrl.signal);
+      // 旧响应的请求序号/目录/搜索词/卸载任一不匹配都丢弃，避免把旧范围的全选结果
+      // 盖到当前列表上（批量操作会作用到错误曲目）。
+      if (!mounted.current || req !== selectSeq.current || scopeRef.current !== startedScope) return;
       const list = res.tracks || [];
       // known 只保留已勾选曲目，不再把所有翻过的页永久攒在内存里。
       setKnown(Object.fromEntries(list.map((t) => [t.id, t])));
       setSel(new Set(list.map((t) => t.id)));
     } catch (e) {
+      if (!mounted.current || req !== selectSeq.current || scopeRef.current !== startedScope) return;
       useUi.getState().toastErr((e as Error).message);
     } finally {
-      setBusy("");
+      if (req === selectSeq.current) {
+        selectAbort.current = null;
+        setBusy((b) => (b === "select" ? "" : b));
+      }
     }
   };
 

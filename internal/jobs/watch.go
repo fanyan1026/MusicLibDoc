@@ -196,15 +196,26 @@ func excludeSigSnapshot(cfg *store.Config) string {
 }
 
 func removeWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]bool) {
-	prefix := root + string(os.PathSeparator)
+	prefix := filepath.Clean(root) + string(os.PathSeparator)
 	for p := range watched {
-		if p != root && !strings.HasPrefix(p, prefix) {
+		if !watchPathEqual(p, root) && !watchPathHasPrefix(p, prefix) {
 			continue
 		}
 		delete(watched, p)
 		clearWatchFailed(p)
 		_ = watcher.Remove(p)
 	}
+}
+
+// watchWatchedContains 按平台路径语义（Windows / 大小写不敏感挂载）查找订阅表，
+// 避免事件路径大小写与订阅时不一致导致漏拆订阅。
+func watchWatchedContains(watched map[string]bool, p string) bool {
+	for k := range watched {
+		if watchPathEqual(k, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // watchRealRoot 返回真正交给 inotify 订阅的路径。音乐目录本身是软链、或父目录
@@ -389,7 +400,7 @@ func (s *watchSession) onEvent(ev fsnotify.Event) {
 		// Remove 事件按已消失处理；Rename 既可能是移出（旧路径消失），也可能
 		// 是移入（新路径刚出现，已由 onNewPath 订阅），路径仍存在时不拆订阅，
 		// 避免刚登记软链映射又被同一条 Rename 事件立刻拆掉。
-		if s.watched[cleanName] || s.roots.hasLogical(cleanName) {
+		if watchWatchedContains(s.watched, cleanName) || s.roots.hasLogical(cleanName) {
 			remove := true
 			if ev.Op&fsnotify.Rename != 0 {
 				if _, statErr := os.Stat(cleanName); statErr == nil {
@@ -459,7 +470,7 @@ func (s *watchSession) onRemovedDir(name string) {
 			removeWatchTree(s.watcher, pair.real, s.watched)
 		}
 	}
-	if s.watched[clean] {
+	if watchWatchedContains(s.watched, clean) {
 		removeWatchTree(s.watcher, clean, s.watched)
 	}
 	scheduled := map[string]bool{}

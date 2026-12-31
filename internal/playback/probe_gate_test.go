@@ -1,6 +1,7 @@
 package playback
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -30,6 +31,53 @@ func TestProbeGateSlotWaitTimeoutNotCached(t *testing.T) {
 	})
 	if !ok || !cacheFailure || info.Codec != "flac" {
 		t.Fatalf("槽位恢复后应正常探测成功：info=%+v ok=%v cacheFailure=%v", info, ok, cacheFailure)
+	}
+}
+
+func TestProbeGateTimeoutCancelsUnderlyingProbe(t *testing.T) {
+	g := newProbeGate(1)
+	g.timeout = 25 * time.Millisecond
+	canceled := make(chan struct{})
+	started := make(chan struct{})
+	info, ok, complete := g.runContext(context.Background(), func(ctx context.Context) (ProbeInfo, bool, bool) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		return ProbeInfo{}, false, false
+	})
+	if ok || complete || info.Codec != "" {
+		t.Fatalf("探测超时应返回未完成：info=%+v ok=%v complete=%v", info, ok, complete)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("底层探测未启动")
+	}
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("超时后底层探测必须收到 context 取消")
+	}
+	deadline := time.Now().Add(time.Second)
+	for g.allStuck() || len(g.sem) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("取消后的探测应清理挂起计数与并发槽：stuck=%v sem=%d", g.allStuck(), len(g.sem))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestProbeGateContextCanceledBeforeRun(t *testing.T) {
+	g := newProbeGate(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	called := false
+	_, ok, complete := g.runContext(ctx, func(context.Context) (ProbeInfo, bool, bool) {
+		called = true
+		return ProbeInfo{Codec: "flac"}, true, true
+	})
+	if called || ok || complete {
+		t.Fatalf("已取消的请求不应开始探测：called=%v ok=%v complete=%v", called, ok, complete)
 	}
 }
 

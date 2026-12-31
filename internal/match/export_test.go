@@ -9,6 +9,7 @@ import ()
 func AlbumCalcCacheReset() {
 	albumCalcMu.Lock()
 	albumCalcMap = map[string]*albumCalc{}
+	albumCalcFlys = map[string]*albumCalcFlight{}
 	albumCalcGen = 0
 	albumCalcMu.Unlock()
 }

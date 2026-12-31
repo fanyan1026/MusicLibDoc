@@ -26,6 +26,9 @@ var (
 	ErrRepoCorrupt = errors.New("曲库文件损坏或结构异常")
 	// ErrRepoReadFail 表示 I/O 失败（权限、存储池离线、文件被锁），原文件仍在，不能改名。
 	ErrRepoReadFail = errors.New("曲库文件读取失败")
+	// ErrRepoReplaced 表示运行期间 SQLite 库文件被外部删除/截断/替换并已重建空库，
+	// 增量写入可能丢失旧数据，必须等整库快照重写或重新加载后再写。
+	ErrRepoReplaced = errors.New("曲库文件已被外部替换或重建，需要整库重写")
 )
 
 // Repo 是曲库持久层接口。实现必须保证 Save 是原子的：
@@ -396,9 +399,27 @@ func (r *sqliteRepo) connFileCurrent() bool {
 func (r *sqliteRepo) rememberFileIDLocked() {
 	if st, err := os.Stat(r.path); err == nil {
 		r.fileID = st
+		r.knownFileID = st
+		r.initialized = true
 		return
 	}
 	r.fileID = nil
+}
+
+// rememberKnownFile 在打开前记录上次库文件身份；发现当前文件消失、为空或
+// 换成了另一个文件时标记需要整库重写，避免按旧快照做差分只写出一行。
+func (r *sqliteRepo) rememberKnownFile() {
+	if !r.initialized {
+		return
+	}
+	if r.knownFileID == nil {
+		r.needsFullSave = true
+		return
+	}
+	st, err := os.Stat(r.path)
+	if err != nil || st.Size() == 0 || !os.SameFile(st, r.knownFileID) {
+		r.needsFullSave = true
+	}
 }
 
 func (r *sqliteRepo) Close() error {
@@ -436,6 +457,7 @@ func (r *sqliteRepo) openLocked() error {
 	}
 	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
 	// 「父目录不可写」会变成静默成功，写盘失败反而测不出来。
+	r.rememberKnownFile()
 	db, err := sql.Open("sqlite", r.path)
 	if err != nil {
 		return err
@@ -461,6 +483,11 @@ func (r *sqliteRepo) openLocked() error {
 		r.db = db
 		r.rememberFileIDLocked()
 		return nil
+	}
+	if r.initialized {
+		// 库文件还在但 schema 被破坏（截断/替换成旧库/空 schema），重建后同样
+		// 不能按旧内存快照做差分。
+		r.needsFullSave = true
 	}
 	r.ready.Store(false)
 	r.ftsState.Store(0)

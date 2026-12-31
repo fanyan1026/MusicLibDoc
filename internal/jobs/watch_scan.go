@@ -240,7 +240,9 @@ func (r *watchRun) commitDB() bool {
 		return false
 	}
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
-	r.res.FlushEmbeddedCovers()
+	// tmap/scanned 是扫描结果复制品，失败封面清空必须同步到合并副本。
+	failedCovers := r.res.FlushEmbeddedCovers()
+	dropFailedCoversFromSlices(failedCovers, r.tmap, r.scanned)
 	if err := store.DbTracksChangeErr(func(_ *model.Library, tracks []model.Track, ch *store.Change) error {
 		if err := r.j.scanCommitGuard(); err != nil {
 			return err

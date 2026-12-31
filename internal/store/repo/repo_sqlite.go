@@ -53,7 +53,12 @@ type sqliteRepo struct {
 	// 连接与 fileID 都受 opMu 保护。
 	reuseConn bool
 	fileID    os.FileInfo
-	pageCache pageResultCache
+	// knownFileID 跨 Close 保留最近一次成功打开的库文件身份，用来发现运行期
+	// 外部删除/截断/替换；needsFullSave 在发现后保持到下一次整库重写成功。
+	initialized   bool
+	knownFileID   os.FileInfo
+	needsFullSave bool
+	pageCache     pageResultCache
 }
 
 // EnableConnectionReuse 开启 SQLite 连接复用。只在进程启动装配时调用；
@@ -302,8 +307,12 @@ func (r *sqliteRepo) save(prev, next *model.Library) error {
 		return err
 	}
 	defer r.closeAfterOpLocked()
-	if prev == nil {
-		return r.saveAll(next)
+	if prev == nil || r.needsFullSave {
+		err := r.saveAll(next)
+		if err == nil {
+			r.needsFullSave = false
+		}
+		return err
 	}
 	ch := diffDB(prev, next)
 	if ch.Empty() {
@@ -386,6 +395,9 @@ func (r *sqliteRepo) saveChange(_ *model.Library, ch *Change) error {
 	defer r.closeAfterOpLocked()
 	if ch == nil || ch.Empty() {
 		return nil
+	}
+	if r.needsFullSave {
+		return ErrRepoReplaced
 	}
 	if r.loadSkipped > 0 {
 		for kind := range ch.DropTables {

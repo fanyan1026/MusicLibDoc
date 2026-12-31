@@ -38,7 +38,22 @@ type AlbumTagPreview struct {
 
 // AlbumTagPreview 返回指定专辑的标签编辑建议；专辑不存在或没有曲目时第二个返回值为 false。
 func (s *TracksService) AlbumTagPreview(albumID string) (AlbumTagPreview, bool) {
+	return s.AlbumTagPreviewACL(albumID, nil)
+}
+
+// AlbumTagPreviewACL 与 AlbumTagPreview 相同，但只统计 allow 返回 true 的曲目。
+// HTTP 层用当前用户 ACL 过滤，避免预览接口泄露无权访问曲目的标签建议。
+func (s *TracksService) AlbumTagPreviewACL(albumID string, allow func(model.Track) bool) (AlbumTagPreview, bool) {
 	tracks := s.AlbumTracksForMetaEdit(albumID)
+	if allow != nil {
+		filtered := tracks[:0]
+		for _, t := range tracks {
+			if allow(t) {
+				filtered = append(filtered, t)
+			}
+		}
+		tracks = filtered
+	}
 	if len(tracks) == 0 {
 		return AlbumTagPreview{}, false
 	}

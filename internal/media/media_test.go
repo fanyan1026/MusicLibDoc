@@ -103,8 +103,8 @@ func TestIsLyricFieldAndRank(t *testing.T) {
 		rank  int
 	}{
 		{"LYRICS", true, 0},
-		{"UNSYNCEDLYRICS", true, 1},
-		{"SYNCEDLYRICS", true, 2},
+		{"SYNCEDLYRICS", true, 1},
+		{"UNSYNCEDLYRICS", true, 2},
 		{"USLT", true, 3},
 		{"TITLE", false, 4},
 	}
