@@ -104,6 +104,9 @@ func FetchCoverImage(cfg *Runtime, u string) []byte {
 		tr = tr.Clone()
 		tr.DialContext = dialChecked
 		client.Transport = tr
+		// 本次请求专用的克隆 Transport 用完立即清掉空闲连接，避免每次封面下载
+		// 都留下独立连接池，长时间运行后累积空闲连接与读写协程。
+		defer client.CloseIdleConnections()
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -129,9 +129,9 @@ func doOnce(ctx context.Context, cl *http.Client, req *http.Request, href string
 	resp.Body.Close() // #nosec G104 -- 只读响应体已读尽，Close 错误不影响业务结果
 	switch {
 	case readErr != nil:
-		return nil, retry, readErr, false
+		return nil, retry, readErr, true
 	case len(body) > CoverEmbedMax:
-		return nil, retry, fmt.Errorf("响应体超过 %d 字节", CoverEmbedMax), false
+		return nil, retry, fmt.Errorf("响应体超过 %d 字节", CoverEmbedMax), true
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		// 3xx 不能当成功：入口 302 登录页时上层只会看到「JSON 解析失败」。
 		return nil, retry, redirectErr(ctx, resp.StatusCode, strings.TrimSpace(resp.Header.Get("Location"))), true
