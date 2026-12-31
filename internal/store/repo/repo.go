@@ -262,7 +262,7 @@ func diffMeta(c *Change, prev, next *model.Library) {
 	prevMeta := libraryMeta(prev)
 	for k, v := range nextMeta {
 		if pv, existed := prevMeta[k]; !existed || !reflect.DeepEqual(pv, v) {
-			c.MetaSet[k] = v
+			c.MetaSet[k] = model.CloneValue(v)
 		}
 	}
 	for k := range prevMeta {

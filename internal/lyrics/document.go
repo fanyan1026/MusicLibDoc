@@ -3,8 +3,7 @@
 package lyrics
 
 import (
-	"io"
-	"os"
+	"errors"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -19,6 +18,9 @@ type Document struct {
 	Text         string
 	Encoding     string
 	NeedsConvert bool
+	// TooLarge 表示文件存在但超过 MaxDocumentBytes；调用方据此避免把空正文当成
+	// 空歌词覆盖回原文件。
+	TooLarge bool
 }
 
 // Read 读取并识别歌词编码；文件不存在/读不了/超过大小上限时返回带 Path 的空文档。
@@ -26,17 +28,9 @@ func Read(path string) Document {
 	if strings.TrimSpace(path) == "" {
 		return Document{}
 	}
-	f, err := os.Open(path) // #nosec G304 -- path 由调用方校验音乐目录边界
+	raw, err := core.ReadFileLimit(path, MaxDocumentBytes)
 	if err != nil {
-		return Document{Path: path}
-	}
-	defer f.Close()
-	if st, err := f.Stat(); err != nil || st.Size() > MaxDocumentBytes {
-		return Document{Path: path}
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, MaxDocumentBytes+1))
-	if err != nil || int64(len(raw)) > MaxDocumentBytes {
-		return Document{Path: path}
+		return Document{Path: path, TooLarge: errors.Is(err, core.ErrFileTooLarge)}
 	}
 	return FromBytes(path, raw)
 }

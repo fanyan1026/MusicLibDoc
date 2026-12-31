@@ -266,7 +266,9 @@ func EnsureInitialAuth() (string, bool) {
 				Logf("WARN", "Failed to generate the initial password: "+err.Error())
 				return "", false
 			}
-			_ = AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600)
+			if err := AtomicWriteMode(InitialPasswordPath(), pw+"\n", 0o600); err != nil {
+				Logf("WARN", "Failed to write the initial password file: "+err.Error())
+			}
 			return pw, true
 		}
 		RemoveInitialPasswordFile()
@@ -336,22 +338,26 @@ func SetPassword(cfg Obj, pw string) {
 
 // EnsureSetupCode 由启动流程显式调用（main 在 EnsureInitialAuth 之后调用）：没有管理员凭据就保证设置码文件存在，
 // 已有凭据则清理残留。不要在 loadConfig 里做这件事——读配置不能有副作用。
-func EnsureSetupCode() {
+// 写盘失败会返回错误，由启动流程记录告警。
+func EnsureSetupCode() error {
 	if ConfigCorrupt() || ConfigReadFailed() {
-		return
+		return nil
 	}
 	snap := LoadConfigSnapshot()
 	if ConfigCorrupt() || ConfigReadFailed() {
-		return
+		return nil
 	}
 	if _, has := snap.AuthCredentials(); has {
 		RemoveSetupCodeFile()
-		return
+		return nil
 	}
 	if b, err := os.ReadFile(SetupCodePath()); err == nil && strings.TrimSpace(string(b)) != "" {
-		return
+		return nil
 	}
-	_ = AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600)
+	if err := AtomicWriteMode(SetupCodePath(), randomSetupCode()+"\n", 0o600); err != nil {
+		return err
+	}
+	return nil
 }
 
 // randomSetupCode 供 EnsureSetupCode 与测试共用，生成一次性的首启设置码。

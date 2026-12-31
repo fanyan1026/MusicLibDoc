@@ -12,6 +12,7 @@ func TestDropLyricIssuesKeepsInstrumentalByFlag(t *testing.T) {
 	tr := &model.Track{ID: "t1"}
 	tr.Issues = []model.Issue{
 		{Code: "lyric_missing", Level: "medium", Detail: "缺少歌词"},
+		{Code: "lyric_too_large", Level: "high", Detail: "歌词文件过大"},
 		{Code: "instrumental", Level: "info", Detail: "纯音乐"},
 		{Code: "tag_missing", Level: "medium", Detail: "标签缺失"},
 	}

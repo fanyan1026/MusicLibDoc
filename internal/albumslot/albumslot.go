@@ -52,11 +52,20 @@ func splitBracketHead(s string) string {
 	return s
 }
 
+// 槽位映射结果类型：strong 为完整强对齐，weak 为部分/弱对齐，none 为有平台曲目表
+// 但一首都没对上，no_songs 为平台曲目表本身为空。
+const (
+	slotKindStrong  = "strong"
+	slotKindWeak    = "weak"
+	slotKindNone    = "none"
+	slotKindNoSongs = "no_songs"
+)
+
 // TrackSlotMap 等价 albummeta.track_slot_map：本地曲目对到平台曲目表槽位。
 func TrackSlotMap(tracks []model.Track, meta model.Album) (map[string]TrackSlot, string) {
 	songs := slotSongNames(meta)
 	if len(songs) == 0 {
-		return map[string]TrackSlot{}, "no_songs"
+		return map[string]TrackSlot{}, slotKindNoSongs
 	}
 	smeta := metaSongMeta(meta)
 	slots := slotIndex(songs)
@@ -83,11 +92,11 @@ func TrackSlotMap(tracks []model.Track, meta model.Album) (map[string]TrackSlot,
 		out[keys[i]] = slotsOut[i]
 		mapped++
 	}
-	kind := "goods"
+	kind := slotKindNone
 	if mapped == len(tracks) && weak == 0 {
-		kind = "strong"
+		kind = slotKindStrong
 	} else if mapped > 0 {
-		kind = "weak"
+		kind = slotKindWeak
 	}
 	return out, kind
 }
@@ -396,11 +405,6 @@ func metaSongMeta(meta model.Album) []SongMeta {
 	var smeta []SongMeta
 	for _, x := range list {
 		m, _ := x.(map[string]any)
-		if m == nil {
-			if mm, ok2 := x.(map[string]interface{}); ok2 {
-				m = map[string]any(mm)
-			}
-		}
 		if m == nil {
 			continue
 		}

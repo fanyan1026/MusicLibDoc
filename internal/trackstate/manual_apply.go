@@ -22,7 +22,7 @@ const manualMaxLyricReadBytes = core.MaxLyricFileBytes
 
 var lyricCodes = map[string]bool{
 	"lyric_missing": true, "lrc_orphan": true, "lrc_wrong": true, "lrc_axis_doubt": true,
-	"encoding_bad": true, "no_timeline": true, "timeline_invalid": true, "tag_mismatch": true,
+	"encoding_bad": true, "lyric_too_large": true, "no_timeline": true, "timeline_invalid": true, "tag_mismatch": true,
 	"lrc_no_title": true, "traditional_text": true,
 }
 

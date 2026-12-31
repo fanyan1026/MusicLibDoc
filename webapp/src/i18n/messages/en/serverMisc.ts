@@ -58,6 +58,7 @@ export const enServerMisc: Record<string, string> = {
   "issue.lrc_wrong": "Lyrics possibly mismatched",
   "issue.lyric_duplicated": "Duplicate lyric lines",
   "issue.lyric_missing": "Missing lyrics",
+  "issue.lyric_too_large": "Lyrics file too large",
   "issue.lyric_review_lowcov": "Platform-slot lyrics cover {coverage}% of the track and leave {tail_gap}s blank at the end. Preview before accepting.",
   "issue.no_timeline": "No timeline",
   "issue.tag_mismatch": "Tags do not match",

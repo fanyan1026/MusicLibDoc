@@ -2,6 +2,8 @@ package scan
 
 // 重复歌词检测：同曲判定、歌词指纹与按键去重。
 import (
+	"errors"
+	"os"
 	"sort"
 	"strings"
 
@@ -28,6 +30,9 @@ func duplicateLyrics(tracks []model.Track) []DupHit {
 			// 随本次写库持久化，下次扫描不再读。
 			raw, err := core.ReadRaw(t.LrcPath)
 			if err != nil {
+				if !errors.Is(err, os.ErrNotExist) {
+					logFallback("WARN", "Duplicate lyric check skipped unreadable lyrics: "+t.LrcPath+"："+err.Error())
+				}
 				continue
 			}
 			fp = lyricFingerprint(string(raw))

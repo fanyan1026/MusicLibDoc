@@ -242,6 +242,21 @@ func TestSetupCodeLifecycle(t *testing.T) {
 	}
 }
 
+func TestEnsureSetupCodeReportsWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TRIM_PKGVAR", dir)
+	InitPaths()
+	if err := os.MkdirAll(filepath.Dir(SetupCodePath()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(SetupCodePath(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureSetupCode(); err == nil {
+		t.Fatal("设置码写盘失败时必须返回错误，不能静默成功")
+	}
+}
+
 func TestRandomCodesAreDistinctEnough(t *testing.T) {
 	a, b := randomSetupCode(), randomSetupCode()
 	if a == b {

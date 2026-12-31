@@ -80,7 +80,7 @@ func albumStats(tracks []model.Track) map[string]any {
 				inc("missing")
 			case "no_timeline":
 				inc("no_timeline")
-			case "encoding_bad":
+			case "encoding_bad", "lyric_too_large":
 				inc("encoding")
 			case "timeline_invalid":
 				inc("timeline")

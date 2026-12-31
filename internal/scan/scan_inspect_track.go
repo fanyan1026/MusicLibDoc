@@ -2,6 +2,7 @@ package scan
 
 // 逐曲检测：标签解读、封面引用、问题收集与音频读取失败标记。
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -405,6 +406,11 @@ func (c *inspectCtx) checkLyrics() {
 func (c *inspectCtx) checkLrcFile() {
 	raw, err := core.ReadRaw(c.lrcPath)
 	if err != nil {
+		if errors.Is(err, core.ErrFileTooLarge) {
+			c.push("lyric_too_large", "high",
+				fmt.Sprintf("歌词文件超过 %d MiB 读取上限，未读取正文", core.MaxLyricFileBytes>>20), "report", nil)
+			return
+		}
 		c.push("encoding_bad", "high", "歌词读取失败："+err.Error(), "report", nil)
 		return
 	}

@@ -36,6 +36,18 @@ func TestTrackSlotMapKeepsDuplicateAndEmptyIDs(t *testing.T) {
 	}
 }
 
+func TestTrackSlotMapNoMatchUsesNoneKind(t *testing.T) {
+	meta := model.Album{Extra: map[string]any{"songs": []string{"另一首歌"}}}
+	tracks := []model.Track{{ID: "t1", Path: "/m/1.flac", Title: "完全无关", TrackNo: "1"}}
+	out, kind := TrackSlotMap(tracks, meta)
+	if kind != "none" {
+		t.Fatalf("有平台曲目表但一首没对上时 kind 应为 none，实际 %q", kind)
+	}
+	if len(out) != 0 {
+		t.Fatalf("没有对齐时不应产生槽位：%v", out)
+	}
+}
+
 func TestSimilarTitleAndBracketHead(t *testing.T) {
 	if !similarTitle("Shape of You", "Shape of You (Live)") {
 		t.Fatal("同一首歌的 Live 版本应判为相似")

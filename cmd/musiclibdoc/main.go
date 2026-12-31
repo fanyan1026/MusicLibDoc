@@ -84,7 +84,9 @@ func main() {
 	}
 	// 没有任何管理员凭据（例如 config 保存失败）时保证设置码文件存在，
 	// 否则首设分支的 AUTH-01 校验永远没有码可比对，局域网内可被抢注。
-	store.EnsureSetupCode()
+	if err := store.EnsureSetupCode(); err != nil {
+		store.Logf("WARN", "Failed to write setup code file: "+err.Error())
+	}
 	// 管理动作与首次启动的凭据/设置码初始化都完成后再开启长连接复用：
 	// 不在这些可能触发建库/修复的启动路径上长期持有 SQLite 连接。
 	store.EnableConnectionReuse()

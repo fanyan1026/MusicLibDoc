@@ -346,6 +346,14 @@ func lrcSigArrWith(path string, memo *statMemo) []interface{} {
 	}
 	raw, err := core.ReadRaw(path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			logFallback("WARN", "Failed to read lyrics for signature: "+path+"："+err.Error())
+		}
+		// 读不了正文（例如超过 8 MiB 上限、权限不足）时仍用 stat 生成非零签名，
+		// 避免把文件当成不存在；文件大小/mtime 变化仍能触发复检。
+		if st, e := statWithMemo(path, memo); e == nil && st != nil {
+			return []interface{}{int(st.Size()), st.ModTime().UnixNano(), ""}
+		}
 		return []interface{}{0, 0, ""}
 	}
 	// ReadFile 与 Stat 之间文件可能已被删除/改名，此时 st 会是 nil，

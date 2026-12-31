@@ -25,6 +25,19 @@ func viewJSONMap(t *testing.T, v any) map[string]any {
 	return out
 }
 
+func TestMaskPathTokensKeepsSlashText(t *testing.T) {
+	cases := []string{
+		"曲风 Pop/Rock、7/12 拍与 1/2 拍",
+		"AC/DC、R&B/Soul",
+		"评分 10/10，覆盖率 3/4",
+	}
+	for _, in := range cases {
+		if got := maskPathTokens(in); got != in {
+			t.Fatalf("普通含斜杠文本不应被当路径脱敏：%q -> %q", in, got)
+		}
+	}
+}
+
 func TestMaskPathTokensHidesAbsolutePaths(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"/data/music/周杰伦/叶惠美/01.flac 读取失败", "…/01.flac 读取失败"},
@@ -238,6 +251,43 @@ func TestTrackForViewerMasksLrcWriteError(t *testing.T) {
 	}
 	if core.Str(track["lrc_write_error"]) == "" || !strings.Contains(core.Str(track["lrc_write_error"]), "/vol1") {
 		t.Fatal("TrackForViewer 改到了原始 lrc_write_error")
+	}
+}
+
+func TestSkeletonObjSupportsInterfaceSlices(t *testing.T) {
+	al := map[string]any{"id": "a1", "name": "专辑", "tracks": []any{map[string]any{"id": "t1"}}}
+	lib := map[string]any{
+		"albums": []any{al},
+		"artists": []any{
+			map[string]any{"id": "ar1", "name": "歌手", "albums": []any{al}},
+		},
+	}
+	sk := skeletonObj(lib)
+	albums, ok := sk["albums"].([]any)
+	if !ok || len(albums) != 1 {
+		t.Fatalf("[]any 专辑列表不应被清空：%#v", sk["albums"])
+	}
+	gotAlbum, _ := albums[0].(map[string]any)
+	if gotAlbum == nil || core.Str(gotAlbum["name"]) != "专辑" {
+		t.Fatalf("[]any 专辑骨架字段丢失：%#v", albums[0])
+	}
+	if _, ok := gotAlbum["tracks"]; ok {
+		t.Fatal("[]any 专辑骨架仍带 tracks")
+	}
+	artists, ok := sk["artists"].([]any)
+	if !ok || len(artists) != 1 {
+		t.Fatalf("[]any 艺人列表不应被清空：%#v", sk["artists"])
+	}
+	gotArtist := artists[0].(map[string]any)
+	sub, ok := gotArtist["albums"].([]any)
+	if !ok || len(sub) != 1 {
+		t.Fatalf("[]any 艺人名下专辑应保留：%#v", gotArtist["albums"])
+	}
+	if _, ok := sub[0].(map[string]any)["tracks"]; ok {
+		t.Fatal("[]any 艺人名下专辑仍带 tracks")
+	}
+	if _, ok := al["tracks"]; !ok {
+		t.Fatal("skeletonObj 不应修改原始 []any 曲库对象")
 	}
 }
 

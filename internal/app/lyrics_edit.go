@@ -5,6 +5,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -115,6 +116,11 @@ func (s *LyricsService) SaveLyrics(track model.Track, text string, dryRun bool, 
 	}
 	target := lyrics.TargetPath(track)
 	lines := lyrics.LineCount(text)
+	if dryRun {
+		if uerr := lyricsTargetTooLargeError(target); uerr != nil {
+			return LrcSaveResponse{}, uerr
+		}
+	}
 	if !dryRun {
 		if uerr := writeAndCommitLyrics(track, base, text, target, commit); uerr != nil {
 			return LrcSaveResponse{}, uerr
@@ -180,6 +186,9 @@ func writeAndCommitLyrics(rec, base model.Track, text, target string, commit Lyr
 }
 
 func writeLockedAndCommitLyrics(rec, base model.Track, text, target string, commit LyricsCommitFunc) *UseCaseError {
+	if uerr := lyricsTargetTooLargeError(target); uerr != nil {
+		return uerr
+	}
 	// 用户在编辑器里整份覆盖的是自己校对过的内容：覆盖前留一份 .bak，
 	// 与自动补轴/批量重下走同一套「留底再写」口径。
 	if err := fix.WriteTextWithBackupLocked(target, text); err != nil {
@@ -191,6 +200,22 @@ func writeLockedAndCommitLyrics(rec, base model.Track, text, target string, comm
 		}
 	}
 	return nil
+}
+
+// lyricsTargetTooLargeError 拒绝覆盖已存在且超过读取上限的歌词文件。
+// 编辑器超限时读到的是空正文，如果不拦住保存，会把原大文件整份覆盖掉。
+func lyricsTargetTooLargeError(target string) *UseCaseError {
+	st, err := os.Stat(target)
+	if err != nil || st.IsDir() || st.Size() <= lyrics.MaxDocumentBytes {
+		return nil
+	}
+	msg := fmt.Sprintf("现有歌词文件超过 %d MiB 读取上限，已拒绝覆盖", lyrics.MaxDocumentBytes>>20)
+	return &UseCaseError{
+		Status:  413,
+		Code:    "lyrics_write_failed",
+		Message: "写入失败：" + msg,
+		Params:  model.NoteParams(core.DetailTextParams(msg)),
+	}
 }
 
 // offsetSavedResponse 构造偏移成功响应；时长未知时附加“上界未校验”提示。

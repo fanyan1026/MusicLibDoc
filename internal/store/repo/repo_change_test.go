@@ -8,6 +8,32 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 )
 
+// TestDiffMetaClonesContainers 验证差集产生的 MetaSet 不与 next 共享可变容器，
+// 与 Change.SetMeta 的深拷贝约定一致（JSON 回退/内存库会直接应用这份差集）。
+func TestDiffMetaClonesContainers(t *testing.T) {
+	prev := &model.Library{Updated: 1}
+	stats := map[string]any{"n": int64(2), "items": []any{"a"}}
+	orphans := []string{"a.lrc"}
+	next := &model.Library{Updated: 2, Stats: stats, Orphans: orphans}
+	ch := diffDB(prev, next)
+	stats["n"] = int64(9)
+	stats["items"].([]any)[0] = "mutated"
+	orphans[0] = "mutated.lrc"
+
+	gotStats, _ := ch.MetaSet["stats"].(map[string]any)
+	if gotStats == nil || gotStats["n"] != int64(2) {
+		t.Fatalf("MetaSet.stats 未深拷贝 map：%#v", ch.MetaSet["stats"])
+	}
+	items, _ := gotStats["items"].([]any)
+	if len(items) != 1 || items[0] != "a" {
+		t.Fatalf("MetaSet.stats 未深拷贝嵌套切片：%#v", gotStats["items"])
+	}
+	gotOrphans, _ := ch.MetaSet["orphans"].([]string)
+	if len(gotOrphans) != 1 || gotOrphans[0] != "a.lrc" {
+		t.Fatalf("MetaSet.orphans 未深拷贝切片：%#v", ch.MetaSet["orphans"])
+	}
+}
+
 func TestDbChangeExplicitDeltaModes(t *testing.T) {
 	for _, mode := range []string{"", "json"} {
 		name := mode

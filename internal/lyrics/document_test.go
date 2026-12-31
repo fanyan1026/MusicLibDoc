@@ -82,8 +82,8 @@ func TestReadRejectsOversizeDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := Read(path)
-	if doc.Text != "" || doc.Path != path {
-		t.Fatalf("超限歌词文件应返回带 Path 的空文档：%+v", doc)
+	if doc.Text != "" || doc.Path != path || !doc.TooLarge {
+		t.Fatalf("超限歌词文件应返回带 Path 的空文档并标记 TooLarge：%+v", doc)
 	}
 	if got := RawPreview("ab一二三", 4); got != "ab一二" {
 		t.Fatalf("RawPreview 多字节截断不对：%q", got)

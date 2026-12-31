@@ -16,6 +16,7 @@ var labels = map[string]string{
 	"lrc_wrong":           "歌词疑似错配",
 	"lrc_axis_doubt":      "时间轴存疑",
 	"encoding_bad":        "编码乱码",
+	"lyric_too_large":     "歌词文件过大",
 	"no_timeline":         "无时间轴",
 	"timeline_invalid":    "时间轴异常",
 	"filename_mismatch":   "歌词文件名与音频不一致",

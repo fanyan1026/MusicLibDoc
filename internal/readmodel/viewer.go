@@ -66,10 +66,13 @@ var viewerTrackTextKey = map[string]bool{
 //   - 最后一段只有带扩展名时才允许内部空格，避免把「01.flac 读取失败」里的说明吞进文件名；
 //   - URL 先替换成占位符摘掉，防止 https://host/a/b 被当成绝对路径破坏原文。
 const (
-	viewerPathSeg     = `[^\s\\/"',;:<>|]+`
-	viewerPathDirSeg  = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*`
-	viewerPathFinal   = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*\.[A-Za-z0-9]{1,8}|` + viewerPathSeg
-	viewerPathPattern = `(?i)(?:[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/][^\s\\/]+[\\/]|//[^\s\\/]+/[^\s\\/]+/|/)(?:` + viewerPathDirSeg + `[\\/])*(?:` + viewerPathFinal + `)`
+	viewerPathSeg    = `[^\s\\/"',;:<>|]+`
+	viewerPathDirSeg = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*`
+	viewerPathFinal  = viewerPathSeg + `(?:[ \t]+` + viewerPathSeg + `)*\.[A-Za-z0-9]{1,8}|` + viewerPathSeg
+	viewerPathCore   = `(?:[A-Za-z]:[\\/]|\\\\[^\s\\/]+[\\/][^\s\\/]+[\\/]|//[^\s\\/]+/[^\s\\/]+/|/)(?:` + viewerPathDirSeg + `[\\/])*(?:` + viewerPathFinal + `)`
+	// 路径开头必须位于文本起点或非 ASCII 字母数字之后：避免把 Pop/Rock、7/12、
+	// 1/2 拍这类含斜杠的普通文本误判成绝对路径；中文里「见/vol1/...」仍会脱敏。
+	viewerPathPattern = `(?i)(^|[^A-Za-z0-9])(` + viewerPathCore + `)`
 )
 
 var (
@@ -88,10 +91,20 @@ func maskPathTokens(s string) string {
 		urls = append(urls, u)
 		return "\x00u" + strconv.Itoa(len(urls)-1) + "\x00"
 	})
-	s = viewerPathRe.ReplaceAllStringFunc(s, func(m string) string {
-		base := path.Base(strings.ReplaceAll(m, "\\", "/"))
-		return "…/" + base
-	})
+	matches := viewerPathRe.FindAllStringSubmatchIndex(s, -1)
+	if len(matches) > 0 {
+		var b strings.Builder
+		last := 0
+		for _, m := range matches {
+			start, end := m[4], m[5]
+			b.WriteString(s[last:start])
+			base := path.Base(strings.ReplaceAll(s[start:end], "\\", "/"))
+			b.WriteString("…/" + base)
+			last = end
+		}
+		b.WriteString(s[last:])
+		s = b.String()
+	}
 	for i, u := range urls {
 		s = strings.ReplaceAll(s, "\x00u"+strconv.Itoa(i)+"\x00", u)
 	}
@@ -428,6 +441,114 @@ func skeletonArtistAlbums(v interface{}, byID map[string]map[string]any) interfa
 	return []map[string]any{}
 }
 
+// skeletonStrippedAlbum 复制管理员骨架里的单张专辑并剥掉曲目明细。
+func skeletonStrippedAlbum(a map[string]any, compact bool) map[string]any {
+	c := shallowCopyObj(a)
+	delete(c, "tracks")
+	if compact {
+		delete(c, "track_ids")
+		delete(c, "merged_ids")
+	}
+	return c
+}
+
+// skeletonObjAlbums 处理 []map[string]any 与 JSON 反序列化得到的 []any 两种列表，
+// 并回填 id → 骨架 的索引供艺人子树复用。
+func skeletonObjAlbums(v any, byID map[string]map[string]any, compact bool) any {
+	switch list := v.(type) {
+	case []map[string]any:
+		sk := make([]map[string]any, 0, len(list))
+		for _, a := range list {
+			c := skeletonStrippedAlbum(a, compact)
+			sk = append(sk, c)
+			byID[core.Str(a["id"])] = c
+		}
+		return sk
+	case []any:
+		sk := make([]any, 0, len(list))
+		for _, it := range list {
+			a, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			c := skeletonStrippedAlbum(a, compact)
+			sk = append(sk, c)
+			byID[core.Str(a["id"])] = c
+		}
+		return sk
+	}
+	return []map[string]any{}
+}
+
+// skeletonObjArtistAlbums 剥掉艺人名下专辑的曲目，优先复用 albums 段已生成的骨架。
+func skeletonObjArtistAlbums(v any, byID map[string]map[string]any) any {
+	if v == nil {
+		return nil
+	}
+	switch list := v.(type) {
+	case []map[string]any:
+		res := make([]map[string]any, 0, len(list))
+		for _, al := range list {
+			if c, ok := byID[core.Str(al["id"])]; ok {
+				res = append(res, c)
+				continue
+			}
+			res = append(res, skeletonStrippedAlbum(al, false))
+		}
+		return res
+	case []any:
+		res := make([]any, 0, len(list))
+		for _, it := range list {
+			al, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			if c, ok := byID[core.Str(al["id"])]; ok {
+				res = append(res, c)
+				continue
+			}
+			res = append(res, skeletonStrippedAlbum(al, false))
+		}
+		return res
+	}
+	return []map[string]any{}
+}
+
+// skeletonObjArtist 复制单个艺人并按 compact 规则处理名下专辑。
+func skeletonObjArtist(ar map[string]any, byID map[string]map[string]any, compact bool) map[string]any {
+	c := shallowCopyObj(ar)
+	if compact {
+		delete(c, "albums")
+		delete(c, "album_ids")
+	} else if raw, ok := ar["albums"]; ok {
+		c["albums"] = skeletonObjArtistAlbums(raw, byID)
+	}
+	return c
+}
+
+// skeletonObjArtists 处理 []map[string]any 与 []any 两种艺人列表。
+func skeletonObjArtists(v any, byID map[string]map[string]any, compact bool) any {
+	switch list := v.(type) {
+	case []map[string]any:
+		as := make([]map[string]any, 0, len(list))
+		for _, ar := range list {
+			as = append(as, skeletonObjArtist(ar, byID, compact))
+		}
+		return as
+	case []any:
+		as := make([]any, 0, len(list))
+		for _, it := range list {
+			ar, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			as = append(as, skeletonObjArtist(ar, byID, compact))
+		}
+		return as
+	}
+	return []map[string]any{}
+}
+
 // skeletonObj 返回曲库视图的「专辑骨架」：结构完全一致，只把每张专辑的
 // tracks（曲目明细视图）剥掉。albums 和 artists[].albums 引用的是同一批
 // map，不能原地删键，必须逐层复制，避免破坏缓存里的完整视图。
@@ -436,47 +557,13 @@ func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 		return nil
 	}
 	small := len(compact) > 0 && compact[0]
+	byID := map[string]map[string]any{}
 	out := shallowCopyObj(lib)
-	albums, _ := lib["albums"].([]map[string]any)
-	byID := make(map[string]map[string]any, len(albums))
-	if _, ok := lib["albums"]; ok {
-		sk := make([]map[string]any, 0, len(albums))
-		for _, a := range albums {
-			c := shallowCopyObj(a)
-			delete(c, "tracks")
-			if small {
-				delete(c, "track_ids")
-				delete(c, "merged_ids")
-			}
-			sk = append(sk, c)
-			byID[core.Str(a["id"])] = c
-		}
-		out["albums"] = sk
+	if raw, ok := lib["albums"]; ok {
+		out["albums"] = skeletonObjAlbums(raw, byID, small)
 	}
-	artists, _ := lib["artists"].([]map[string]any)
-	if _, ok := lib["artists"]; ok {
-		as := make([]map[string]any, 0, len(artists))
-		for _, ar := range artists {
-			c := shallowCopyObj(ar)
-			if small {
-				delete(c, "albums")
-				delete(c, "album_ids")
-			} else if list, ok := ar["albums"].([]map[string]any); ok {
-				sub := make([]map[string]any, 0, len(list))
-				for _, al := range list {
-					if s, ok := byID[core.Str(al["id"])]; ok {
-						sub = append(sub, s)
-						continue
-					}
-					x := shallowCopyObj(al)
-					delete(x, "tracks")
-					sub = append(sub, x)
-				}
-				c["albums"] = sub
-			}
-			as = append(as, c)
-		}
-		out["artists"] = as
+	if raw, ok := lib["artists"]; ok {
+		out["artists"] = skeletonObjArtists(raw, byID, small)
 	}
 	return out
 }
