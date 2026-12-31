@@ -254,6 +254,31 @@ describe("PendingView 待整理项交互", () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith("/api/organize/preview"))).toBe(true));
   });
 
+  it("改路径入库失败时保留弹窗和自定义路径，成功后才关闭", async () => {
+    let respondFailed = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/organize/one" && init?.method === "POST") {
+        return respondFailed ? jsonResponse(400, { status: "failed", error: "入库失败", code: "failed" }) : jsonResponse(200, { status: "placed" });
+      }
+      if (url.startsWith("/api/organize/preview")) return jsonResponse(200, pending([rowA]));
+      return jsonResponse(200, {});
+    }));
+
+    render(<PendingView />);
+    fireEvent.click(screen.getAllByRole("button", { name: t("ui.common.change_path") })[0]);
+    const input = screen.getByDisplayValue("/music/pop/a.flac") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "/music/新目录/a.flac" } });
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.intake_to_this_path") }));
+    await waitFor(() => expect(useUi.getState().toasts.some((x) => x.kind === "err")).toBe(true));
+    expect(screen.getByText(t("ui.common.intake_target_path"))).toBeTruthy();
+    expect((screen.getByDisplayValue("/music/新目录/a.flac") as HTMLInputElement).value).toBe("/music/新目录/a.flac");
+
+    respondFailed = false;
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.intake_to_this_path") }));
+    await waitFor(() => expect(screen.queryByText(t("ui.common.intake_target_path"))).toBeNull());
+  });
+
   it("单条入库按 placed/skipped/failed/未知与请求异常给出对应提示", async () => {
     const cases = [
       { response: { status: "placed" }, toast: { kind: "ok", text: "已入库一首" } },

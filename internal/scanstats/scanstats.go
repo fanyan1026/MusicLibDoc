@@ -34,13 +34,13 @@ var runtime counters
 
 // Record 记录一次扫描结束摘要。
 func Record(incomplete, stopped bool, elapsed time.Duration, tracks, badRoots, skippedDirs int) {
-	ms := uint64(elapsed.Milliseconds())
+	ms := uint64(elapsed.Milliseconds()) // #nosec G115 -- elapsed 为扫描耗时，正常非负
 	runtime.runs.Add(1)
 	runtime.totalDurationMS.Add(ms)
 	runtime.lastDurationMS.Store(ms)
-	runtime.lastTracks.Store(uint64(tracks))
-	runtime.lastBadRoots.Store(uint64(badRoots))
-	runtime.lastSkippedDirs.Store(uint64(skippedDirs))
+	runtime.lastTracks.Store(uint64(tracks))           // #nosec G115 -- 统计计数由扫描流程传入，非负
+	runtime.lastBadRoots.Store(uint64(badRoots))       // #nosec G115 -- 同上
+	runtime.lastSkippedDirs.Store(uint64(skippedDirs)) // #nosec G115 -- 同上
 	if incomplete {
 		runtime.incomplete.Add(1)
 	}

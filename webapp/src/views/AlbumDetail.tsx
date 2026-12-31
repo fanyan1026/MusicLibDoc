@@ -154,8 +154,8 @@ export default function AlbumDetail({ id, onClose }: { id: string; onClose: () =
                       </span>
                     </div>
                     <div className="row-tags">
-                      {(track.issues || []).slice(0, 2).map((i) => (
-                        <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
+                      {(track.issues || []).slice(0, 2).map((i, idx) => (
+                        <Badge key={`${i.code}-${idx}`} kind={i.level === "high" ? "bad" : "warn"}>
                           {trIssue(i)}
                         </Badge>
                       ))}

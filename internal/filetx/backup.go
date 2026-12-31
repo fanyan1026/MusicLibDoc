@@ -24,7 +24,7 @@ type Backup struct {
 // NewBackup 把 target 复制到同目录隐藏留底（.name.mltx-<12hex>）。
 // target 不存在返回空留底且不报错；其它打开/复制/刷盘失败会清理半成品并返回错误。
 func NewBackup(target string, opts BackupOptions) (*Backup, error) {
-	in, err := os.Open(target)
+	in, err := os.Open(target) // #nosec G304 -- target 为调用方已校验的待写目标文件
 	if err != nil {
 		if os.IsNotExist(err) {
 			return &Backup{target: target}, nil

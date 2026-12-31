@@ -73,7 +73,7 @@ type sqliteOpCounter struct {
 }
 
 func (c *sqliteOpCounter) record(started time.Time, err error) {
-	ms := uint64(time.Since(started).Milliseconds())
+	ms := uint64(time.Since(started).Milliseconds()) // #nosec G115 -- 耗时由单调时钟计算，非负
 	c.calls.Add(1)
 	if err != nil {
 		c.errors.Add(1)

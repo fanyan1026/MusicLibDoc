@@ -18,7 +18,7 @@ import (
 )
 
 // manualMaxLyricReadBytes 与 fix 的歌词读取上限保持一致：超过上限按读取失败处理。
-const manualMaxLyricReadBytes = 8 << 20
+const manualMaxLyricReadBytes = core.MaxLyricFileBytes
 
 var lyricCodes = map[string]bool{
 	"lyric_missing": true, "lrc_orphan": true, "lrc_wrong": true, "lrc_axis_doubt": true,
@@ -165,7 +165,7 @@ func manualFileSig(path string) string {
 	if err != nil || st.IsDir() || st.Size() > manualMaxLyricReadBytes {
 		return ""
 	}
-	b, err := os.ReadFile(path) // #nosec G304 -- 已入库曲目的歌词路径
+	b, err := core.ReadRaw(path)
 	if err != nil {
 		return ""
 	}
@@ -205,7 +205,7 @@ func writePlaceholderLrc(target, text string) error {
 	return store.TxWrite(target, func() error {
 		return store.AtomicWrite(target, text)
 	}, func(p string) error {
-		got, err := os.ReadFile(p) // #nosec G304 -- p 为刚写入的占位歌词
+		got, err := core.ReadRaw(p)
 		if err != nil {
 			return err
 		}

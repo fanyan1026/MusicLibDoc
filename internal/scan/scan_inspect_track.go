@@ -403,7 +403,7 @@ func (c *inspectCtx) checkLyrics() {
 
 // checkLrcFile 读外挂歌词并逐项检查。
 func (c *inspectCtx) checkLrcFile() {
-	raw, err := os.ReadFile(c.lrcPath) // #nosec G304 -- lrcPath 由已入库音频路径推导，且仅用于读取歌词
+	raw, err := core.ReadRaw(c.lrcPath)
 	if err != nil {
 		c.push("encoding_bad", "high", "歌词读取失败："+err.Error(), "report", nil)
 		return

@@ -11,7 +11,7 @@ import (
 )
 
 // MaxDocumentBytes 是歌词文件读取上限（8 MiB）；误指大文件时直接按读取失败处理。
-const MaxDocumentBytes int64 = 8 << 20
+const MaxDocumentBytes int64 = core.MaxLyricFileBytes
 
 // Document 是一份歌词文件解码后的结果。
 type Document struct {

@@ -166,9 +166,9 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       onClose={requestClose}
       footer={
         <>
-          <button className="btn ghost" disabled={busy === "dry" || !loaded} onClick={() => void save(true)}>
+          <button className="btn ghost" disabled={!!busy || !loaded} onClick={() => void save(true)}>
             {t("ui.common.precheck")}</button>
-          <button className="btn primary" disabled={busy === "save" || !loaded} onClick={() => void save(false)}>
+          <button className="btn primary" disabled={!!busy || !loaded} onClick={() => void save(false)}>
             {t("ui.common.save_to_lrc")}</button>
         </>
       }
@@ -202,7 +202,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
       <div className="row-inline wrap">
         <input className="input" placeholder={t("ui.album_lyric_editor.find")} value={find} onChange={(e) => setFind(e.target.value)} />
         <input className="input" placeholder={t("ui.album_lyric_editor.replace_with_blank_delete")} value={repl} onChange={(e) => setRepl(e.target.value)} />
-        <button className="btn ghost" disabled={!loaded || !raw} onClick={applyReplace}>
+        <button className="btn ghost" disabled={!!busy || !loaded || !raw} onClick={applyReplace}>
           {t("ui.common.replace_all")}</button>
         <button className="btn ghost" onClick={reloadFromDisk}>
           {t("ui.common.reload_from_disk")}</button>
@@ -227,7 +227,7 @@ export function LyricEditor({ track, onClose, onSaved }: { track: Track; onClose
         />
         <span className="muted">{t("ui.album_lyric_editor.ms_range", { min: min, max: max })}</span>
         <span className="spacer" />
-        <button className="btn" disabled={busy === "offset" || !loaded} onClick={() => void applyOffset()}>
+        <button className="btn" disabled={!!busy || !loaded} onClick={() => void applyOffset()}>
           {t("ui.common.apply_offset")}</button>
       </div>
     </Modal>

@@ -11,11 +11,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
@@ -90,10 +90,14 @@ func (sh *Sheet) GroupAudio(i int) string {
 	return sh.File
 }
 
+// maxCueFileBytes 是单个 CUE 表读取上限（2 MiB）。CUE 只是文本索引，
+// 异常大文件通常意味着路径误指或文件损坏，不应整份读入内存。
+const maxCueFileBytes int64 = 2 << 20
+
 // ParseFile 读并解析一个 cue 文件。cue 常见 GBK 编码，先按 UTF-8 解，
 // 解不动再按 GBK 解——中文歌的 cue 十有八九是 GBK。
 func ParseFile(path string) (*Sheet, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- 路径来自 API 层已校验的音乐目录
+	b, err := core.ReadFileLimit(path, maxCueFileBytes)
 	if err != nil {
 		return nil, err
 	}

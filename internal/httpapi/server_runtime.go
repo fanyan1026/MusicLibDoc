@@ -61,7 +61,7 @@ func cliPortOverrideActive() bool {
 // 区分“当前正在监听的端口”和“下次启动才会生效的 port 文件值”。
 func SetRunningListenPort(port int) {
 	if core.ValidPort(port) {
-		runningListenPort.Store(int32(port))
+		runningListenPort.Store(int32(port)) // #nosec G115 -- ValidPort 已限制端口在 1..65535
 		return
 	}
 	runningListenPort.Store(0)
@@ -156,8 +156,9 @@ type session struct {
 }
 
 var (
-	sessMu   sync.Mutex
-	sessions = map[string]session{}
+	sessMu    sync.Mutex
+	sessions  = map[string]session{}
+	authEpoch uint64
 )
 
 const maxSessions = 512

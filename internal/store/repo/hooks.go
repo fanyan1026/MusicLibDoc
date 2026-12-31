@@ -24,7 +24,7 @@ var (
 	hooks   = Hooks{
 		LibraryPath:       func() string { return "" },
 		Logf:              func(string, string) {},
-		AtomicWrite:       func(path, data string) error { return os.WriteFile(path, []byte(data), 0o644) },
+		AtomicWrite:       func(path, data string) error { return os.WriteFile(path, []byte(data), 0o644) }, // #nosec G306 -- 仅仓储包单测默认实现，生产由 store 注入原子写与权限策略
 		CorruptBackupName: defaultCorruptBackupName,
 	}
 )

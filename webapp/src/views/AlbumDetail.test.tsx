@@ -119,6 +119,27 @@ describe("AlbumDetail 专辑详情", () => {
     expect(screen.getAllByRole("button", { name: t("ui.common.audition_verify") }).length).toBe(3);
   });
 
+  it("同一曲目重复 issue code 使用唯一 key 渲染，不产生 duplicate key 警告", async () => {
+    const dupTrack = {
+      ...tracks[0],
+      issues: [
+        { code: "dup_issue", level: "high", message: "第一个问题" },
+        { code: "dup_issue", level: "warn", message: "第二个问题" },
+      ],
+    } as unknown as Track;
+    const dupAlbum = { ...matchedAlbum, tracks: [dupTrack] } as unknown as Album;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/library/album?id=a1")) return jsonResponse(200, { album: dupAlbum });
+      return jsonResponse(200, {});
+    }));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    render(<AlbumDetail id="a1" onClose={() => undefined} />);
+    await screen.findByText("晨曲专辑");
+    const duplicateKeyLog = errSpy.mock.calls.some((args) => args.map(String).join(" ").includes("same key"));
+    expect(duplicateKeyLog).toBe(false);
+  });
+
   it("未匹配专辑展示匹配入口，禁用解除匹配与歌词对比", async () => {
     vi.stubGlobal("fetch", mockDetailFetch());
     render(<AlbumDetail id="a2" onClose={() => undefined} />);

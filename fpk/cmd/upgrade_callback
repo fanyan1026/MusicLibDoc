@@ -24,20 +24,25 @@ if ! "$CMD_DIR/main" start; then
         DATA_PREV="${TRIM_PKGVAR:-}/backups/data.prev"
         if [ -n "${TRIM_PKGVAR:-}" ] && [ -d "$DATA_PREV" ]; then
             echo "正在恢复升级前数据备份：$DATA_PREV" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
-            for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.json config.json intake.json intent.jsonl; do
+            for f in tracks.sqlite tracks.sqlite-wal tracks.sqlite-shm tracks.sqlite-journal \
+                tracks.json config.json config.json.lastgood config.json.txn \
+                intake.json intake.json.pending intent.jsonl; do
                 if [ -f "$DATA_PREV/$f" ]; then
                     cp -p "$DATA_PREV/$f" "$TRIM_PKGVAR/$f" || {
                         echo "回滚失败：无法恢复数据文件 $TRIM_PKGVAR/$f" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
                         exit 1
                     }
                 else
-                    # 升级前没有这个文件（例如旧版只用 tracks.json）：清掉新版新建的。
+                    # 升级前没有这个文件（例如旧版只用 tracks.json）：清掉新版新建的，
+                    # 包括失败启动写下的入库 WAL 和配置事务文件。
                     rm -f "$TRIM_PKGVAR/$f" || {
                         echo "回滚失败：无法清理数据文件 $TRIM_PKGVAR/$f" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"
                         exit 1
                     }
                 fi
             done
+            # 登录限流状态不属于业务数据，回滚时清掉，避免失败升级期间留下的锁定状态。
+            rm -f "$TRIM_PKGVAR/login-lock.json" || true
         fi
         "$CMD_DIR/main" start || {
             echo "回滚后仍启动失败，请查看 ${TRIM_PKGVAR:-}/server.log" > "${TRIM_TEMP_LOGFILE:-/dev/stderr}"

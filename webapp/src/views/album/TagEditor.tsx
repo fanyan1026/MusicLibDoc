@@ -77,9 +77,9 @@ export function TagEditor({ track, dir, onClose, onSaved }: { track: Track; dir:
       onClose={onClose}
       footer={
         <>
-          <button className="btn ghost" disabled={busy === "dry"} onClick={() => void save(true)}>
+          <button className="btn ghost" disabled={!!busy} onClick={() => void save(true)}>
             {t("ui.common.precheck")}</button>
-          <button className="btn primary" disabled={busy === "save"} onClick={() => void save(false)}>
+          <button className="btn primary" disabled={!!busy} onClick={() => void save(false)}>
             {t("ui.common.write_tags_2")}</button>
         </>
       }

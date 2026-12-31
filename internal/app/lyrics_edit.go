@@ -5,7 +5,6 @@ package app
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -155,7 +154,7 @@ func (s *LyricsService) OffsetLyrics(track model.Track, offsetMS int, commit Lyr
 	// 路径锁覆盖「读-校验-写-落库」整段，与保存/任务路径互斥。
 	unlock := store.LockPath(target)
 	defer unlock()
-	raw, err := os.ReadFile(target) // #nosec G304 G703 -- 调用方已校验歌词路径在授权音乐目录内
+	raw, err := core.ReadRaw(target)
 	if err != nil {
 		err = core.NewDetailError("lrc_read_io", err, model.NoteParams{"path": filepath.Base(target), "detail": err.Error()})
 		return LrcOffsetResponse{}, &UseCaseError{Status: 500, Code: "lyrics_read_failed", Message: "读取歌词失败：" + err.Error(), Params: model.NoteParams(core.DetailParams(err))}

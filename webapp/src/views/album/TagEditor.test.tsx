@@ -150,6 +150,22 @@ describe("TagEditor 单曲标签编辑", () => {
     expect(screen.getByText(t("ui.common.leave_empty_to_edit_only"))).toBeTruthy();
   });
 
+  it("预检进行中同时禁用写入按钮，避免并发写入与预检竞态", async () => {
+    let finish!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={() => undefined} />);
+    const precheck = screen.getByRole("button", { name: t("ui.common.precheck") }) as HTMLButtonElement;
+    const write = screen.getByRole("button", { name: t("ui.common.write_tags_2") }) as HTMLButtonElement;
+
+    fireEvent.click(precheck);
+    await waitFor(() => expect(precheck.disabled).toBe(true));
+    expect(write.disabled).toBe(true);
+
+    finish(jsonResponse(200, { changed: 1, failed: [] }));
+    await waitFor(() => expect(precheck.disabled).toBe(false));
+    expect(write.disabled).toBe(false);
+  });
+
   it("超过 12 MB 的封面图拒绝读取并提示错误", async () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<TagEditor track={track} dir="/music/pop" onClose={() => undefined} onSaved={() => undefined} />);

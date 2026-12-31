@@ -31,7 +31,7 @@ func copyPublishNoReplace(part, dst string) error {
 	if err != nil {
 		return err
 	}
-	in, err := os.Open(part)
+	in, err := os.Open(part) // #nosec G304 -- part 为同目录事务暂存文件，由内部流程生成
 	if err != nil {
 		return err
 	}

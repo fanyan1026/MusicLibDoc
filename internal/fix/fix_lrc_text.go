@@ -58,7 +58,7 @@ func ActConvertEncoding(track *model.Track, issue model.Issue, dryRun bool, logf
 	// 以前写成 "UTF-8" 让这个短路永远不成立，本来不用转码的歌词每点一次都会被
 	// 原地重写一遍、还报一句「编码 utf-8 → UTF-8」，把「已修复」变成噪音。
 	if strings.EqualFold(enc, "utf-8") {
-		if raw, rerr := os.ReadFile(p); rerr == nil && string(raw) == text { // #nosec G304 -- 已入库歌词文件
+		if raw, rerr := core.ReadRaw(p); rerr == nil && string(raw) == text {
 			return "", ErrNoChange
 		}
 	}

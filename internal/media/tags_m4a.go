@@ -119,8 +119,8 @@ func ParseM4AILST(data []byte, start, end int, info *AudioInfo) {
 	}
 }
 
-// m4aILSTItemText 解析单个 ilst 条目的子盒：封面取最大图、trkn 取曲目号，
-// 其余条目返回 data 文本（空占位返回空串）。副作用只写 info.Cover / info.Track。
+// m4aILSTItemText 解析单个 ilst 条目的子盒：封面取最大图、trkn/disk 取编号与总数，
+// 其余条目返回 data 文本（空占位返回空串）。副作用会写 info.Cover / info.Track / info.Disc 等字段。
 func m4aILSTItemText(data []byte, body, next int, typ string, info *AudioInfo) string {
 	var text string
 	for cpos := body; cpos+8 <= next; {
@@ -140,18 +140,10 @@ func m4aILSTItemText(data []byte, body, next int, typ string, info *AudioInfo) s
 				}
 			case "trkn":
 				// trkn: 2 字节保留 + 2 字节曲目号 + 2 字节总数 + 2 字节保留。
-				if len(payload) >= 4 {
-					if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
-						info.Track = fmt.Sprintf("%d", n)
-					}
-				}
+				info.Track = m4aTrackDiscValue(payload)
 			case "disk":
 				// disk 与 trkn 同布局：2 字节保留 + 2 字节碟号 + 2 字节总数 + 2 字节保留。
-				if len(payload) >= 4 {
-					if n := binary.BigEndian.Uint16(payload[2:4]); n > 0 {
-						info.Disc = fmt.Sprintf("%d", n)
-					}
-				}
+				info.Disc = m4aTrackDiscValue(payload)
 			default:
 				if text == "" && len(payload) > 0 {
 					text = M4AText(dtyp, payload)
@@ -161,6 +153,24 @@ func m4aILSTItemText(data []byte, body, next int, typ string, info *AudioInfo) s
 		cpos = cnext
 	}
 	return text
+}
+
+// m4aTrackDiscValue 解析 trkn/disk 的 data payload：编号为空时返回空串；
+// 存在非零总数时按「编号/总数」返回，保证与写入值及其他格式的回读口径一致。
+func m4aTrackDiscValue(payload []byte) string {
+	if len(payload) < 4 {
+		return ""
+	}
+	n := binary.BigEndian.Uint16(payload[2:4])
+	if n == 0 {
+		return ""
+	}
+	if len(payload) >= 6 {
+		if total := binary.BigEndian.Uint16(payload[4:6]); total > 0 {
+			return fmt.Sprintf("%d/%d", n, total)
+		}
+	}
+	return fmt.Sprintf("%d", n)
 }
 
 func ParseM4AMVHD(data []byte, start, end int, info *AudioInfo) {

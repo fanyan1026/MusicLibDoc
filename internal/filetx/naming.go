@@ -54,7 +54,7 @@ func truncateUTF8(s string, max int) string {
 }
 
 func syncDirQuiet(path string) {
-	d, err := os.Open(path)
+	d, err := os.Open(path) // #nosec G304 -- path 为内部调用方传入的待同步目录
 	if err != nil {
 		return
 	}

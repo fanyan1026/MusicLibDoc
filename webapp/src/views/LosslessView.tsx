@@ -115,6 +115,14 @@ export default function LosslessView() {
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  // 曲库刷新/筛选后总页数可能缩小；把越界页码夹回最后一页，避免停在空结果页
+  // 且分页条因 pages === 1 被隐藏后没有入口返回。
+  useEffect(() => {
+    if (!loading && page > pages - 1) {
+      setPage(pages - 1);
+    }
+  }, [loading, page, pages]);
+
   return (
     <section className="pane">
       <header className="pane-head">

@@ -108,7 +108,7 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 	// 不能把并发写入者随后原子发布到同路径的文件误删。
 	var created txFileID
 	if stage == "" {
-		f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G304 -- path 为调用方校验后的目标文件
+		f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G304 G302 -- path 为调用方校验后的目标文件，曲库/歌词新建文件使用 0644
 		if cerr != nil {
 			if os.IsExist(cerr) {
 				return fmt.Errorf("%w；目标路径已被其他写入者创建：%s", cerr, path)

@@ -47,6 +47,21 @@ func getStatic(t *testing.T, h http.Handler, path, ifNoneMatch string) *httptest
 	return rec
 }
 
+func TestStaticDirectoryListingIsNotFound(t *testing.T) {
+	h := staticTestHandler(t)
+	for _, p := range []string{"/dist/", "/dist", "/dist/assets/"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s 应返回 404，不能公开目录列表：%d %s", p, rec.Code, rec.Body.String())
+		}
+		if strings.Contains(rec.Body.String(), "index-a1") || strings.Contains(strings.ToLower(rec.Body.String()), "<pre>") {
+			t.Fatalf("%s 返回了目录内容：%q", p, rec.Body.String())
+		}
+	}
+}
+
 func TestStaticAssetsUseETag(t *testing.T) {
 	h := staticTestHandler(t)
 

@@ -135,6 +135,32 @@ describe("LosslessView 无损检测", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("page=2"))).toBe(true);
   });
 
+  it("刷新后总页数缩小时自动回到有效页，不再停在空结果页", async () => {
+    let page2Requested = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("page=2")) {
+        page2Requested = true;
+        return jsonResponse(200, pageBody({ tracks: [], total: 1 }));
+      }
+      if (page2Requested && url.includes("page=1")) {
+        return jsonResponse(200, pageBody({ tracks: [pageBody().tracks[0]], total: 1 }));
+      }
+      return jsonResponse(200, pageBody({ total: 101 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<LosslessView />);
+    expect(await screen.findByText("真无损曲目")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("ui.common.next") }));
+    await waitFor(() => {
+      const page1Calls = fetchMock.mock.calls.filter(([u]) => String(u).includes("page=1") && String(u).includes("lossless=all"));
+      expect(page1Calls.length).toBeGreaterThanOrEqual(2);
+    });
+    expect(await screen.findByText("真无损曲目")).toBeTruthy();
+    expect(screen.queryByText(t("ui.common.no_matching_tracks"))).toBeNull();
+  });
+
   it("加载失败显示错误与重试入口，不会误报为空列表", async () => {
     let calls = 0;
     const fetchMock = vi.fn(async () => {

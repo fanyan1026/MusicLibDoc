@@ -33,13 +33,15 @@ func WriteTextVerified(path, text string) error {
 	// 修歌词时保留原文件的换行风格。以前所有输出统一 LF，Windows/老工具
 	// 生成的 CRLF 歌词会被整份改掉，diff 看起来像全文件重写。
 	final := text
-	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- path 为已入库歌词文件，修复入口已校验音乐目录
+	if raw, err := core.ReadRaw(path); err == nil {
 		final = applyLRCNewline(text, lrcNewline(raw))
+	} else if errors.Is(err, core.ErrFileTooLarge) {
+		return core.NewDetailError("lrc_write_io", err, model.NoteParams{"path": filepath.Base(path), "detail": err.Error()})
 	}
 	err := store.TxWrite(path, func() error {
 		return store.AtomicWrite(path, final)
 	}, func(p string) error {
-		got, err := os.ReadFile(p) // #nosec G304 -- 刚写入的歌词文件
+		got, err := core.ReadRaw(p)
 		if err != nil {
 			return core.NewDetailError("lrc_readback_io", err, model.NoteParams{"path": filepath.Base(p), "detail": err.Error()})
 		}
@@ -60,7 +62,7 @@ func WriteTextVerified(path, text string) error {
 
 // readLyricRaw 读取原歌词并保留错误类型；测试可注入读失败，验证不会在无备份时覆盖。
 var readLyricRaw = func(path string) ([]byte, error) {
-	return os.ReadFile(path) // #nosec G304 -- path 为已校验音乐目录内歌词
+	return core.ReadRaw(path)
 }
 
 // WriteTextWithBackupLocked 在调用方已持有 store.LockPath(path) 时覆盖已有歌词：
@@ -120,7 +122,7 @@ func applyLRCNewline(text, eol string) string {
 }
 
 func ReadLrcText(path string) (string, string, error) {
-	raw, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，调用方已校验音乐目录
+	raw, err := core.ReadRaw(path)
 	if err != nil {
 		return "", "", err
 	}
@@ -172,8 +174,8 @@ func moveFileVerified(src, dst string) error {
 }
 
 func sameFileContent(a, b string) bool {
-	ab, errA := os.ReadFile(a) // #nosec G304 -- 两侧都是已校验音乐目录内的歌词文件
-	bb, errB := os.ReadFile(b) // #nosec G304 -- 同上
+	ab, errA := core.ReadRaw(a)
+	bb, errB := core.ReadRaw(b)
 	return errA == nil && errB == nil && bytes.Equal(ab, bb)
 }
 

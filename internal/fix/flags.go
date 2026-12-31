@@ -56,7 +56,7 @@ func pickLogf(hooks []LogFunc) LogFunc {
 
 // maxLyricReadBytes 是歌词读取的统一上限。超过上限的文件不整份读入内存：
 // 返回 nil（沿用原有「读取失败即空」语义）并记一条日志，避免异常大文件拖垮进程。
-const maxLyricReadBytes = 8 << 20
+const maxLyricReadBytes = core.MaxLyricFileBytes
 
 var errLyricTooLarge = errors.New("歌词文件超过读取上限")
 
@@ -72,7 +72,10 @@ func readLyricFileData(path string) ([]byte, error) {
 	if st.Size() > maxLyricReadBytes {
 		return nil, fmt.Errorf("%w（上限 %d MiB）", errLyricTooLarge, maxLyricReadBytes>>20)
 	}
-	b, err := os.ReadFile(path) // #nosec G304 -- path 为已入库歌词文件，修复流程入口已校验音乐目录
+	b, err := core.ReadRaw(path)
+	if errors.Is(err, core.ErrFileTooLarge) {
+		return nil, fmt.Errorf("%w（上限 %d MiB）", errLyricTooLarge, maxLyricReadBytes>>20)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("读取歌词文件失败：%w", err)
 	}

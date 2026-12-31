@@ -5,17 +5,21 @@ package core
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"golang.org/x/text/encoding/simplifiedchinese"
-	"golang.org/x/text/encoding/traditionalchinese"
-	"golang.org/x/text/transform"
+	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
+	"golang.org/x/text/transform"
 )
 
 var (
@@ -64,8 +68,40 @@ type Parsed struct {
 	EOL string
 }
 
+// MaxLyricFileBytes 是歌词等文本文件的统一读取上限（8 MiB），
+// 避免误指的大文件或异常文件整份读入内存拖垮进程。
+const MaxLyricFileBytes int64 = 8 << 20
+
+// ErrFileTooLarge 表示文件超过调用方给定的读取上限。
+var ErrFileTooLarge = errors.New("文件超过读取上限")
+
+// ReadRaw 读取歌词等文本文件，并强制应用 MaxLyricFileBytes 上限。
 func ReadRaw(path string) ([]byte, error) {
-	return os.ReadFile(path) // #nosec G304 -- 调用方为歌词解析/修复链路，路径源头已由音乐根目录校验
+	return ReadFileLimit(path, MaxLyricFileBytes)
+}
+
+// ReadFileLimit 读取最多 limit 字节；文件（含读取期间增长）超过上限时返回
+// ErrFileTooLarge，不会把超限内容整份留在内存里。
+func ReadFileLimit(path string, limit int64) ([]byte, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("无效的读取上限：%d", limit)
+	}
+	f, err := os.Open(path) // #nosec G304 -- 调用方校验路径在音乐目录内
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() > limit {
+		return nil, fmt.Errorf("%w（上限 %d 字节）：%s", ErrFileTooLarge, limit, filepath.Base(path))
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("%w（上限 %d 字节）：%s", ErrFileTooLarge, limit, filepath.Base(path))
+	}
+	return raw, nil
 }
 
 // EncodeWith 是 DecodeWith 的反向：用于写回必须用指定编码的容器（ID3v1 的

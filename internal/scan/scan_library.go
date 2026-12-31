@@ -344,7 +344,7 @@ func lrcSigArrWith(path string, memo *statMemo) []interface{} {
 	if path == "" {
 		return []interface{}{0, 0, ""}
 	}
-	raw, err := os.ReadFile(path) // #nosec G304 -- path 是已授权音乐根目录下的歌词文件，扫描阶段只读
+	raw, err := core.ReadRaw(path)
 	if err != nil {
 		return []interface{}{0, 0, ""}
 	}

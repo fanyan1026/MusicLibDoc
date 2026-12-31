@@ -78,6 +78,9 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 	if err := loginRateLimitError(ip, key); err != nil {
 		return httpkit.Response{}, err
 	}
+	// 记下校验前的凭据版本：校验密码期间可能发生改密并清空会话，
+	// 签发会话时若版本已变化必须拒绝，不能把旧密码换来的会话补回来。
+	epoch := currentAuthEpoch()
 	snap := store.LoadConfigSnapshot()
 	curUser, has := snap.AuthCredentials()
 	var setupPortWarn, setupPortWarnCode string
@@ -91,14 +94,21 @@ func (s *Server) login(r *http.Request) (httpkit.Response, error) {
 	} else if err := loginVerifyCredentials(snap, curUser, user, pass, ip, key); err != nil {
 		return httpkit.Response{}, err
 	}
-	loginOK(key)
-	loginPeerOK(ip)
 	// 老配置是明文，或仍用早期 iter-sha256：登录成功后顺手升级成标准
 	// PBKDF2-HMAC-SHA256（走锁内读-改-写）。
 	loginUpgradePasswordHash(snap, curUser, pass)
+	cookie, err := newLoginSessionCookie(r, user, epoch)
+	if err != nil {
+		if errors.Is(err, errAuthEpochChanged) {
+			return httpkit.Response{}, httpkit.NewHandlerError(http.StatusConflict, "credentials_changed_concurrently", "账号或密码已被其他操作修改，请重新登录", nil)
+		}
+		return httpkit.Response{}, httpkit.NewHandlerError(http.StatusInternalServerError, "login_session_failed", "登录会话创建失败，请重试", nil)
+	}
+	loginOK(key)
+	loginPeerOK(ip)
 	resp := httpkit.Response{Body: loginOKBody(snap, user, setupPortWarn, setupPortWarnCode, setupWarnings)}
-	if c := newLoginSessionCookie(r, user); c != nil {
-		resp.Header = http.Header{"Set-Cookie": []string{c.String()}}
+	if cookie != nil {
+		resp.Header = http.Header{"Set-Cookie": []string{cookie.String()}}
 	}
 	return resp, nil
 }
@@ -295,20 +305,35 @@ func loginUpgradePasswordHash(cfg *store.Config, curUser, pass string) {
 	}
 }
 
+// errAuthEpochChanged 表示密码校验期间凭据已被其他请求修改并轮换会话版本。
+var errAuthEpochChanged = errors.New("凭据在登录校验期间已变更")
+
+// currentAuthEpoch 返回当前凭据版本；与会话表共用 sessMu，保证「清空会话 +
+// 递增版本」对登录签发会话是原子的。
+func currentAuthEpoch() uint64 {
+	sessMu.Lock()
+	defer sessMu.Unlock()
+	return authEpoch
+}
+
 // newLoginSessionCookie 登记会话并返回待签发的 Cookie；网关模式返回 nil。
-func newLoginSessionCookie(r *http.Request, user string) *http.Cookie {
+// expectedEpoch 必须与当前版本一致，否则拒绝签发，避免改密清空会话后又补发旧会话。
+func newLoginSessionCookie(r *http.Request, user string, expectedEpoch uint64) (*http.Cookie, error) {
 	isGateway, _ := r.Context().Value(gatewayCtxKey{}).(bool)
 	if isGateway {
-		return nil
+		return nil, nil
 	}
 	tok := NewSessionToken()
 	now := time.Now()
 	sessMu.Lock()
+	defer sessMu.Unlock()
+	if authEpoch != expectedEpoch {
+		return nil, errAuthEpochChanged
+	}
 	pruneSessionsLocked(now)
 	trimSessionsLocked()
 	sessions[tok] = session{User: user, Expire: now.Add(SessionMaxAge), LastSeen: now}
-	sessMu.Unlock()
-	return newSessionCookie(r, "ld_sess", tok, int(SessionMaxAge.Seconds()))
+	return newSessionCookie(r, "ld_sess", tok, int(SessionMaxAge.Seconds())), nil
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -457,14 +482,22 @@ func passwordApply(r *http.Request, user, pass, curUser, curPass string, mustCha
 		return nil, nil
 	}
 	// 旧密码/初始密码换来的会话必须全部失效，否则改密只是一句提示。
+	// 递增凭据版本与清空会话在同一临界区内完成，正在校验旧密码的登录
+	// 之后签发会话时会看到版本变化并被拒绝（见 newLoginSessionCookie）。
 	sessMu.Lock()
+	authEpoch++
 	sessions = map[string]session{}
+	epoch := authEpoch
 	sessMu.Unlock()
 	// 首次强制改密是「改完直接进主界面」的流程：给这次请求补一张新会话，
 	// 免得用户刚改完就被自己的清空逻辑踢回登录页。网关模式靠请求头鉴权，
 	// 不签发 Cookie（Path=/ 的令牌会泄露给同主机其它应用）。
 	if mustChange {
-		return newLoginSessionCookie(r, user), nil
+		cookie, err := newLoginSessionCookie(r, user, epoch)
+		if err != nil {
+			return nil, errPasswordChangedConcurrently
+		}
+		return cookie, nil
 	}
 	return nil, nil
 }

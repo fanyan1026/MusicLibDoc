@@ -369,6 +369,12 @@ status)
         fi
         rm -f "$PID_FILE"
     fi
+    # PID 文件丢失但进程仍在时，从 /proc 回收真实 PID，避免 status 误报未运行。
+    existing_pid=$(find_app_pids | head -n 1)
+    if [ -n "$existing_pid" ]; then
+        echo "$existing_pid" > "$PID_FILE"
+        exit 0
+    fi
     exit 3
     ;;
 *)

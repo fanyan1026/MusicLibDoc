@@ -72,10 +72,10 @@ export default function PendingView() {
     }
   };
 
-  const ingest = async (row: OrganizeRow, target?: string) => {
-    if (!row.src || !(target || row.dst)) return;
+  const ingest = async (row: OrganizeRow, target?: string): Promise<boolean> => {
+    if (!row.src || !(target || row.dst)) return false;
     const key = pickKey(row.src);
-    if (ingestLock.current.has(key)) return;
+    if (ingestLock.current.has(key)) return false;
     ingestLock.current.add(key);
     setIngesting(new Set(ingestLock.current));
     try {
@@ -98,8 +98,10 @@ export default function PendingView() {
         ui.toastWarn(note || t("ui.pending.ingest_result_unclear_please_check"));
       }
       void loadPending();
+      return status !== "failed";
     } catch (e) {
       useUi.getState().toastErr((e as Error).message);
+      return false;
     } finally {
       ingestLock.current.delete(key);
       setIngesting(new Set(ingestLock.current));
@@ -265,8 +267,10 @@ export default function PendingView() {
                 className="btn primary"
                 disabled={!!editing && ingesting.has(pickKey(editing.src))}
                 onClick={() => {
-                  void ingest(editing, dst);
-                  setEditing(null);
+                  const row = editing;
+                  void ingest(row, dst).then((ok) => {
+                    if (ok) setEditing((cur) => (cur === row ? null : cur));
+                  });
                 }}
               >
                 {t("ui.common.intake_to_this_path")}</button>

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -244,7 +245,7 @@ func writePlaceholderLrc(target, text string) error {
 	return store.TxWrite(target, func() error {
 		return store.AtomicWrite(target, text)
 	}, func(p string) error {
-		got, err := os.ReadFile(p) // #nosec G304 -- p 为刚写入的占位歌词
+		got, err := core.ReadRaw(p)
 		if err != nil {
 			return err
 		}

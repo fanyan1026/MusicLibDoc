@@ -2,7 +2,6 @@ package scan
 
 // 重复歌词检测：同曲判定、歌词指纹与按键去重。
 import (
-	"os"
 	"sort"
 	"strings"
 
@@ -27,7 +26,7 @@ func duplicateLyrics(tracks []model.Track) []DupHit {
 		if fp == "" {
 			// 老记录没有指纹（或指纹判定为空）：读一次并回写到记录上，
 			// 随本次写库持久化，下次扫描不再读。
-			raw, err := os.ReadFile(t.LrcPath)
+			raw, err := core.ReadRaw(t.LrcPath)
 			if err != nil {
 				continue
 			}

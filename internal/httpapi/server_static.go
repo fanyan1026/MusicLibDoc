@@ -90,8 +90,27 @@ func newStaticRoot(assets fs.FS, sub fs.FS) http.HandlerFunc {
 		if serveStaticWithETagRoot(w, r, sub, rootID) {
 			return
 		}
+		// 静态文件服务禁止目录列举：/dist/ 等嵌入目录不在登录保护路径里，
+		// 交给 FileServer 会把目录内的文件名以 HTML 列表公开。
+		if staticPathIsDirectory(sub, r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
 		fileServer.ServeHTTP(w, r)
 	}
+}
+
+// staticPathIsDirectory 判断请求是否指向静态根内的目录（含以 / 结尾的路径）。
+func staticPathIsDirectory(sub fs.FS, urlPath string) bool {
+	if strings.HasSuffix(urlPath, "/") {
+		return true
+	}
+	rel, ok := staticRelPath(urlPath)
+	if !ok {
+		return false
+	}
+	st, err := fs.Stat(sub, rel)
+	return err == nil && st.IsDir()
 }
 
 // redirectToLogin 处理「必须登录的页面」：改密未完成、或没有管理员凭据时
