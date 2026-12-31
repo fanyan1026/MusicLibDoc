@@ -13,7 +13,8 @@ import (
 //   - base 或 cur 为 nil（没有读取基线/库中已不存在）直接采用 next 的克隆；
 //   - 任务没有改变某字段时保留 cur，任务改变了某字段时采用 next；
 //   - Extra 里的未知/扩展字段按顶层键做同样的合并，嵌套值整体替换；
-//   - 出现位只在 base/next 不一致时跟随 next，保持历史空值 key 的往返形状。
+//   - 出现位按位三方合并：base/next 不一致的位跟随 next，其余保留 cur，
+//     保持历史空值 key 的往返形状且不覆盖并发写入的其他字段。
 func MergeTrack(base *model.Track, next model.Track, cur *model.Track) model.Track {
 	if base == nil || cur == nil {
 		return next.Clone()
@@ -29,9 +30,10 @@ func mergeTrackTyped(base, next, cur model.Track) model.Track {
 	vn := reflect.ValueOf(nextCopy)
 	vo := reflect.ValueOf(&out).Elem()
 	mergeTrackFields(vb, vn, vo, true)
-	if base.PresenceBits() != nextCopy.PresenceBits() {
-		out.SetPresenceBits(nextCopy.PresenceBits())
-	}
+	baseBits := base.PresenceBits()
+	nextBits := nextCopy.PresenceBits()
+	changed := baseBits ^ nextBits
+	out.SetPresenceBits((curCopy.PresenceBits() &^ changed) | (nextBits & changed))
 	out.Extra = mergeTrackExtra(base.Extra, nextCopy.Extra, curCopy.Extra, next.Extra == nil)
 	return out
 }

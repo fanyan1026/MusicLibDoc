@@ -362,8 +362,15 @@ func MarshalTrack(t model.Track) ([]byte, error) {
 	hasEmptySlice := (t.Issues != nil && len(t.Issues) == 0) ||
 		(t.FixedActions != nil && len(t.FixedActions) == 0) ||
 		(t.ArtistFeat != nil && len(t.ArtistFeat) == 0)
+	hasIssueExtra := false
+	for i := range t.Issues {
+		if len(t.Issues[i].Extra) > 0 {
+			hasIssueExtra = true
+			break
+		}
+	}
 	if len(t.Extra) == 0 && t.ManualState == nil && t.PresenceBits() == 0 && !hasEmptySlice &&
-		t.Verify == nil {
+		t.Verify == nil && !hasIssueExtra {
 		return json.Marshal(trackJSONOf(t))
 	}
 	return json.Marshal(trackObj(t, true))

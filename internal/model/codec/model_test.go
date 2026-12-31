@@ -26,6 +26,37 @@ func TestTrackJSONContract(t *testing.T) {
 	}
 }
 
+// Issue.Extra 不能因为字段顺序快路径而丢失，必须与 codec.Obj 输出一致。
+func TestTrackJSONPreservesIssueExtra(t *testing.T) {
+	tr := Track{
+		ID: "t1",
+		Scan: state.Scan{Issues: []Issue{{
+			Code: "lrc_missing", Level: "warn", Extra: map[string]any{"custom": "v"},
+		}}},
+	}
+	b, err := codec.MarshalTrack(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	issues, ok := m["issues"].([]any)
+	if !ok || len(issues) != 1 {
+		t.Fatalf("issues 输出不对：%s", b)
+	}
+	is, _ := issues[0].(map[string]any)
+	if is["custom"] != "v" {
+		t.Fatalf("Issue.Extra 在 JSON 中丢失：%s", b)
+	}
+	objIssues, _ := codec.Obj(tr)["issues"].([]any)
+	objIssue, _ := objIssues[0].(map[string]any)
+	if !reflect.DeepEqual(is, objIssue) {
+		t.Fatalf("MarshalTrack 与 Obj 输出不一致：json=%#v obj=%#v", is, objIssue)
+	}
+}
+
 // 非 nil 空切片在旧 JSON 协议里要输出 []，不能被字段顺序快路径的 omitempty 吞掉。
 func TestTrackJSONPreservesExplicitEmptySlices(t *testing.T) {
 	tr := Track{ID: "t1", Scan: state.Scan{Issues: []Issue{}, FixedActions: []any{}}, Display: state.Display{ArtistFeat: []string{}}}

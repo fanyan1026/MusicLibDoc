@@ -91,6 +91,33 @@ func TestMergeTrackPreservesExplicitEmptyPresenceFromNext(t *testing.T) {
 	}
 }
 
+func TestMergeTrackPresenceBitsAreThreeWayMerged(t *testing.T) {
+	base := trackFromObj(map[string]any{"id": "a"})
+	next := trackFromObj(map[string]any{"id": "a", "auto_sig": ""})
+	cur := trackFromObj(map[string]any{"id": "a", "lyric_review": ""})
+
+	got := codec.MergeTrack(ptr(base), next, ptr(cur))
+	o := codec.Obj(got)
+	if v, ok := o["auto_sig"]; !ok || v != "" {
+		t.Fatalf("next 新增的出现位应生效：%v", o)
+	}
+	if v, ok := o["lyric_review"]; !ok || v != "" {
+		t.Fatalf("cur 并发写入的出现位不能被 next 整字覆盖：%v", o)
+	}
+
+	baseWithBit := trackFromObj(map[string]any{"id": "a", "auto_sig": ""})
+	nextCleared := trackFromObj(map[string]any{"id": "a"})
+	curWithOther := trackFromObj(map[string]any{"id": "a", "auto_sig": "", "lyric_review": ""})
+	got = codec.MergeTrack(ptr(baseWithBit), nextCleared, ptr(curWithOther))
+	o = codec.Obj(got)
+	if _, ok := o["auto_sig"]; ok {
+		t.Fatalf("next 清除的出现位不应被 cur 保留：%v", o)
+	}
+	if v, ok := o["lyric_review"]; !ok || v != "" {
+		t.Fatalf("cur 新增的出现位应保留：%v", o)
+	}
+}
+
 func TestMergeTrackExtraUsesPerKeyThreeWayMerge(t *testing.T) {
 	base := trackFromObj(map[string]any{"id": "a", "plugin_a": "old", "plugin_b": "same"})
 	next := trackFromObj(map[string]any{"id": "a", "plugin_a": "task", "plugin_b": "same"})
