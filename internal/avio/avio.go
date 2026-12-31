@@ -195,26 +195,52 @@ func RunLimit(exe string, timeout time.Duration, maxOutput int64, args ...string
 	return out.buf.Bytes(), err
 }
 
-// Output 执行命令并返回 stdout，支持 ctx 取消。
+// Output 执行命令并返回 stdout，支持 ctx 取消，默认最多收集 DefaultMaxOutput。
 func Output(ctx context.Context, exe string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
-	lowerChildPriority(cmd)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return out.Bytes(), err
+	return OutputLimit(ctx, DefaultMaxOutput, exe, args...)
 }
 
-// CombinedOutput 执行命令并返回 stdout+stderr，支持 ctx 取消。
+// OutputLimit 与 Output 相同，但允许调用方指定 stdout 字节上限（<=0 表示不限）。
+func OutputLimit(ctx context.Context, maxOutput int64, exe string, args ...string) ([]byte, error) {
+	return runOutputCtx(ctx, maxOutput, false, exe, args...)
+}
+
+// CombinedOutput 执行命令并返回 stdout+stderr，支持 ctx 取消，默认最多收集 DefaultMaxOutput。
 func CombinedOutput(ctx context.Context, exe string, args ...string) ([]byte, error) {
+	return CombinedOutputLimit(ctx, DefaultMaxOutput, exe, args...)
+}
+
+// CombinedOutputLimit 与 CombinedOutput 相同，但允许调用方指定输出字节上限（<=0 表示不限）。
+func CombinedOutputLimit(ctx context.Context, maxOutput int64, exe string, args ...string) ([]byte, error) {
+	return runOutputCtx(ctx, maxOutput, true, exe, args...)
+}
+
+func runOutputCtx(ctx context.Context, maxOutput int64, combined bool, exe string, args ...string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, exe, args...) // #nosec G204 -- 同上
 	lowerChildPriority(cmd)
-	out, err := cmd.CombinedOutput()
+	cmd.WaitDelay = killGrace
+	var guard runGuard
+	out := &cappedBuffer{limit: maxOutput, onLimit: guard.kill}
+	cmd.Stdout = out
+	if combined {
+		cmd.Stderr = out
+	}
+	if err := cmd.Start(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
+	}
+	guard.setProcess(cmd.Process)
+	err := cmd.Wait()
+	if out.exceeded {
+		return nil, fmt.Errorf("%w（上限 %d 字节）", errOutputLimit, maxOutput)
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return out, err
+	return out.buf.Bytes(), err
 }

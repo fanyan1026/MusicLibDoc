@@ -7,6 +7,7 @@ package avio
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -125,6 +126,17 @@ func TestOutputAndCombinedOutput(t *testing.T) {
 	}
 	if !strings.Contains(string(both), "boom-avio") || !strings.Contains(string(both), "out-avio") {
 		t.Fatalf("CombinedOutput 应同时带上 stdout 与 stderr：%q", both)
+	}
+}
+
+func TestOutputLimitRejectsOversizeOutput(t *testing.T) {
+	t.Setenv("AVIO_WANT_HELPER", "1")
+	t.Setenv("AVIO_HELPER", "spam")
+	if _, err := OutputLimit(context.Background(), 1024, os.Args[0], helperArgs()...); !errors.Is(err, errOutputLimit) {
+		t.Fatalf("OutputLimit 超限应返回 errOutputLimit，实际 %v", err)
+	}
+	if _, err := CombinedOutputLimit(context.Background(), 1024, os.Args[0], helperArgs()...); !errors.Is(err, errOutputLimit) {
+		t.Fatalf("CombinedOutputLimit 超限应返回 errOutputLimit，实际 %v", err)
 	}
 }
 

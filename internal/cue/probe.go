@@ -15,6 +15,9 @@ import (
 // 取消/30 分钟看门狗都终止不了探测阶段。
 const probeTimeout = 30 * time.Second
 
+// probeMaxOutput 限制探测命令收集的字节数，避免损坏媒体让 ffmpeg 输出过大占满内存。
+const probeMaxOutput int64 = 1 << 20
+
 // ProbeDurationCtx 取整轨总时长（秒），响应 ctx 取消并带独立超时。
 // ffprobe 不可用时退回解析 ffmpeg 的「Duration: 00:04:12.34」输出——
 // 缺 ffprobe 的 NAS 上不至于整条链路失效。
@@ -28,7 +31,7 @@ func ProbeDurationCtx(ctx context.Context, audioPath string) float64 {
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	if p := avio.FindFFprobe(); p != "" {
-		out, err := avio.Output(pctx, p, "-v", "error", "-show_entries", "format=duration",
+		out, err := avio.OutputLimit(pctx, probeMaxOutput, p, "-v", "error", "-show_entries", "format=duration",
 			"-of", "default=nw=1:nk=1", audioPath) // #nosec G204 -- p 来自固定候选/LookPath，路径由调用方校验
 		if err == nil {
 			if v, e := strconv.ParseFloat(strings.TrimSpace(string(out)), 64); e == nil && v > 0 {
@@ -43,7 +46,7 @@ func ProbeDurationCtx(ctx context.Context, audioPath string) float64 {
 	if exe == "" {
 		return 0
 	}
-	out, _ := avio.CombinedOutput(pctx, exe, "-hide_banner", "-i", audioPath) // #nosec G204 -- 同上
+	out, _ := avio.CombinedOutputLimit(pctx, probeMaxOutput, exe, "-hide_banner", "-i", audioPath) // #nosec G204 -- 同上
 	return parseFFmpegDuration(string(out))
 }
 
