@@ -68,6 +68,28 @@ func TestMergeSameTimeForPlay(t *testing.T) {
 	}
 }
 
+func TestReadRejectsOversizeDocument(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "huge.lrc")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(MaxDocumentBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	doc := Read(path)
+	if doc.Text != "" || doc.Path != path {
+		t.Fatalf("超限歌词文件应返回带 Path 的空文档：%+v", doc)
+	}
+	if got := RawPreview("ab一二三", 4); got != "ab一二" {
+		t.Fatalf("RawPreview 多字节截断不对：%q", got)
+	}
+}
+
 func TestReadMissingAndFromBytes(t *testing.T) {
 	if doc := Read(filepath.Join(t.TempDir(), "missing.lrc")); doc.Text != "" || doc.Path == "" {
 		t.Fatalf("缺失文件应返回空文本：%+v", doc)

@@ -3,11 +3,15 @@
 package lyrics
 
 import (
+	"io"
 	"os"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
+
+// MaxDocumentBytes 是歌词文件读取上限（8 MiB）；误指大文件时直接按读取失败处理。
+const MaxDocumentBytes int64 = 8 << 20
 
 // Document 是一份歌词文件解码后的结果。
 type Document struct {
@@ -17,13 +21,21 @@ type Document struct {
 	NeedsConvert bool
 }
 
-// Read 读取并识别歌词编码；文件不存在/读不了时返回带 Path 的空文档。
+// Read 读取并识别歌词编码；文件不存在/读不了/超过大小上限时返回带 Path 的空文档。
 func Read(path string) Document {
 	if strings.TrimSpace(path) == "" {
 		return Document{}
 	}
-	raw, err := os.ReadFile(path) // #nosec G304 -- path 由调用方校验音乐目录边界
+	f, err := os.Open(path) // #nosec G304 -- path 由调用方校验音乐目录边界
 	if err != nil {
+		return Document{Path: path}
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || st.Size() > MaxDocumentBytes {
+		return Document{Path: path}
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, MaxDocumentBytes+1))
+	if err != nil || int64(len(raw)) > MaxDocumentBytes {
 		return Document{Path: path}
 	}
 	return FromBytes(path, raw)
@@ -118,9 +130,15 @@ func RawPreview(text string, maxRunes int) string {
 	if maxRunes <= 0 {
 		return ""
 	}
-	runes := []rune(text)
-	if len(runes) > maxRunes {
-		return string(runes[:maxRunes])
+	if len(text) <= maxRunes {
+		return text
+	}
+	count := 0
+	for i := range text {
+		if count == maxRunes {
+			return text[:i]
+		}
+		count++
 	}
 	return text
 }
