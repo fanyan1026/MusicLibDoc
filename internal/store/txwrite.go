@@ -115,13 +115,25 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 			}
 			return cerr
 		}
-		if cerr := f.Close(); cerr != nil {
-			_ = os.Remove(path)
-			return cerr
+		// 在关闭句柄前从打开的文件句柄取身份，不按路径二次 Stat：否则 Close 与
+		// 身份捕获之间路径若被并发替换，会把对方的文件身份记成自己的。
+		created, cerr = captureOpenTxFileID(f)
+		if closeErr := f.Close(); closeErr != nil {
+			if rmErr := removeNewFileIfOwned(path, created); rmErr != nil {
+				if errors.Is(rmErr, errNewFileReplaced) {
+					return fmt.Errorf("%w；新建占位文件已被其他写入者替换或身份无法确认，未删除：%s", closeErr, path)
+				}
+				return fmt.Errorf("%w；新建占位文件清理失败（%s）：%v", closeErr, path, rmErr)
+			}
+			return closeErr
 		}
-		created, cerr = captureTxFileID(path)
 		if cerr != nil {
-			_ = os.Remove(path)
+			if rmErr := removeNewFileIfOwned(path, created); rmErr != nil {
+				if errors.Is(rmErr, errNewFileReplaced) {
+					return fmt.Errorf("%w；新建占位文件已被其他写入者替换或身份无法确认，未删除：%s", cerr, path)
+				}
+				return fmt.Errorf("%w；新建占位文件清理失败（%s）：%v", cerr, path, rmErr)
+			}
 			return cerr
 		}
 	}
@@ -192,6 +204,16 @@ func captureTxFileID(path string) (txFileID, error) {
 	}
 	id, ok := atomicfs.DirIDOf(path, info)
 	return txFileID{info: info, id: id, hasID: ok}, nil
+}
+
+// captureOpenTxFileID 直接从已打开的句柄读取身份，返回的 txFileID 仅依赖
+// FileInfo 的 os.SameFile 判断，避免按路径再取 DirID 时遇到路径替换窗口。
+func captureOpenTxFileID(f *os.File) (txFileID, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return txFileID{}, err
+	}
+	return txFileID{info: info}, nil
 }
 
 func (id txFileID) matches(path string, cur os.FileInfo) bool {

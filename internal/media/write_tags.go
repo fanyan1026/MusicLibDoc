@@ -279,6 +279,9 @@ func (plan *tagPlan) normalize(updates map[string]string) {
 			clear(key)
 			continue
 		}
+		if key == "track" || key == "disc" {
+			value = canonicalTagTrackDisc(value)
+		}
 		plan.updates[key] = value
 	}
 	// 单独传入的歌词（不走 updates）也要过同一套清洗。

@@ -217,6 +217,7 @@ func oggDuration(f *os.File, size int64, rate int, opus bool) float64 {
 // applyVorbisComments 把 VorbisComment 映射到 AudioInfo：字段、歌词、封面。
 // FLAC 与 Ogg 共用同一套注释结构，映射规则集中在这里，避免两边口径漂移。
 func applyVorbisComments(info *AudioInfo, comments []Comment) {
+	var track, trackTotal, disc, discTotal string
 	for _, c := range comments {
 		switch strings.ToUpper(c.Key) {
 		case "TITLE":
@@ -230,9 +231,13 @@ func applyVorbisComments(info *AudioInfo, comments []Comment) {
 		case "ALBUM":
 			info.Album = c.Value
 		case "TRACKNUMBER":
-			info.Track = c.Value
+			track = c.Value
+		case "TRACKTOTAL", "TOTALTRACKS":
+			trackTotal = c.Value
 		case "DISCNUMBER", "DISC":
-			info.Disc = c.Value
+			disc = c.Value
+		case "DISCTOTAL", "TOTALDISCS":
+			discTotal = c.Value
 		case "DATE", "YEAR":
 			info.Year = c.Value
 		case "GENRE":
@@ -253,6 +258,12 @@ func applyVorbisComments(info *AudioInfo, comments []Comment) {
 		if IsLyricField(c.Key) && strings.TrimSpace(c.Value) != "" {
 			info.Lyrics = append(info.Lyrics, InlineLyric{Key: c.Key, Text: c.Value})
 		}
+	}
+	if track != "" {
+		info.Track = combineVorbisNumber(track, trackTotal)
+	}
+	if disc != "" {
+		info.Disc = combineVorbisNumber(disc, discTotal)
 	}
 	sortLyrics(info)
 }

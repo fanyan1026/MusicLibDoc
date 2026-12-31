@@ -54,6 +54,35 @@ func TestTxWriteSuccessLeavesNoStage(t *testing.T) {
 	}
 }
 
+func TestCaptureOpenTxFileIDDoesNotAdoptReplacement(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, err := captureOpenTxFileID(f)
+	if err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeNewFileIfOwned(p, owned); !errors.Is(err, errNewFileReplaced) {
+		t.Fatalf("路径被替换后应拒绝删除，得到 %v", err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != "other" {
+		t.Fatalf("并发写入者文件被误删：content=%q err=%v", b, err)
+	}
+}
+
 func TestTxWriteRollbackRestoresContentAndMode(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "song.lrc")

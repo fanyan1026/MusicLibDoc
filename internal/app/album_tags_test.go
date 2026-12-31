@@ -31,8 +31,18 @@ func TestTagEditUpdatesAndApplyFields(t *testing.T) {
 	if core.Str(rec["artist"]) != "新歌手" || core.Str(rec["artist_main"]) != "新歌手" || rec["artist_feat"] == nil {
 		t.Fatalf("演唱者派生字段回填不对：%v", rec)
 	}
-	if core.Str(rec["title"]) != "逐首标题" || core.Str(rec["track_no"]) != "3" {
+	if core.Str(rec["title"]) != "逐首标题" || core.Str(rec["track_no"]) != "003" {
 		t.Fatalf("标题/曲序回填不对：%v", rec)
+	}
+}
+
+func TestApplyTagEditFieldsNormalizesTrackNo(t *testing.T) {
+	for in, want := range map[string]string{"7/12": "007", "3": "003", "1-05": "005", "abc": ""} {
+		rec := applyTagEditFields(codec.TrackFromObj(map[string]any{"id": "t1", "track_no": "001"}),
+			map[string]string{"track": in})
+		if rec.TrackNo != want {
+			t.Fatalf("track %q 归一化后 track_no=%q，期望 %q", in, rec.TrackNo, want)
+		}
 	}
 }
 

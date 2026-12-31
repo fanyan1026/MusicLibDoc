@@ -181,6 +181,9 @@ func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
 		default:
 			continue
 		}
+		if (key == "track" || key == "disc") && tagTrackDiscMatches(want, got) {
+			continue
+		}
 		if err := checkField(key, want, got); err != nil {
 			return err
 		}

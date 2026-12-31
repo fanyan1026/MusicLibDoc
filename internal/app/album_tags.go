@@ -317,7 +317,7 @@ func applyTagEditFields(rec model.Track, updates map[string]string) model.Track 
 		rec.ArtistFeat = artistmeta.FeatOf(v)
 	}
 	if v, ok := updates["track"]; ok {
-		rec.TrackNo = v
+		rec.TrackNo = naming.NormTrackNo(v)
 	}
 	return rec
 }

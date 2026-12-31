@@ -485,7 +485,7 @@ func TestAlbumMetaEditAppliesTrackOverrides(t *testing.T) {
 		t.Fatalf("只有被覆盖的那首算改动：%v", body)
 	}
 	got := httpTestTrackObj(ids[0])
-	if core.Str(got["title"]) != "新曲名" || core.Str(got["track_no"]) != "9" {
+	if core.Str(got["title"]) != "新曲名" || core.Str(got["track_no"]) != "009" {
 		t.Fatalf("曲库字段没回填：%v", got)
 	}
 	info, err := media.ReadAudio(filepath.Join(albumDir, "01 第一首.wav"))
