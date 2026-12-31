@@ -77,6 +77,135 @@ func TestVerifyTagReadbackRejectsDriftedValues(t *testing.T) {
 	}
 }
 
+// 回读校验不能只看写入字段：plan.clear 中的字段回读仍有残留时也必须拒绝提交。
+func TestVerifyTagReadbackRejectsUnclearedFields(t *testing.T) {
+	plan := tagPlan{clear: []string{"title", "artist", "track", "disc"}}
+	if err := verifyTagReadback(&AudioInfo{Title: "残留标题"}, plan); err == nil {
+		t.Fatal("清空标题后回读仍有标题必须报错")
+	}
+	if err := verifyTagReadback(&AudioInfo{Artist: "残留歌手"}, plan); err == nil {
+		t.Fatal("清空歌手后回读仍有歌手必须报错")
+	}
+	if err := verifyTagReadback(&AudioInfo{Track: "3"}, plan); err == nil {
+		t.Fatal("清空曲号后回读仍有曲号必须报错")
+	}
+	if err := verifyTagReadback(&AudioInfo{Track: "0", Disc: "0"}, plan); err != nil {
+		t.Fatalf("数字字段回读为 0 应视作已清空: %v", err)
+	}
+	if err := verifyTagReadback(&AudioInfo{Track: "0/0", Disc: "0/"}, plan); err != nil {
+		t.Fatalf("数字字段回读为 0/0 应视作已清空: %v", err)
+	}
+	if err := verifyTagReadback(&AudioInfo{}, plan); err != nil {
+		t.Fatalf("字段已清空时应通过: %v", err)
+	}
+}
+
+func TestTagPlanResolvesAliasUpdateClearConflict(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		updates     map[string]string
+		wantUpdate  map[string]string
+		wantCleared []string
+	}{
+		{
+			name:        "clear alias plus exact update",
+			updates:     map[string]string{"album_artist": "", "albumartist": "新歌手"},
+			wantUpdate:  map[string]string{"albumartist": "新歌手"},
+			wantCleared: nil,
+		},
+		{
+			name:        "empty exact plus nonempty alias",
+			updates:     map[string]string{"albumartist": "", "album_artist": "别名歌手"},
+			wantUpdate:  map[string]string{"albumartist": "别名歌手"},
+			wantCleared: nil,
+		},
+		{
+			name:        "only clear via alias",
+			updates:     map[string]string{"album_artist": ""},
+			wantUpdate:  map[string]string{},
+			wantCleared: []string{"albumartist"},
+		},
+		{
+			name:        "deterministic exact wins among nonempty",
+			updates:     map[string]string{"album_artist": "别名歌手", "albumartist": "本名歌手"},
+			wantUpdate:  map[string]string{"albumartist": "本名歌手"},
+			wantCleared: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := tagPlan{updates: map[string]string{}}
+			plan.normalize(tc.updates)
+			for k, want := range tc.wantUpdate {
+				if got := plan.updates[k]; got != want {
+					t.Fatalf("updates[%s] = %q, want %q", k, got, want)
+				}
+			}
+			if len(plan.updates) != len(tc.wantUpdate) {
+				t.Fatalf("updates = %v, want %v", plan.updates, tc.wantUpdate)
+			}
+			for _, key := range tc.wantCleared {
+				if !containsString(plan.clear, key) {
+					t.Fatalf("clear = %v, 应包含 %q", plan.clear, key)
+				}
+			}
+			for key := range plan.updates {
+				if containsString(plan.clear, key) {
+					t.Fatalf("字段 %q 同时出现在 updates 与 clear: %v", key, plan.clear)
+				}
+			}
+		})
+	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestWriteAudioTagsClearsCoreFields(t *testing.T) {
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{"flac", flacFixture},
+		{"mp3", mp3Fixture},
+		{"m4a", m4aFixture},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := seedTagFixture(t, "song."+tc.name, tc.data, tagio.WriteOptions{
+				Title:       "旧标题",
+				Artist:      "旧歌手",
+				Album:       "旧专辑",
+				AlbumArtist: "旧专辑歌手",
+				Genre:       "旧流派",
+				Year:        2020,
+				Track:       "2/10",
+				Disc:        "1/2",
+			})
+			if err := WriteAudioTags(path, map[string]string{
+				"title": "", "artist": "", "album": "", "albumartist": "",
+				"genre": "", "year": "", "track": "", "disc": "",
+			}, nil, false); err != nil {
+				t.Fatalf("清空核心字段失败: %v", err)
+			}
+			info, err := ReadAudio(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Title != "" || info.Artist != "" || info.Album != "" ||
+				info.AlbumArtist != "" || info.Genre != "" || info.Year != "" ||
+				info.Track != "" || info.Disc != "" {
+				t.Fatalf("核心字段未清空: %+v", info)
+			}
+		})
+	}
+}
+
 func TestClearLyricAliasesReturnsReadError(t *testing.T) {
 	opts := tagio.WriteOptions{}
 	if err := clearLyricAliases(filepath.Join(t.TempDir(), "missing.flac"), &opts); err == nil {

@@ -14,18 +14,34 @@ type statMemo struct {
 	mu    sync.Mutex
 	limit int
 	items map[string]os.FileInfo
+	order []string
+	head  int
 }
 
 func newStatMemo(limit int) *statMemo {
 	if limit <= 0 {
 		limit = 4096
 	}
-	return &statMemo{limit: limit, items: make(map[string]os.FileInfo, 256)}
+	return &statMemo{
+		limit: limit,
+		items: make(map[string]os.FileInfo, 256),
+		order: make([]string, 0, 256),
+	}
+}
+
+// compactLocked 丢掉已经出队的键，避免 order 在长期大库里无限增长。
+func (m *statMemo) compactLocked() {
+	if m.head == 0 || (m.head < m.limit && m.head*2 < len(m.order)) {
+		return
+	}
+	m.order = append([]string(nil), m.order[m.head:]...)
+	m.head = 0
 }
 
 // stat 在扫描期间返回本次扫描缓存的状态；memo 为 nil 时等价于 os.Stat。
 // 只缓存成功结果：失败（权限、被占用）仍旧每次直查，保留原来的重试余地。
-// 条数超过上限时整体清空，避免大库把路径表撑大。
+// 条数超过上限时按插入顺序小批淘汰最旧条目，而不是整表清空，避免大库反复
+// 重新 stat 最近仍在处理的曲目。
 func statWithMemo(path string, memo *statMemo) (os.FileInfo, error) {
 	if memo == nil {
 		return os.Stat(path)
@@ -41,10 +57,29 @@ func statWithMemo(path string, memo *statMemo) (os.FileInfo, error) {
 		return fi, err
 	}
 	memo.mu.Lock()
+	if _, ok := memo.items[path]; ok {
+		// 并发 worker 可能在 os.Stat 期间已经写入同一条，保留已有缓存并不重复入队。
+		memo.mu.Unlock()
+		return fi, nil
+	}
 	if len(memo.items) >= memo.limit {
-		memo.items = make(map[string]os.FileInfo, 256)
+		batch := memo.limit / 4
+		if batch < 1 {
+			batch = 1
+		}
+		removed := 0
+		for removed < batch && memo.head < len(memo.order) {
+			old := memo.order[memo.head]
+			memo.head++
+			if _, ok := memo.items[old]; ok {
+				delete(memo.items, old)
+				removed++
+			}
+		}
+		memo.compactLocked()
 	}
 	memo.items[path] = fi
+	memo.order = append(memo.order, path)
 	memo.mu.Unlock()
 	return fi, nil
 }

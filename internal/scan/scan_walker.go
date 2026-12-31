@@ -43,9 +43,8 @@ func newWalker(cfg Config, shouldStop func() bool) walker {
 
 // Discover 把配置里的音乐根逐个走成音频/歌词清单。
 func (w walker) Discover(roots []string) discovery {
-	// 扫描开始时清掉上一轮遗留的封面/负缓存；随后 walker 在遍历每个目录时把
-	// 找到的封面路径和 mtime 预热回缓存，扫描结束不再整表清空，首屏直接复用。
-	CoverClear()
+	// 封面/负缓存按扫描根范围失效由扫描编排层在进入这里前完成（见
+	// scanLibraryIn/CoverClearRoots），遍历期间找到的封面会预热回缓存。
 	roots = CanonicalRoots(w.cfg, roots)
 	skipHidden := w.cfg.SkipHidden
 	excludes := w.cfg.excludeSet()

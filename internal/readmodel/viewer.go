@@ -569,10 +569,10 @@ func skeletonObj(lib map[string]any, compact ...bool) map[string]any {
 }
 
 // albumByIDObj 从完整曲库视图里取一张专辑（带 tracks）。骨架版没有曲目，
-// 所以按 id 补齐时直接读完整视图，不重新计算。
+// 所以按 id 补齐时直接读完整视图，不重新计算。兼容生产原始投影的
+// []map[string]any 与 JSON 解码后的 []any。
 func albumByIDObj(lib map[string]any, id string) map[string]any {
-	albums, _ := lib["albums"].([]map[string]any)
-	for _, a := range albums {
+	for _, a := range objItems(lib["albums"]) {
 		if core.Str(a["id"]) == id {
 			return a
 		}

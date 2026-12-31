@@ -68,11 +68,7 @@ type InspectHint struct {
 
 // InspectTrackWithHint 与 InspectTrack 相同，额外带一条「歌词来源」提示。
 func InspectTrackWithHint(path, lrcPath string, cfg Config, hint InspectHint) model.Track {
-	rec, ok := inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
-	if !ok {
-		return model.Track{}
-	}
-	return rec
+	return inspectTrackWithCovers(path, lrcPath, cfg, nil, hint, nil)
 }
 
 // AudioReadFailed 判断本次 InspectTrack 是否读音频失败。RecheckTrack 需要知道
@@ -146,7 +142,7 @@ type inspectCtx struct {
 	issues []model.Issue
 }
 
-func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint InspectHint, memo *statMemo) (model.Track, bool) {
+func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCoverSession, hint InspectHint, memo *statMemo) model.Track {
 	c := &inspectCtx{
 		path:      path,
 		lrcPath:   lrcPath,
@@ -167,7 +163,7 @@ func inspectTrackWithCovers(path, lrcPath string, cfg Config, covers *embeddedCo
 	c.checkLyrics()
 	c.checkFilename()
 	c.finish()
-	return c.rec, true
+	return c.rec
 }
 
 // loadAudio 读标签，并把「标签原值」与「按文件名/目录兜底后的显示值」分开存。
@@ -368,6 +364,7 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 	}
 	target := filepath.Join(filepath.Dir(c.path), core.SafeFilename(name)+".lrc")
 	unlock := store.LockPath(target)
+	defer unlock()
 	if _, err := os.Stat(target); os.IsNotExist(err) {
 		text := fmt.Sprintf(InstrumentalLrc, name, c.artist, c.albumDisplay)
 		// 走写入事务：写临时文件 → 顶替 → 读回逐字节比对，失败自动删掉半成品。
@@ -382,7 +379,6 @@ func (c *inspectCtx) writePlaceholderLrcIfNeeded() {
 			c.rec.LrcWriteError = werr.Error()
 		}
 	}
-	unlock()
 }
 
 // checkLyrics 分发歌词相关检查。

@@ -150,9 +150,47 @@ func verifyStagedTags(path string, plan tagPlan, libraryUsed bool) error {
 	return verifyTagReadback(info, plan)
 }
 
+// readbackCoreField 取各格式都有稳定读取口径的核心字段。其它字段（歌词/封面/
+// 自定义字段）不在这里校验，避免把容器格式差异误判成写失败。
+func readbackCoreField(info *AudioInfo, key string) (string, bool) {
+	switch key {
+	case "title":
+		return info.Title, true
+	case "artist":
+		return info.Artist, true
+	case "album":
+		return info.Album, true
+	case "albumartist":
+		return info.AlbumArtist, true
+	case "track":
+		return info.Track, true
+	case "disc":
+		return info.Disc, true
+	case "year":
+		return info.Year, true
+	case "genre":
+		return info.Genre, true
+	default:
+		return "", false
+	}
+}
+
+// tagTrackDiscCleared 判断清空曲号/碟号后回读的占位值（空串、0、0/0 等）是否等价于未设置。
+func tagTrackDiscCleared(raw string) bool {
+	for _, part := range strings.Split(strings.TrimSpace(raw), "/") {
+		if strings.Trim(strings.TrimSpace(part), "0") != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // verifyTagReadback 比对回读值与写入计划。只检查各格式都有稳定读取口径的
 // 核心字段与歌词，避免把容器自身的格式差异误判成写失败。
 func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
+	if info == nil {
+		return fmt.Errorf("回读音频结果为空")
+	}
 	checkField := func(key, want, got string) error {
 		if strings.TrimSpace(got) != strings.TrimSpace(want) {
 			return fmt.Errorf("回读字段 %s 与写入不一致：写入 %q，回读 %q", key, want, got)
@@ -160,25 +198,8 @@ func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
 		return nil
 	}
 	for key, want := range plan.updates {
-		var got string
-		switch key {
-		case "title":
-			got = info.Title
-		case "artist":
-			got = info.Artist
-		case "album":
-			got = info.Album
-		case "albumartist":
-			got = info.AlbumArtist
-		case "track":
-			got = info.Track
-		case "disc":
-			got = info.Disc
-		case "year":
-			got = info.Year
-		case "genre":
-			got = info.Genre
-		default:
+		got, ok := readbackCoreField(info, key)
+		if !ok {
 			continue
 		}
 		if (key == "track" || key == "disc") && tagTrackDiscMatches(want, got) {
@@ -187,6 +208,20 @@ func verifyTagReadback(info *AudioInfo, plan tagPlan) error {
 		if err := checkField(key, want, got); err != nil {
 			return err
 		}
+	}
+	for _, key := range plan.clear {
+		got, ok := readbackCoreField(info, key)
+		if !ok {
+			continue
+		}
+		trimmed := strings.TrimSpace(got)
+		if trimmed == "" {
+			continue
+		}
+		if (key == "track" || key == "disc") && tagTrackDiscCleared(trimmed) {
+			continue
+		}
+		return fmt.Errorf("回读字段 %s 未清空：仍为 %q", key, got)
 	}
 	nonEmpty := 0
 	wantLyrics := ""

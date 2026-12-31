@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -248,23 +249,30 @@ func buildTagPlan(path string, updates map[string]string, cover []byte, lyrics *
 // normalize 把 updates 归一化进 plan：键统一成规范名、文本统一清洗，空值转成
 // 「清空该字段」。歌词走独立通道，单独传入的歌词也过同一套清洗。
 func (plan *tagPlan) normalize(updates map[string]string) {
-	seenClear := map[string]bool{}
-	clear := func(field string) {
-		if field == "" || seenClear[field] {
-			return
-		}
-		seenClear[field] = true
-		plan.clear = append(plan.clear, field)
+	type candidate struct {
+		value string
+		exact bool
 	}
-	for rawKey, value := range updates {
+	// 先按原始键排序再收集候选：同一规范键可能从别名和本名同时传入
+	// （如 album_artist 与 albumartist），map 遍历顺序不能影响最终取值。
+	rawKeys := make([]string, 0, len(updates))
+	for rawKey := range updates {
+		rawKeys = append(rawKeys, rawKey)
+	}
+	sort.Strings(rawKeys)
+
+	byKey := make(map[string][]candidate, len(updates))
+	lyricsClear := false
+	for _, rawKey := range rawKeys {
 		key := canonicalTagKey(rawKey)
 		if key == "" {
 			continue
 		}
+		value := updates[rawKey]
 		if key == "lyrics" {
 			value = SanitizeTagText(value, true)
 			if value == "" {
-				plan.clearLyricLike = true
+				lyricsClear = true
 			} else if plan.lyrics == nil {
 				v := value
 				plan.lyrics = &v
@@ -275,14 +283,46 @@ func (plan *tagPlan) normalize(updates map[string]string) {
 		// 含 NUL/控制符/非法 UTF-8 的值一旦写进 ID3v2.4 或 Vorbis 注释，
 		// 播放器会截断甚至整帧丢弃。清空语义仍按归一后的结果判断。
 		value = SanitizeTagText(value, false)
-		if value == "" {
-			clear(key)
-			continue
-		}
-		if key == "track" || key == "disc" {
+		if value != "" && (key == "track" || key == "disc") {
 			value = canonicalTagTrackDisc(value)
 		}
-		plan.updates[key] = value
+		byKey[key] = append(byKey[key], candidate{
+			value: value,
+			exact: strings.EqualFold(strings.TrimSpace(rawKey), key),
+		})
+	}
+
+	keys := make([]string, 0, len(byKey))
+	for key := range byKey {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		chosen := ""
+		// 非空值优先于空值（写入+清空冲突时不清掉刚写的值）；多个非空值里
+		// 优先精确规范名，其次按原始键字典序取第一个，保证结果稳定。
+		for _, c := range byKey[key] {
+			if c.value != "" && c.exact {
+				chosen = c.value
+				break
+			}
+		}
+		if chosen == "" {
+			for _, c := range byKey[key] {
+				if c.value != "" {
+					chosen = c.value
+					break
+				}
+			}
+		}
+		if chosen != "" {
+			plan.updates[key] = chosen
+			continue
+		}
+		plan.clear = append(plan.clear, key)
+	}
+	if lyricsClear && plan.lyrics == nil {
+		plan.clearLyricLike = true
 	}
 	// 单独传入的歌词（不走 updates）也要过同一套清洗。
 	if plan.lyrics != nil {

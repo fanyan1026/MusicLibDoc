@@ -53,6 +53,10 @@ func (r *sqliteRepo) readSearchNormRows(query string, args ...interface{}) ([]se
 		}
 		batch = append(batch, it)
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
@@ -89,6 +93,11 @@ func (r *sqliteRepo) writeSearchNorm(batch []searchNormRow) error {
 // 中途断电/取消后下次打开继续。
 func (r *sqliteRepo) ensureSearchNorm() error {
 	if err := r.ensureTrackColumn("search_norm", "TEXT"); err != nil {
+		return err
+	}
+	// 绝大多数启动时表里没有 NULL 行；没有这个部分索引，下面的回填探测每次
+	// 都要全表扫一遍 tracks 才知道「没有要补的」。
+	if _, err := r.db.Exec(`CREATE INDEX IF NOT EXISTS idx_tracks_search_norm_null ON tracks(tkey) WHERE search_norm IS NULL`); err != nil {
 		return err
 	}
 	for {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/avio"
@@ -31,6 +32,26 @@ var ErrCancelled = errors.New("任务已取消")
 // 当成正式曲目，同时让 ffmpeg 按扩展名选容器。
 const partSuffix = ".mldpart"
 
+// boundedTempStem 把临时文件名的主体截到单段路径名 255 字节以内（CreateTemp
+// 还会追加随机数字）。只按 UTF-8 边界截断，并去掉末尾容易在 Windows 失效的
+// 点/空格；正常长度的输出名不受影响。
+func boundedTempStem(stem, marker, ext string) string {
+	const maxSegmentBytes = 255
+	const randomRoom = 16
+	budget := maxSegmentBytes - 1 - len(marker) - randomRoom - len(ext)
+	if budget < 0 {
+		budget = 0
+	}
+	if len(stem) <= budget {
+		return stem
+	}
+	cut := budget
+	for cut > 0 && !utf8.RuneStart(stem[cut]) {
+		cut--
+	}
+	return strings.TrimRight(stem[:cut], ". ")
+}
+
 // uniquePartTempFile 生成唯一的隐藏中间态**文件**（已建好，留给 ffmpeg 写），
 // 保留扩展名方便 ffmpeg 选容器。不再使用固定 .mldpart 名并先删除：
 // 用户目录里恰有同名文件时不能被误删。
@@ -38,14 +59,18 @@ const partSuffix = ".mldpart"
 func uniquePartTempFile(dst string) (string, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
-	return uniqueTempPath(dst, "."+stem+partSuffix+"-*"+ext)
+	marker := partSuffix + "-"
+	stem = boundedTempStem(stem, marker, ext)
+	return uniqueTempPath(dst, "."+stem+marker+"*"+ext)
 }
 
 // uniqueBackupPath 生成唯一的旧文件备份名，不覆盖用户已有文件。
 func uniqueBackupPath(dst string) (string, error) {
 	ext := filepath.Ext(dst)
 	stem := strings.TrimSuffix(filepath.Base(dst), ext)
-	return uniqueTempPath(dst, "."+stem+".mldbak-*"+ext)
+	marker := ".mldbak-"
+	stem = boundedTempStem(stem, marker, ext)
+	return uniqueTempPath(dst, "."+stem+marker+"*"+ext)
 }
 
 func uniqueTempPath(dst, pattern string) (string, error) {

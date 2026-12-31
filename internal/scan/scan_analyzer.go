@@ -5,6 +5,7 @@ package scan
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -26,6 +27,9 @@ type trackAnalyzer struct {
 	statMemo *statMemo
 	// logf 是本次扫描注入的日志钩子；为 nil 时回退包级 Logf。
 	logf func(level, msg string)
+	// panicked 记录 process 内是否发生过被 recover 的解析 panic；调度层据此
+	// 把扫描标记为不完整，避免静默漏曲后仍按完整结果提交。
+	panicked atomic.Bool
 }
 
 func newTrackAnalyzer(cfg Config, full bool, prev map[string]model.Track, legacy map[string]legacyTrack,
@@ -125,10 +129,7 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old model.Track, hasOld
 		return model.Track{}, "", false
 	}
 	defer a.budget.release(weight)
-	rec, ok := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, hasOld, lrcSig), a.statMemo)
-	if !ok {
-		return model.Track{}, "", false
-	}
+	rec := inspectTrackWithCovers(j.path, lp, a.cfg, a.covers, transHintOf(old, hasOld, lrcSig), a.statMemo)
 	if AudioReadFailed(rec) && hasOld {
 		// 全库扫描遇到暂时读不了的文件时，inspect 只能给出文件名/目录名兜底值。
 		// 有旧记录就沿用它，避免把有效标题/歌手/专辑/标签/时长/封面覆盖成假值；
@@ -136,8 +137,19 @@ func (a *trackAnalyzer) buildTrack(j scanJob, id string, old model.Track, hasOld
 		// 问题必须带到旧记录上，否则用户在体检里看不到文件已经读不了。
 		readIssues := readFailureIssues(rec)
 		newMtime := rec.Mtime
+		oldLrcPath := old.LrcPath
 		rec = old.Clone()
 		rec.Path = j.path
+		// 歌词配对来自本次目录遍历，与音频标签是否可读无关；必须用本次的
+		// 配对结果覆盖旧记录，否则新发现/换路径的 .lrc 永远不会关联。
+		rec.LrcPath = lp
+		rec.LrcName = core.LrcNameOf(lp)
+		if lp != oldLrcPath {
+			// 歌词路径变化后旧的正文指纹/统计不再对应当前文件，交给本轮判重重新计算。
+			rec.LrcFP = ""
+			rec.LrcEncoding = ""
+			rec.LrcLines = 0
+		}
 		if newMtime != 0 {
 			rec.Mtime = newMtime
 		}
@@ -212,6 +224,7 @@ func (a *trackAnalyzer) process(j scanJob) (rec model.Track, aliasFrom string) {
 	old, hasOld, aliasFrom := a.lookupOld(id)
 	defer func() {
 		if r := recover(); r != nil {
+			a.panicked.Store(true)
 			scanLogf(a.logf, "ERROR", fmt.Sprintf("Check failed %s: %v", j.path, r))
 			if hasOld {
 				// 解析器 panic 不等于文件已删除：保留旧记录，只更新路径，

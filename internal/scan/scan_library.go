@@ -133,9 +133,10 @@ func unauthorizedDirSkip(p string, policy *store.RootPolicy) (skippedDir, bool) 
 }
 
 // 写入事务的留底文件（.名字.mltx-xxxx）在进程崩溃时会残留；隐藏文件不参与扫描，
-// 随手清掉超过 1 小时的，避开正在写的；只清 txwrite 精确留底名，并核对路径归属。
+// 随手清掉超过 store.TxSweepMaxAge 的，避开仍在运行的覆盖写事务；只清 txwrite
+// 精确留底名，并核对路径归属。
 func cleanupStaleTxStage(p, name string, info os.FileInfo, policy *store.RootPolicy) {
-	if store.IsTxStageName(name) && time.Since(info.ModTime()) > time.Hour && policy.CheckLoose(p).Allow {
+	if store.IsTxStageName(name) && time.Since(info.ModTime()) > store.TxSweepMaxAge && policy.CheckLoose(p).Allow {
 		_ = os.Remove(p)
 	}
 }

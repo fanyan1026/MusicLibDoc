@@ -28,3 +28,9 @@ func TestResolveSymlinks(t *testing.T) {
 		t.Fatalf("ResolveSymlinks(%q)=%q，应为 %q", link, got, want)
 	}
 }
+
+func TestResolveSymlinksMissingPath(t *testing.T) {
+	if got, err := ResolveSymlinks(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatalf("不存在的路径应返回错误，实际得到 %q", got)
+	}
+}

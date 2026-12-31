@@ -43,6 +43,10 @@ func scanLibraryIn(cfg Config, prev *model.Library, full bool, roots []string, p
 	}
 	// 先把根统一到配置里的规范主根，并去掉嵌套/别名重复：
 	// 全库扫描和 watch 增量都经过这里，TrackID 不能因调用方传的目录顺序而漂移。
+	roots = CanonicalRoots(cfg, roots)
+	// 只让本次扫描覆盖到的根目录缓存失效：局部 watch 扫描不能把全库封面
+	// 查找缓存和负缓存一起清空，随后 walker 会把本次根内的命中重新预热。
+	CoverClearRoots(roots)
 	dis := newWalker(cfg, shouldStop).Discover(roots)
 	total := len(dis.audio)
 	if progress != nil {
@@ -176,6 +180,11 @@ func (c *scanCtx) runPool(audio []string, total int, progress ProgressFunc, shou
 	if pool.Incomplete() {
 		// 有 worker 或喂料崩过：结果缺曲目，按「未完成」返回，任务层不会提交。
 		scanLogf(c.logf, "ERROR", "扫描池有 goroutine 异常退出，本次扫描结果不完整，放弃提交")
+		stopped = true
+	}
+	if c.analyzer.panicked.Load() {
+		// process 内部 recover 了单曲解析 panic：虽然扫描池继续跑完，但结果已缺曲/不可信。
+		scanLogf(c.logf, "ERROR", "扫描期间有曲目解析异常，本次扫描结果不完整，放弃提交")
 		stopped = true
 	}
 	if line := pace.summary(len(tracks), time.Since(paceStarted)); line != "" {

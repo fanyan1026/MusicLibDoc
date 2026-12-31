@@ -45,6 +45,10 @@ func (c *serviceCore) repo() library.TrackRepository {
 type CatalogService struct {
 	*serviceCore
 	lib libCache
+	// albumIdx 按曲库 revision 缓存专辑 id 索引，单专辑读取不再线性扫描。
+	albumMu  sync.Mutex
+	albumRev string
+	albumIdx map[string]map[string]any
 }
 
 // TracksService：曲目标记、标签编辑与专辑元数据写用例。

@@ -64,9 +64,74 @@ type dupItem struct {
 // dupHitsForGroup 判定「共用同一份歌词」的一个分组。
 func dupHitsForGroup(items []*model.Track) []DupHit {
 	its := make([]dupItem, len(items))
+	seenID := make(map[string]bool, len(items))
+	duplicateID := false
 	for i, t := range items {
 		its[i] = dupItemOf(t)
+		if seenID[its[i].id] {
+			duplicateID = true
+		}
+		seenID[its[i].id] = true
 	}
+	if duplicateID {
+		// 脏库里同 ID 出现多次时，逐曲过滤同 ID 的语义无法按分组共享，退回原算法。
+		return dupHitsForGroupNaive(its)
+	}
+
+	// 同曲判定只依赖规范化后的歌名/文件名。先把完全相同且自反同曲的输入
+	// 合并成一组，大分组里重复版本很多时不再做 O(n²) 重复比较。
+	type bucket struct {
+		first dupItem
+		items []dupItem
+	}
+	type pairKey struct {
+		title audioName
+		name  audioName
+	}
+	buckets := make([]bucket, 0, len(its))
+	byKey := make(map[pairKey]int, len(its))
+	for _, it := range its {
+		if sameSongItem(it, it) {
+			k := pairKey{title: it.title, name: it.name}
+			if idx, ok := byKey[k]; ok {
+				buckets[idx].items = append(buckets[idx].items, it)
+				continue
+			}
+			byKey[k] = len(buckets)
+			buckets = append(buckets, bucket{first: it, items: []dupItem{it}})
+			continue
+		}
+		// 规范化为空的名称不具备自反同曲性（空名之间仍算不同曲目），逐条独立比较。
+		buckets = append(buckets, bucket{first: it, items: []dupItem{it}})
+	}
+
+	out := make([]DupHit, 0, len(its))
+	for i := range buckets {
+		var others []string
+		for j := range buckets {
+			if i == j {
+				continue
+			}
+			if sameSongItem(buckets[i].first, buckets[j].first) {
+				continue
+			}
+			for _, x := range buckets[j].items {
+				others = append(others, x.t.Name)
+			}
+		}
+		if len(others) == 0 {
+			continue
+		}
+		sort.Strings(others)
+		// 同一规范化组内各曲目的 Others 完全相同；切片只读共享，调用方不得原地修改。
+		for _, it := range buckets[i].items {
+			out = append(out, DupHit{ID: it.id, Others: others})
+		}
+	}
+	return out
+}
+
+func dupHitsForGroupNaive(its []dupItem) []DupHit {
 	var out []DupHit
 	for _, t := range its {
 		var others []string

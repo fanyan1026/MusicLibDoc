@@ -4,6 +4,7 @@ package app
 // 只读不写；写路径在 tracks.go。
 
 import (
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/readmodel"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
@@ -101,10 +102,50 @@ func projectLibraryRaw(raw map[string]any, viewer, skel, small bool) map[string]
 	}
 }
 
+// buildAlbumIndex 按 id 建专辑索引，兼容生产原始投影的 []map[string]any
+// 与 JSON 解码后的 []any。
+func buildAlbumIndex(lib map[string]any) map[string]map[string]any {
+	idx := map[string]map[string]any{}
+	add := func(albums []map[string]any) {
+		for _, a := range albums {
+			if id := core.Str(a["id"]); id != "" {
+				idx[id] = a
+			}
+		}
+	}
+	switch albums := lib["albums"].(type) {
+	case []map[string]any:
+		add(albums)
+	case []any:
+		for _, item := range albums {
+			if a, ok := item.(map[string]any); ok {
+				if id := core.Str(a["id"]); id != "" {
+					idx[id] = a
+				}
+			}
+		}
+	}
+	return idx
+}
+
+// albumByID 取按 revision 缓存的专辑索引中的原始对象（只读）。
+func (s *CatalogService) albumByID(id string) map[string]any {
+	if id == "" {
+		return nil
+	}
+	s.albumMu.Lock()
+	defer s.albumMu.Unlock()
+	lib, rev := store.LibraryCache().GetWithRevision()
+	if s.albumIdx == nil || s.albumRev != rev {
+		s.albumIdx = buildAlbumIndex(lib)
+		s.albumRev = rev
+	}
+	return s.albumIdx[id]
+}
+
 // Album 取单张专辑（可按访客脱敏）。第二个返回值 false 表示专辑不存在。
 func (s *CatalogService) Album(id string, viewer bool) (*readmodel.AlbumView, bool) {
-	lib := store.LibraryCache().Get()
-	al := readmodel.AlbumByIDObj(lib, id)
+	al := s.albumByID(id)
 	if al == nil {
 		return nil, false
 	}

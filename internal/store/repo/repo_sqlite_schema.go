@@ -262,6 +262,10 @@ func (r *sqliteRepo) ensureTrackColumn(name, ddl string) error {
 			found = true
 		}
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
 	if err := rows.Close(); err != nil {
 		return err
 	}
@@ -348,6 +352,10 @@ func (r *sqliteRepo) migrateLosslessColumn() error {
 			return err
 		}
 		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
 	}
 	if err := rows.Close(); err != nil {
 		return err

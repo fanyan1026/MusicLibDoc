@@ -136,11 +136,21 @@ func pruneDuplicateLrcIssues(tracks []model.Track, dirty map[string]bool) {
 // annotateDuplicateLyrics 给共用同一份歌词正文的曲目挂提示。
 func annotateDuplicateLyrics(tracks []model.Track, dirty map[string]bool) {
 	byID := map[string]*model.Track{}
+	oldFP := make([]string, len(tracks))
 	for i := range tracks {
 		t := &tracks[i]
 		byID[t.ID] = t
+		oldFP[i] = t.LrcFP
 	}
-	for _, hit := range duplicateLyrics(tracks) {
+	hits := duplicateLyrics(tracks)
+	// duplicateLyrics 会给缺指纹的老记录补算 LrcFP；这一步发生在 finalizeState
+	// 取 before 快照之前，必须显式标脏，否则补出的指纹只留在内存、下轮重新读歌词。
+	for i := range tracks {
+		if tracks[i].LrcFP != oldFP[i] {
+			dirty[tracks[i].ID] = true
+		}
+	}
+	for _, hit := range hits {
 		t := byID[hit.ID]
 		if t == nil {
 			continue

@@ -132,7 +132,9 @@ func applyChangeToLib(lib *model.Library, ch *Change) {
 		if lib.Tracks == nil {
 			lib.Tracks = map[string]model.Track{}
 		}
-		lib.Tracks[id] = rec.Clone()
+		// SetTrack 已深拷贝并持有独立副本，变更集应用时直接转移所有权；
+		// 变更集用完即丢弃，不再重复深拷贝一次。
+		lib.Tracks[id] = *rec
 	}
 	applyAlbumChanges(lib, ch.Albums, false)
 	applyAlbumChanges(lib, ch.AlbumMeta, true)
@@ -159,6 +161,7 @@ func applyAlbumChanges(lib *model.Library, entries map[string]*model.Album, lega
 		if tbl == nil {
 			tbl = map[string]model.Album{}
 		}
+		// SetAlbum/SetAlbumMeta 已深拷贝，应用时直接转移所有权，与曲目侧一致。
 		tbl[id] = *rec
 		if legacy {
 			lib.AlbumMeta = tbl

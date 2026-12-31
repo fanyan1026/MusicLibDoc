@@ -17,6 +17,10 @@ func CoverClear() {
 	coverlib.ClearScanCaches()
 }
 
+func CoverClearRoots(roots []string) {
+	coverlib.ClearRoots(roots)
+}
+
 func prefillCoverCache(dir string, entries []os.DirEntry, dirMod int64) {
 	coverlib.PrefillCache(dir, entries, dirMod)
 }

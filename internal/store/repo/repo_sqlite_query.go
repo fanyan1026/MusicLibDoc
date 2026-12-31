@@ -175,7 +175,12 @@ func (r *sqliteRepo) trackFTSReady() bool {
 	err := r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
 		WHERE (type='table' AND name='tracks_fts')
 		   OR (type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au'))`).Scan(&n)
-	if err == nil && n == 4 {
+	if err != nil {
+		// 瞬时 SQLITE_BUSY/IO 错误不能写成「永久没有 FTS」：否则本进程内所有
+		// 长关键词查询都会一直回退全表扫描，直到重启。
+		return false
+	}
+	if n == 4 {
 		r.ftsState.Store(1)
 		return true
 	}
@@ -305,7 +310,7 @@ func (r *sqliteRepo) queryTrackPage(q TrackPageQuery) (TrackPageResult, error) {
 		res.HasMore = false
 		return res, nil
 	}
-	query := fmt.Sprintf(`SELECT %s FROM %s%s%s LIMIT ? OFFSET ?`, selectTrackExpr(), trackScanFrom(q, flt), flt.where, trackOrderSQL) // #nosec G201 -- where/排序列/表名只由固定片段拼装，值全走占位符
+	query := fmt.Sprintf(`SELECT %s FROM %s%s%s LIMIT ? OFFSET ?`, selectTrackColumns, trackScanFrom(q, flt), flt.where, trackOrderSQL) // #nosec G201 -- where/排序列/表名只由固定片段拼装，值全走占位符
 	args := append(append([]interface{}{}, flt.args...), size, offset)
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
@@ -396,14 +401,14 @@ func (r *sqliteRepo) queryLosslessCounts(base pageFilter) (*LosslessCounts, erro
 	return c, rows.Err()
 }
 
-// selectTrackExpr 用于分页查询的列表达式辅助，保留与 scanTrackRow 一致的列顺序。
-func selectTrackExpr() string {
+// selectTrackColumns 在包初始化时按 trackColumns 拼一次，分页查询不再每页重建。
+var selectTrackColumns = func() string {
 	cols := make([]string, 0, len(trackColumns))
 	for _, c := range trackColumns {
 		cols = append(cols, c.name)
 	}
 	return strings.Join(cols, ",")
-}
+}()
 
 func matchBaseTrack(t model.Track, dir, needle string) bool {
 	tdir := normDir(t.AlbumDir)
@@ -554,9 +559,6 @@ func memoryIDTracks(filtered []memoryTrackRow) []model.Track {
 func paginateMemory(filtered []model.Track, res TrackPageResult) TrackPageResult {
 	res.Total = len(filtered)
 	start, _ := safeOffset(res.Page, res.PageSize)
-	if start < 0 {
-		start = 0
-	}
 	if start > len(filtered) {
 		start = len(filtered)
 	}
