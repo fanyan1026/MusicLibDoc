@@ -33,13 +33,13 @@ func (s *HeartbeatSet) Start(token uint64, interval, maxIdle time.Duration, rene
 	if s == nil || token == 0 || interval <= 0 {
 		return
 	}
-	s.Stop(token)
 	hb := &slotHeartbeat{stop: make(chan struct{}), done: make(chan struct{})}
 	hb.lastProgress.Store(time.Now().UnixNano())
 	s.mu.Lock()
 	if s.m == nil {
 		s.m = map[uint64]*slotHeartbeat{}
 	}
+	old := s.m[token]
 	s.m[token] = hb
 	s.mu.Unlock()
 	go func() {
@@ -70,6 +70,11 @@ func (s *HeartbeatSet) Start(token uint64, interval, maxIdle time.Duration, rene
 			}
 		}
 	}()
+	if old != nil {
+		// 旧的已从 map 摘除，必须显式停止；不能先停后插，否则并发 Start 会遗留孤儿心跳。
+		close(old.stop)
+		<-old.done
+	}
 }
 
 // Touch 上报 token 仍有进展，刷新无进展计时；未知 token 静默忽略。

@@ -1,6 +1,7 @@
 package jobruntime
 
 import (
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +71,32 @@ func TestHeartbeatSetTouchResetsIdleWindow(t *testing.T) {
 		t.Fatal("停止上报进展后未按无进展上限回收")
 	}
 	hs.Stop(1)
+}
+
+func TestHeartbeatSetConcurrentStartStopsAllHeartbeats(t *testing.T) {
+	hs := NewHeartbeatSet()
+	var calls atomic.Int32
+	for round := 0; round < 8; round++ {
+		var wg sync.WaitGroup
+		for i := 0; i < 8; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				hs.Start(1, time.Millisecond, 0, func() bool {
+					calls.Add(1)
+					return true
+				}, nil)
+			}()
+		}
+		wg.Wait()
+	}
+	hs.Stop(1)
+	n := calls.Load()
+	time.Sleep(30 * time.Millisecond)
+	if got := calls.Load(); got != n {
+		t.Fatalf("并发 Start 后 Stop 仍遗留心跳续租：前 %d 次，后 %d 次", n, got)
+	}
+	hs.StopAll()
 }
 
 func TestHeartbeatSetRenewFalseStopsAndStopAll(t *testing.T) {
