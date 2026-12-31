@@ -85,6 +85,19 @@ async function withLoginTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Pr
   }
 }
 
+function isJsonObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function badResponseFailure(path: string, status: number): ApiFailure {
+  const displayPath = path.startsWith("/") ? path : `/${path}`;
+  const msg = t("ui.api.service_returned_non_json_response", { status, path: displayPath });
+  return new ApiFailure(
+    { error: msg, code: "bad_response", params: { status, path: displayPath } },
+    msg,
+  );
+}
+
 async function postJson(path: string, body?: unknown): Promise<Record<string, unknown>> {
   return withLoginTimeout(async (signal) => {
     const r = await fetch(BASE + path, {
@@ -93,8 +106,23 @@ async function postJson(path: string, body?: unknown): Promise<Record<string, un
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
-    const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!r.ok) throw new ApiFailure(j.error ? j : { error: `HTTP ${r.status}` }, `HTTP ${r.status}`);
+    const ct = r.headers.get("content-type") || "";
+    const jsonish = ct.includes("application/json") || ct.includes("+json");
+    if (r.ok && !jsonish) throw badResponseFailure(path, r.status);
+    let parsed: unknown = {};
+    try {
+      parsed = await r.json();
+    } catch {
+      if (r.ok) throw badResponseFailure(path, r.status);
+    }
+    if (!isJsonObject(parsed)) {
+      if (r.ok) throw badResponseFailure(path, r.status);
+      parsed = {};
+    }
+    const j = parsed as Record<string, unknown>;
+    if (!r.ok || (typeof j.error === "string" && j.error)) {
+      throw new ApiFailure(j.error ? j : { error: `HTTP ${r.status}` }, `HTTP ${r.status}`);
+    }
     return j;
   });
 }

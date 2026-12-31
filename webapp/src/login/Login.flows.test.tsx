@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { currentLang } from "../i18n";
+import { currentLang, t } from "../i18n";
 import { useUi } from "../stores/ui";
 import Login from "./Login";
 
@@ -472,5 +472,78 @@ describe("Login 普通登录与首次设置", () => {
     fireEvent.change(screen.getByLabelText("界面语言"), { target: { value: "en" } });
     expect(useUi.getState().lang).toBe("en");
     expect(currentLang()).toBe("en");
+  });
+});
+
+describe("Login 响应校验", () => {
+  const badResponse = (status: number) =>
+    t("ui.api.service_returned_non_json_response", { status, path: "/api/login" });
+
+  it("登录接口 200 返回 HTML 非 JSON 时按 bad_response 报错，不当作成功跳转", async () => {
+    mockLoginFetch({ token_enabled: true }, (url) => {
+      if (url.endsWith("/api/login")) {
+        return new Response("<html>login</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        });
+      }
+      return jsonResponse(404, { error: "not found" });
+    });
+    render(<Login />);
+    await screen.findByRole("button", { name: "进入" });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "secret-pass" } });
+    fireEvent.click(screen.getByRole("button", { name: "进入" }));
+    expect(await screen.findByText(badResponse(200))).toBeTruthy();
+    const submit = screen.getByRole("button", { name: "进入" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+  });
+
+  it("登录接口 200 返回非对象 JSON 时同样按 bad_response 报错", async () => {
+    mockLoginFetch({ token_enabled: true }, (url) => {
+      if (url.endsWith("/api/login")) {
+        return new Response("[]", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return jsonResponse(404, { error: "not found" });
+    });
+    render(<Login />);
+    await screen.findByRole("button", { name: "进入" });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "secret-pass" } });
+    fireEvent.click(screen.getByRole("button", { name: "进入" }));
+    expect(await screen.findByText(badResponse(200))).toBeTruthy();
+    const submit = screen.getByRole("button", { name: "进入" }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+  });
+
+  it("改密接口 200 返回 HTML 时显示错误并恢复按钮，不视为改密成功", async () => {
+    window.history.replaceState({}, "", "/?change=1");
+    mockLoginFetch(
+      { must_change_password: true, initial_password: "init-pass-123" },
+      (url) => {
+        if (url.endsWith("/api/password")) {
+          return new Response("<html>gateway</html>", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+          });
+        }
+        return jsonResponse(404, { error: "not found" });
+      },
+    );
+    render(<Login />);
+    await screen.findByText("首次使用必须修改初始密码，改完才能进入主界面。");
+    fireEvent.change(screen.getByLabelText("当前密码"), { target: { value: "init-pass-123" } });
+    fireEvent.change(screen.getByLabelText("新密码（至少 8 位）"), { target: { value: "new-pass-123" } });
+    fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "new-pass-123" } });
+    const save = screen.getByRole("button", { name: "保存新密码并进入" }) as HTMLButtonElement;
+    fireEvent.click(save);
+    expect(
+      await screen.findByText(
+        t("ui.api.service_returned_non_json_response", { status: 200, path: "/api/password" }),
+      ),
+    ).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole("button", { name: "保存新密码并进入" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByText("初始密码已修改，正在进入主界面…")).toBeNull();
   });
 });
