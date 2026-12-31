@@ -477,14 +477,7 @@ func ResolveAlbumsEx(cfg *provider.Runtime, albumIDs []string, force bool,
 		first := realTagsForTrack(ts[0])
 		artist := albumArtistQuery(first, "")
 		hint := albumQueryHint(first, "")
-		var titles []string
-		for _, t := range ts {
-			ti := t.Title
-			if ti == "" {
-				ti = t.Name
-			}
-			titles = append(titles, ti)
-		}
+		titles := albumLocalTitles(ts)
 		meta := resolvePy(cfg, artist, hint, len(ts), titles)
 		if meta == nil {
 			album := naming.CleanAlbumName(hint)

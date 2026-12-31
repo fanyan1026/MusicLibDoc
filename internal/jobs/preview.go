@@ -240,8 +240,25 @@ func previewAlbumDownloadWithRepo(cfg *provider.Runtime, albumID string, forceAl
 	base.Items = items
 	counts := previewCounts(items)
 	base.Counts = &counts
-	previewCachePut(cacheKey, base)
+	if previewCacheable(items, cfg) {
+		previewCachePut(cacheKey, base)
+	}
 	return base, nil
+}
+
+// previewCacheable 只在预览完整且没有瞬时平台错误时写入缓存：网络/风控
+// 失败或任务被取消时生成的 no_candidate 不能缓存，否则重开预览会继续
+// 命中错误结果，用户无法重试。
+func previewCacheable(items []trackPreviewItem, cfg *provider.Runtime) bool {
+	if cfg != nil && cfg.Context().Err() != nil {
+		return false
+	}
+	for _, it := range items {
+		if it.ReasonCode == "platform_error" {
+			return false
+		}
+	}
+	return true
 }
 
 // previewBase 组装专辑级展示字段；matched=false 时调用方只返回提示。
@@ -364,6 +381,15 @@ func previewOneTrackWithRepo(track model.Track, cfg *provider.Runtime, allMeta m
 		return pv.item
 	}
 	pr := match.PickLyric(track, cfg, slot, allMeta, nil, 3, 4, match.AlbumPerfect(track, allMeta))
+	if pr != nil && pr.Err != nil {
+		if pv.locked {
+			return pv.item
+		}
+		// 平台直取失败（网络/风控）与平台确实没有歌词不同：不能伪装成
+		// no_candidate，也不能进入预览缓存，必须提示用户可以重试。
+		pv.mark("missing", "no_candidate", "平台取歌词失败（网络或风控），可重试", "platform_error")
+		return pv.item
+	}
 	if pr == nil || strings.TrimSpace(pr.Text) == "" {
 		if pv.locked {
 			return pv.item

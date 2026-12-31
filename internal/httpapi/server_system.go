@@ -171,6 +171,9 @@ func (s *Server) config(r *http.Request) (httpkit.Response, error) {
 	if fail != nil {
 		return httpkit.Response{}, httpkit.NewHandlerError(fail.Status, fail.Code, fail.Message, fail.Params)
 	}
+	// jobs.max_parallel 可能随本次配置变化：由 HTTP 编排层通知任务管理器
+	// 刷新上限并唤醒等待队列，避免让 store 反向依赖 jobs。
+	s.manager().RefreshParallelism()
 	restartRequired := configRestartRequired()
 	warns := outcome.Warnings
 	warns = configSaveWarnings(warns, outcome.PortChanged && outcome.PortCommitted && restartRequired)

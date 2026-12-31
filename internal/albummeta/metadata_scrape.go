@@ -3,7 +3,6 @@ package albummeta
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -30,7 +29,7 @@ func albumCoverBytes(cfg *provider.Runtime, meta model.Album, dir string) []byte
 	}
 	if dir != "" {
 		if p := coverlib.FindCover(dir, true); p != "" {
-			if b, err := os.ReadFile(p); err == nil && len(b) > 0 && len(b) <= media.CoverEmbedMax { // #nosec G304 -- p 由 FindCover 在已授权专辑目录内枚举得到
+			if b, err := core.ReadFileLimit(p, media.CoverEmbedMax); err == nil && len(b) > 0 { // #nosec G304 -- p 由 FindCover 在已授权专辑目录内枚举得到
 				return b
 			}
 		}

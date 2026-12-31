@@ -5,7 +5,7 @@
  * 2. 刮削预览：/api/album/tag/preview 看平台给的曲序与标题，写入走 tags/edit；
  * 3. 预览歌词：/api/preview 只读原文与编码。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, post } from "../api/client";
 import { Badge, Modal, useJob } from "../components";
 import { useUi } from "../stores/ui";
@@ -30,6 +30,7 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
   const [jobId, setJobId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const querySeq = useRef(0);
   const job = useJob(jobId);
   const { job: liveJob } = job;
   const summary = ((liveJob?.summary || {}) as Row);
@@ -55,6 +56,7 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
 
   /** 起一次版本查询任务；album_name / artist 留空时后端回落到真实标签。 */
   const query = (nm: string, ar: string, pf: string) => {
+    const seq = ++querySeq.current;
     const body: Row = { album_id: album.id };
     if (nm.trim()) body.album_name = nm.trim();
     if (ar.trim()) body.artist = ar.trim();
@@ -63,14 +65,29 @@ export function AlbumVersionPicker({ album, onClose, onDone }: { album: Album; o
     setJobId(null);
     // 起后台任务走 POST：GET 版本接口能被 <img src> 触发，后端已只放行 POST。
     post<Job>("/api/album/versions", body)
-      .then((j) => setJobId(j.id))
-      .catch((e) => setError((e as Error).message));
+      .then((j) => {
+        // 连续查询时旧请求的响应不能覆盖新请求的 jobId。
+        if (seq !== querySeq.current) return;
+        setJobId(j.id);
+      })
+      .catch((e) => {
+        if (seq !== querySeq.current) return;
+        setError((e as Error).message);
+      });
   };
 
   useEffect(() => {
-    query(album.name || "", album.artist || "", "all");
+    // 初始自动查询不传曲库里的专辑名/歌手：留空让后端按真实音频标签纠正旧库兜底值。
+    query("", "", "all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [album.id]);
+
+  useEffect(() => {
+    return () => {
+      // 卸载/切专辑后迟到响应不再更新当前弹窗。
+      querySeq.current += 1;
+    };
+  }, []);
 
   // 后端把「专辑不在曲库」这类原因写在 summary.error 里，任务本身仍是 done。
   useEffect(() => {

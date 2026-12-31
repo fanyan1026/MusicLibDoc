@@ -95,7 +95,7 @@ describe("AlbumVersionPicker 手动匹配专辑", () => {
 
     expect(screen.getByText("手动匹配专辑")).toBeTruthy();
     expect(await screen.findByText("版本一")).toBeTruthy();
-    expect(bodies[0]).toEqual({ album_id: "al1", album_name: "晨曲专辑", artist: "原歌手" });
+    expect(bodies[0]).toEqual({ album_id: "al1" });
     expect(screen.getByRole("option", { name: "网易云" })).toBeTruthy();
     expect(screen.getByRole("option", { name: "QQ 音乐" })).toBeTruthy();
     expect(screen.queryByRole("option", { name: "已停用" })).toBeNull();
@@ -124,6 +124,58 @@ describe("AlbumVersionPicker 手动匹配专辑", () => {
       title_rate: 0.5,
       download: false,
     });
+  });
+
+  it("初始查询留空走真实标签回退，连续查询时旧响应不覆盖新任务", async () => {
+    let resolveFirst: (r: Response) => void = () => undefined;
+    let postCount = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/sources") return jsonResponse(200, { list: [] });
+      if (url === "/api/album/versions" && init?.method === "POST") {
+        postCount += 1;
+        if (postCount === 1) {
+          return new Promise<Response>((res) => {
+            resolveFirst = res;
+          });
+        }
+        return jsonResponse(200, { id: "job-new" });
+      }
+      if (url.startsWith("/api/job?id=job-new")) {
+        return jsonResponse(200, {
+          id: "job-new",
+          status: "done",
+          summary: {
+            local_count: 1,
+            versions: [{ id: "v-new", source: "qq", name: "新版本", artist: "新歌手", year: 2021, tracks_total: 2, title_rate: 1, score: 90 }],
+          },
+        });
+      }
+      if (url.startsWith("/api/job?id=job-old")) {
+        return jsonResponse(200, {
+          id: "job-old",
+          status: "done",
+          summary: {
+            local_count: 1,
+            versions: [{ id: "v-old", source: "netease", name: "旧版本", artist: "旧歌手" }],
+          },
+        });
+      }
+      return jsonResponse(404, { error: "not found" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AlbumVersionPicker album={album} onClose={() => undefined} onDone={() => undefined} />);
+    await waitFor(() => expect(postCount).toBe(1));
+
+    fireEvent.change(screen.getByPlaceholderText("专辑名"), { target: { value: "新专辑" } });
+    fireEvent.change(screen.getByPlaceholderText("歌手"), { target: { value: "新歌手" } });
+    fireEvent.click(screen.getByRole("button", { name: "手动查询" }));
+    expect(await screen.findByText("新版本")).toBeTruthy();
+
+    resolveFirst(jsonResponse(200, { id: "job-old" }));
+    await waitFor(() => expect(screen.queryByText("旧版本")).toBeNull());
+    expect(screen.getByText("新版本")).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("job-old"))).toBe(false);
   });
 
   it("手动查询改名与平台、显示空版本提示、接口失败与采用失败提示", async () => {

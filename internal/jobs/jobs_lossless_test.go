@@ -140,6 +140,43 @@ func TestApplyAlbumConsistencyScopedToSelectedAlbums(t *testing.T) {
 	}
 }
 
+func TestApplyAlbumConsistencyReportsFailureWhenLeaseInvalid(t *testing.T) {
+	resetScanSlotLeaseForTest()
+	t.Cleanup(resetScanSlotLeaseForTest)
+	tempLibrary(t)
+	dir := t.TempDir()
+	recs := make([]map[string]any, 0, 4)
+	for i, level := range []string{lossless.LevelFake, lossless.LevelFake, lossless.LevelOK, lossless.LevelOK} {
+		id := "al-a" + string(rune('0'+i))
+		recs = append(recs, map[string]any{
+			"id": id, "path": writeFake(t, dir, id+".flac"), "album_id": "al-a",
+			"lossless": map[string]any{"level": level},
+		})
+	}
+	if err := saveTestTrackObjs(recs, nil); err != nil {
+		t.Fatalf("写库失败：%v", err)
+	}
+	j := Default.NewJob("t", "lossless")
+	j.scanSlotHeld = true
+	j.claimScanSlotLease()
+	if j.scanSlotLeaseToken() == 0 {
+		t.Fatal("测试准备：应成功领取扫描槽位")
+	}
+	scanSlot.Revoke()
+	if j.scanSlotLeaseValid() {
+		t.Fatal("测试准备：撤销后租约应失效")
+	}
+
+	hinted, failed := applyAlbumConsistency(j, map[string]bool{"al-a": true})
+	if !failed || hinted != 0 {
+		t.Fatalf("租约失效时不得把未落盘线索报为成功：hinted=%d failed=%v", hinted, failed)
+	}
+	info, _ := losslessInfoFromObj(trackObjByID("al-a2")["lossless"])
+	if info.HasReason(lossless.ReasonAlbumMixedSource) {
+		t.Fatalf("租约失效后不应落库线索：%+v", info)
+	}
+}
+
 func TestVerdictObjShape(t *testing.T) {
 	v := lossless.Verdict{
 		Level: lossless.LevelFake, CutoffHz: 19811.37, NyquistHz: 22050,

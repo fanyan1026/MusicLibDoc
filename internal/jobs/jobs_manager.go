@@ -204,33 +204,61 @@ func (m *Manager) submitTask(j *Job, cap int, task Task) *Job {
 		j.ReleaseQueuedSlots()
 		return nil
 	}
-	if len(m.Running) < m.MaxPar {
-		// NewJob 已先把 queued 状态暴露给取消接口；首次运行也必须原子认领，
-		// 否则已取消任务会复活，并在结束时误释放另一个扫描持有的槽位。
-		if !j.claimRunning() {
-			// 任务在暴露给取消接口后、首次认领前被取消/置终态：不再进入执行器，
-			// 但必须摘掉闭包和任务 ctx，并幂等释放已占槽位，避免常驻内存或泄漏。
-			m.mu.Unlock()
-			j.setTask(nil)
-			if j.stop != nil {
-				j.stop()
-			}
-			j.ReleaseQueuedSlots()
-			return j
-		}
-		m.Running[j.ID] = j
-		m.mu.Unlock()
-		go m.Exec(j)
-		return j
-	}
+	// 统一先入队再派发：有空闲槽位时也按等待队列顺序认领，新任务不能越过
+	// 已排队的任务插队；取消接口可能在暴露后已把任务置终态，此时不再入队。
 	j.mu.Lock()
-	queued := j.Status == "queued"
+	queued := j.Status == string(JobQueued)
 	j.mu.Unlock()
 	if queued {
 		m.queueLocked().Append(j)
 	}
+	starts := m.dispatchLocked()
 	m.mu.Unlock()
+	if !queued {
+		// 与旧快速启动分支一致：任务在暴露给取消接口后、提交前已被取消/置终态，
+		// 不能复活，也不能把闭包、ctx 和已占槽位留在任务表里。
+		j.setTask(nil)
+		if j.stop != nil {
+			j.stop()
+		}
+		j.ReleaseQueuedSlots()
+	}
+	for _, next := range starts {
+		go m.Exec(next)
+	}
 	return j
+}
+
+// RefreshParallelism 在配置保存后刷新并发上限并补位派发；调高上限时
+// 唤醒已有队列，调低上限时不立即撤销正在运行的任务，但后续收尾不再超配额。
+func (m *Manager) RefreshParallelism() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.MaxPar = jobMaxParallel()
+	starts := m.dispatchLocked()
+	m.mu.Unlock()
+	for _, next := range starts {
+		go m.Exec(next)
+	}
+}
+
+// dispatchLocked 在并发上限内按队列顺序认领任务，返回需要异步启动的任务。
+// 调用方必须持有 m.mu；上限检查放在认领之前，避免 finish/Refresh 绕过 MaxPar。
+func (m *Manager) dispatchLocked() []*Job {
+	if m.MaxPar < 1 {
+		m.MaxPar = 1
+	}
+	var starts []*Job
+	for len(m.Running) < m.MaxPar {
+		next := m.claimNextLocked()
+		if next == nil {
+			break
+		}
+		starts = append(starts, next)
+	}
+	return starts
 }
 func (m *Manager) Exec(j *Job) {
 	defer func() {
@@ -376,7 +404,10 @@ func (m *Manager) finish(j *Job) {
 		mgr.mu.Lock()
 		delete(mgr.Running, j.ID)
 		mgr.lastDone = j
-		next := mgr.claimNextLocked()
+		// 收尾时同步一次配置：运行中调低 jobs.max_parallel 后，后续认领必须
+		// 按新上限检查，不能每完成一个任务仍无条件拉起一个等待任务。
+		mgr.MaxPar = jobMaxParallel()
+		starts := mgr.dispatchLocked()
 		mgr.mu.Unlock()
 		if jobShouldNotify(j) {
 			go func() {
@@ -385,7 +416,7 @@ func (m *Manager) finish(j *Job) {
 				mgr.sendJobNotification(jobNoticeFromSnapshot(j.Snapshot()))
 			}()
 		}
-		if next != nil {
+		for _, next := range starts {
 			go mgr.Exec(next)
 		}
 	})

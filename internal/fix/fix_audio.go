@@ -60,8 +60,8 @@ func ActReplaceLyric(ctx context.Context, track *model.Track, issue model.Issue,
 	cfg := store.LoadConfigSnapshot()
 	rt := provider.NewRuntime(cfg).WithContext(ctx)
 	pr := match.ChooseForTrack(*track, rt, nil)
-	if pr == nil || pr.Text == "" {
-		return "", fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", cfg.MinMatchScore)
+	if err := checkReplaceLyricPick(pr, cfg.MinMatchScore); err != nil {
+		return "", err
 	}
 	path, lines, err := SaveLyricWithOptions(track, pr.Text, dryRun, opt, logf...)
 	if err != nil {
@@ -72,6 +72,19 @@ func ActReplaceLyric(ctx context.Context, track *model.Track, issue model.Issue,
 		track.LrcName = filepath.Base(path)
 	}
 	return fmt.Sprintf("重新下载歌词 → %s（评分 %.0f，%s，%d 行）", pr.Cand.Source, pr.Score, pr.How, lines), nil
+}
+
+// checkReplaceLyricPick 区分「平台取歌词失败（可重试）」与「平台确实没有
+// 匹配歌词」；PickResult.Err 携带网络/风控错误时必须原样上抛，不能提示成
+// 没有找到匹配度足够的歌词。
+func checkReplaceLyricPick(pr *match.PickResult, minScore int) error {
+	if pr != nil && pr.Err != nil {
+		return fmt.Errorf("平台取歌词失败（网络或风控），可重试：%w", pr.Err)
+	}
+	if pr == nil || strings.TrimSpace(pr.Text) == "" {
+		return fmt.Errorf("平台没找到匹配度 ≥%d 的歌词", minScore)
+	}
+	return nil
 }
 func ActRenameAudio(track *model.Track, issue model.Issue, dryRun bool) (string, error) {
 	// 目标路径、歌词联动与撞名判断全部来自 PlanRenameAction，规划与执行同源。

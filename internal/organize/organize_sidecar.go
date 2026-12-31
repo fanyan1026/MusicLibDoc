@@ -174,15 +174,34 @@ func sameFileContent(a, b string) bool {
 	if err != nil || sa.Size() != sb.Size() {
 		return false
 	}
-	ba, err := os.ReadFile(a) // #nosec G304 -- 两边路径都由整理规划器校验过（库内/待整理内）
+	fa, err := os.Open(a) // #nosec G304 -- 两边路径都由整理规划器校验过（库内/待整理内）
 	if err != nil {
 		return false
 	}
-	bb, err := os.ReadFile(b) // #nosec G304 -- 同上
+	defer fa.Close()
+	fb, err := os.Open(b) // #nosec G304 -- 同上
 	if err != nil {
 		return false
 	}
-	return bytes.Equal(ba, bb)
+	defer fb.Close()
+	// 大歌词文件按固定 64 KiB 分块比较，避免两份内容同时整份进内存。
+	bufA := make([]byte, 64*1024)
+	bufB := make([]byte, 64*1024)
+	for {
+		na, ea := io.ReadFull(fa, bufA)
+		nb, eb := io.ReadFull(fb, bufB)
+		if na != nb || !bytes.Equal(bufA[:na], bufB[:nb]) {
+			return false
+		}
+		aEOF := ea == io.EOF || ea == io.ErrUnexpectedEOF
+		bEOF := eb == io.EOF || eb == io.ErrUnexpectedEOF
+		if ea != nil && !aEOF || eb != nil && !bEOF {
+			return false
+		}
+		if aEOF || bEOF {
+			return aEOF && bEOF
+		}
+	}
 }
 
 // errSidecarSourceNotRegular 表示随行文件源路径不是普通文件（如软链/设备/目录）。

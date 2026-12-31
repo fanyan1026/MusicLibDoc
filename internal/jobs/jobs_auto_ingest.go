@@ -143,9 +143,9 @@ type autoIngestRun struct {
 	verifyIntegrity bool
 	ffmpegPath      string
 	led             *intake.Ledger
-	reverted        map[string]int64 // 用户主动撤销的源：未变化前不再自动入库
-	superseded      map[string]int64 // 被新入库覆盖作废的旧源：未变化前也不重放，避免来回覆盖
-	handled         map[string]int64 // 已成功入库的源（placed/scanned）：未变化前不重复搬运
+	reverted        map[string]intake.SourceStamp // 用户主动撤销的源：未变化前不再自动入库
+	superseded      map[string]intake.SourceStamp // 被新入库覆盖作废的旧源：未变化前也不重放，避免来回覆盖
+	handled         map[string]intake.SourceStamp // 已成功入库的源（placed/scanned）：未变化前不重复搬运
 
 	placed, skipped, failed, newFailed int
 	processed, integrityChecks         int
@@ -532,45 +532,49 @@ func (r *autoIngestRun) notify() {
 // autoIngestReverted 收集「已被用户撤销」的源路径与撤销时间。
 // 文件名/修改时间没有变化时，这些文件不再自动入库：撤销是用户的明确决定。
 // 被覆盖作废的记录是 StatusSuperseded，不能混进这里。
-func autoIngestReverted(led *intake.Ledger) map[string]int64 {
+func autoIngestReverted(led *intake.Ledger) map[string]intake.SourceStamp {
 	return autoIngestSourcesByStatus(led, intake.StatusReverted)
 }
 
 // autoIngestSuperseded 收集「被新入库覆盖作废」的旧源路径与作废时间。
 // 这些旧文件留在待整理目录时，未变化前也不能再自动搬：否则下一轮会把新文件
 // 覆盖回去，造成按分钟来回覆盖。
-func autoIngestSuperseded(led *intake.Ledger) map[string]int64 {
+func autoIngestSuperseded(led *intake.Ledger) map[string]intake.SourceStamp {
 	return autoIngestSourcesByStatus(led, intake.StatusSuperseded)
 }
 
 // autoIngestHandled 收集已成功入库（placed / scanned）的源路径与最近处理时间。
 // 扫描会把 placed 推进为 scanned，所以两种状态都要算；账本还会持久化已归档
 // 及被 maxEntries 裁掉的历史源墓碑，避免超过上限后旧源被重新自动入库。
-func autoIngestHandled(led *intake.Ledger) map[string]int64 {
-	return led.HandledSources()
+func autoIngestHandled(led *intake.Ledger) map[string]intake.SourceStamp {
+	return led.HandledSourceStamps()
 }
 
-func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]int64 {
-	out := map[string]int64{}
+func autoIngestSourcesByStatus(led *intake.Ledger, status string) map[string]intake.SourceStamp {
+	out := map[string]intake.SourceStamp{}
 	for _, e := range led.List(0, "", "") {
 		if e.Status != status || strings.TrimSpace(e.Src) == "" {
 			continue
 		}
 		k := intake.SourceKey(e.Src)
-		if e.At > out[k] {
-			out[k] = e.At
+		cur, ok := out[k]
+		hasSig := e.Size > 0 || e.MTime != 0
+		curHasSig := cur.Size > 0 || cur.MTime != 0
+		if !ok || e.At > cur.At || (e.At == cur.At && !curHasSig && hasSig) {
+			out[k] = intake.SourceStamp{At: e.At, Size: e.Size, MTime: e.MTime}
 		}
 	}
 	return out
 }
 
-// autoIngestWasReverted 判断文件是否在撤销之后没再变化。
-// 用户重新放一份同名但更新的文件进来时，仍允许自动入库。
-func autoIngestWasReverted(src string, reverted map[string]int64) bool {
+// autoIngestWasReverted 判断文件是否仍与撤销/作废/已处理时是同一份。
+// 优先比较账本保存的 Size+MTime 指纹：同名替换文件即使保留旧 mtime 或同秒改动，
+// 也能被放行重新入库；旧账本/墓碑没有指纹时回退到原来的秒级 mtime <= At 判定。
+func autoIngestWasReverted(src string, reverted map[string]intake.SourceStamp) bool {
 	if len(reverted) == 0 || src == "" {
 		return false
 	}
-	at, ok := reverted[intake.SourceKey(src)]
+	stamp, ok := reverted[intake.SourceKey(src)]
 	if !ok {
 		return false
 	}
@@ -578,7 +582,15 @@ func autoIngestWasReverted(src string, reverted map[string]int64) bool {
 	if err != nil {
 		return false
 	}
-	return st.ModTime().Unix() <= at
+	if stamp.MTime != 0 {
+		return st.Size() == stamp.Size && st.ModTime().UnixNano() == stamp.MTime
+	}
+	if stamp.Size > 0 {
+		// 更早的账本只存了大小、没有 mtime：大小不同直接放行；大小相同且
+		// 不晚于处理时间仍按原记录跳过，mtime 更新则视为新文件。
+		return st.Size() == stamp.Size && st.ModTime().Unix() <= stamp.At
+	}
+	return st.ModTime().Unix() <= stamp.At
 }
 
 // autoIngestReady 只放行「无阻塞、无冲突、来源文件已经写完」的条目。

@@ -384,6 +384,42 @@ func (l *Ledger) HandledSources() map[string]int64 {
 	return out
 }
 
+// SourceStamp 是入库账本中一条源文件的最近处理时间与（若有记录的）文件指纹。
+// 旧账本和持久化墓碑只有 At；对应的 Size/MTime 为 0，调用方按旧规则回退。
+type SourceStamp struct {
+	At    int64
+	Size  int64
+	MTime int64
+}
+
+// HandledSourceStamps 与 HandledSources 口径一致，但额外带回账本条目中保存的
+// 源文件 Size/MTime，供自动入库判断同名同路径文件是否真的被替换过。
+func (l *Ledger) HandledSourceStamps() map[string]SourceStamp {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make(map[string]SourceStamp, len(l.handled)+len(l.entries))
+	for k, at := range l.handled {
+		out[k] = SourceStamp{At: at}
+	}
+	for _, e := range l.entries {
+		if !handledSourceStatus(e.Status) {
+			continue
+		}
+		src := strings.TrimSpace(e.Src)
+		if src == "" {
+			continue
+		}
+		k := SourceKey(src)
+		cur, ok := out[k]
+		hasSig := e.Size > 0 || e.MTime != 0
+		curHasSig := cur.Size > 0 || cur.MTime != 0
+		if !ok || e.At > cur.At || (e.At == cur.At && !curHasSig && hasSig) {
+			out[k] = SourceStamp{At: e.At, Size: e.Size, MTime: e.MTime}
+		}
+	}
+	return out
+}
+
 // trimEntries 把账本裁到 maxEntries。优先级：未结案（placed/scanned）> 其它
 // > archived；同一档内旧的先走。裁剪后仍按原来的「最新在前」顺序输出——
 // 以前按优先级分组拼回去，顺序被打乱，FindByDst 会拿到较旧的那条。

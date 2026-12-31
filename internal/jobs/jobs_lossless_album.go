@@ -29,11 +29,13 @@ func (b *albumHintBatch) add(rec, base model.Track) {
 }
 
 func (b *albumHintBatch) flush() bool {
+	if !b.j.scanSlotLeaseValid() {
+		// 租约失效时即使当前没有积压，也不能让调用方误以为已全部落盘。
+		b.failed = true
+		return false
+	}
 	if len(b.pending) == 0 {
 		return true
-	}
-	if !b.j.scanSlotLeaseValid() {
-		return false
 	}
 	if err := saveTracks(b.j.tracks(), b.pending, b.base); err != nil {
 		b.j.LogC("warn", "写库失败："+err.Error(), "lossless_save_failed")
@@ -73,8 +75,7 @@ func applyAlbumConsistency(j *Job, scope map[string]bool) (int, bool) {
 		next.SetLossless(info)
 		b.add(next, base)
 	}
-	b.flush()
-	if b.failed && len(b.pending) > 0 {
+	if !b.flush() || (b.failed && len(b.pending) > 0) {
 		j.LogC("warn", "专辑一致性线索未能全部保存", "lossless_save_failed")
 		return b.hinted, true
 	}
