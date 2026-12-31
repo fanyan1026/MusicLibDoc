@@ -3,6 +3,7 @@ package intake
 // 整理预写日志：落位前登记，批量提交后清理，崩溃后恢复为待核对。
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -516,6 +517,36 @@ func TestRecordUnresolvedSaveFailureKeepsMutualExclusionInMemory(t *testing.T) {
 	}
 	if newNow, ok := led.FindByID(got.ID); !ok || newNow.Status != StatusUnknown {
 		t.Fatalf("内存新记录应为待核对：ok=%v %+v", ok, newNow)
+	}
+}
+
+func TestPendingJournalAppendsNewlineAfterTruncatedTail(t *testing.T) {
+	dir := t.TempDir()
+	led := &Ledger{dir: dir}
+	path := led.pendingPath()
+	partial := `{"op":"begin","pending":{"entry":`
+	if err := os.WriteFile(path, []byte(partial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := pendingRecord{Op: pendingOpDone, IDs: []string{"p1"}}
+	if err := led.appendPendingRecordsLocked([]pendingRecord{rec}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPrefix := partial + "\n"
+	if !strings.HasPrefix(string(raw), wantPrefix) {
+		t.Fatalf("追加前应先补换行，得到 %q", raw)
+	}
+	line := strings.TrimSuffix(strings.TrimPrefix(string(raw), wantPrefix), "\n")
+	var got pendingRecord
+	if err := json.Unmarshal([]byte(line), &got); err != nil {
+		t.Fatalf("补换行后的新记录应独立成行可解析：%q err=%v", line, err)
+	}
+	if got.Op != pendingOpDone || len(got.IDs) != 1 || got.IDs[0] != "p1" {
+		t.Fatalf("新记录解析不对：%+v", got)
 	}
 }
 

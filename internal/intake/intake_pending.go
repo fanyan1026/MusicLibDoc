@@ -296,11 +296,32 @@ func (l *Ledger) appendPendingRecordsLocked(records []pendingRecord) error {
 	}
 	raw := buf.Bytes()
 	path := l.pendingPath()
-	_, statErr := os.Stat(path)
+	st, statErr := os.Stat(path)
 	firstCreate := errors.Is(statErr, os.ErrNotExist)
+	prefixNewline := false
+	if statErr == nil && st.Size() > 0 {
+		rf, rerr := os.Open(path) // #nosec G304 -- 固定私有数据目录下的预写日志
+		if rerr != nil {
+			return rerr
+		}
+		var last [1]byte
+		_, rerr = rf.ReadAt(last[:], st.Size()-1)
+		_ = rf.Close()
+		if rerr != nil {
+			return rerr
+		}
+		prefixNewline = last[0] != '\n'
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- 固定私有数据目录下的预写日志
 	if err != nil {
 		return err
+	}
+	if prefixNewline {
+		// 上一次短写可能留下没有换行的半行；先补换行，避免新记录粘在坏行上被一并丢弃。
+		if _, err := f.Write([]byte{'\n'}); err != nil {
+			_ = f.Close()
+			return err
+		}
 	}
 	if _, err := f.Write(raw); err != nil {
 		_ = f.Close()
