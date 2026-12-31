@@ -128,6 +128,58 @@ func TestTxWriteNewFileFailureRemovesPartial(t *testing.T) {
 	}
 }
 
+func TestTxWriteWriteFailureKeepsConcurrentPublishedFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	played := filepath.Join(dir, "other.tmp")
+	err := TxWrite(p, func() error {
+		if err := os.WriteFile(played, []byte("concurrent"), 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(played, p); err != nil {
+			return err
+		}
+		return errors.New("本次写入失败")
+	}, nil)
+	if err == nil {
+		t.Fatal("应返回写入错误")
+	}
+	b, rerr := os.ReadFile(p)
+	if rerr != nil || string(b) != "concurrent" {
+		t.Fatalf("并发写入者发布的文件被误删：content=%q err=%v", b, rerr)
+	}
+	if !strings.Contains(err.Error(), "未删除") {
+		t.Fatalf("错误信息应说明未删除并发文件，得到 %v", err)
+	}
+}
+
+func TestTxWriteVerifyFailureKeepsConcurrentReplacement(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "fresh.lrc")
+	verr := core.NewDetailError("lrc_write_verify_failed", errors.New("校验失败"), nil)
+	err := TxWrite(p, func() error { return os.WriteFile(p, []byte("ours"), 0o644) }, func(path string) error {
+		tmp := path + ".other"
+		if werr := os.WriteFile(tmp, []byte("concurrent"), 0o644); werr != nil {
+			return werr
+		}
+		if rerr := os.Rename(tmp, path); rerr != nil {
+			return rerr
+		}
+		return verr
+	})
+	if err == nil {
+		t.Fatal("应返回校验错误")
+	}
+	b, rerr := os.ReadFile(p)
+	if rerr != nil || string(b) != "concurrent" {
+		t.Fatalf("校验失败清理误删并发替换的文件：content=%q err=%v", b, rerr)
+	}
+	de, ok := core.DetailErrorOf(err)
+	if !ok || de.Params["tx_deleted"] != false {
+		t.Fatalf("保留并发文件时 tx_deleted 必须为 false：%#v", de)
+	}
+}
+
 func TestTxWriteVerifyFailureOnNewFileSaysCannotRestore(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "fresh.lrc")

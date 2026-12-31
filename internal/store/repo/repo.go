@@ -431,6 +431,7 @@ func (r *sqliteRepo) openLocked() error {
 		// （外部替换可能未推进 DataVersion/writeRev，否则会短暂返回旧库计数）。
 		_ = r.closeLocked()
 		r.ready.Store(false)
+		r.ftsState.Store(0)
 		r.pageCache.reset()
 	}
 	// 不在 open 里创建目录：数据目录由 InitPaths 负责，这里若顺手建目录，
@@ -462,6 +463,7 @@ func (r *sqliteRepo) openLocked() error {
 		return nil
 	}
 	r.ready.Store(false)
+	r.ftsState.Store(0)
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		_ = db.Close()
 		return err

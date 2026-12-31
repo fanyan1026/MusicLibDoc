@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -103,11 +104,36 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		}()
 	}
 
+	// 新建文件先独占占位并记下文件身份：失败清理只能删除本次创建的文件，
+	// 不能把并发写入者随后原子发布到同路径的文件误删。
+	var created txFileID
+	if stage == "" {
+		f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G304 -- path 为调用方校验后的目标文件
+		if cerr != nil {
+			if os.IsExist(cerr) {
+				return fmt.Errorf("%w；目标路径已被其他写入者创建：%s", cerr, path)
+			}
+			return cerr
+		}
+		if cerr := f.Close(); cerr != nil {
+			_ = os.Remove(path)
+			return cerr
+		}
+		created, cerr = captureTxFileID(path)
+		if cerr != nil {
+			_ = os.Remove(path)
+			return cerr
+		}
+	}
+
 	if werr := write(); werr != nil {
 		if stage == "" {
-			// 新建文件写到一半失败：删掉半成品，避免留下 0 字节/截断的歌词。
-			// 删除失败（占用/权限）要如实并入错误，不能声称已经清理干净。
-			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+			// 新建文件写到一半失败：删掉本次创建的一半文件，避免留下 0 字节/截断的歌词。
+			// 删除前校验 inode；路径已被并发写入者替换时保留对方文件并如实报错。
+			if rmErr := removeNewFileIfOwned(path, created); rmErr != nil {
+				if errors.Is(rmErr, errNewFileReplaced) {
+					return fmt.Errorf("%w；写入失败后的新建半成品未删除（%s 已被其他写入者替换）：%v", werr, path, rmErr)
+				}
 				return fmt.Errorf("%w；且写入失败后的新建半成品删除失败（%s），请手工清理：%v", werr, path, rmErr)
 			}
 			return werr
@@ -118,6 +144,10 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		restored = true
 		return withTxResult(werr, true, false)
 	}
+	var written txFileID
+	if stage == "" {
+		written, _ = captureTxFileID(path)
+	}
 	if verify == nil {
 		restored = true
 		return nil
@@ -125,8 +155,9 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 	if verr := verify(path); verr != nil {
 		if stage == "" {
 			// 新建文件没有留底可还原。校验失败时文件已经写出来了，不能把
-			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词。
-			if rmErr := os.Remove(path); rmErr != nil && !os.IsNotExist(rmErr) {
+			// 可能内容不对的半成品留在曲库目录里给下一次扫描当正式歌词；
+			// 但若路径已被并发写入者替换，只保留对方文件、不越权删除。
+			if rmErr := removeNewFileIfOwned(path, written); rmErr != nil {
 				// 文件并没有被删掉：tx_deleted 必须为 false，否则前端会按
 				// *_deleted 模板误报「已删除新建文件」，实际半成品还留在盘上。
 				return withTxResult(fmt.Errorf("写入后校验失败（原文件不存在，无法自动还原；新建文件删除失败，请手工清理 %s）：%w（删除错误：%v）",
@@ -141,6 +172,53 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		return withTxResult(fmt.Errorf("写入后校验失败，已自动还原：%w", verr), true, false)
 	}
 	restored = true
+	return nil
+}
+
+var errNewFileReplaced = errors.New("目标路径已不是本次创建的文件")
+
+// txFileID 保存跨平台文件身份：Windows 用卷序列号+文件索引，Unix 用 dev+ino；
+// 读取失败时退回 os.FileInfo + os.SameFile。
+type txFileID struct {
+	info  os.FileInfo
+	id    atomicfs.DirID
+	hasID bool
+}
+
+func captureTxFileID(path string) (txFileID, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return txFileID{}, err
+	}
+	id, ok := atomicfs.DirIDOf(path, info)
+	return txFileID{info: info, id: id, hasID: ok}, nil
+}
+
+func (id txFileID) matches(path string, cur os.FileInfo) bool {
+	if id.hasID {
+		if cid, ok := atomicfs.DirIDOf(path, cur); ok {
+			return cid == id.id
+		}
+	}
+	return id.info != nil && os.SameFile(id.info, cur)
+}
+
+// removeNewFileIfOwned 只删除与本次创建/写入身份相同的文件；路径不存在视为已清理，
+// 路径已被并发写入者替换时返回 errNewFileReplaced 且保留现有文件。
+func removeNewFileIfOwned(path string, owned txFileID) error {
+	cur, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if !owned.matches(path, cur) {
+		return errNewFileReplaced
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	return nil
 }
 

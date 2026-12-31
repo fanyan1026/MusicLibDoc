@@ -5,6 +5,7 @@ package repo
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +27,48 @@ func ftsSearchTotal(t *testing.T, repo *sqliteRepo, q string) int {
 		t.Fatalf("query %q: %v", q, err)
 	}
 	return page.Total
+}
+
+func TestFTSStateResetAfterRebuildAndBackupCorrupt(t *testing.T) {
+	repo := ftsRepo(t)
+	lib := codec.LibraryFromObj(map[string]any{
+		"tracks": map[string]any{"k1": map[string]any{"id": "id1", "path": "/m/1.flac", "title": "Moonlight Sonata"}},
+	})
+	if err := repo.Save(nil, lib); err != nil {
+		t.Fatal(err)
+	}
+	if got := ftsSearchTotal(t, repo, "moonlight"); got != 1 {
+		t.Fatalf("FTS 搜索应命中 1，实际 %d", got)
+	}
+	if repo.ftsState.Load() != 1 {
+		t.Fatalf("FTS 探测后状态应为 1，实际 %d", repo.ftsState.Load())
+	}
+	if _, err := repo.BackupCorrupt(); err != nil {
+		t.Fatal(err)
+	}
+	if repo.ftsState.Load() != 0 {
+		t.Fatalf("损坏备份后 ftsState 必须复位为 0，实际 %d", repo.ftsState.Load())
+	}
+	if err := repo.Save(nil, lib); err != nil {
+		t.Fatal(err)
+	}
+	if repo.ftsState.Load() != 0 {
+		t.Fatalf("重建打开后 ftsState 应保持未探测状态，实际 %d", repo.ftsState.Load())
+	}
+	if got := ftsSearchTotal(t, repo, "moonlight"); got != 1 {
+		t.Fatalf("重建后 FTS 搜索应命中 1，实际 %d", got)
+	}
+
+	// 外部删除库文件触发重建时同样不能沿用旧缓存。
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(repo.path + suffix)
+	}
+	if err := repo.Save(nil, lib); err != nil {
+		t.Fatal(err)
+	}
+	if repo.ftsState.Load() != 0 {
+		t.Fatalf("外部删除后重建应复位 ftsState，实际 %d", repo.ftsState.Load())
+	}
 }
 
 func TestTrackSearchFTSMaintainedOnWriteUpdateDelete(t *testing.T) {

@@ -554,5 +554,6 @@ func (r *sqliteRepo) backupCorrupt() (string, error) {
 	// 坏库已经移走，下一次打开会是全新的空库：必须重新做 WAL 与建表，
 	// 否则 ready 还停在 true，新库没有表，保存时报 no such table。
 	r.ready.Store(false)
+	r.ftsState.Store(0)
 	return bak, nil
 }
