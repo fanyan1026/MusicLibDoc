@@ -65,6 +65,9 @@ export default function DirsView() {
   const [total, setTotal] = useState(0);
   // 当前页因坏行被跳过的记录数：总数仍含这些行，不提示会让用户以为曲目丢了。
   const [skipped, setSkipped] = useState(0);
+  // 只有本次列表请求成功返回后才按返回的 total 校正越界页码；
+  // 首屏/请求中的 total=0 是占位值，直接校正会把 URL 里的越界页码提前抹掉。
+  const [listLoaded, setListLoaded] = useState(false);
   const [known, setKnown] = useState<Record<string, Track>>({});
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -102,6 +105,7 @@ export default function DirsView() {
 
   useEffect(() => {
     let alive = true;
+    setListLoaded(false);
     const timer = window.setTimeout(() => {
       setLoading(true);
       const qs = new URLSearchParams({ page: String(page + 1), page_size: String(PAGE_SIZE) });
@@ -115,6 +119,7 @@ export default function DirsView() {
           setItems(list);
           setTotal(Number(res.total) || 0);
           setSkipped(Number(res.skipped) || 0);
+          setListLoaded(true);
         })
         .catch((e) => {
           if (!alive) return;
@@ -122,6 +127,7 @@ export default function DirsView() {
           setItems([]);
           setTotal(0);
           setSkipped(0);
+          setListLoaded(false);
         })
         .finally(() => {
           if (alive) setLoading(false);
@@ -139,8 +145,8 @@ export default function DirsView() {
   const selCount = sel.size;
 
   useEffect(() => {
-    if (total > 0 && page >= pages) updateParams({ page: pages > 1 ? String(pages) : null });
-  }, [total, pages, page]);
+    if (listLoaded && page >= pages) updateParams({ page: pages > 1 ? String(pages) : null });
+  }, [listLoaded, total, pages, page]);
 
   const toggle = (id: string) => {
     const checked = sel.has(id);
@@ -329,8 +335,8 @@ export default function DirsView() {
                     <td className="num muted" data-label={t("ui.dirs.duration")}>{fmtDur(track.duration)}</td>
                     <td className="muted" data-label={t("ui.dirs.lyrics")}>{t(track.instrumental ? "ui.common.instrumental" : hasLrc ? "ui.dirs.yes" : "ui.dirs.no")}</td>
                     <td data-label={t("ui.dirs.issues")}>
-                      {issues.slice(0, 2).map((i) => (
-                        <Badge key={i.code} kind={i.level === "high" ? "bad" : "warn"}>
+                      {issues.slice(0, 2).map((i, idx) => (
+                        <Badge key={`${i.code || "issue"}-${idx}`} kind={i.level === "high" ? "bad" : "warn"}>
                           {trIssue(i)}
                         </Badge>
                       ))}

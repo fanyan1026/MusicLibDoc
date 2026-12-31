@@ -307,4 +307,45 @@ describe("DirsView 乐库目录", () => {
     expect(await screen.findByText("第二页曲目")).toBeTruthy();
     expect(screen.getByTestId("search").textContent).toContain("page=2");
   });
+
+  it("空结果时越界页码回退到第一页", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/tracks/page")) {
+        return jsonResponse(200, { tracks: [], total: 0, skipped: 0 });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDirs("/dirs?page=2");
+    expect(await screen.findByText(t("ui.common.no_matching_tracks_in_this"))).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("search").textContent).not.toContain("page="));
+    await waitFor(() => expect(screen.getByText("第 1 / 1 页")).toBeTruthy());
+  });
+
+  it("同 code 的多条问题徽章都渲染且不产生重复 key 警告", async () => {
+    const issueTrack = {
+      ...track,
+      issues: [
+        { code: "dup_code", label: "重复问题", level: "high" },
+        { code: "dup_code", label: "重复问题", level: "warn" },
+      ],
+    } as unknown as Track;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).startsWith("/api/tracks/page")) {
+        return jsonResponse(200, { tracks: [issueTrack], total: 1, skipped: 0 });
+      }
+      return jsonResponse(200, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    renderDirs();
+    expect(await screen.findByText("晨曲")).toBeTruthy();
+    expect(screen.getAllByText("重复问题").length).toBe(2);
+    const keyWarnings = errSpy.mock.calls.filter((args) =>
+      args.map((a) => String(a)).join(" ").includes("unique \"key\""),
+    );
+    expect(keyWarnings).toEqual([]);
+  });
 });
