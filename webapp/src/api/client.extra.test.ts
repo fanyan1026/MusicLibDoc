@@ -193,6 +193,27 @@ describe("getText 纯文本接口", () => {
     });
   });
 
+  it("非 2xx JSON 错误体解析错误码、参数、kind 并按当前语言本地化", async () => {
+    setLang("en");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse(400, {
+          error: "歌词文件写入校验失败",
+          code: "lyrics_write_failed",
+          params: { detail: "校验失败", detail_code: "lrc_write_verify_failed", written: 12, read: 34 },
+          kind: "manual",
+        }),
+      ),
+    );
+    await expect(getText("/api/diag/cover")).rejects.toMatchObject({
+      status: 400,
+      code: "lyrics_write_failed",
+      message: "The lyrics file did not match after writing (wrote 12 bytes, read back 34).",
+      kind: "manual",
+    });
+  });
+
   it("401 拒绝；读取正文抛错归类为网络错误；读取正文超时归类为 timeout", async () => {
     const fetchMock = vi
       .fn()

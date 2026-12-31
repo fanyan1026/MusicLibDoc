@@ -601,7 +601,7 @@ describe("CoverDiagPanel 封面字段诊断", () => {
 
     fail = true;
     fireEvent.click(btn());
-    await waitFor(() => expect(lastToast()?.text).toContain("服务端出错（HTTP 500）：/api/diag/cover"));
+    await waitFor(() => expect(lastToast()?.text).toContain("诊断失败"));
     expect(btn().disabled).toBe(false);
   });
 });

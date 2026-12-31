@@ -281,6 +281,46 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
       throw new ApiError(t("ui.api.not_signed_in_or_session"), 401, "unauthorized", {}, "未登录或登录已过期");
     }
     if (!res.ok) {
+      // 与 api() 一致解析服务端 JSON 错误体（error/code/params/kind），
+      // 否则 /api/diag/cover 这类纯文本接口的 4xx 只剩 HTTP 状态码。
+      let data: Record<string, unknown> = {};
+      try {
+        const bodyText = await res.text();
+        if (bodyText) {
+          try {
+            const parsed: unknown = JSON.parse(bodyText);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              data = parsed as Record<string, unknown>;
+            }
+          } catch {
+            // 非 JSON 正文保持 HTTP 状态兜底。
+          }
+        }
+      } catch (e) {
+        if (guard.isTimeout()) throw timeoutError(path, DEFAULT_TIMEOUT_MS);
+        if (signal?.aborted) {
+          throw new ApiError(t("ui.api.request_cancelled"), 0, "aborted", { url }, "请求已取消");
+        }
+      }
+      const serverError = typeof data.error === "string" ? data.error : "";
+      if (serverError) {
+        const code = String(data.code || (res.status >= 500 ? "server" : ""));
+        const params: Record<string, unknown> = {
+          ...((data.params as Record<string, unknown>) || {}),
+        };
+        if (res.status >= 500) {
+          params.status = res.status;
+          params.path = path;
+        }
+        throw new ApiError(
+          localizedApiMessage(serverError, code, params),
+          res.status,
+          code,
+          params,
+          serverError,
+          parseKind(data.kind),
+        );
+      }
       const raw = `服务端出错（HTTP ${res.status}）：${path}`;
       throw new ApiError(
         t("ui.api.server_error_http", { status: res.status, path }),
