@@ -46,21 +46,22 @@ func (s *TracksService) EditTracksTags(cmd TracksTagsEditCommand) (TracksTagsEdi
 	res := runTagEdits(targets, req, cmd.Alive)
 	defer res.ReleasePins()
 	recs := res.Recs
-	var reid map[string]map[string]bool
+	var albumUpdates albumRecomputeResult
 	if !req.DryRun && (res.Canceled || (cmd.LeaseValid != nil && !cmd.LeaseValid())) {
 		return TracksTagsEditOutcome{Result: res, Partial: true, Aborted: "manual_write_lease_expired"}, nil
 	}
 	if res.TagsChanged {
-		reid = recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, recs), recs)
+		albumUpdates = recomputeAlbumIDsForRecsWithPeers(collectTracksForRecompute(repo, recs), recs)
 	}
 	if !req.DryRun && len(recs) > 0 {
-		if err := repo.SaveTracks(recs, res.Bases); err != nil {
+		saveRecs, saveBases := appendAlbumRecomputeExtras(recs, res.Bases, albumUpdates)
+		if err := repo.SaveTracks(saveRecs, saveBases); err != nil {
 			return TracksTagsEditOutcome{}, &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
 				Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: TagEditFailParams{Detail: err.Error()}}
 		}
 		// 匹配元数据跟着 album_id 迁移：新卡保留旧卡的平台映射/锁定状态，
 		// 旧 id 已无曲目归属则一并清理，避免幽灵专辑。
-		migrateAlbumMetaAfterReidWithRepo(repo, reid, req.AlbumName, res.ArtistChanged, recs)
+		migrateAlbumMetaAfterReidWithRepo(repo, albumUpdates.Reid, req.AlbumName, res.ArtistChanged, saveRecs)
 	}
 	return TracksTagsEditOutcome{Result: res}, nil
 }
@@ -114,10 +115,12 @@ func (s *TracksService) AlbumTracksForMetaEdit(albumID string) []model.Track {
 
 // SaveAlbumMetaEdit 在专辑元数据编辑写盘后，按新分组重算 album_id，再保存索引与元数据。
 func (s *TracksService) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMetaEditResult, opts AlbumMetaSaveOptions) *TagEditFail {
+	var albumUpdates albumRecomputeResult
 	if res.TagsChanged {
-		recomputeAlbumIDsForRecs(collectTracksForRecompute(s.repo(), res.Recs), res.Recs)
+		albumUpdates = recomputeAlbumIDsForRecsWithPeers(collectTracksForRecompute(s.repo(), res.Recs), res.Recs)
 	}
-	if err := s.repo().SaveTracks(res.Recs, res.Bases); err != nil {
+	saveRecs, saveBases := appendAlbumRecomputeExtras(res.Recs, res.Bases, albumUpdates)
+	if err := s.repo().SaveTracks(saveRecs, saveBases); err != nil {
 		return &TagEditFail{Status: 500, Code: "tags_saved_index_failed",
 			Msg: "标签已写入，但曲库索引保存失败：" + err.Error(), Params: TagEditFailParams{Detail: err.Error()}}
 	}
@@ -129,9 +132,9 @@ func (s *TracksService) SaveAlbumMetaEdit(req AlbumMetaEditRequest, res AlbumMet
 }
 
 // recomputeAlbumGroupsWithRepo 按扫描口径局部重算 recs 所属目录的专辑分组，
-// 返回旧 album_id → 新 album_id 集合。供需要复用重算规则的适配层调用。
-func recomputeAlbumGroupsWithRepo(repo library.TrackRepository, recs []model.Track) map[string]map[string]bool {
-	return recomputeAlbumIDsForRecs(collectTracksForRecompute(repo, recs), recs)
+// 返回需要一起保存的同组曲目与 album_id 迁移关系。
+func recomputeAlbumGroupsWithRepo(repo library.TrackRepository, recs []model.Track) albumRecomputeResult {
+	return recomputeAlbumIDsForRecsWithPeers(collectTracksForRecompute(repo, recs), recs)
 }
 
 // albumDirInside 判断曲目专辑目录 ad 是否落在选中目录 dir 内（含自身与子目录）。
@@ -297,9 +300,9 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 			if nid == mainNewID && mappingOnNew {
 				meta = oldMeta.Clone()
 			}
-			name := albumName
+			name := display[nid]
 			if name == "" {
-				name = display[nid]
+				name = albumName
 			}
 			if name != "" {
 				meta.Name = name
@@ -327,6 +330,59 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 	}
 }
 
+// albumRecomputeResult 是局部专辑重算的完整结果。
+// ExtraRecs/ExtraBases 是同一受影响目录里未被直接编辑、但整组投票变化后
+// 需要一起写回的曲目及其原始基线；调用方应把它们和 recs/bases 合并保存。
+type albumRecomputeResult struct {
+	Reid       map[string]map[string]bool
+	ExtraRecs  []model.Track
+	ExtraBases []model.Track
+}
+
+// appendAlbumRecomputeExtras 把重算发现需要同步的同组曲目追加到保存批次。
+func appendAlbumRecomputeExtras(recs, bases []model.Track, updates albumRecomputeResult) ([]model.Track, []model.Track) {
+	if len(updates.ExtraRecs) == 0 {
+		return recs, bases
+	}
+	saveRecs := make([]model.Track, 0, len(recs)+len(updates.ExtraRecs))
+	saveRecs = append(saveRecs, recs...)
+	saveRecs = append(saveRecs, updates.ExtraRecs...)
+	saveBases := make([]model.Track, 0, len(bases)+len(updates.ExtraBases))
+	saveBases = append(saveBases, bases...)
+	saveBases = append(saveBases, updates.ExtraBases...)
+	return saveRecs, saveBases
+}
+
+func applyAlbumGroupInfo(t *model.Track, info artistmeta.AlbumGroupInfo) {
+	t.AlbumID = info.AlbumID
+	// artist_id 与 album_id 同源：按歌手范围批量下载 / 修复 / 重试读的是
+	// 曲目 artist_id，只改 album_id 会让这些歌当场漏掉，等下次扫描才自愈。
+	t.ArtistID = info.ArtistID
+	t.AlbumArtist = info.AlbumArtist
+	t.SetAlbumArtistKind(info.Kind)
+	t.SetAlbumArtistShare(info.Share)
+	t.SetIsSingle(info.Single)
+}
+
+func albumGroupSharedFieldsEqual(a, b model.Track) bool {
+	return a.AlbumID == b.AlbumID &&
+		a.ArtistID == b.ArtistID &&
+		a.AlbumArtist == b.AlbumArtist &&
+		a.AlbumArtistKind == b.AlbumArtistKind &&
+		a.AlbumArtistShare == b.AlbumArtistShare &&
+		a.IsSingle == b.IsSingle
+}
+
+func addAlbumReid(reid map[string]map[string]bool, oldID, newID string) {
+	if oldID == newID || newID == "" {
+		return
+	}
+	if reid[oldID] == nil {
+		reid[oldID] = map[string]bool{}
+	}
+	reid[oldID][newID] = true
+}
+
 // recomputeAlbumIDsForRecs 在标签编辑写入后，按扫描口径整组重算 recs 的
 // album_id / artist_id / 专辑艺人字段。
 // 扫描流程：先做「未分类专辑」兜底名归并，再按 {album_dir, album_name} 分组、
@@ -337,8 +393,15 @@ func migrateAlbumMetaAfterReidWithRepo(repo library.TrackRepository, reid map[st
 // 专辑名或专辑艺人任一变化都要重算（专辑艺人变了组内投票结果就变了）。
 // 返回 旧 album_id → 该旧组裂出的新 album_id 集合；新 id 与旧 id 相同时不记录。
 func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]bool {
+	return recomputeAlbumIDsForRecsWithPeers(all, recs).Reid
+}
+
+// recomputeAlbumIDsForRecsWithPeers 与 recomputeAlbumIDsForRecs 同口径，但同时
+// 找出受影响目录里未编辑、却因整组投票/成员变化而需要同步的曲目。
+// 修改 recs 的专辑共享字段，并为每个变化的未编辑成员返回更新后的记录和基线。
+func recomputeAlbumIDsForRecsWithPeers(all, recs []model.Track) albumRecomputeResult {
 	if len(recs) == 0 {
-		return nil
+		return albumRecomputeResult{}
 	}
 	// 本次涉及的目录；投票组成员取目录内全部曲目（含未被编辑的同名曲目）。
 	dirs := map[string]bool{}
@@ -349,9 +412,11 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	}
 	// 视图必须是副本：兜底名归并会就地改 album_name / album_display，直接改
 	// 曲库内存对象会让前端立刻显示错名。
+	origByID := map[string]model.Track{}
 	view := map[string]model.Track{}
 	for _, t := range all {
 		if dirs[artistmeta.AlbumDirOf(t)] && t.ID != "" {
+			origByID[t.ID] = t.Clone()
 			view[t.ID] = t.Clone()
 		}
 	}
@@ -380,7 +445,21 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 	}
 	// 同一组的投票结果只算一次（整组 50 首就投票 50 次纯属浪费）。
 	infos := map[groupKey]artistmeta.AlbumGroupInfo{}
+	groupInfo := func(k groupKey, g []model.Track) artistmeta.AlbumGroupInfo {
+		if info, ok := infos[k]; ok {
+			return info
+		}
+		info := artistmeta.AlbumGroupInfoOf(g)
+		infos[k] = info
+		return info
+	}
 	reid := map[string]map[string]bool{}
+	recIDs := map[string]bool{}
+	for _, rec := range recs {
+		if rec.ID != "" {
+			recIDs[rec.ID] = true
+		}
+	}
 	for i := range recs {
 		rec := &recs[i]
 		vt, ok := view[rec.ID]
@@ -392,29 +471,42 @@ func recomputeAlbumIDsForRecs(all, recs []model.Track) map[string]map[string]boo
 		if len(g) == 0 {
 			continue
 		}
-		info, ok := infos[k]
-		if !ok {
-			info = artistmeta.AlbumGroupInfoOf(g)
-			infos[k] = info
-		}
+		info := groupInfo(k, g)
 		if info.AlbumID == "" {
 			continue
 		}
 		old := rec.AlbumID
-		rec.AlbumID = info.AlbumID
-		// artist_id 与 album_id 同源：按歌手范围批量下载 / 修复 / 重试读的是
-		// 曲目 artist_id，只改 album_id 会让这些歌当场漏掉，等下次扫描才自愈。
-		rec.ArtistID = info.ArtistID
-		rec.AlbumArtist = info.AlbumArtist
-		rec.SetAlbumArtistKind(info.Kind)
-		rec.SetAlbumArtistShare(info.Share)
-		rec.SetIsSingle(info.Single)
-		if old != info.AlbumID {
-			if reid[old] == nil {
-				reid[old] = map[string]bool{}
+		applyAlbumGroupInfo(rec, info)
+		addAlbumReid(reid, old, info.AlbumID)
+	}
+	// 目录内所有分组都可能是“离开后的旧组”或“加入后的新组”，按同一投票
+	// 口径重算。未编辑成员只有共享字段真的变化时才写回，避免无意义落盘。
+	var extraRecs, extraBases []model.Track
+	for k, g := range groups {
+		if len(g) == 0 {
+			continue
+		}
+		info := groupInfo(k, g)
+		if info.AlbumID == "" {
+			continue
+		}
+		for _, vt := range g {
+			if vt.ID == "" || recIDs[vt.ID] {
+				continue
 			}
-			reid[old][info.AlbumID] = true
+			orig, ok := origByID[vt.ID]
+			if !ok {
+				continue
+			}
+			updated := orig.Clone()
+			applyAlbumGroupInfo(&updated, info)
+			if albumGroupSharedFieldsEqual(orig, updated) {
+				continue
+			}
+			addAlbumReid(reid, orig.AlbumID, info.AlbumID)
+			extraRecs = append(extraRecs, updated)
+			extraBases = append(extraBases, orig.Clone())
 		}
 	}
-	return reid
+	return albumRecomputeResult{Reid: reid, ExtraRecs: extraRecs, ExtraBases: extraBases}
 }

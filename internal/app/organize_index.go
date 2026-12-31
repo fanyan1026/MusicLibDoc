@@ -25,13 +25,14 @@ func (s *OrganizeService) SyncLibraryIndexAfterOrganizeTag(src string, recheck f
 	}
 	fresh := recheck(cur)
 	freshList := []model.Track{fresh}
-	reid := recomputeAlbumGroupsWithRepo(repo, freshList)
+	albumUpdates := recomputeAlbumGroupsWithRepo(repo, freshList)
 	fresh = freshList[0]
-	if err := repo.SaveTracks([]model.Track{fresh}, []model.Track{cur}); err != nil {
+	saveRecs, saveBases := appendAlbumRecomputeExtras([]model.Track{fresh}, []model.Track{cur}, albumUpdates)
+	if err := repo.SaveTracks(saveRecs, saveBases); err != nil {
 		return err
 	}
-	if len(reid) > 0 {
-		migrateAlbumMetaAfterReidWithRepo(repo, reid, fresh.Album, fresh.AlbumArtist != cur.AlbumArtist, []model.Track{fresh})
+	if len(albumUpdates.Reid) > 0 {
+		migrateAlbumMetaAfterReidWithRepo(repo, albumUpdates.Reid, fresh.Album, fresh.AlbumArtist != cur.AlbumArtist, saveRecs)
 	}
 	return nil
 }

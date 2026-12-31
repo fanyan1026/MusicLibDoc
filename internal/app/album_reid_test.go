@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -160,6 +161,99 @@ func TestRecomputeAlbumIDsForRecs(t *testing.T) {
 			t.Fatalf("另一目录的曲目不应被牵连迁移: %v", reid)
 		}
 	})
+}
+
+// 部分编辑导致整组投票变化时，同组未编辑曲目也必须返回给调用方一起保存，
+// 不能只更新 recs 里的曲目而把同组 album_id 拆成新旧两个值。
+func TestRecomputeAlbumIDsForRecsSyncsUneditedGroupPeers(t *testing.T) {
+	mk := func(id, main, albumArtistTag string) model.Track {
+		return codec.TrackFromObj(map[string]any{
+			"id": id, "path": "/music/合辑/" + id + ".flac", "album_dir": "/music/合辑",
+			"album": "合辑专辑", "album_name": "合辑专辑", "album_display": "合辑专辑",
+			"album_artist_tag": albumArtistTag, "artist": main, "artist_main": main,
+		})
+	}
+	all := []model.Track{
+		mk("a", "歌手甲", "旧艺人"),
+		mk("b", "歌手乙", "旧艺人"),
+		mk("c", "歌手丙", "旧艺人"),
+		mk("d", "歌手丁", "旧艺人"),
+	}
+	oldInfo := artistmeta.AlbumGroupInfoOf(all)
+	for i := range all {
+		applyAlbumGroupInfo(&all[i], oldInfo)
+	}
+	recs := make([]model.Track, 0, 3)
+	for _, tr := range all[:3] {
+		rec := tr.Clone()
+		rec.AlbumArtistTag = "新艺人"
+		rec.AlbumArtist = "新艺人"
+		recs = append(recs, rec)
+	}
+	result := recomputeAlbumIDsForRecsWithPeers(all, recs)
+	newAlbumID := recs[0].AlbumID
+	if newAlbumID == "" || newAlbumID == oldInfo.AlbumID {
+		t.Fatalf("部分编辑后组投票应变化，新 album_id=%q 旧=%q", newAlbumID, oldInfo.AlbumID)
+	}
+	for _, rec := range recs {
+		if rec.AlbumID != newAlbumID || rec.ArtistID != recs[0].ArtistID || rec.AlbumArtist != "新艺人" {
+			t.Fatalf("被编辑曲目未同步到新组：%+v", rec)
+		}
+	}
+	if len(result.ExtraRecs) != 1 || result.ExtraRecs[0].ID != "d" {
+		t.Fatalf("应返回同组未编辑曲目 d，实际 %v", result.ExtraRecs)
+	}
+	peer := result.ExtraRecs[0]
+	if peer.AlbumID != newAlbumID || peer.ArtistID != recs[0].ArtistID || peer.AlbumArtist != "新艺人" {
+		t.Fatalf("未编辑同组曲目应跟随新投票结果：%+v", peer)
+	}
+	if peer.IsSingle != recs[0].IsSingle || peer.AlbumArtistShare != recs[0].AlbumArtistShare {
+		t.Fatalf("未编辑同组曲目共享字段应一致：peer=%+v rec=%+v", peer, recs[0])
+	}
+	if len(result.ExtraBases) != 1 || result.ExtraBases[0].ID != "d" || result.ExtraBases[0].AlbumID != oldInfo.AlbumID {
+		t.Fatalf("未编辑同组曲目基线应保留旧值：%v", result.ExtraBases)
+	}
+	if len(result.Reid[oldInfo.AlbumID]) != 1 || !result.Reid[oldInfo.AlbumID][newAlbumID] {
+		t.Fatalf("reid 应覆盖旧组到新 id 的迁移，实际 %v", result.Reid)
+	}
+	if all[3].AlbumID != oldInfo.AlbumID {
+		t.Fatal("重算不应就地修改 all 里的曲库原始记录")
+	}
+}
+
+// 改名离开旧组时，旧组剩余曲目的投票结果也会变化，同样需要一起同步。
+func TestRecomputeAlbumIDsForRecsSyncsOldGroupAfterLeave(t *testing.T) {
+	mk := func(id, main string) model.Track {
+		return codec.TrackFromObj(map[string]any{
+			"id": id, "path": "/music/双拼/" + id + ".flac", "album_dir": "/music/双拼",
+			"album": "旧专辑", "album_name": "旧专辑", "album_display": "旧专辑",
+			"artist": main, "artist_main": main,
+		})
+	}
+	all := []model.Track{mk("a", "aaa"), mk("b", "bbb")}
+	oldInfo := artistmeta.AlbumGroupInfoOf(all)
+	for i := range all {
+		applyAlbumGroupInfo(&all[i], oldInfo)
+	}
+	rec := all[0].Clone()
+	rec.Album = "新专辑"
+	rec.AlbumName = "新专辑"
+	rec.AlbumDisplay = "新专辑"
+	recs := []model.Track{rec}
+	result := recomputeAlbumIDsForRecsWithPeers(all, recs)
+	if recs[0].AlbumID == oldInfo.AlbumID {
+		t.Fatal("改名后新组 album_id 应变化")
+	}
+	if len(result.ExtraRecs) != 1 || result.ExtraRecs[0].ID != "b" {
+		t.Fatalf("旧组剩余曲目 b 应一起同步，实际 %v", result.ExtraRecs)
+	}
+	peer := result.ExtraRecs[0]
+	if peer.AlbumID == oldInfo.AlbumID || peer.AlbumID == recs[0].AlbumID {
+		t.Fatalf("旧组剩余曲目应重新按自身投票，album_id=%q 旧=%q 新=%q", peer.AlbumID, oldInfo.AlbumID, recs[0].AlbumID)
+	}
+	if peer.AlbumArtist != "bbb" || !peer.IsSingle {
+		t.Fatalf("旧组只剩 b 时应按 b 归类为单曲：%+v", peer)
+	}
 }
 
 // 独立临时库，避免污染其他测试。
@@ -350,4 +444,62 @@ func TestMigrateAlbumMetaAfterReidSplitPlatform(t *testing.T) {
 			t.Fatal("新卡已无曲目，元数据应被清理")
 		}
 	})
+}
+
+// 整理改标签同步只重读一首时，若它离开旧组导致旧组剩余曲目投票结果变化，
+// 同步保存必须把旧组曲目一起写回，不能只刷新当前这一首。
+func TestSyncLibraryIndexAfterOrganizeTagSavesOldGroupPeers(t *testing.T) {
+	useTempLibrary(t)
+	dir := t.TempDir()
+	pa := filepath.Join(dir, "a.mp3")
+	pb := filepath.Join(dir, "b.mp3")
+	mk := func(id, path, main, title string) model.Track {
+		return codec.TrackFromObj(map[string]any{
+			"id": id, "path": path, "title": title, "name": filepath.Base(path),
+			"album_dir": dir, "album": "旧专辑", "album_name": "旧专辑", "album_display": "旧专辑",
+			"artist": main, "artist_main": main,
+		})
+	}
+	tracks := []model.Track{mk("a", pa, "aaa", "A曲"), mk("b", pb, "bbb", "B曲")}
+	oldInfo := artistmeta.AlbumGroupInfoOf(tracks)
+	for i := range tracks {
+		applyAlbumGroupInfo(&tracks[i], oldInfo)
+	}
+	if err := store.DbChange(func(_ *model.Library, ch *store.Change) {
+		ch.DropTable("tracks")
+		ch.SetTrack("a", tracks[0])
+		ch.SetTrack("b", tracks[1])
+		ch.DropTable("albums")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantB := artistmeta.AlbumGroupInfoOf([]model.Track{tracks[1]})
+	fresh := tracks[0].Clone()
+	fresh.Album, fresh.AlbumName, fresh.AlbumDisplay = "新专辑", "新专辑", "新专辑"
+	wantA := artistmeta.AlbumGroupInfoOf([]model.Track{fresh})
+	svc := NewWithTracks(library.Tracks)
+	if err := svc.Organize.SyncLibraryIndexAfterOrganizeTag(pa, func(cur model.Track) model.Track {
+		next := cur.Clone()
+		next.Album, next.AlbumName, next.AlbumDisplay = "新专辑", "新专辑", "新专辑"
+		return next
+	}); err != nil {
+		t.Fatalf("同步索引失败：%v", err)
+	}
+	gotA, ok := library.Tracks.GetTrack("a")
+	if !ok {
+		t.Fatal("同步后缺少 a")
+	}
+	if gotA.AlbumID != wantA.AlbumID || gotA.AlbumName != "新专辑" {
+		t.Fatalf("a 未同步到新专辑：%+v，want album_id=%s", gotA, wantA.AlbumID)
+	}
+	gotB, ok := library.Tracks.GetTrack("b")
+	if !ok {
+		t.Fatal("同步后缺少 b")
+	}
+	if gotB.AlbumID != wantB.AlbumID || gotB.ArtistID != wantB.ArtistID || gotB.AlbumArtist != "bbb" || !gotB.IsSingle {
+		t.Fatalf("旧组剩余曲目 b 未按新投票结果保存：%+v，want album_id=%s artist_id=%s", gotB, wantB.AlbumID, wantB.ArtistID)
+	}
+	if gotB.Title != "B曲" {
+		t.Fatalf("未编辑曲目原有其它字段应保留，title=%q", gotB.Title)
+	}
 }
