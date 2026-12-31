@@ -56,6 +56,15 @@ func (s *Staged) Write(p []byte) (int, error) {
 	return fileOps.write(s.f, p)
 }
 
+// Info 在关闭前从已打开的临时文件句柄读取文件身份信息（供调用方在发布后
+// 校验/清理时以 os.SameFile 判断目标仍是本次写入的文件，避免按路径二次 Stat）。
+func (s *Staged) Info() (os.FileInfo, error) {
+	if s.closed {
+		return nil, errors.New("filetx: staged file already closed")
+	}
+	return s.f.Stat()
+}
+
 // Chmod 设置临时文件权限；是否忽略失败由调用方决定。
 func (s *Staged) Chmod(mode os.FileMode) error {
 	if s.closed {

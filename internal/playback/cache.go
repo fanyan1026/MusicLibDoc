@@ -143,6 +143,20 @@ func (c *Cache) lockPath(key string) func() {
 	}
 }
 
+// tryLockPath 非阻塞取单路径互斥锁；正在转码/构建的文件立即返回 false，
+// 清缓存无需等待该文件转码结束，也不会占用全局转码槽位。
+func (c *Cache) tryLockPath(key string) (func(), bool) {
+	l := c.retainLock(key)
+	if !l.mu.TryLock() {
+		c.dropLock(key, l)
+		return nil, false
+	}
+	return func() {
+		l.mu.Unlock()
+		c.dropLock(key, l)
+	}, true
+}
+
 // lock 取某个缓存文件的构建锁（先键锁再进全局信号量）。
 func (c *Cache) lock(key string) func() {
 	unlock, _ := c.lockContext(context.Background(), key)
@@ -475,8 +489,13 @@ func (c *Cache) Clear() (files int, size int64, skipped int, failed []string) {
 			failed = append(failed, e.Name()+": "+err.Error())
 			continue
 		}
-		// 只取路径互斥锁，不占全局转码信号量；避免长转码把清缓存请求阻塞。
-		unlock := c.lockPath(p)
+		// 只尝试路径互斥锁，不占全局转码信号量且不等待：正在转码/构建的
+		// 文件直接跳过并计入 skipped，避免长转码把清缓存请求阻塞。
+		unlock, ok := c.tryLockPath(p)
+		if !ok {
+			skipped++
+			continue
+		}
 		if c.recentlyBuilt(p) {
 			skipped++
 		} else if err := os.Remove(p); err != nil {

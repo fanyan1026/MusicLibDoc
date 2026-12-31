@@ -207,7 +207,9 @@ func (r *organizeRun) collect() bool {
 			}
 		}
 		res.Items = items
-		res.Total = len(items)
+		// res.Total 保留整批待整理目录的总数：任务摘要与日志用
+		// 「共 N 首（待整理目录共 M 首）」同时说明本次范围数与全局总数，
+		// 不能把 M 覆盖成范围内数量而丢失全局信息。
 	}
 	if len(res.Items) == 0 {
 		r.j.SetStage("完成", "待整理目录里没有音频文件")
@@ -336,13 +338,17 @@ func (r *organizeRun) newLedgerEntry(it organize.Item) intake.Entry {
 	// 源大小/修改时间要在执行前取：落位成功且删源后，源已经不在了。
 	// stat 失败时大小记 -1（未知），不能记 0 让撤销误以为可以跳过校验。
 	srcSize, srcMTime := int64(-1), int64(0)
+	srcHash := ""
 	if st, err := os.Stat(it.Src); err == nil {
 		srcSize = st.Size()
 		srcMTime = st.ModTime().UnixNano()
+		if h, herr := intake.HashFile(it.Src); herr == nil {
+			srcHash = h
+		}
 	}
 	return intake.Entry{
 		Source: intake.SourceInbox, Src: it.Src, Dst: it.Dst, Size: srcSize, MTime: srcMTime,
-		DstSize: srcSize, DstMTime: srcMTime,
+		DstSize: srcSize, DstMTime: srcMTime, Hash: srcHash, DstHash: srcHash,
 		Status: intake.StatusPlaced, JobID: r.j.ID,
 	}
 }

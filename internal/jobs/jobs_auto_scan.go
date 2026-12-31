@@ -46,8 +46,9 @@ func (a *autoRun) scanStage() bool {
 	// 降权要盖住扫描之后的收尾判重与写库，所以放在这里整体 defer。
 	restorePrio := scan.StartScanPriority(scanCfg)
 	defer restorePrio()
-	// 起点按真正开始扫描（取快照）的时刻算，排队期间的编辑已经包含在快照里。
-	a.scanStarted = time.Now().Unix()
+	// 起点按真正开始扫描（取快照）前的纳秒时刻算：排队期间的编辑已经包含在
+	// 快照里，而快照期间/同秒稍后的编辑会严格晚于起点并被合并逻辑识别。
+	a.scanStarted = time.Now().UnixNano()
 	res := scan.ScanLibraryDeferred(scanCfg, dbScanSnapshot(), a.full, func(i, total int, p scan.Progress) {
 		if total > 0 {
 			tickScanProgress(j, i*30/total, p)
@@ -82,16 +83,25 @@ func (a *autoRun) scanAborted(res scan.ScanResult) bool {
 }
 func (a *autoRun) commitScan(scanCfg scan.Config, res scan.ScanResult) bool {
 	j := a.j
-	a.source = append([]model.Track(nil), res.Tracks...)
-	next := append([]model.Track(nil), res.Tracks...)
 	prevSnap := dbScanSnapshot()
 	prevTracks := prevSnap.TrackList()
 	// 与 StartScan 一致：空扫描保护必须在任何保留逻辑之前，并用本次
 	// 真实扫描数判断；否则旧记录回填 tmap 后保护被掩盖，自动整理还会
 	// 拿空 source 继续往下走。
-	emptyRoots := suspiciousEmptyRoots(scanCfg, canonicalTopRoots(scanCfg, a.cfgSnap.MusicRoots()), prevTracks, next, res.BadRoots)
+	emptyRoots := suspiciousEmptyRoots(scanCfg, canonicalTopRoots(scanCfg, a.cfgSnap.MusicRoots()), prevTracks, res.Tracks, res.BadRoots)
 	if a.blockEmptyScan(res, len(prevTracks), emptyRoots) {
 		return false
+	}
+	// 正式提交前先落盘封面并得到已清理的曲目切片；dry-run 不落盘。
+	var next []model.Track
+	if a.dryRun {
+		next = append([]model.Track(nil), res.Tracks...)
+		a.source = append([]model.Track(nil), res.Tracks...)
+	} else {
+		var failed map[string]bool
+		next, failed = prepareScanCommit(&res)
+		a.failedCovers = failed
+		a.source = append([]model.Track(nil), next...)
 	}
 	// 全自动与手动扫描使用同一条数据保护线：跳过目录和可疑空根下
 	// 的旧记录都不能因为本次结果缺失而被整库替换删掉。
@@ -199,10 +209,9 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 		a.cancel()
 		return false
 	}
-	// dry-run 不进入这里，因此不会写封面；正式提交前才统一落盘。
-	failedCovers := res.FlushEmbeddedCovers()
-	dropFailedCoversFromSlices(failedCovers, tracks, a.source)
-	dropFailedCoversFromLibrary(db, failedCovers)
+	// 封面已在 commitScan 的 prepareScanCommit 中落盘并清理；这里只做防御清理，
+	// 不再产生写盘副作用（dry-run 不会进入这里）。
+	dropFailedCoversFromLibrary(db, a.failedCovers)
 	// 与手动扫描一致：合并放进写库锁里，基于实时曲库而非扫描后的旧快照，
 	// 避免扫描/整理期间接口写入的标记或核对结果被覆盖。
 	scanTracks := tracks

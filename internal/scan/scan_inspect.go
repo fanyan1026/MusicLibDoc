@@ -242,9 +242,7 @@ func DropFailedEmbeddedCovers(tracks []model.Track, failedPaths map[string]bool)
 // 写入报错或内容不一致时由 TxWrite 删除半成品，并把错误返回给调用方记录，
 // 不再像旧的硬链接直写那样静默失败。
 func writePlaceholderLrc(target, text string) error {
-	return store.TxWrite(target, func() error {
-		return store.AtomicWrite(target, text)
-	}, func(p string) error {
+	return store.TxWriteAtomic(target, text, func(p string) error {
 		got, err := core.ReadRaw(p)
 		if err != nil {
 			return err

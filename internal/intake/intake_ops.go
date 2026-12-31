@@ -32,6 +32,23 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 		return false, err
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
+	// 先在锁内快速确认存在活跃记录，避免对未入库文件做无谓的全文件哈希。
+	l.mu.Lock()
+	found := false
+	for i := range l.entries {
+		if IsActionable(l.entries[i]) && sameDstPath(l.entries[i].Dst, path) {
+			found = true
+			break
+		}
+	}
+	l.mu.Unlock()
+	if !found {
+		return false, nil
+	}
+	hash, herr := HashFile(path)
+	if herr != nil {
+		return true, herr
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for i := range l.entries {
@@ -39,11 +56,11 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 		if !IsActionable(*e) || !sameDstPath(e.Dst, path) {
 			continue
 		}
-		if e.DstSize == size && e.DstMTime == mtime {
+		if e.DstSize == size && e.DstMTime == mtime && e.DstHash == hash {
 			return true, nil
 		}
 		old := cloneEntries(l.entries)
-		e.DstSize, e.DstMTime = size, mtime
+		e.DstSize, e.DstMTime, e.DstHash = size, mtime, hash
 		if err := l.saveLocked(); err != nil {
 			l.entries = old
 			return true, err
@@ -51,6 +68,21 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// DestinationHash 返回撤销指纹校验应使用的内容哈希：优先用标签/封面改写后
+// 刷新的 DstHash，旧记录退回落位时的 Hash；都没有时返回空串（旧口径兼容）。
+func (e Entry) DestinationHash() string {
+	if e.DstHash != "" {
+		return e.DstHash
+	}
+	return e.Hash
+}
+
+// DestinationFingerprint 返回撤销校验完整指纹（大小、修改时间、内容哈希）。
+func (e Entry) DestinationFingerprint() (int64, int64, string) {
+	size, mtime := e.DestinationStamp()
+	return size, mtime, e.DestinationHash()
 }
 
 // DestinationStamp 返回撤销指纹校验应使用的大小与修改时间：优先用标签/封面

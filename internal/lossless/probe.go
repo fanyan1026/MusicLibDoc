@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -150,13 +151,30 @@ func (f *flexStr) UnmarshalJSON(b []byte) error {
 }
 
 // Probe 完整分析一个文件：容器真身 → 抽段看频谱 → 24/32bit 再查位深注水。
+// 兼容包装：内部使用 context.Background()，需要取消的调用方走 ProbeContext。
+func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
+	return ProbeContext(context.Background(), ffmpegPath, ffprobePath, file)
+}
+
+// ProbeContext 与 Probe 相同，但 ffprobe/ffmpeg 全链路受 ctx 取消控制：
+// 任务取消时杀掉正在运行的子进程并立即返回 ctx.Err()，不再占用批次槽位。
 //
 // 返回值里的 error 只表示「这次没做成」（ffprobe/ffmpeg 不可用、文件读不动），
 // 判断结论本身永远通过 Verdict 返回，不要用 error 表达「判不出来」。
-func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
-	p, err := ProbeParams(ffprobePath, file)
+func ProbeContext(ctx context.Context, ffmpegPath, ffprobePath, file string) (Verdict, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	vUnknown := Verdict{Level: LevelUnknown, CutoffHz: -1}
+	if err := ctx.Err(); err != nil {
+		return vUnknown, err
+	}
+	p, err := ProbeParamsContext(ctx, ffprobePath, file)
 	if err != nil {
-		return Verdict{Level: LevelUnknown, CutoffHz: -1}, err
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return vUnknown, ctxErr
+		}
+		return vUnknown, err
 	}
 	v := Verdict{Level: LevelUnknown, CutoffHz: -1, NyquistHz: float64(p.Rate) / 2}
 
@@ -181,8 +199,14 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	// DSD 降到 176.4k 分析，其余格式保持原生采样率。
 	effRate := effectiveRate(p)
 	v.NyquistHz = float64(effRate) / 2
-	segs, err := analyzeSegments(ffmpegPath, file, starts, p.Rate, analysisRate(p), effRate)
+	segs, err := analyzeSegmentsContext(ctx, ffmpegPath, file, starts, p.Rate, analysisRate(p), effRate)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return v, ctxErr
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return v, err
+		}
 		return v, err
 	}
 	v = decideSegments(segs, len(starts))
@@ -193,7 +217,15 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 	// 位深注水：只对 20–32bit、且不是 DSD 的文件查。>32bit（如 64bit 浮点）
 	// 解码容器是 s32le，按 64bit 统计尾零没有意义，直接跳过。
 	if p.Bits >= 20 && p.Bits <= 32 && !isDSDCodec(p.Codec) {
-		if eff, padded := probeBitDepthAcrossSegments(ffmpegPath, file, p.Bits, starts); padded {
+		eff, padded, err := probeBitDepthAcrossSegmentsContext(ctx, ffmpegPath, file, p.Bits, starts)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return v, ctxErr
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return v, err
+			}
+		} else if padded {
 			v.Reasons = append(v.Reasons, ReasonBitDepthPadded)
 			if v.Level == LevelOK || v.Level == LevelSuspect {
 				v.Level = LevelUpsampled
@@ -201,17 +233,29 @@ func Probe(ffmpegPath, ffprobePath, file string) (Verdict, error) {
 			v.EffectiveBits = eff
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return v, err
+	}
 	return v, nil
 }
 
 // analyzeSegments 逐段解码并独立判定，返回每段结论与电平，交给 DecideSegments 合成。
 // 每段都判、都留着——「哪一段说了算」不是这一层的职责。
-func analyzeSegments(ffmpegPath, file string, starts []float64, nativeRate, outRate, effRate int) ([]SegmentVerdict, error) {
+func analyzeSegmentsContext(ctx context.Context, ffmpegPath, file string, starts []float64, nativeRate, outRate, effRate int) ([]SegmentVerdict, error) {
 	segs := make([]SegmentVerdict, 0, len(starts))
 	var lastErr error
 	for _, st := range starts {
-		chs, err := decodeSegment(ffmpegPath, file, nativeRate, outRate, st, segSeconds)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		chs, err := decodeSegmentContext(ctx, ffmpegPath, file, nativeRate, outRate, st, segSeconds)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
 			lastErr = err
 			continue
 		}
@@ -316,6 +360,13 @@ func estimateSegmentBytes(seconds float64, rate int) int64 {
 // 矩阵下混到立体声。不能在这里先混成单声道——左右反相的段落会被抵消成静音，
 // 谱面上凭空出现一条断崖；同时单声道也丢掉了侧声道里的编码器痕迹。
 func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seconds float64) (pcmChannels, error) {
+	return decodeSegmentContext(context.Background(), ffmpegPath, file, nativeRate, outRate, start, seconds)
+}
+
+func decodeSegmentContext(ctx context.Context, ffmpegPath, file string, nativeRate, outRate int, start, seconds float64) (pcmChannels, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	rate := outRate
 	if rate <= 0 {
 		rate = nativeRate
@@ -338,7 +389,7 @@ func decodeSegment(ffmpegPath, file string, nativeRate, outRate int, start, seco
 	}
 	args = append(args, "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1")
 	maxPCMOut := int64(seconds*float64(rate))*4 + 64*1024
-	out, err := avio.RunLimit(ffmpegPath, decodeTimeout, maxPCMOut, args...)
+	out, err := avio.RunLimitContext(ctx, ffmpegPath, decodeTimeout, maxPCMOut, args...)
 	// 非零退出说明解码中途失败/被截断；即使已经输出部分 PCM 也不能当成完整段
 	// 下结论，否则损坏音频会被判成真无损或画出假频谱。
 	if err != nil {
@@ -372,17 +423,34 @@ func (c pcmChannels) maxRMS() float64 {
 // probeBitDepthAcrossSegments 逐段尝试位深检测：首段可能是静音/前奏，不能因
 // 非零样本不足就放过整轨；跳过没有足够非零样本的段，遇到第一段能下结论的为止。
 func probeBitDepthAcrossSegments(ffmpegPath, file string, bits int, starts []float64) (int, bool) {
+	eff, padded, _ := probeBitDepthAcrossSegmentsContext(context.Background(), ffmpegPath, file, bits, starts)
+	return eff, padded
+}
+
+func probeBitDepthAcrossSegmentsContext(ctx context.Context, ffmpegPath, file string, bits int, starts []float64) (int, bool, error) {
 	for _, start := range starts {
-		eff, padded, decided, err := probeBitDepthInfo(ffmpegPath, file, bits, start)
-		if err != nil || !decided {
+		if err := ctx.Err(); err != nil {
+			return bits, false, err
+		}
+		eff, padded, decided, err := probeBitDepthInfoContext(ctx, ffmpegPath, file, bits, start)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return bits, false, ctxErr
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return bits, false, err
+			}
+			continue
+		}
+		if !decided {
 			continue
 		}
 		if padded {
-			return eff, true
+			return eff, true, nil
 		}
-		return bits, false
+		return bits, false, nil
 	}
-	return bits, false
+	return bits, false, nil
 }
 
 // probeBitDepth 用原生位深解一段出来，查低位是否恒零。
@@ -395,6 +463,16 @@ func probeBitDepth(ffmpegPath, file string, bits int, start float64) (int, bool,
 // ffmpeg 对 >16bit 的整数音频统一左对齐到 s32le 容器输出（20bit 时低 12 位是 0），
 // 所以必须右移 32-bits 还原成右对齐的原生位深，再交给 CheckBitDepth 统计尾零。
 func probeBitDepthInfo(ffmpegPath, file string, bits int, start float64) (int, bool, bool, error) {
+	return probeBitDepthInfoContext(context.Background(), ffmpegPath, file, bits, start)
+}
+
+func probeBitDepthInfoContext(ctx context.Context, ffmpegPath, file string, bits int, start float64) (int, bool, bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, false, false, err
+	}
 	if bits > 32 {
 		return bits, false, false, nil
 	}
@@ -402,7 +480,7 @@ func probeBitDepthInfo(ffmpegPath, file string, bits int, start float64) (int, b
 	if bits > 16 {
 		codec, format = "pcm_s32le", "s32le"
 	}
-	out, err := avio.Run(ffmpegPath, decodeTimeout,
+	out, err := avio.RunContext(ctx, ffmpegPath, decodeTimeout,
 		"-nostdin", "-hide_banner", "-v", "error",
 		"-ss", strconv.FormatFloat(start, 'f', 3, 64),
 		"-t", strconv.FormatFloat(bitDepthSeconds, 'f', 3, 64),

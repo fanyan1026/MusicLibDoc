@@ -65,6 +65,42 @@ func TestCacheClearSkipsFreshWithoutWaitingTranscode(t *testing.T) {
 	}
 }
 
+func TestCacheClearSkipsActivePathLockWithoutWaiting(t *testing.T) {
+	c, dir := testCache(t)
+	active := filepath.Join(dir, "active.mp3")
+	idle := filepath.Join(dir, "idle.mp3")
+	for _, p := range []string{active, idle} {
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 模拟正在转码：路径锁被占用（不碰全局槽位，确保测的是路径锁本身）。
+	unlock := c.lockPath(active)
+	done := make(chan struct{})
+	var files, skipped int
+	var failed []string
+	go func() {
+		files, _, skipped, failed = c.Clear()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		unlock()
+		t.Fatal("Clear 不应等待正在转码文件的路径锁")
+	}
+	unlock()
+	if files != 1 || skipped != 1 || len(failed) != 0 {
+		t.Fatalf("清理结果异常：files=%d skipped=%d failed=%v", files, skipped, failed)
+	}
+	if _, err := os.Stat(active); err != nil {
+		t.Fatalf("活动缓存文件应保留：%v", err)
+	}
+	if _, err := os.Stat(idle); !os.IsNotExist(err) {
+		t.Fatalf("空闲缓存文件应删除，err=%v", err)
+	}
+}
+
 func TestCacheFreshAndLocks(t *testing.T) {
 	c, dir := testCache(t)
 	target := filepath.Join(dir, "x.mp3")

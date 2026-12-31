@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/filetx"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tagio"
 )
@@ -63,7 +64,7 @@ func wrapWriteError(err error, format string) error {
 }
 
 func writeAudioTagsWithCover(path string, updates map[string]string, cover []byte, lyrics *string, clearLyricLike bool) error {
-	realPath, err := filepath.EvalSymlinks(path)
+	realPath, err := pathguard.ResolveSymlinks(path)
 	if err != nil {
 		return err
 	}

@@ -118,10 +118,15 @@ type Entry struct {
 	// DstSize/DstMTime 是库内目标文件最近一次由本应用写标签/封面后的指纹。
 	// 撤销按它校验目标文件，避免正常改标签后大小变化被误判成被别的歌替换；
 	// 旧账本没有这两个字段时回退到 Size/MTime。
-	DstSize  int64  `json:"dst_size,omitempty"`
-	DstMTime int64  `json:"dst_mtime,omitempty"`
-	Status   string `json:"status"`
-	Note     string `json:"note"`
+	DstSize  int64 `json:"dst_size,omitempty"`
+	DstMTime int64 `json:"dst_mtime,omitempty"`
+	// Hash/DstHash 是落位时与最近一次应用内改写后的目标文件内容 SHA-256。
+	// 撤销时除大小/mtime 外再校验内容指纹，防止同大小替换并改回 mtime 绕过；
+	// 旧账本没有该字段时维持原有大小/mtime 校验口径。
+	Hash    string `json:"hash,omitempty"`
+	DstHash string `json:"dst_hash,omitempty"`
+	Status  string `json:"status"`
+	Note    string `json:"note"`
 	// NoteParts 给前端逐段本地化；旧账本没有这个字段时退回 Note 中文原文。
 	NoteParts []NotePart `json:"note_parts,omitempty"`
 	// JobID 关联的整理任务，撤销和执行排查时用。
@@ -218,10 +223,60 @@ func handledSourceStatus(status string) bool {
 // 再按大小写不敏感折叠，使同一文件的不同大小写写法命中同一条记录。
 func SourceKey(p string) string {
 	k := filepath.Clean(p)
-	if runtime.GOOS == "windows" || pathguard.CaseInsensitive(k) {
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(k)
+	}
+	if p == "" || k == "." || k == string(filepath.Separator) {
+		return k
+	}
+	// 同一目录下成千上万个文件处于同一挂载文件系统，挂载语义只取决于目录
+	// 所在挂载点：按目录缓存（而不是按根/顶层目录）既把每条一次的 statfs
+	// 降为每个目录一次，也能正确处理嵌套挂载（/mnt/smb/... 与 /mnt 不同）。
+	if sourceDirCaseInsensitive(filepath.Dir(k)) {
 		return strings.ToLower(k)
 	}
 	return k
+}
+
+var (
+	sourceKeyCaseProbe = pathguard.CaseInsensitive
+	sourceKeyCaseMu    sync.RWMutex
+	sourceKeyCaseCache = map[string]sourceKeyCaseEntry{}
+)
+
+type sourceKeyCaseEntry struct {
+	insensitive bool
+	at          time.Time
+}
+
+const (
+	sourceKeyCaseCacheTTL = 30 * time.Second
+	sourceKeyCaseCacheMax = 1024
+)
+
+func sourceDirCaseInsensitive(dir string) bool {
+	now := time.Now()
+	sourceKeyCaseMu.RLock()
+	ent, ok := sourceKeyCaseCache[dir]
+	sourceKeyCaseMu.RUnlock()
+	if ok && now.Sub(ent.at) < sourceKeyCaseCacheTTL {
+		return ent.insensitive
+	}
+	insensitive := sourceKeyCaseProbe(dir)
+	sourceKeyCaseMu.Lock()
+	if len(sourceKeyCaseCache) >= sourceKeyCaseCacheMax {
+		for k, v := range sourceKeyCaseCache {
+			if now.Sub(v.at) >= sourceKeyCaseCacheTTL {
+				delete(sourceKeyCaseCache, k)
+			}
+		}
+		if len(sourceKeyCaseCache) >= sourceKeyCaseCacheMax {
+			sourceKeyCaseCache = map[string]sourceKeyCaseEntry{}
+		}
+	}
+	sourceKeyCaseCache[dir] = sourceKeyCaseEntry{insensitive: insensitive, at: now}
+	sourceKeyCaseMu.Unlock()
+	return insensitive
 }
 
 func mergeHandledSources(prev map[string]int64, entries []Entry) map[string]int64 {

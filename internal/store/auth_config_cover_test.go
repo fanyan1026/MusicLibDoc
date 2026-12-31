@@ -59,15 +59,27 @@ func TestMustChangePassword(t *testing.T) {
 		{Obj{"must_change_password": true}, true},
 		{Obj{"must_change_password": false}, false},
 		{Obj{"must_change_password": "true"}, true},
+		{Obj{"must_change_password": " TRUE "}, true},
+		{Obj{"must_change_password": "yes"}, true},
+		{Obj{"must_change_password": " ON "}, true},
 		{Obj{"must_change_password": " YES "}, true},
 		{Obj{"must_change_password": "off"}, false},
+		{Obj{"must_change_password": "maybe"}, false},
+		{Obj{"must_change_password": "2"}, false},
 		{Obj{"must_change_password": float64(1)}, true},
 		{Obj{"must_change_password": float64(0)}, false},
+		{Obj{"must_change_password": 1}, true},
+		{Obj{"must_change_password": 0}, false},
 		{Obj{"must_change_password": nil}, false},
 	}
 	for i, c := range cases {
 		if got := MustChangePassword(c.cfg); got != c.want {
 			t.Fatalf("case %d：got %v want %v", i, got, c.want)
+		}
+		// 设置页保存/恢复后经 ConfigFromObj 生成的快照必须与 MustChangePassword
+		// 完全同口径（同一 core.Truthy），不能出现入口间布尔解析漂移。
+		if got := ConfigFromObj(c.cfg).MustChangePassword; got != c.want {
+			t.Fatalf("case %d：ConfigFromObj.MustChangePassword=%v want %v", i, got, c.want)
 		}
 	}
 }

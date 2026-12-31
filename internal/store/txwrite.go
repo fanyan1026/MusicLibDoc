@@ -84,6 +84,36 @@ func createTxBackup(path string) (*filetx.Backup, error) {
 // path 不存在（新建文件）时不留底；此时写入失败会删除写了一半的新文件，
 // 校验失败则无法还原，错误信息会说明。
 func TxWrite(path string, write func() error, verify func(path string) error) error {
+	return txWrite(path, func(out *txFileID) error {
+		if err := write(); err != nil {
+			return err
+		}
+		if out != nil {
+			// 通用回退路径兼容旧实现：写完后按路径抓身份。新建文件优先使用
+			// TxWriteAtomic（写前从 staged 句柄抓身份），避免这里的二次 Stat 竞态。
+			*out, _ = captureTxFileID(path)
+		}
+		return nil
+	}, verify)
+}
+
+// TxWriteAtomic 与 TxWrite 相同，但用 staged 原子写入并返回“从已打开临时文件
+// 句柄抓取”的发布后文件身份：写后校验失败清理新建文件时，即使路径在写入后
+// 被并发替换，也只会删除本次发布的那一个文件，绝不误删对方文件。
+func TxWriteAtomic(path, data string, verify func(path string) error) error {
+	return txWrite(path, func(out *txFileID) error {
+		info, err := atomicWriteModeTracked(path, data, 0o644)
+		if err != nil {
+			return err
+		}
+		if out != nil {
+			*out = txFileID{info: info}
+		}
+		return nil
+	}, verify)
+}
+
+func txWrite(path string, write func(out *txFileID) error, verify func(path string) error) error {
 	// 懒清理同目录的崩溃残留：只读目录、只删超过 1 小时的留底，
 	// 不递归、不碰其它目录，按目录节流避免同一批写入反复枚举目录。
 	MaybeSweepStaleWriteTemps(filepath.Dir(path))
@@ -137,7 +167,8 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		}
 	}
 
-	if werr := write(); werr != nil {
+	var written txFileID
+	if werr := write(&written); werr != nil {
 		if stage == "" {
 			// 新建文件写到一半失败：删掉本次创建的一半文件，避免留下 0 字节/截断的歌词。
 			// 删除前校验 inode；路径已被并发写入者替换时保留对方文件并如实报错。
@@ -154,10 +185,6 @@ func TxWrite(path string, write func() error, verify func(path string) error) er
 		}
 		restored = true
 		return withTxResult(werr, true, false)
-	}
-	var written txFileID
-	if stage == "" {
-		written, _ = captureTxFileID(path)
 	}
 	if verify == nil {
 		restored = true

@@ -41,6 +41,14 @@ func syncDirQuiet(path string) {
 // atomicWriteMode 允许调用方为含敏感字段的文件指定更严格权限；
 // config.json 里有 Cookie、SMTP 密码和企业微信 Webhook，必须是 0600。
 func AtomicWriteMode(path, data string, mode os.FileMode) error {
+	_, err := atomicWriteModeTracked(path, data, mode)
+	return err
+}
+
+// atomicWriteModeTracked 与 AtomicWriteMode 相同，并返回发布前从已打开临时
+// 文件句柄抓取的文件身份。发布用 rename 保留同一 inode/文件索引，调用方可在
+// 写后校验失败时用该身份精确判断并清理“仍是本次写入”的新建文件。
+func atomicWriteModeTracked(path, data string, mode os.FileMode) (os.FileInfo, error) {
 	// 临时文件创建、写入、fsync 在锁外完成（SMB/NFS 上 fsync 可能很慢）；
 	// 锁只保护「对齐旧文件属主 + 改名」，保证最终落盘的是一份完整文件。
 	st, err := filetx.NewStage(path, filetx.Options{
@@ -51,11 +59,11 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 		},
 	})
 	if err != nil {
-		return storage.WrapDirWriteError(err, path)
+		return nil, storage.WrapDirWriteError(err, path)
 	}
 	defer st.Abort()
 	if _, err := st.Write([]byte(data)); err != nil {
-		return storage.WrapDirWriteError(err, path)
+		return nil, storage.WrapDirWriteError(err, path)
 	}
 	// chmod 在 exFAT/NTFS/SMB/CIFS 上可能返回 EPERM/EOPNOTSUPP；权限没设上
 	// 不应该让整个保存失败（旧代码失败即删临时文件，配置/歌词会写不进去）。
@@ -63,17 +71,22 @@ func AtomicWriteMode(path, data string, mode os.FileMode) error {
 	// rename 前必须真的把内容刷到磁盘：Sync 失败（EIO/ENOSPC）还继续改名，
 	// 掉电后可能只剩空文件或半截配置，原文件也已被顶掉。失败就删临时文件保留原文件。
 	if err := st.Sync(); err != nil {
-		return storage.WrapDirWriteError(err, path)
+		return nil, storage.WrapDirWriteError(err, path)
+	}
+	// 必须在 Close 前抓句柄身份：关闭后再按路径 Stat 会被并发替换者顶替。
+	info, err := st.Info()
+	if err != nil {
+		return nil, storage.WrapDirWriteError(err, path)
 	}
 	if err := st.Close(); err != nil {
-		return storage.WrapDirWriteError(err, path)
+		return nil, storage.WrapDirWriteError(err, path)
 	}
 	muFS.Lock()
 	defer muFS.Unlock()
 	if err := st.Publish(); err != nil {
-		return storage.WrapDirWriteError(err, path)
+		return nil, storage.WrapDirWriteError(err, path)
 	}
-	return nil
+	return info, nil
 }
 
 // configWriteBlockedError 在配置处于损坏/读失败保护状态时拒绝写回。

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 让测试二进制充当「输出了部分 PCM 后非零退出」或「首段静音、后段带尾零」的假 ffmpeg。
@@ -29,6 +30,10 @@ func TestMain(m *testing.M) {
 			}
 		}
 		_, _ = os.Stdout.Write(buf)
+		os.Exit(0)
+	}
+	if os.Getenv("MLD_LOSSLESS_FAKE_HANG") == "1" {
+		time.Sleep(30 * time.Second)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

@@ -48,7 +48,7 @@ func CommitLyrics(cmd LyricCommit) (model.Track, error) {
 		work.LrcName = filepath.Base(path)
 	}
 	if cmd.EditedAt {
-		work.SetEditedAt(time.Now().Unix())
+		work.SetEditedAt(time.Now().UnixNano())
 	}
 	if cmd.SetTrans != nil {
 		work.SetLrcTrans(*cmd.SetTrans)

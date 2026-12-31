@@ -4,6 +4,7 @@ package repo
 // delete，不再对整库做 diffDB 遍历与 DeepEqual 比较。
 
 import (
+	"errors"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -218,7 +219,20 @@ func saveChangeLocked(ch *Change) error {
 	ch.MetaSet["rev"] = time.Now().UnixMilli()
 	ch.MetaSet["updated"] = time.Now().Unix()
 	if err := activeRepo().SaveChange(currentDB, ch); err != nil {
-		return err
+		if !errors.Is(err, ErrRepoReplaced) {
+			return err
+		}
+		// SQLite 库文件被外部删除/截断/替换后，增量写会返回 ErrRepoReplaced；
+		// 若继续报错，之后所有单条写都会永久失败。这里用当前内存曲库 + 本次变更
+		// 整库重写一次，成功后清掉 repo 的 needsFullSave 并让后续增量写恢复正常。
+		logf("WARN", "曲库 SQLite 文件被外部替换或重建，已用当前内存曲库整库重写恢复："+err.Error())
+		next := currentDB.Clone()
+		applyChangeToLib(next, ch)
+		if serr := activeRepo().Save(nil, next); serr != nil {
+			return serr
+		}
+		applyChangeToLib(currentDB, ch)
+		return nil
 	}
 	applyChangeToLib(currentDB, ch)
 	return nil

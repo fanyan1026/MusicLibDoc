@@ -8,6 +8,8 @@ package jobs
 // 所以只在用户点按钮时跑，按文件签名（大小 + mtime）做增量，没变的直接跳过。
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -303,8 +305,14 @@ func (s *losslessSink) process(ffmpegPath, ffprobePath string, it losslessItem, 
 	if s.j.stopRequested() {
 		return
 	}
-	v, err := lossless.Probe(ffmpegPath, ffprobePath, it.path)
+	ctx := s.j.Context()
+	v, err := lossless.ProbeContext(ctx, ffmpegPath, ffprobePath, it.path)
 	if err != nil {
+		// 任务取消/槽位失效是正常中止：不记失败、不发失败事件，立即让出 worker，
+		// 避免取消后仍在全局并发槽位里空等或写回失败条目。
+		if ctxErr := ctx.Err(); ctxErr != nil || s.j.stopRequested() || errors.Is(err, context.Canceled) {
+			return
+		}
 		s.mu.Lock()
 		s.failed++
 		s.mu.Unlock()

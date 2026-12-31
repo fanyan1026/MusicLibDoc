@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -209,9 +210,24 @@ func removeWatchTree(watcher *fsnotify.Watcher, root string, watched map[string]
 
 // watchWatchedContains 按平台路径语义（Windows / 大小写不敏感挂载）查找订阅表，
 // 避免事件路径大小写与订阅时不一致导致漏拆订阅。
+// 绝大多数路径大小写完全一致：先走 map 的 O(1) 精确命中；未命中才按平台语义
+// 扫描候选，并且只在大小写折叠相同的候选上调用同一性比较（Linux 下仅此路径
+// 可能做 stat 确认大小写不敏感挂载），避免订阅 N 个目录时退化成 O(n²) 系统调用。
 func watchWatchedContains(watched map[string]bool, p string) bool {
+	clean := filepath.Clean(p)
+	if watched[clean] {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		for k := range watched {
+			if strings.EqualFold(k, clean) {
+				return true
+			}
+		}
+		return false
+	}
 	for k := range watched {
-		if watchPathEqual(k, p) {
+		if strings.EqualFold(k, clean) && watchPathEqual(k, clean) {
 			return true
 		}
 	}

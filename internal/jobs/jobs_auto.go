@@ -39,9 +39,10 @@ type autoRun struct {
 	ownedPaths map[string]bool
 	ownedErr   error
 
-	source      []model.Track
-	snap        *model.Library
-	scanStarted int64
+	source       []model.Track
+	snap         *model.Library
+	scanStarted  int64
+	failedCovers map[string]bool
 
 	instrumentalDone int
 	saveFailed       int

@@ -249,6 +249,9 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtim
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,
 	}
+	if h, herr := intake.HashFile(dst); herr == nil {
+		entry.Hash, entry.DstHash = h, h
+	}
 	if _, aerr := led.AddManyWithSupersede([]intake.Entry{entry}, []bool{cmd.Overwrite}); aerr != nil {
 		return "入库账本保存失败（撤销记录可能丢失）：" + aerr.Error(), "intake_ledger_save_failed",
 			intake.IntegrityParams{Detail: aerr.Error()}

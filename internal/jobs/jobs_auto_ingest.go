@@ -451,6 +451,18 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		Note:      note,
 		NoteParts: noteParts,
 	}
+	// 落位成功后立即记录目标指纹与内容哈希：之后应用改标签/封面会通过
+	// TouchDstFile 刷新；未刷新前撤销也能按这里的指纹判定仍是同一首。
+	dstSize, dstMTime := size, mtime
+	if dst := out.Item.Dst; dst != "" {
+		if st, serr := os.Stat(dst); serr == nil && !st.IsDir() {
+			dstSize, dstMTime = st.Size(), st.ModTime().UnixNano()
+			if h, herr := intake.HashFile(dst); herr == nil {
+				entry.Hash, entry.DstHash = h, h
+			}
+		}
+	}
+	entry.DstSize, entry.DstMTime = dstSize, dstMTime
 	// 覆盖入库的旧记录作废与新增记录在同一次落盘里原子完成；失败时
 	// AddManyWithSupersede 保留内存 unknown + 旧记录 superseded 的互斥视图。
 	if _, err := r.led.AddManyWithSupersede([]intake.Entry{entry}, []bool{organizeOverwrite(it)}); err != nil {

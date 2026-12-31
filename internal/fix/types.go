@@ -14,13 +14,13 @@ type Manual = model.Manual
 
 func stampEdited(track *model.Track) {
 	if track != nil {
-		track.SetEditedAt(time.Now().Unix())
+		track.SetEditedAt(time.Now().UnixNano())
 	}
 }
 
 func stampFlagsAt(track *model.Track) {
 	if track != nil {
-		track.SetFlagsAt(time.Now().Unix())
+		track.SetFlagsAt(time.Now().UnixNano())
 	}
 }
 

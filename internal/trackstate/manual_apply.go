@@ -202,9 +202,7 @@ func writeManualPlaceholder(rec *model.Track) string {
 // writePlaceholderLrc 写纯音乐占位歌词：新建文件没有留底，只做写后读回校验；
 // 写入报错或内容不一致时由 TxWrite 删除半成品。
 func writePlaceholderLrc(target, text string) error {
-	return store.TxWrite(target, func() error {
-		return store.AtomicWrite(target, text)
-	}, func(p string) error {
+	return store.TxWriteAtomic(target, text, func(p string) error {
 		got, err := core.ReadRaw(p)
 		if err != nil {
 			return err

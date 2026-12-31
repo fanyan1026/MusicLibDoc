@@ -8,9 +8,8 @@
    改名会绕过这些保证。
 2. `github.com/fsnotify/fsnotify` 与 `fsnotify.NewWatcher(` 只允许出现在
    `internal/jobs/`：目录监听、订阅重建与事件合并由 watcher 单点管理。
-3. `filepath.EvalSymlinks(` 只允许出现在路径处理层（`store`、`media`、
-   `organize`、`httpapi`）以及按建议拆出的 `internal/pathguard/`；新业务包
-   必须通过 `store.RootPolicy` 或 pathguard 原语。
+3. `filepath.EvalSymlinks(` 只允许出现在 `internal/pathguard/`；业务包必须
+   通过 pathguard.ResolveSymlinks / ResolveSymlinksAllowMissing 原语。
 4. `filepath.Walk(` / `filepath.WalkDir(` 只允许 `internal/fswalk/` 与
    `tools/primitive_calls_allowlist.json` 中逐文件登记的例外：新代码不能再长
    出新的目录遍历实现，CUE 专用遍历与独立 CLI 保留。
@@ -49,8 +48,8 @@ RULES: list[tuple[str, re.Pattern[str], tuple[str, ...], str, str | None]] = [
     (
         "filepath.EvalSymlinks",
         re.compile(r"\bfilepath\.EvalSymlinks\s*\("),
-        ("internal/store/", "internal/media/", "internal/organize/", "internal/httpapi/", "internal/pathguard/"),
-        "新包不能直接解析软链，请使用 store.RootPolicy 或 pathguard 原语",
+        ("internal/pathguard/",),
+        "不能直接解析软链，请使用 pathguard.ResolveSymlinks 原语",
         None,
     ),
     (

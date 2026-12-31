@@ -64,15 +64,16 @@ func carryLrcPath(ct model.Track, nt *model.Track, startedAt int64, fileExists m
 	if lp == "" || lp == np {
 		return false
 	}
-	editedAt := ct.EditedAt
+	editedAt := model.NormalizeUnixNano(ct.EditedAt)
+	started := model.NormalizeUnixNano(startedAt)
 	// fileExists 由扫描任务在写锁外预查；nil 时保留旧行为（直接 stat），
 	// 仅用于测试。预查表里没有的当前路径，只有扫描开始后被编辑过才认为
 	// 存在：这类路径是快照之后新写入的，不能再回锁内补 stat。
 	curExists, checked := knownFilePresent(lp, fileExists)
 	if !checked {
-		curExists = editedAt > startedAt
+		curExists = editedAt > started
 	}
-	keepCurrent := curExists && editedAt > startedAt
+	keepCurrent := curExists && editedAt > started
 	if !keepCurrent {
 		if np != "" {
 			if ex, ok := knownFilePresent(np, fileExists); ok && !ex && curExists {
@@ -96,9 +97,9 @@ func carryLrcPath(ct model.Track, nt *model.Track, startedAt int64, fileExists m
 // trackKeepsWhole 判断当前记录是否整份覆盖扫描结果：文件在扫描开始后被
 // 当前任务改写（edited_at 达标），且它的歌词路径没有变成「预查为不存在」。
 func trackKeepsWhole(ct, nt model.Track, startedAt int64, fileExists map[string]bool) bool {
-	// 严格晚于扫描起点才算并发编辑：起点与编辑同秒时，编辑可能发生在取快照前，
-	// 已包含在扫描结果里，整条保留旧记录反而会丢掉本次扫描发现的问题/歌词。
-	if ct.EditedAt <= startedAt {
+	// 严格晚于扫描起点才算并发编辑：起点与编辑均为纳秒精度（旧秒级数据先归一），
+	// 同秒稍后的编辑也能被识别，不会因时间相等被当成扫描前已包含。
+	if model.NormalizeUnixNano(ct.EditedAt) <= model.NormalizeUnixNano(startedAt) {
 		return false
 	}
 	lp, np := ct.LrcPath, nt.LrcPath
@@ -123,13 +124,14 @@ func trackTouchedSince(rec model.Track, since int64) bool {
 	if since <= 0 {
 		return false
 	}
-	if rec.FlagsAt > since || rec.EditedAt > since {
+	since = model.NormalizeUnixNano(since)
+	if model.NormalizeUnixNano(rec.FlagsAt) > since || model.NormalizeUnixNano(rec.EditedAt) > since {
 		return true
 	}
-	if rec.Verify != nil && rec.Verify.At > since {
+	if rec.Verify != nil && model.NormalizeUnixNano(rec.Verify.At) > since {
 		return true
 	}
-	if rec.Compare != nil && rec.Compare.At > since {
+	if rec.Compare != nil && model.NormalizeUnixNano(rec.Compare.At) > since {
 		return true
 	}
 	return false

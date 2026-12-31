@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -209,8 +210,8 @@ func trimUnder(root, p string) (string, bool) {
 	if store.Relate(pp, root) != store.PathInside {
 		return "", false
 	}
-	if rr, rerr := filepath.EvalSymlinks(root); rerr == nil {
-		if rp, perr := filepath.EvalSymlinks(pp); perr == nil {
+	if rr, rerr := pathguard.ResolveSymlinks(root); rerr == nil {
+		if rp, perr := pathguard.ResolveSymlinks(pp); perr == nil {
 			if rel, err := filepath.Rel(rr, rp); err == nil && rel != "." && rel != ".." &&
 				!strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 				return filepath.ToSlash(rel), true

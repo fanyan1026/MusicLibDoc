@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""旧路径边界接口门禁：生产代码不得再新增 SafeInside/SafeInsideLoose 调用。
+"""旧路径边界接口门禁：生产代码不得再新增 SafeInside/SafeInsideLoose 或
+直接 filepath.EvalSymlinks 调用。
 
-路径规则已统一到 `internal/store.RootPolicy`；两个旧函数只保留给 store 内部
-兼容层与历史测试使用。新调用点应使用 `RootPolicy.CheckStrict/CheckLoose`，
-并尽量在批处理/请求入口复用同一份策略快照。
+路径规则已统一到 `internal/store.RootPolicy` 与 `internal/pathguard`：
+- 两个旧 SafeInside 函数只保留给 store 内部兼容层与历史测试使用；
+- 符号链接/junction 解析必须走 `internal/pathguard.ResolveSymlinks`（新文件
+  尚不存在需要解析父目录时用 `ResolveSymlinksAllowMissing`），只有
+  `internal/pathguard/` 自身可以调用 `filepath.EvalSymlinks`。
 
-作用域：仓库内 `*.go` 生产文件（跳过 `_test.go` 与 `internal/store/`）。
-判定：去掉 Go 注释后，源码中出现 `SafeInside(` 或 `SafeInsideLoose(` 即失败。
+作用域：仓库内 `*.go` 生产文件（跳过 `_test.go` 与 node_modules）。
 """
 from __future__ import annotations
 
@@ -16,7 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STORE_DIR = ROOT / "internal" / "store"
+PATHGUARD_DIR = ROOT / "internal" / "pathguard"
 LEGACY_CALL = re.compile(r"\bSafeInside(?:Loose)?\s*\(")
+EVAL_SYMLINKS_CALL = re.compile(r"\bfilepath\.EvalSymlinks\s*\(")
 
 
 def strip_go_comments(src: str) -> str:
@@ -79,13 +83,15 @@ def strip_go_comments(src: str) -> str:
     return "".join(out)
 
 
-def scan_file(path: Path) -> list[tuple[int, str]]:
+def scan_file(path: Path) -> list[tuple[int, str, str]]:
     code = strip_go_comments(path.read_text(encoding="utf-8", errors="replace"))
     hits: list[tuple[int, str]] = []
+    patterns = [(LEGACY_CALL, "SafeInside"), (EVAL_SYMLINKS_CALL, "filepath.EvalSymlinks")]
     for lineno, line in enumerate(code.splitlines(), 1):
-        m = LEGACY_CALL.search(line)
-        if m:
-            hits.append((lineno, m.group(0).split("(")[0]))
+        for pattern, label in patterns:
+            m = pattern.search(line)
+            if m:
+                hits.append((lineno, m.group(0).split("(")[0], label))
     return hits
 
 
@@ -95,20 +101,31 @@ def main() -> int:
         if path.name.endswith("_test.go"):
             continue
         try:
-            path.relative_to(STORE_DIR)
+            path.relative_to(PATHGUARD_DIR)
             continue
         except ValueError:
             pass
+        try:
+            path.relative_to(STORE_DIR)
+            in_store = True
+        except ValueError:
+            in_store = False
         if any(part in {"node_modules", ".git"} for part in path.parts):
             continue
-        for lineno, name in scan_file(path):
+        for lineno, name, label in scan_file(path):
+            if label == "filepath.EvalSymlinks":
+                rel = path.relative_to(ROOT).as_posix()
+                bad.append(f"{rel}:{lineno}: 禁止直接调用 filepath.EvalSymlinks，请改用 pathguard.ResolveSymlinks/ResolveSymlinksAllowMissing")
+                continue
+            if in_store:
+                continue
             bad.append(f"{path.relative_to(ROOT)}:{lineno}: 禁止新增旧接口调用 {name}，请改用 store.RootPolicy")
     if bad:
         print("旧路径接口调用门禁失败：")
         for item in bad:
             print("  " + item)
         return 1
-    print("旧路径接口调用门禁通过：生产代码只使用 store.RootPolicy")
+    print("旧路径接口调用门禁通过：生产代码只使用 store.RootPolicy 与 pathguard")
     return 0
 
 

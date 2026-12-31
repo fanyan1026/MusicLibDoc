@@ -9,6 +9,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/coverlib"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
@@ -261,13 +262,20 @@ func (s *tagScrape) write(rec model.Track, updates map[string]string, cover []by
 		}
 		s.j.Logf("INFO", rec.Name+"："+strings.Join(parts, "；"))
 	}
+	// 标签/封面写盘成功后同步刷新入库账本的目标指纹与内容哈希，撤销时
+	// 不会因大小变化或内容更新被误判为换歌；账本不可用不影响写标签结果。
+	if led, lerr := intake.Default(); lerr == nil {
+		if _, terr := led.TouchDstFile(rec.Path); terr != nil && s.j != nil {
+			s.j.Logf("WARN", fmt.Sprintf("%s · 刷新入库账本指纹失败：%s", rec.Name, terr.Error()))
+		}
+	}
 	return true
 }
 
 // queue 复检后收进待保存批次。
 func (s *tagScrape) queue(rec, base model.Track, updates map[string]string, cover []byte) {
 	fresh := recheckTrack(rec, rec.LrcPath, s.lyricCfg)
-	fresh.SetEditedAt(time.Now().Unix())
+	fresh.SetEditedAt(time.Now().UnixNano())
 	applyManual(&fresh, manualOf(rec), nil)
 	s.pending = append(s.pending, tagPending{rec: fresh, base: base, tagged: len(updates) > 0, cover: len(cover) > 0})
 }

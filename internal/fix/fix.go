@@ -38,9 +38,7 @@ func WriteTextVerified(path, text string) error {
 	} else if errors.Is(err, core.ErrFileTooLarge) {
 		return core.NewDetailError("lrc_write_io", err, model.NoteParams{"path": filepath.Base(path), "detail": err.Error()})
 	}
-	err := store.TxWrite(path, func() error {
-		return store.AtomicWrite(path, final)
-	}, func(p string) error {
+	err := store.TxWriteAtomic(path, final, func(p string) error {
 		got, err := core.ReadRaw(p)
 		if err != nil {
 			return core.NewDetailError("lrc_readback_io", err, model.NoteParams{"path": filepath.Base(p), "detail": err.Error()})

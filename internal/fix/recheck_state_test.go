@@ -34,9 +34,11 @@ func TestRecheckTrackPreservesDerivedStateAndReappliesCompare(t *testing.T) {
 		ArtistID: "ar1",
 		Extra:    map[string]any{"plugin_flag": "keep", "nested": []any{"a", "b"}},
 	}
-	rec.NotBilingual = true
-	rec.NotBilingualNote = "人工备注"
-	rec.PerfectNote = "已处理备注"
+	rec.ManualState = &model.Manual{
+		Instrumental: true,
+		NotBilingual: true, NotBilingualSig: sig,
+		Perfect: true, PerfectSig: sig,
+	}
 	rec.Compare = &state.Compare{
 		Verdict: "doubt",
 		Sig:     sig,
@@ -65,8 +67,11 @@ func TestRecheckTrackPreservesDerivedStateAndReappliesCompare(t *testing.T) {
 	if !got.HasFlagsAt() || got.FlagsAt != 789 {
 		t.Fatalf("FlagsAt 丢失：has=%v v=%d", got.HasFlagsAt(), got.FlagsAt)
 	}
-	if !got.NotBilingual || got.NotBilingualNote != "人工备注" || got.PerfectNote != "已处理备注" {
-		t.Fatalf("人工标记/备注丢失：%#v", got)
+	if !got.Instrumental || !got.NotBilingual || !got.Perfect || got.NotBilingualNote != "" || got.PerfectNote != "" {
+		t.Fatalf("人工标记/备注应按当前歌词指纹重建：%#v", got)
+	}
+	if got.ManualState == nil || !got.ManualState.Instrumental || !got.ManualState.NotBilingual || !got.ManualState.Perfect {
+		t.Fatalf("原始人工声明丢失：%#v", got.ManualState)
 	}
 	if got.Extra["plugin_flag"] != "keep" {
 		t.Fatalf("Extra 未知字段丢失：%v", got.Extra)
@@ -86,5 +91,41 @@ func TestRecheckTrackPreservesDerivedStateAndReappliesCompare(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("歌词未变时复检应重新挂回 lrc_axis_doubt 问题：%#v", got.Issues)
+	}
+}
+
+// 歌词已变化（指纹失配）时，旧记录里残留的 Perfect/NotBilingual 布尔位不能
+// 被手工复制复活，必须由 ApplyManual 统一判失效并写回失效说明。
+func TestRecheckTrackDropsStaleManualFlagsAfterLyricChange(t *testing.T) {
+	dir := t.TempDir()
+	audio := filepath.Join(dir, "b.flac")
+	flac := append([]byte{'f', 'L', 'a', 'C', 0x80, 0, 0, 34}, make([]byte, 34)...)
+	if err := os.WriteFile(audio, flac, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lrc := filepath.Join(dir, "b.lrc")
+	if err := os.WriteFile(lrc, []byte("[00:01.00]新歌词\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec := model.Track{ID: "t2", Path: audio, LrcPath: lrc}
+	rec.ManualState = &model.Manual{
+		NotBilingual: true, NotBilingualSig: "old-sig",
+		Perfect: true, PerfectSig: "old-sig",
+	}
+	// 旧记录里可能残留的历史布尔位/备注，复检不应直接沿用。
+	rec.NotBilingual = true
+	rec.Perfect = true
+	rec.NotBilingualNote = "旧备注"
+	rec.PerfectNote = "旧备注"
+
+	got := RecheckTrack(rec, lrc, model.LyricConfig{})
+	if got.Perfect || got.NotBilingual {
+		t.Fatalf("歌词指纹失配后派生标记应失效：%#v", got)
+	}
+	if got.PerfectNote == "" || got.NotBilingualNote == "" {
+		t.Fatalf("失效标记应写入明确说明：%+v %+v", got.PerfectNote, got.NotBilingualNote)
+	}
+	if got.ManualState == nil || got.ManualState.Perfect || got.ManualState.NotBilingual {
+		t.Fatalf("失效声明应从 ManualState 清除：%#v", got.ManualState)
 	}
 }

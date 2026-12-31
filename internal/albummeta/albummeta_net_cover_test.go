@@ -22,10 +22,6 @@ func resetAlbumMetaCaches() {
 	AlbumSearchCache = map[string]AlbumSearchHit{}
 	AlbumSearchCacheMu.Unlock()
 
-	albumdetail.DetailMu.Lock()
-	albumdetail.DetailCache = map[string]*albumdetail.DetailEntry{}
-	albumdetail.DetailMu.Unlock()
-
 	albumdetail.AlbumDetailCacheMu.Lock()
 	albumdetail.AlbumDetailCache = map[string]albumdetail.AlbumDetailHit{}
 	albumdetail.AlbumDetailCacheMu.Unlock()

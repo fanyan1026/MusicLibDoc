@@ -83,6 +83,42 @@ func TestResumeRecutsWhenTargetContentTampered(t *testing.T) {
 	}
 }
 
+// 大文件只采样头/中/尾，但任一样本区域被同大小篡改都必须改变指纹。
+func TestContentFingerprintDetectsHeadMiddleAndTailTamper(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "s.flac")
+	buf := make([]byte, markSampleBytes*5)
+	for i := range buf {
+		buf[i] = byte(i * 7)
+	}
+	if err := os.WriteFile(p, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	base, err := fileContentHash(p)
+	if err != nil || !strings.HasPrefix(base, "s1:") {
+		t.Fatalf("指纹计算失败：%q %v", base, err)
+	}
+	// 未变化时指纹稳定。
+	if again, err := fileContentHash(p); err != nil || again != base {
+		t.Fatalf("未修改时指纹应稳定：%q %v", again, err)
+	}
+	for name, idx := range map[string]int{
+		"头": 0,
+		"中": len(buf) / 2,
+		"尾": len(buf) - 1,
+	} {
+		orig := buf[idx]
+		buf[idx] ^= 0xff
+		if err := os.WriteFile(p, buf, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := fileContentHash(p); err != nil || got == base {
+			t.Fatalf("%s部篡改后指纹应变化：%q %v", name, got, err)
+		}
+		buf[idx] = orig
+	}
+}
+
 // 完成标记的临时文件必须是唯一名：固定 ".tmp" 在并发下会互相截断。
 func TestDoneMarkTempNameUnique(t *testing.T) {
 	dir := t.TempDir()

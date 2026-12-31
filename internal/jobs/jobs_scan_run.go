@@ -113,6 +113,8 @@ type scanRun struct {
 	db           *model.Library
 	added        int
 	removed      int
+	prepared     []model.Track
+	failedCovers map[string]bool
 	// committedAfterCancel 记录“写库成功后才发现取消”这一窗口，summary 必须如实说明曲库已变。
 	committedAfterCancel bool
 }
@@ -186,10 +188,12 @@ func (r *scanRun) execute(releaseSlot func()) {
 	if !r.guardResult() {
 		return
 	}
-	r.groupTracks()
+	// 空扫描检查先于封面落盘：结果要被拦下时不能产生任何写盘副作用。
 	if !r.guardEmpty(releaseSlot) {
 		return
 	}
+	r.prepared, r.failedCovers = prepareScanCommit(&r.res)
+	r.groupTracks()
 	r.preserveSkipped()
 	if !r.guardDrop(releaseSlot) {
 		return
@@ -229,6 +233,10 @@ func (r *scanRun) prepareDirs() bool {
 		r.j.SetStatus("error")
 		return false
 	}
+	// 先取扫描起点（纳秒）再抓曲库快照：快照期间发生的歌词/状态编辑时间戳
+	// 会严格晚于起点，合并时能识别为并发修改；同秒稍后的编辑也不会因秒级
+	// 精度与起点相等而被误判为“扫描前已包含”。
+	r.started = time.Now().UnixNano()
 	r.snap = dbScanSnapshot()
 	r.prevTracks = r.snap.TrackList()
 	r.j.SetStage("扫描", "正在发现音频与歌词…")
@@ -241,11 +249,9 @@ func (r *scanRun) prepareDirs() bool {
 }
 
 // scan 跑扫描主体，进度回调转发给任务条。
-// 扫描起点取真正开始扫描（快照已取）后的时间，而不是任务入队时间：
-// 排队期间的编辑已经落在扫描快照/扫描结果里，不能被误当成“扫描期间并发编辑”
-// 整条覆盖扫描结果并跳过写库。
+// 扫描起点已在 prepareDirs 取快照前以纳秒写入；scan 只负责遍历，不在这里
+// 重设起点，避免快照到取时间之间出现漏判窗口。
 func (r *scanRun) scan() {
-	r.started = time.Now().Unix()
 	r.res = scan.ScanLibraryDeferred(r.cfg, r.snap, r.full, func(i, total int, p scan.Progress) {
 		r.progress(i, total, p)
 	}, r.j.stopRequested, r.j.Logf)
@@ -295,8 +301,8 @@ func (r *scanRun) guardResult() bool {
 
 // groupTracks 按 ID 收拢本次扫到的曲目，并记录别名迁移。
 func (r *scanRun) groupTracks() {
-	r.scanned = append([]model.Track(nil), r.res.Tracks...)
-	r.tracks = append([]model.Track(nil), r.res.Tracks...)
+	r.scanned = append([]model.Track(nil), r.prepared...)
+	r.tracks = append([]model.Track(nil), r.prepared...)
 	if len(r.res.AliasCarried) > 0 {
 		r.j.LogP("info", fmt.Sprintf("有 %d 首曲目原先记录在旧别名路径下，已改为当前音乐目录的路径，人工标记与核对结果已保留", len(r.res.AliasCarried)),
 			"scan_alias_carried", model.NoteParams{"n": len(r.res.AliasCarried)})
@@ -348,7 +354,7 @@ func (r *scanRun) guardDrop(releaseSlot func()) bool {
 // 判断会被旧记录掩盖，全库 0 首时保护就失效了（页面显示 0 首、曲库其实
 // 原样回写，也没有任何警告）。
 func (r *scanRun) guardEmpty(releaseSlot func()) bool {
-	r.emptyRoots = suspiciousEmptyRoots(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.scanned, r.res.BadRoots)
+	r.emptyRoots = suspiciousEmptyRoots(r.cfg, canonicalTopRoots(r.cfg, r.dirs), r.prevTracks, r.res.Tracks, r.res.BadRoots)
 	if !emptyScanBlocked(len(r.res.Tracks), len(r.prevTracks)) {
 		return true
 	}
@@ -486,12 +492,9 @@ func (r *scanRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	// 取消、坏根与空扫描都已在上面返回；确认进入提交路径后才写封面。
-	// 任务层的 tracks/scanned/db 在 flush 之前已复制，失败封面清空必须同步到
-	// 实际提交副本，否则库内仍会留下指向不存在文件的 cover_* 字段。
-	failedCovers := r.res.FlushEmbeddedCovers()
-	dropFailedCoversFromSlices(failedCovers, r.tracks, r.scanned)
-	dropFailedCoversFromLibrary(r.db, failedCovers)
+	// 封面落盘已在 prepareScanCommit（保护检查通过后、复制曲目前）完成；
+	// 这里只做防御性清理，不再产生写盘副作用。
+	dropFailedCoversFromLibrary(r.db, r.failedCovers)
 	// 合并必须在写锁内面对实时曲库：r.prevTracks 是扫描启动时的旧快照，
 	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。
 	// 此前在锁外拿 r.prevTracks 合并（再叠加收尾提前清空快照）会把并发修改丢掉。

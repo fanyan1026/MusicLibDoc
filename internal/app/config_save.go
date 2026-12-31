@@ -13,6 +13,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/trackissue"
 )
@@ -265,7 +266,7 @@ func broadMusicDirWarningItems(body map[string]any) []broadMusicWarning {
 			if p == "" {
 				continue
 			}
-			target, broad := broadPoolRootTarget(p, filepath.EvalSymlinks)
+			target, broad := broadPoolRootTarget(p, pathguard.ResolveSymlinks)
 			if !broad {
 				continue
 			}

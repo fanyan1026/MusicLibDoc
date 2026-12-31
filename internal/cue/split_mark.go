@@ -6,6 +6,7 @@ package cue
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"io"
@@ -34,17 +35,54 @@ type doneMark struct {
 	DstHash string `json:"dst_hash"`
 }
 
+// markSampleBytes 是输出内容指纹的采样窗口大小。切 1000 首时对每个输出
+// 全量 SHA-256 会额外读完整磁盘数据；改为头/中/尾固定窗口采样（小文件仍
+// 全量读取），写入标记与续切校验都只需约 192KB/首，同时仍能发现同大小、
+// mtime 被还原的首字节/中段/尾部篡改。
+const markSampleBytes = 64 << 10
+
 func fileContentHash(path string) (string, error) {
 	f, err := os.Open(path) // #nosec G304 -- path 为切分完成标记对应的目标文件，调用方已校验在输出目录内
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	st, err := f.Stat()
+	if err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	h := sha256.New()
+	var meta [8]byte
+	if st.Size() < 0 {
+		return "", os.ErrInvalid
+	}
+	binary.BigEndian.PutUint64(meta[:], uint64(st.Size())) // #nosec G115 -- 上面已拒绝负的 st.Size()
+	_, _ = h.Write(meta[:])
+	readSample := func(off, n int64) error {
+		if n <= 0 {
+			return nil
+		}
+		buf := make([]byte, n)
+		r := io.NewSectionReader(f, off, n)
+		got, rerr := io.ReadFull(r, buf)
+		if rerr != nil && rerr != io.EOF && rerr != io.ErrUnexpectedEOF {
+			return rerr
+		}
+		_, _ = h.Write(buf[:got])
+		return nil
+	}
+	if st.Size() <= 3*markSampleBytes {
+		if err := readSample(0, st.Size()); err != nil {
+			return "", err
+		}
+	} else {
+		for _, off := range []int64{0, (st.Size() - markSampleBytes) / 2, st.Size() - markSampleBytes} {
+			if err := readSample(off, markSampleBytes); err != nil {
+				return "", err
+			}
+		}
+	}
+	return "s1:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // tagFingerprint 用 0x1f 拼接这一轨会写进文件的全部标签值。

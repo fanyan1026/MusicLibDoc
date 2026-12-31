@@ -30,6 +30,12 @@ var (
 	// 留给下一次监控事件或重扫触发时继续处理。
 	watchAutoPendingMu sync.Mutex
 	watchAutoPending   []string
+
+	// busy 期间收到的事件先入 pending 并由单一定时器兜底重试：不能因为
+	// 当前自动刮削任务占槽就丢事件，也不能等“下一条事件”才重新 arm。
+	watchAutoRetryMu    sync.Mutex
+	watchAutoRetryTimer *time.Timer
+	watchAutoRetryDelay = 30 * time.Second
 )
 
 func enqueueWatchAutoPending(ids []string) {
@@ -259,10 +265,72 @@ func triggerWatchAutoScrape(m *Manager, tmap []model.Track) {
 	if snap == nil || !snap.AutoScrape.Enabled {
 		return
 	}
+	ids := collectWatchAutoIDs(tmap)
 	if !AutoScrapeBusy.CompareAndSwap(false, true) {
+		// 有任务在跑：本批事件先并入 pending，不直接丢弃；同时 arm 重试定时器，
+		// 即使之后没有任何新文件事件，定时器也会在占槽结束后取走 pending。
+		enqueueWatchAutoPending(ids)
+		scheduleWatchAutoRetry(m)
 		return
 	}
-	go runWatchAutoScrape(m, snap, tmap)
+	go runWatchAutoScrape(m, snap, ids)
+}
+
+func hasWatchAutoPending() bool {
+	watchAutoPendingMu.Lock()
+	defer watchAutoPendingMu.Unlock()
+	return len(watchAutoPending) > 0
+}
+
+// scheduleWatchAutoRetry 保证同一时刻最多只有一个重试定时器；重复调用幂等。
+func scheduleWatchAutoRetry(m *Manager) {
+	watchAutoRetryMu.Lock()
+	defer watchAutoRetryMu.Unlock()
+	if watchAutoRetryTimer != nil {
+		return
+	}
+	delay := watchAutoRetryDelay
+	if delay <= 0 {
+		delay = time.Second
+	}
+	watchAutoRetryTimer = time.AfterFunc(delay, func() {
+		watchAutoRetryMu.Lock()
+		watchAutoRetryTimer = nil
+		watchAutoRetryMu.Unlock()
+		retryWatchAutoPending(m)
+	})
+}
+
+// stopWatchAutoRetryTimer 停止待触发的重试定时器（测试清理用）。
+func stopWatchAutoRetryTimer() {
+	watchAutoRetryMu.Lock()
+	if watchAutoRetryTimer != nil {
+		watchAutoRetryTimer.Stop()
+		watchAutoRetryTimer = nil
+	}
+	watchAutoRetryMu.Unlock()
+}
+
+// retryWatchAutoPending 由重试定时器调用：有 pending 且槽位空闲时重新起一轮；
+// 槽位仍忙或配置暂不可读时重新 arm，配置关闭则清空 pending，避免永久残留。
+func retryWatchAutoPending(m *Manager) {
+	if !hasWatchAutoPending() {
+		return
+	}
+	snap := store.LoadConfigSnapshot()
+	if snap == nil {
+		scheduleWatchAutoRetry(m)
+		return
+	}
+	if !snap.AutoScrape.Enabled {
+		_ = takeWatchAutoPending()
+		return
+	}
+	if !AutoScrapeBusy.CompareAndSwap(false, true) {
+		scheduleWatchAutoRetry(m)
+		return
+	}
+	go runWatchAutoScrape(m, snap, nil)
 }
 
 func collectWatchAutoIDs(tmap []model.Track) []string {
@@ -380,10 +448,17 @@ func mergeJobSummary(dst, src *notify.JobSummary) {
 	}
 }
 
-func runWatchAutoScrape(m *Manager, snap *store.Config, tmap []model.Track) {
-	defer AutoScrapeBusy.Store(false)
+func runWatchAutoScrape(m *Manager, snap *store.Config, ids []string) {
 	defer store.RecoverLog("自动刮削", nil)
-	ids := mergeWatchAutoIDs(takeWatchAutoPending(), collectWatchAutoIDs(tmap))
+	defer func() {
+		AutoScrapeBusy.Store(false)
+		// 运行期间新到的事件/失败回填的 pending 不依赖下一条文件事件，
+		// 释放槽位后立即 arm 定时器兜底取走。
+		if hasWatchAutoPending() {
+			scheduleWatchAutoRetry(m)
+		}
+	}()
+	ids = mergeWatchAutoIDs(takeWatchAutoPending(), ids)
 	if len(ids) == 0 {
 		return
 	}

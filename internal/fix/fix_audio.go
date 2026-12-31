@@ -251,6 +251,7 @@ func ActFixTags(track *model.Track, issue model.Issue, dryRun bool) (string, err
 	if err := media.WriteAudioTags(track.Path, updates, nil, false); err != nil {
 		return "", err
 	}
+	touchIntakeDst(track.Path)
 	return fmt.Sprintf("%s 按平台真实标签 → %s", field, expected), nil
 }
 func inlineCapable(path string) bool {
@@ -289,6 +290,7 @@ func ActWriteInline(track *model.Track, issue model.Issue, dryRun bool) (string,
 	if err := media.WriteAudioTags(p, nil, &lyricText, true); err != nil {
 		return "", err
 	}
+	touchIntakeDst(p)
 	stampEdited(track)
 	return fmt.Sprintf("内嵌歌词已统一为一份 LYRICS（%d 行，其它歌词字段已清掉）", strings.Count(text, "\n")), nil
 }

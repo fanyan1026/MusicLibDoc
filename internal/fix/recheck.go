@@ -78,8 +78,11 @@ func RecheckTrack(rec model.Track, lrcPath string, cfg model.LyricConfig) model.
 	return restored
 }
 
-// carryRecheckState 把扫描阶段才有的归并/人工/联网核对字段从旧记录带到复检结果上。
-// 旧实现对 Obj map 的键白名单复制改为字段与 Extra 键逐项复制，保持同样的“旧记录有才覆盖”。
+// carryRecheckState 保留旧记录里“不可由当前歌词重新推导”的原始状态：
+// 归并/展示字段、人工声明（ManualState）、联网核对/歌词比对/无损结论、
+// 操作戳、Extra 与任务运行字段。Perfect/NotBilingual/Instrumental 等布尔
+// 派生标记不在这里手工复制，统一交给 ApplyManual/ApplyVerdict/ApplyCompare
+// 按当前歌词指纹与规则版本重新生成，避免旧标记在歌词已变时被错误复活。
 func carryRecheckState(src model.Track, dst *model.Track) {
 	if src.AlbumID != "" {
 		dst.AlbumID = src.AlbumID
@@ -89,12 +92,6 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	}
 	if src.AlbumArtist != "" {
 		dst.AlbumArtist = src.AlbumArtist
-	}
-	if src.Instrumental {
-		dst.Instrumental = true
-	}
-	if src.Perfect {
-		dst.Perfect = true
 	}
 	if src.Verify != nil {
 		dst.SetVerify(src.Verify.Clone())
@@ -108,11 +105,9 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	if src.HasFlagsAt() {
 		dst.SetFlagsAt(src.FlagsAt)
 	}
-	dst.ManualState = src.ManualState.Clone()
-	dst.Manual = src.Manual
-	dst.NotBilingual = src.NotBilingual
-	dst.NotBilingualNote = src.NotBilingualNote
-	dst.PerfectNote = src.PerfectNote
+	if src.ManualState != nil {
+		dst.ManualState = src.ManualState.Clone()
+	}
 	if src.Extra != nil {
 		dst.Extra = model.CloneValue(src.Extra).(map[string]any)
 	}
@@ -133,9 +128,6 @@ func carryRecheckState(src model.Track, dst *model.Track) {
 	}
 	if src.ArtistKind != "" {
 		dst.ArtistKind = src.ArtistKind
-	}
-	if src.InstrumentalBy != "" {
-		dst.InstrumentalBy = src.InstrumentalBy
 	}
 	if src.Rules != "" {
 		dst.Rules = src.Rules

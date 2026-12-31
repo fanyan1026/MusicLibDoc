@@ -39,11 +39,13 @@ type watchRun struct {
 	removalRoots []string
 	protectDirs  []string
 
-	tmap      []model.Track
-	scanned   []model.Track
-	removeIDs []string
-	orphans   []string
-	warning   string
+	tmap         []model.Track
+	prepared     []model.Track
+	failedCovers map[string]bool
+	scanned      []model.Track
+	removeIDs    []string
+	orphans      []string
+	warning      string
 }
 
 // startWatchScan 把一个（或一批）变化目录纳入增量扫描。dirs 为空表示全库
@@ -91,6 +93,9 @@ func (r *watchRun) execute(releaseSlot func()) {
 	if !r.guardResult() {
 		return
 	}
+	// 提交前先落盘封面并拿到已清理的扫描结果，plan 只从这份切片构建
+	// scanned/tmap，不再先复制后补清理。
+	r.prepared, r.failedCovers = prepareScanCommit(&r.res)
 	r.plan()
 	if !r.commitDB() {
 		return
@@ -144,7 +149,8 @@ func (r *watchRun) plan() {
 	// 「本次扫描结果里不存在」而被误删。只在安全的根目录范围内删曲目。
 	// 扫描本身用 CanonicalRoots 的主根；删除范围还必须包含同一真实目录的
 	// 其它配置别名，否则旧库里按别名写入的记录不会随本次增量清掉。
-	r.scanned = append([]model.Track(nil), r.res.Tracks...)
+	// prepared 已由 prepareScanCommit 完成封面落盘与失败引用清理。
+	r.scanned = r.prepared
 	r.removalRoots = watchRemovalRoots(scan.AliasRoots(r.cfg, r.roots), r.res.BadRoots)
 	r.covered = r.coveredTopRoots()
 	r.emptyRoots = suspiciousEmptyRoots(r.cfg, r.covered, r.prevTracks, r.scanned, r.res.BadRoots)
@@ -239,10 +245,8 @@ func (r *watchRun) commitDB() bool {
 		r.j.SetStatus("cancelled")
 		return false
 	}
-	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
-	// tmap/scanned 是扫描结果复制品，失败封面清空必须同步到合并副本。
-	failedCovers := r.res.FlushEmbeddedCovers()
-	dropFailedCoversFromSlices(failedCovers, r.tmap, r.scanned)
+	// 封面已在 plan 之前的 prepareScanCommit 落盘并清理；tmap/scanned 都从
+	// 已清理的 prepared 构建，这里不再做“复制后再同步清理”的补丁。
 	if err := store.DbTracksChangeErr(func(_ *model.Library, tracks []model.Track, ch *store.Change) error {
 		if err := r.j.scanCommitGuard(); err != nil {
 			return err

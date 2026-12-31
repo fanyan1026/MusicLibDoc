@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
+	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
@@ -55,18 +56,25 @@ func wrapPartialRevertIO(err error, context string) error {
 }
 
 func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64) error {
-	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, false)
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, "", false)
 }
 
 // RevertItemConfirmed 与 RevertItem 相同，但允许 confirmLegacy 为 true 时对
 // 缺少 size/mtime 的旧账本放行；指纹不符（有指纹但与当前文件不一致）仍拒绝。
 func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool, alive ...func() bool) error {
-	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, confirmLegacy, alive...)
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, "", confirmLegacy, alive...)
+}
+
+// RevertItemFingerprint 在大小/mtime 之外再校验内容 SHA-256：即使同大小文件
+// 被替换并把 mtime 改回原值，也会因内容指纹失配拒绝自动撤销。expectHash 为空
+// 时保持旧账本的大小/mtime 校验口径（兼容旧记录）。
+func RevertItemFingerprint(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, expectHash string, confirmLegacy bool, alive ...func() bool) error {
+	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, expectHash, confirmLegacy, alive...)
 }
 
 func leaseAlive(alive func() bool) bool { return alive == nil || alive() }
 
-func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool, alive ...func() bool) error {
+func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, expectHash string, confirmLegacy bool, alive ...func() bool) error {
 	var aliveFn func() bool
 	if len(alive) > 0 {
 		aliveFn = alive[0]
@@ -83,7 +91,7 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	if err != nil {
 		// 上一次撤销已把音频搬回原位、但账本保存失败：重试时目标已不存在且
 		// 原位置文件与入库指纹一致，按已完成收口，避免用户卡在报错里无法结案。
-		if errors.Is(err, os.ErrNotExist) && revertAlreadyRestored(src, expectSize, expectMTime, confirmLegacy) {
+		if errors.Is(err, os.ErrNotExist) && revertAlreadyRestored(src, expectSize, expectMTime, expectHash, confirmLegacy) {
 			PruneEmptyDirs(filepath.Dir(dst), root)
 			return nil
 		}
@@ -91,8 +99,8 @@ func revertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 	}
 	// 撤销只按路径搬文件是不够的：这条路径后来被「覆盖入库」换成了另一首歌，
 	// 旧记录还指着它，搬走的就是别人的文件。优先比大小；旧账本没有大小时用
-	// mtime 兜底；两者都没有就不能证明还是同一首，宁可拒绝也不自动搬。
-	if err := checkRevertFingerprint(st, expectSize, expectMTime, confirmLegacy); err != nil {
+	// mtime 兜底；有内容哈希时再比对内容；都没有就不能证明还是同一首，宁可拒绝。
+	if err := checkRevertFingerprint(dst, st, expectSize, expectMTime, expectHash, confirmLegacy); err != nil {
 		return err
 	}
 	// 上一次撤销部分完成（音频已回到原位置，但库内源文件没删掉）时会留下两份；
@@ -116,27 +124,36 @@ func validateRevertPathsWithPolicy(policy *store.RootPolicy, src, dst string) er
 	return nil
 }
 
-func checkRevertFingerprint(st os.FileInfo, expectSize, expectMTime int64, confirmLegacy bool) error {
+func checkRevertFingerprint(path string, st os.FileInfo, expectSize, expectMTime int64, expectHash string, confirmLegacy bool) error {
 	switch {
 	case expectSize > 0 && st.Size() != expectSize:
 		return fmt.Errorf("%w：库里该路径的文件已不是当初入库的那一首（当前 %d 字节，入库记录 %d 字节），已拒绝撤销，以免搬错歌",
 			ErrRevertNeedsConfirm, st.Size(), expectSize)
 	case expectSize <= 0 && expectMTime > 0 && st.ModTime().UnixNano() != expectMTime:
 		return fmt.Errorf("%w：库里该路径的文件修改时间与入库记录不一致，已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
-	case expectSize <= 0 && expectMTime <= 0 && !confirmLegacy:
+	case expectSize <= 0 && expectMTime <= 0 && expectHash == "" && !confirmLegacy:
 		return fmt.Errorf("%w：%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销",
 			ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
+	}
+	if expectHash != "" {
+		got, err := intake.HashFile(path)
+		if err != nil {
+			return fmt.Errorf("%w：无法读取库内文件内容指纹，已拒绝自动撤销：%v", ErrRevertNeedsConfirm, err)
+		}
+		if got != expectHash {
+			return fmt.Errorf("%w：库里该路径的文件内容与入库记录不一致（内容指纹失配），已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
+		}
 	}
 	return nil
 }
 
-func revertAlreadyRestored(src string, expectSize, expectMTime int64, confirmLegacy bool) bool {
+func revertAlreadyRestored(src string, expectSize, expectMTime int64, expectHash string, confirmLegacy bool) bool {
 	// Lstat 不跟随最后一级软链：指向库内文件的软链不是“已恢复的原文件”。
 	st, err := os.Lstat(src)
 	if err != nil || !st.Mode().IsRegular() {
 		return false
 	}
-	return checkRevertFingerprint(st, expectSize, expectMTime, confirmLegacy) == nil
+	return checkRevertFingerprint(src, st, expectSize, expectMTime, expectHash, confirmLegacy) == nil
 }
 
 // finishPartialRevert 续作上次部分完成的撤销。返回 done=false 表示原位置没有文件，

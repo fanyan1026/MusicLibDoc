@@ -289,15 +289,11 @@ func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 	searchKey := fmt.Sprintf("%s\x00%s\x00%s\x00%d", provider.LabelNetease, artist, "", limit)
 	const detailID = "cancelled-detail-cache-regression"
 	const cachedID = "cancelled-detail-cached-regression"
-	cachedKey := "网易云\x00" + cachedID
+	cachedKey := provider.SourceByAny("网易云").Name + "\x00" + cachedID
 	defer func() {
 		albummeta.AlbumSearchCacheMu.Lock()
 		delete(albummeta.AlbumSearchCache, searchKey)
 		albummeta.AlbumSearchCacheMu.Unlock()
-		albumdetail.DetailMu.Lock()
-		delete(albumdetail.DetailCache, detailID)
-		delete(albumdetail.DetailCache, cachedID)
-		albumdetail.DetailMu.Unlock()
 		albumdetail.AlbumDetailCacheMu.Lock()
 		delete(albumdetail.AlbumDetailCache, cachedKey)
 		albumdetail.AlbumDetailCacheMu.Unlock()
@@ -313,15 +309,18 @@ func TestCancelledAlbumRequestsDoNotCacheFailures(t *testing.T) {
 		t.Fatal("取消导致的空搜索结果不应写入负缓存")
 	}
 
-	if got := albummeta.AlbumDetailNetease(cfg, detailID); got != nil {
+	if got := albumdetail.AlbumDetailNetease(cfg, detailID); got != nil {
 		t.Fatalf("取消后的详情应为 nil：%+v", got)
 	}
-	albumdetail.DetailMu.Lock()
-	_, cached = albumdetail.DetailCache[detailID]
-	albumdetail.DetailMu.Unlock()
+	albumdetail.AlbumDetailCacheMu.Lock()
+	_, cached = albumdetail.AlbumDetailCache[provider.SourceByAny("网易云").Name+"\x00"+detailID]
+	albumdetail.AlbumDetailCacheMu.Unlock()
 	if cached {
-		t.Fatal("取消导致的详情失败不应写入 albumdetail.DetailCache")
+		t.Fatal("取消导致的详情失败不应写入 albumdetail.AlbumDetailCache")
 	}
+	albumdetail.AlbumDetailCacheMu.Lock()
+	delete(albumdetail.AlbumDetailCache, provider.SourceByAny("网易云").Name+"\x00"+detailID)
+	albumdetail.AlbumDetailCacheMu.Unlock()
 
 	if got := albumdetail.DetailCached(cfg, "网易云", cachedID); got != nil {
 		t.Fatalf("取消后的统一详情缓存应返回 nil：%+v", got)

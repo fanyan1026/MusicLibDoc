@@ -80,17 +80,10 @@ func TestAlbumDetailCanceledContextDoesNotCache(t *testing.T) {
 	old := AlbumDetailCache
 	AlbumDetailCache = map[string]AlbumDetailHit{}
 	AlbumDetailCacheMu.Unlock()
-	DetailMu.Lock()
-	oldDetail := DetailCache
-	DetailCache = map[string]*DetailEntry{}
-	DetailMu.Unlock()
 	t.Cleanup(func() {
 		AlbumDetailCacheMu.Lock()
 		AlbumDetailCache = old
 		AlbumDetailCacheMu.Unlock()
-		DetailMu.Lock()
-		DetailCache = oldDetail
-		DetailMu.Unlock()
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -112,11 +105,51 @@ func TestAlbumDetailCanceledContextDoesNotCache(t *testing.T) {
 		t.Fatalf("取消请求不应写入失败缓存")
 	}
 
+	// 主源与 DetailCached 共用同一套 source+albumID 缓存键：写入命中后，
+	// 两条入口都应直接返回缓存对象，不再回源。
 	det := &core.AlbumDetail{Name: "主源命中"}
-	DetailMu.Lock()
-	DetailCache["ok"] = &DetailEntry{Detail: det, At: time.Now()}
-	DetailMu.Unlock()
+	AlbumDetailCacheMu.Lock()
+	AlbumDetailCache[primaryAlbumSourceName()+"\x00ok"] = AlbumDetailHit{At: time.Now(), Det: det}
+	AlbumDetailCacheMu.Unlock()
 	if got := AlbumDetailNetease(nil, "ok"); got != det {
 		t.Fatalf("主源缓存命中应返回原对象: %#v", got)
 	}
+	if got := DetailCached(nil, "未知平台", "ok"); got != det {
+		t.Fatalf("未识别 source 应回落到主源共享缓存: %#v", got)
+	}
+}
+
+func TestAlbumDetailCacheIsUnifiedAndBoundedForAllEntries(t *testing.T) {
+	AlbumDetailCacheMu.Lock()
+	oldCache, oldSeq, oldClock, oldFlys := AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys
+	AlbumDetailCache = map[string]AlbumDetailHit{}
+	albumDetailSeq = map[string]uint64{}
+	albumDetailClock = 0
+	albumDetailFlys = map[string]*albumDetailFlight{}
+	first := detailTestKey(0)
+	for i := 0; i < albumDetailCacheMax; i++ {
+		albumDetailPutLocked(detailTestKey(i), AlbumDetailHit{At: time.Now(), Det: &core.AlbumDetail{}})
+	}
+	albumDetailTouchLocked(first)
+	// 访问最老键后再插入新的主源专辑：总量仍不超过统一上限，淘汰的是最久未用项。
+	albumDetailPutLocked(detailTestKey(albumDetailCacheMax), AlbumDetailHit{At: time.Now(), Det: &core.AlbumDetail{}})
+	if len(AlbumDetailCache) != albumDetailCacheMax {
+		t.Fatalf("统一缓存应保持有界 %d，实际 %d", albumDetailCacheMax, len(AlbumDetailCache))
+	}
+	if _, ok := AlbumDetailCache[first]; !ok {
+		t.Fatal("刚访问过的主源热条目不应被淘汰")
+	}
+	if _, ok := AlbumDetailCache[detailTestKey(1)]; ok {
+		t.Fatal("应只淘汰最久未用的条目")
+	}
+	AlbumDetailCacheMu.Unlock()
+	t.Cleanup(func() {
+		AlbumDetailCacheMu.Lock()
+		AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys = oldCache, oldSeq, oldClock, oldFlys
+		AlbumDetailCacheMu.Unlock()
+	})
+}
+
+func detailTestKey(i int) string {
+	return primaryAlbumSourceName() + "\x00album-" + string(rune('A'+i%26)) + string(rune('0'+i/26))
 }
