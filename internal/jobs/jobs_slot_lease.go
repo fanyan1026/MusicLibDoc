@@ -10,12 +10,25 @@ package jobs
 // 只有显式 claim 的 job 参与 fencing；测试/旧路径手工构造的 Job token 为 0，
 // 保持原来的释放语义，避免为了 fencing 改坏大量夹具。
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/jobruntime"
 )
+
+// errScanCommitAborted 表示扫描提交写锁内复核时发现任务已取消或扫描租约失效，
+// 调用方必须放弃本次曲库提交，不能把它当成普通写库失败。
+var errScanCommitAborted = errors.New("扫描已取消或扫描槽位租约已失效")
+
+// scanCommitGuard 在曲库写锁回调内复核取消与租约；返回错误即放弃提交。
+func (j *Job) scanCommitGuard() error {
+	if j.stopRequested() {
+		return errScanCommitAborted
+	}
+	return nil
+}
 
 const scanJobOwner = "job"
 

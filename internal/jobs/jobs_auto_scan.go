@@ -2,6 +2,7 @@ package jobs
 
 // 全自动：选片与其他阶段的读库、扫描重扫、专辑匹配。
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -203,12 +204,24 @@ func (a *autoRun) persistScan(db *model.Library, res scan.ScanResult, tracks []m
 	// 避免扫描/整理期间接口写入的标记或核对结果被覆盖。
 	scanTracks := tracks
 	if err := store.ReplaceDBWithTrackModelsMerging(db, scanTracks, res.ChangedIDs,
-		func(cur, _ *model.Library) []model.Track {
-			return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, a.scanStarted, mergeFiles, res.ChangedIDs)
-		}, func(cur, next *model.Library, ch *store.Change) {
+		func(cur, _ *model.Library) ([]model.Track, error) {
+			if err := j.scanCommitGuard(); err != nil {
+				return nil, err
+			}
+			return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, a.scanStarted, mergeFiles, res.ChangedIDs), nil
+		}, func(cur, next *model.Library, ch *store.Change) error {
+			if err := j.scanCommitGuard(); err != nil {
+				return err
+			}
 			changeScanAlbums(cur, next, ch)
 			changeScanMeta(cur, next, ch)
+			return j.scanCommitGuard()
 		}); err != nil {
+		if errors.Is(err, errScanCommitAborted) {
+			j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动，自动整理停止", "auto_organize_scan_cancelled")
+			a.cancel()
+			return false
+		}
 		j.LogP("error", "写入曲库失败，自动整理停止："+err.Error(),
 			"auto_org_save_failed", model.NoteParams{"detail": err.Error()})
 		j.SetStatus("error")

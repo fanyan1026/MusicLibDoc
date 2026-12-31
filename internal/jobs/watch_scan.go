@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -240,7 +241,10 @@ func (r *watchRun) commitDB() bool {
 	}
 	// 增量扫描允许坏根之外的正常范围提交；进入写库路径后才落盘封面。
 	r.res.FlushEmbeddedCovers()
-	if err := store.DbTracksChange(func(_ *model.Library, tracks []model.Track, ch *store.Change) {
+	if err := store.DbTracksChangeErr(func(_ *model.Library, tracks []model.Track, ch *store.Change) error {
+		if err := r.j.scanCommitGuard(); err != nil {
+			return err
+		}
 		for _, rec := range mergeWatchScanTracks(tracks, r.prevTracks, r.tmap) {
 			ch.SetTrack(rec.ID, rec)
 		}
@@ -248,7 +252,13 @@ func (r *watchRun) commitDB() bool {
 			ch.DelTrack(id)
 		}
 		ch.SetMeta("orphans", r.orphans)
+		return r.j.scanCommitGuard()
 	}); err != nil {
+		if errors.Is(err, errScanCommitAborted) {
+			r.j.LogC("warn", "增量扫描已取消或扫描槽位租约已失效，曲库未改动", "watch_scan_cancelled")
+			r.j.SetStatus("cancelled")
+			return false
+		}
 		r.j.LogP("error", "增量扫描写入曲库失败："+err.Error(), "watch_save_failed", model.NoteParams{"detail": err.Error()})
 		r.j.SetStatus("error")
 		return false

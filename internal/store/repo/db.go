@@ -74,6 +74,15 @@ func writableDBLocked() (*model.Library, error) {
 // 时内存已经变了、磁盘还是旧的，后续一次成功写库会把这次报错的改动一起带进
 // 磁盘，调用方还会把缓存刷新成“已保存”的假状态。
 func DbChange(fn func(lib *model.Library, ch *Change)) error {
+	return dbChangeErr(func(lib *model.Library, ch *Change) error {
+		fn(lib, ch)
+		return nil
+	})
+}
+
+// dbChangeErr 与 DbChange 相同，但回调返回错误时放弃本次写入：
+// 不落盘、不推进 dataVersion，内存曲库保持原样。
+func dbChangeErr(fn func(lib *model.Library, ch *Change) error) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	lib, err := writableDBLocked()
@@ -81,7 +90,9 @@ func DbChange(fn func(lib *model.Library, ch *Change)) error {
 		return err
 	}
 	ch := newChange()
-	fn(lib, ch)
+	if err := fn(lib, ch); err != nil {
+		return err
+	}
 	if ch.Empty() {
 		return nil
 	}
@@ -129,9 +140,10 @@ func validateReplaceInput(lib *model.Library, allowCorruptRecovery, scanComplete
 // replaceDBWithMergeChange 是整库替换/合并的内部实现：合并回调直接往 ch 里
 // 登记变更行，不克隆整库、不做 diffDB，SQLite 只写变化行；损坏保护下的完整
 // 扫描恢复走 saveDBUnlocked 整库替换，且要求本次扫描完整（scanComplete）。
-// 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map。
+// 回调可以读 cur 与改写 next，但禁止修改 cur 里的任何 map；回调返回错误时
+// 放弃提交，不落盘也不改动 currentDB。
 // 业务层请走 ReplaceDBWithTrackModels / DbChange。
-func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change), allowCorruptRecovery, scanComplete, forceRecovery bool) error {
+func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.Library, ch *Change) error, allowCorruptRecovery, scanComplete, forceRecovery bool) error {
 	dbMu.Lock()
 	defer dbMu.Unlock()
 	if err := validateReplaceInput(next, allowCorruptRecovery, scanComplete, forceRecovery); err != nil {
@@ -143,7 +155,9 @@ func replaceDBWithMergeChange(next *model.Library, merge func(cur, next *model.L
 	}
 	ch := newChange()
 	if merge != nil {
-		merge(cur, next, ch)
+		if err := merge(cur, next, ch); err != nil {
+			return err
+		}
 	}
 	// 损坏保护下的完整扫描是恢复入口：此时内存曲库可能结构异常或与磁盘不一致，
 	// 显式增量无法保证清掉残留行，必须走一次整库替换，不能只写 ch 里的变化行。

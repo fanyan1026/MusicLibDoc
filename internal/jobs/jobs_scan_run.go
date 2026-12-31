@@ -488,12 +488,20 @@ func (r *scanRun) commitDB() bool {
 	// 扫描期间通过接口写入的人工标记、核对结论或改名记录只存在于当前库。
 	// 此前在锁外拿 r.prevTracks 合并（再叠加收尾提前清空快照）会把并发修改丢掉。
 	scanTracks := r.tracks
-	mergeTracks := func(cur, _ *model.Library) []model.Track {
-		return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, r.started, mergeFiles, r.res.ChangedIDs)
+	mergeTracks := func(cur, _ *model.Library) ([]model.Track, error) {
+		// 写锁内最后复核：预查/检查之后用户取消或租约被回收时必须放弃提交。
+		if err := r.j.scanCommitGuard(); err != nil {
+			return nil, err
+		}
+		return mergeScanWithCurrentFiles(cur.TrackList(), scanTracks, r.started, mergeFiles, r.res.ChangedIDs), nil
 	}
-	mergeMeta := func(cur, next *model.Library, ch *store.Change) {
+	mergeMeta := func(cur, next *model.Library, ch *store.Change) error {
+		if err := r.j.scanCommitGuard(); err != nil {
+			return err
+		}
 		changeScanAlbums(cur, next, ch)
 		changeScanMeta(cur, next, ch)
+		return r.j.scanCommitGuard()
 	}
 	var saveErr error
 	if r.full {
@@ -506,6 +514,11 @@ func (r *scanRun) commitDB() bool {
 		saveErr = store.ReplaceDBWithTrackModelsMerging(r.db, scanTracks, r.res.ChangedIDs, mergeTracks, mergeMeta)
 	}
 	if saveErr != nil {
+		if errors.Is(saveErr, errScanCommitAborted) {
+			r.j.LogC("warn", "扫描已取消或扫描槽位租约已失效，曲库未改动", "scan_cancelled")
+			r.j.SetStatus("cancelled")
+			return false
+		}
 		if errors.Is(saveErr, store.ErrCorruptRecoveryIncomplete) {
 			r.reportRecoveryBlocked(saveErr)
 			return false

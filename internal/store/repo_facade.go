@@ -91,6 +91,11 @@ func DbTracksChange(fn func(lib *model.Library, tracks []model.Track, ch *Change
 	return repo.DbTracksChange(fn)
 }
 
+// DbTracksChangeErr 与 DbTracksChange 相同，但回调返回错误时放弃写入。
+func DbTracksChangeErr(fn func(lib *model.Library, tracks []model.Track, ch *Change) error) error {
+	return repo.DbTracksChangeErr(fn)
+}
+
 // ReplaceDBWithTrackModels 用 typed 曲目列表替换/合并曲库。
 func ReplaceDBWithTrackModels(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
 	merge func(cur, next *model.Library, ch *Change)) error {
@@ -105,15 +110,15 @@ func ReplaceDBWithTrackModelsForFullScan(scanComplete bool, next *model.Library,
 
 // ReplaceDBWithTrackModelsMerging 在写库锁内把扫描结果与实时曲库合并。
 func ReplaceDBWithTrackModelsMerging(next *model.Library, tracks []model.Track, changedIDs map[string]bool,
-	mergeTracks func(cur, next *model.Library) []model.Track,
-	merge func(cur, next *model.Library, ch *Change)) error {
+	mergeTracks func(cur, next *model.Library) ([]model.Track, error),
+	merge func(cur, next *model.Library, ch *Change) error) error {
 	return repo.ReplaceDBWithTrackModelsMerging(next, tracks, changedIDs, mergeTracks, merge)
 }
 
 // ReplaceDBWithTrackModelsMergingForFullScan 是带损坏恢复的锁内合并版本。
 func ReplaceDBWithTrackModelsMergingForFullScan(scanComplete bool, next *model.Library, tracks []model.Track, changedIDs map[string]bool,
-	mergeTracks func(cur, next *model.Library) []model.Track,
-	merge func(cur, next *model.Library, ch *Change), forceRecovery ...bool) error {
+	mergeTracks func(cur, next *model.Library) ([]model.Track, error),
+	merge func(cur, next *model.Library, ch *Change) error, forceRecovery ...bool) error {
 	return repo.ReplaceDBWithTrackModelsMergingForFullScan(scanComplete, next, tracks, changedIDs, mergeTracks, merge, forceRecovery...)
 }
 
