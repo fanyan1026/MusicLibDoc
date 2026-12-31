@@ -362,23 +362,37 @@ func TestCancellingLeaseExpiresAsCancelled(t *testing.T) {
 	}
 }
 
-// 运行中卡死任务的租约到期后必须走完整 finish：否则任务永久留在 Running，
-// 并行槽位泄漏，max_parallel=1 时排队任务永远不会被调度。
-func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
+// 运行中卡死任务租约到期时只落终态、回收槽位并通知看门狗退出；此时旧 worker 可能
+// 仍阻塞在 SMB/NFS IO，不能提前从 Running 摘除或调度队列后继，必须等它真正退出。
+func TestExpiredRunningLeaseKeepsRunningUntilWorkerExits(t *testing.T) {
 	newTestManager(t)
 	resetScanSlotLeaseForTest()
-	resetScanSlotLeaseForTest()
-	t.Cleanup(func() {
-		resetScanSlotLeaseForTest()
-		resetScanSlotLeaseForTest()
-	})
+	t.Cleanup(resetScanSlotLeaseForTest)
 
 	j := Default.NewJob("卡死扫描", "scan")
 	j.SetStatus(string(JobRunning))
 	j.claimScanSlotLease()
+	started := make(chan struct{})
+	release := make(chan struct{}, 1)
+	defer func() {
+		select {
+		case release <- struct{}{}:
+		default:
+		}
+	}()
+	j.setRun(func(*Job) {
+		close(started)
+		<-release
+	})
 	Default.mu.Lock()
 	Default.Running[j.ID] = j
 	Default.mu.Unlock()
+	go Default.Exec(j)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("测试准备：旧 worker 应已进入执行")
+	}
 
 	ran := make(chan struct{})
 	next := Default.NewJob("后续扫描", "scan")
@@ -395,33 +409,83 @@ func TestExpiredRunningLeaseFinishesJobAndSchedulesNext(t *testing.T) {
 	if j.GetStatus() != string(JobError) {
 		t.Fatalf("租约过期任务应落 error 终态，实际 %q", j.GetStatus())
 	}
-	if !j.finished.Load() || !j.slotsReleased.Load() {
-		t.Fatalf("租约过期任务应完成 finish 收尾：finished=%v slotsReleased=%v", j.finished.Load(), j.slotsReleased.Load())
+	if ScanSlotHeld() || j.scanSlotLeaseValid() {
+		t.Fatal("租约到期应回收扫描槽位并让旧 token 失效")
 	}
 	select {
 	case <-j.finishCh:
 	default:
-		t.Fatal("租约过期任务应关闭 finishCh，通知看门狗退出")
+		t.Fatal("租约过期落终态后应关闭 finishCh，通知看门狗退出")
+	}
+	if j.finished.Load() {
+		t.Fatal("旧 worker 尚未退出，不应完成调度收尾")
 	}
 	Default.mu.Lock()
 	_, stillRunning := Default.Running[j.ID]
 	queued := Default.Queue.Len()
 	Default.mu.Unlock()
+	if !stillRunning {
+		t.Fatal("旧 worker 尚未退出，任务必须继续留在 Manager.Running 占位")
+	}
+	if queued != 1 || next.GetStatus() != string(JobQueued) {
+		t.Fatalf("旧 worker 尚未退出，不应认领后续任务：queue=%#v status=%q", queueItems(Default), next.GetStatus())
+	}
+	select {
+	case <-ran:
+		t.Fatal("旧 worker 尚未退出，排队任务不应被调度执行")
+	default:
+	}
+
+	release <- struct{}{}
+	deadline := time.Now().Add(2 * time.Second)
+	for !j.finished.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("旧 worker 退出后应完成 finish 收尾")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !j.slotsReleased.Load() {
+		t.Fatal("旧 worker 退出后应收尾释放槽位标记")
+	}
+	Default.mu.Lock()
+	_, stillRunning = Default.Running[j.ID]
+	queued = Default.Queue.Len()
+	Default.mu.Unlock()
 	if stillRunning {
-		t.Fatal("租约过期收尾后任务不应继续留在 Manager.Running 中")
+		t.Fatal("旧 worker 退出收尾后任务不应继续留在 Manager.Running 中")
 	}
 	if queued != 0 {
-		t.Fatalf("finish 应认领队列中的下一个任务，当前 Queue=%#v", queueItems(Default))
+		t.Fatalf("旧 worker 退出后 finish 应认领队列中的下一个任务，当前 Queue=%#v", queueItems(Default))
 	}
 	select {
 	case <-ran:
 	case <-time.After(2 * time.Second):
-		t.Fatal("运行槽位释放后，排队任务应被调度执行")
+		t.Fatal("旧 worker 退出释放运行槽位后，排队任务应被调度执行")
 	}
 	select {
 	case <-next.finishCh:
 	case <-time.After(2 * time.Second):
 		t.Fatal("后续任务应完成收尾")
+	}
+}
+
+// 租约回收已经落下 cancelled 终态后，旧 worker 迟到收尾不能因 abortMsg 把它翻成 error。
+func TestLeaseExpiredCancelledStaysCancelledAfterLateFinish(t *testing.T) {
+	newTestManager(t)
+	resetScanSlotLeaseForTest()
+	t.Cleanup(resetScanSlotLeaseForTest)
+
+	j := Default.NewJob("卡死取消任务", "scan")
+	j.SetStatus(string(JobRunning))
+	j.claimScanSlotLease()
+	Default.markZombie(j, "卡死")
+	expireScanSlotLeases(scanSlot.Snapshot().Expires.Add(time.Second))
+	if j.GetStatus() != string(JobCancelled) {
+		t.Fatalf("租约到期应落 cancelled 终态，实际 %q", j.GetStatus())
+	}
+	Default.finish(j)
+	if j.GetStatus() != string(JobCancelled) {
+		t.Fatalf("迟到收尾不能覆盖 cancelled 终态，实际 %q", j.GetStatus())
 	}
 }
 

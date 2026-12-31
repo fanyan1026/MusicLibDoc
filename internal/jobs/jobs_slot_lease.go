@@ -275,6 +275,11 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 			owner.DropQueued(j.ID)
 		}
 		j.ReleaseQueuedSlots()
+	} else {
+		// 运行中任务租约已由清理器回收辅助槽位；这里只落终态、关闭看门狗通道并
+		// 中断在途请求，不能提前从 Running 摘除或 claimNextLocked：旧 worker 可能
+		// 仍阻塞在 SMB/NFS IO 中，必须等 Exec 真正退出调用 finish 完成调度收尾。
+		j.closeFinishCh()
 	}
 	if switched {
 		logMsg := msg
@@ -283,10 +288,7 @@ func (j *Job) markScanLeaseTerminated(reason, msg string) {
 		}
 		jobLogf(j.ID, "WARN", logMsg)
 	}
-	// 运行中任务租约到期也必须走 finish 收尾，否则 Running 槽位永久泄漏。
-	if !wasQueued && owner != nil {
-		owner.finish(j)
-	} else if stop != nil {
+	if stop != nil {
 		stop()
 	}
 }

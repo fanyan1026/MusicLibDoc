@@ -462,12 +462,14 @@ type Job struct {
 	cancel   bool
 	lastBeat time.Time
 	abortMsg string
-	// finishOnce 保证看门狗与正常结束只有一方做清理/调度下一任务。
+	// finishOnce 保证只做一次清理、摘除 Running 与调度下一任务。
 	finishOnce sync.Once
 	finished   atomic.Bool
-	// finishCh 在任务收尾时关闭，看门狗用它立即退出，不必等下一个 30 秒 tick。
+	// finishCh 在任务落终态/收尾时关闭，看门狗用它立即退出，不必等下一个 30 秒 tick。
+	// 租约回收可能早于旧 worker 退出，因此关闭通道必须用 finishChOnce 保证幂等。
 	// 测试手工构造的 Job 可能为 nil，看门狗仍需兼容（退回轮询 finished）。
-	finishCh chan struct{}
+	finishCh     chan struct{}
+	finishChOnce sync.Once
 	// scanSlotHeld / auxSlot 在任务暴露前写入、之后只读：前者说明是否持有共享
 	// 扫描槽位，后者是辅助独占槽位类型（auto/download/fix/cue/lossless）。
 	scanSlotHeld bool
@@ -517,17 +519,24 @@ func (j *Job) getRun() Task {
 	return j.Run
 }
 
+// closeFinishCh 幂等关闭看门狗退出通道；租约回收与 Exec 收尾可能并发调用。
+func (j *Job) closeFinishCh() {
+	if j == nil {
+		return
+	}
+	j.finishChOnce.Do(func() {
+		if j.finishCh != nil {
+			close(j.finishCh)
+		}
+	})
+}
+
 // finalStatusLocked 按取消/异常落终态，调用方必须已持有 j.mu。
 func (j *Job) finalStatusLocked() {
 	before := JobState(j.Status)
-	if before == JobError {
-		// 任务在执行中可能已因保存失败等写入明确 error 终态，不能被随后收尾时
-		// 的 cancel 标志覆盖成 cancelled。
-		return
-	}
-	if before == JobDone {
-		// 任务已写入 done 后，收尾窗口内的取消请求不能让终态回退成 cancelled：
-		// 结果已经产出，若被改成 cancelled，自动整理会不记账并在下一轮重跑。
+	if before.Terminal() {
+		// 已经写入明确终态（含租约回收落下的 error/cancelled）后，不能被随后收尾
+		// 的 cancel/abort 标志覆盖：done/error 结果已产出，cancelled 也不应迟一步变成 error。
 		return
 	}
 	switch {

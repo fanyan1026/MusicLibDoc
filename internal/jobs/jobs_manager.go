@@ -348,16 +348,17 @@ func (m *Manager) activeOfKindLocked(kind string) int {
 	return n
 }
 
-// finish 是唯一的任务收尾入口。看门狗和正常结束都可能调用，finishOnce
-// 保证只会释放一次槽位、只调度一次下一任务。
+// finish 是调度收尾入口：Exec 退出（正常、panic 或租约回收后迟到返回）时调用，
+// finishOnce 保证只会释放一次槽位、只摘除一次 Running、只调度一次下一任务。
+// 租约回收只负责落终态与停掉看门狗，必须等旧 worker 真正退出后才允许走到这里。
 func (m *Manager) finish(j *Job) {
 	j.finishOnce.Do(func() {
 		j.finished.Store(true)
-		if j.finishCh != nil {
-			close(j.finishCh)
-		}
+		j.closeFinishCh()
 		j.mu.Lock()
-		j.Ended = time.Now()
+		if j.Ended.IsZero() {
+			j.Ended = time.Now()
+		}
 		j.finalStatusLocked()
 		stop := j.stop
 		j.Run = nil // 闭包持有整库快照，收尾立刻摘掉，否则历史任务会把曲库钉在内存里
