@@ -220,10 +220,20 @@ func RunLimitContext(parent context.Context, exe string, timeout time.Duration, 
 	if parent.Err() != nil {
 		return nil, parent.Err()
 	}
-	if timeout > 0 && ctx.Err() == context.DeadlineExceeded {
-		return nil, ErrTimeout
+	err = timeoutOutcome(ctx.Err(), timeout, err)
+	if errors.Is(err, ErrTimeout) {
+		return nil, err
 	}
 	return out.buf.Bytes(), err
+}
+
+// timeoutOutcome 把子进程退出结果映射为最终错误：只有显式设置的超时且 context
+// 已到截止时间才判为 ErrTimeout，其余情况保留原退出/取消错误。
+func timeoutOutcome(ctxErr error, timeout time.Duration, waitErr error) error {
+	if timeout > 0 && ctxErr == context.DeadlineExceeded {
+		return ErrTimeout
+	}
+	return waitErr
 }
 
 // Output 执行命令并返回 stdout，支持 ctx 取消，默认最多收集 DefaultMaxOutput。
