@@ -58,7 +58,7 @@
 ## 4. HTTP / scan / 读模型边界
 
 - `httpapi`：鉴权/ACL、参数解码、调用 app 用例、错误码映射、响应编码、流式传输。禁止直接写仓储、写文件、拼装曲库视图或直接序列化 `TrackRecord`（曲库缓存原始 JSON 输出例外，见 APP_API）。
-- `app`：按用例拆分为 8 个窄服务（`Catalog`、`Tracks`、`Lyrics`、`Organize`、`Intake`、`Media`、`Config`、`Diag`），负责读模型缓存/投影与用例编排，不造 26 依赖的 god `Service`；文件写入继续走 `filetx`/仓储事务。
+- `app`：按用例拆分为 8 个窄服务（`Catalog`、`Tracks`、`Lyrics`、`Organize`、`Intake`、`Media`、`Config`、`Diag`），负责读模型构建/缓存与用例编排，纯投影与脱敏在 `readmodel`，不造 26 依赖的 god `Service`；文件写入继续走 `filetx`/仓储事务。
 - `scan`：只产出扫描数据和持久化结果，不构建前端曲库视图，不把展示字段写进核心字段。
 - `readmodel`：纯只读投影与访客脱敏，不访问存储；依赖 `core`/`model`/`model/codec`/`intake`/`provider`，不依赖 `organize`/`store`/`scan`。
 - 读模型：`readmodel.TrackView`（单曲/列表）/`readmodel.LibraryRawView`（大库序列化快速路径）；访客脱敏与字段裁剪只在读投影完成一次。

@@ -117,7 +117,7 @@ internal/<module>/
 | `notify` | 邮件/企业微信通知与开关 | `SendEmail`、`SendWecom` | 依赖 `core`/`store` |
 | `jobs` | 任务状态机、扫描槽位 lease、队列与任务族（`jobs.Job` 持有持久化状态字段与私有控制字段） | `Manager`、`Job`、`Task`、`JobState`、`ScanJob` | 不依赖 `httpapi`；任务族暂不拆子包 |
 | `readmodel` | 曲库/专辑/曲目视图 DTO、JSON 视图转换、访客路径与备注脱敏、配置/任务快照投影（纯函数，不访问存储） | `TrackView`、`LibraryView`、`LibraryRawView`、`ProjectViewerConfig` | 依赖 `core`/`model`/`model/codec`/`intake`/`provider`；不得依赖 `app`/`httpapi`/`jobs`/`store`/`scan` |
-| `app` | 应用组合根 + 8 个按用例拆分服务（Catalog/Tracks/Lyrics/Organize/Intake/Media/Config/Diag）：读模型缓存与投影、标签/歌词/整理/入库/媒体/配置/诊断用例 | `Service`、`New`、`NewWithTracks`、`InstallLibraryViewBuilders` | 低层 + `library` + `readmodel`；不依赖 `jobs`；不造 26 依赖的 god Service；入口与依赖清单见 [APP_API.md](APP_API.md) |
+| `app` | 应用组合根 + 8 个按用例拆分服务（Catalog/Tracks/Lyrics/Organize/Intake/Media/Config/Diag）：读模型构建/缓存（纯投影与脱敏在 `readmodel`）、标签/歌词/整理/入库/媒体/配置/诊断用例 | `Service`、`New`、`NewWithTracks`、`InstallLibraryViewBuilders` | 低层 + `library` + `readmodel`；不依赖 `jobs`；不造 26 依赖的 god Service；入口与依赖清单见 [APP_API.md](APP_API.md) |
 | `httpkit` | HTTP 协议工具：JSON 响应编码、统一错误响应体（含标签编辑失败详情映射）、ETag 与可缓存 JSON 响应（小容量 LRU + 条件 304）、返回值式 handler 适配 | `WriteJSON`、`WriteJSONCacheable`、`WriteErrC`、`WriteErrE`、`Handle`、`HandlerError` | 依赖 `app` 错误详情 DTO、`core`、`model`；不读写业务状态、不做鉴权/路由/请求体解析 |
 | `httpapi` | 路由、鉴权、网关、静态资源、试听响应；按用例调用 app 服务 | `Server`、`Routes`、`HandlerWithManager` | 只做传输层与协议适配，不直接写库/写文件/序列化 `TrackRecord`；剩余直接依赖分类见 [APP_API.md](APP_API.md) |
 

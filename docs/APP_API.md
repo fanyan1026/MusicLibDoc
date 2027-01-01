@@ -8,7 +8,7 @@
 2. **只允许四类调用面：** 构造器 `app.New` / `app.NewWithTracks`、`Service` 字段上的用例方法、必要的命令/视图 DTO、以及进程启动/组合根的显式装配；`app.InstallLibraryViewBuilders` 只由组合根 `cmd/musiclibdoc/serve.go` 调用一次。`app.New()` 只允许出现在 `Server` 构造（`httpapi.NewServer`）、`appSvc()` 零值默认回退、进程启动/后台维护入口（`cmd/musiclibdoc/main.go` 一次性构造）和测试入口；`app.NewWithTracks` 只用于测试注入仓储。
 3. **`app` 只保留 3 个包级导出函数：** `New`、`NewWithTracks`、`InstallLibraryViewBuilders`。其余包级函数全部收为服务方法或未导出 helper。
 4. **`app.Service` 是组合根，不是 god 对象。** 它只持有 8 个按域拆分的窄服务与共享 `serviceCore`；领域逻辑在子服务内，跨服务只通过字段组合（`TracksService` 持有 `CatalogService` 以刷新视图缓存）。
-5. **读模型在 `internal/readmodel`。** `app`、`httpapi`、测试都从该包取视图 DTO 与脱敏投影；`readmodel` 不得 import `app`/`httpapi`/`jobs`/`store`/`scan`，只允许 `model`/`core`/`codec`/`intake`/`organize`/`provider` 与标准库。
+5. **读模型在 `internal/readmodel`。** `app`、`httpapi`、测试都从该包取视图 DTO 与脱敏投影；`readmodel` 不得 import `app`/`httpapi`/`jobs`/`store`/`scan`，只允许 `core`/`model`/`model/codec`/`intake`/`provider` 与标准库。
 6. **不改外部契约：** 移动入口/DTO 只改变 Go 包位置与调用方式，HTTP 路由、JSON 字段、SQLite 读写与前端缓存键保持原样。
 
 ## 2. app 包级导出

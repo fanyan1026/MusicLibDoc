@@ -192,7 +192,7 @@ git push origin main
 | `internal/sysids/` | Unix 属主诊断信息 |
 | `internal/trimapi/` | 飞牛网关 ACL 客户端 |
 | `internal/jobs/` | 任务队列、监听、自动刮削、预览核对 |
-| `internal/app/` | 8 个用例服务与读模型缓存/投影（`Service` 组合根） |
+| `internal/app/` | 8 个用例服务与读模型构建/缓存（纯投影与脱敏在 `internal/readmodel`；`Service` 组合根） |
 | `internal/httpkit/` | HTTP 协议工具：JSON/错误响应、ETag 与返回值式 handler 适配 |
 | `internal/httpapi/` | HTTP 路由、鉴权、网关、静态资源、试听响应 |
 | `testdata/parity/` | 等值对照测试数据 |
