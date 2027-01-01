@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -248,12 +249,15 @@ func startServers(port int, bind, socketPath string) {
 	}
 }
 
-// 优雅关闭的时间预算：收到退出信号后，先给在途 HTTP 请求最多 shutdownGrace 收尾，
-// 再给后台任务最多 jobsIdleGrace 等空闲。最坏总耗时是两者之和，所以 FPK 的停服
-// 等待窗口必须覆盖它（见 fpk_launcher_test.go 的 TestFPKStopWaitCoversShutdownBudget）。
+// 优雅关闭的时间预算：收到退出信号后，同时关闭 HTTP 监听收尾在途请求（最多
+// shutdownGrace）与取消后台循环（最多 backgroundStopGrace，小于等于 HTTP 窗口，
+// 不拉长总预算），随后给后台任务最多 jobsIdleGrace 等空闲。最坏总耗时仍是
+// shutdownGrace + jobsIdleGrace，所以 FPK 的停服等待窗口必须覆盖它（见
+// fpk_launcher_test.go 的 TestFPKStopWaitCoversShutdownBudget）。
 const (
-	shutdownGrace = 30 * time.Second
-	jobsIdleGrace = 20 * time.Second
+	shutdownGrace       = 30 * time.Second
+	backgroundStopGrace = 20 * time.Second
+	jobsIdleGrace       = 20 * time.Second
 )
 
 // runServers 阻塞运行监听器，直到 ctx 结束（收到退出信号）或某个监听器报错，
@@ -287,20 +291,49 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 		exitCode = 1
 	}
 
-	// 先取消恢复重试并停掉会持续产生新任务的后台循环（目录监听/重扫、自动入库
-	// 轮询），再关 HTTP 等在途请求收尾，最后等已启动的任务落盘；否则后台循环
-	// 可能在等任务收敛期间继续发起新扫描，拖长或打断优雅关闭。
+	// 先取消恢复重试并立即关闭 HTTP 监听（Shutdown 并行等待在途请求），同时
+	// 限时停止会持续产生新任务的后台循环（目录监听/重扫、自动入库轮询）；
+	// 之后再等已启动的任务落盘，并把尚未消费的待补扫目录留给下次启动。
+	// 这样慢盘上的后台退出既不会让 HTTP 长时间继续接收新请求，也不会把停服
+	// 拖过 FPK 的等待窗口。
 	stopRecovery()
-	if mgr != nil {
-		mgr.StopBackground()
-	}
 	shCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
-	if gwSrv != nil {
-		_ = gwSrv.Shutdown(shCtx)
+	httpDone := make(chan struct{})
+	go func() {
+		defer close(httpDone)
+		shutdownHTTPServers(shCtx, gwSrv, srv)
+	}()
+	if mgr != nil {
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), backgroundStopGrace)
+		stopped := mgr.StopBackgroundContext(bgCtx)
+		bgCancel()
+		if !stopped {
+			store.Logf("WARN", "后台循环未在关闭等待上限内退出，继续收尾在途任务")
+		}
 	}
-	_ = srv.Shutdown(shCtx)
+	<-httpDone
 	// 正常停止与监听器异常退出都要等在途写任务落盘，避免半截写入留给下次启动。
 	waitJobsIdle(jobsIdleGrace, mgr)
+	if err := jobs.PersistRescanPending(); err != nil {
+		store.Logf("WARN", "保存待补扫目录失败: "+err.Error())
+	}
 	return exitCode
+}
+
+// shutdownHTTPServers 并行关闭多个 HTTP 服务：每个 Shutdown 先关监听再等在途
+// 请求，串行调用时前一个的等待会拖住另一个监听从关闭。
+func shutdownHTTPServers(ctx context.Context, servers ...*http.Server) {
+	var wg sync.WaitGroup
+	for _, s := range servers {
+		if s == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(s *http.Server) {
+			defer wg.Done()
+			_ = s.Shutdown(ctx)
+		}(s)
+	}
+	wg.Wait()
 }

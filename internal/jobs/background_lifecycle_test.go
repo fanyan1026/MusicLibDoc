@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -90,7 +91,7 @@ func TestStopAutoIngestStopsPollingLoop(t *testing.T) {
 	cancel()
 	returned := make(chan struct{})
 	go func() {
-		StopAutoIngest()
+		waitBackgroundDone(context.Background(), beginStopAutoIngest())
 		close(returned)
 	}()
 	select {
@@ -99,7 +100,9 @@ func TestStopAutoIngestStopsPollingLoop(t *testing.T) {
 		t.Fatal("取消自动入库轮询后停止操作不应阻塞")
 	}
 	// 再次停止应保持幂等，不重复等待已关闭的通道。
-	StopAutoIngest()
+	if !waitBackgroundDone(context.Background(), beginStopAutoIngest()) {
+		t.Fatal("已停止的自动入库轮询应可重复等待")
+	}
 }
 
 // 取消中的自动入库轮次不能继续处理下一首或落位后续文件。
@@ -113,5 +116,101 @@ func TestAutoIngestRunStopsBetweenItemsWhenCanceled(t *testing.T) {
 	r.collectLoop()
 	if r.processed != 0 || r.placed != 0 || r.skipped != 0 {
 		t.Fatalf("取消后的轮次不应继续处理条目：processed=%d placed=%d skipped=%d", r.processed, r.placed, r.skipped)
+	}
+}
+
+// 取消发生在已落位部分文件之后时，收尾仍要登记补扫目录，不能静默跳过；
+// 关闭流程会把它持久化，下次启动继续消费。
+func TestAutoIngestCanceledRunStillRegistersRescan(t *testing.T) {
+	newTestManager(t)
+	takeRescanDirs()
+	t.Cleanup(func() { takeRescanDirs() })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	dir := filepath.Join(t.TempDir(), "lib", "album")
+	r := &autoIngestRun{
+		ctx:        ctx,
+		placed:     1,
+		res:        &organize.CollectResult{},
+		rescanDirs: map[string]bool{dir: true},
+	}
+	r.collectLoop()
+	r.finishRun()
+	got := takeRescanDirs()
+	if len(got) != 1 || got[0] != filepath.Clean(dir) {
+		t.Fatalf("取消后的收尾仍应登记已落位目录，实际 %v", got)
+	}
+}
+
+// 待补扫目录在关闭流程落盘，下次启动合并回队列；空队列会清掉提示文件。
+func TestPersistRescanPendingRoundTrip(t *testing.T) {
+	newTestManager(t)
+	takeRescanDirs()
+	t.Cleanup(func() {
+		takeRescanDirs()
+		_ = PersistRescanPending()
+	})
+	a := filepath.Join(t.TempDir(), "aa")
+	b := filepath.Join(t.TempDir(), "bb")
+	RequestRescan(" "+a+" ", b)
+	if err := PersistRescanPending(); err != nil {
+		t.Fatalf("持久化待补扫目录失败：%v", err)
+	}
+	// 内存队列已取空，模拟重启后从提示文件恢复。
+	if dirs := takeRescanDirs(); len(dirs) != 2 {
+		t.Fatalf("当前进程待补扫目录应有两项，实际 %v", dirs)
+	}
+	loadPersistedRescanDirs()
+	got := takeRescanDirs()
+	seen := map[string]bool{}
+	for _, d := range got {
+		seen[d] = true
+	}
+	if len(got) != 2 || !seen[filepath.Clean(a)] || !seen[filepath.Clean(b)] {
+		t.Fatalf("重启后应恢复两项待补扫目录，实际 %v", got)
+	}
+	if err := PersistRescanPending(); err != nil {
+		t.Fatalf("清空待补扫提示失败：%v", err)
+	}
+	if dirs := store.LoadRescanPendingDirs(); len(dirs) != 0 {
+		t.Fatalf("空队列后提示文件应被清理，实际 %v", dirs)
+	}
+}
+
+// 有界停止：后台退出通道卡住时按 ctx 超时返回 false，不无限阻塞停服。
+func TestStopBackgroundContextHonorsDeadline(t *testing.T) {
+	m := &Manager{watchRunning: true, watchCancel: func() {}, watchDone: make(chan struct{})}
+	defer close(m.watchDone)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if m.StopBackgroundContext(ctx) {
+		t.Fatal("后台循环未退出时应返回 false")
+	}
+	if elapsed := time.Since(start); elapsed < 25*time.Millisecond || elapsed > 2*time.Second {
+		t.Fatalf("应在 ctx 时限附近返回，实际耗时 %v", elapsed)
+	}
+}
+
+// 正常可退出的后台循环应让 StopBackgroundContext 返回 true 且立即收敛。
+func TestStopBackgroundContextStopsWatcherPromptly(t *testing.T) {
+	newTestManager(t)
+	if err := store.SaveConfig(store.Obj{"watch": map[string]any{"enabled": false}}); err != nil {
+		t.Fatalf("保存监听关闭配置失败：%v", err)
+	}
+	oldIdle := watchLoopIdle
+	watchLoopIdle = time.Hour
+	t.Cleanup(func() { watchLoopIdle = oldIdle })
+	m := NewManager()
+	m.StartMusicWatcherContext(context.Background())
+	t.Cleanup(m.StopMusicWatcher)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	if !m.StopBackgroundContext(ctx) {
+		t.Fatal("后台循环应能在时限内退出")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("后台停止退出过慢：%v", elapsed)
 	}
 }

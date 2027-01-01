@@ -162,18 +162,17 @@ func (m *Manager) StartAutoIngestContext(ctx context.Context) {
 	})
 }
 
-// StopAutoIngest 取消自动入库轮询并等待轮询循环退出；正在执行的一轮会在当前
-// 文件落位完成后尽快停止，不再处理后续文件，更不会开启下一轮。
-func StopAutoIngest() {
+// beginStopAutoIngest 取消自动入库轮询并返回退出通道；正在执行的一轮会在当前
+// 文件落位完成后尽快停止，不再处理后续文件，更不会开启下一轮。调用方按需
+// 限时等待该通道（见 StopBackgroundContext）。
+func beginStopAutoIngest() chan struct{} {
 	autoIngestMu.Lock()
 	cancel, done := autoIngestCancel, autoIngestDone
 	autoIngestMu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
-	if done != nil {
-		<-done
-	}
+	return done
 }
 
 // autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
@@ -242,9 +241,12 @@ func (r *autoIngestRun) run() {
 		return
 	}
 	r.collectLoop()
-	if r.stopped() {
-		return
-	}
+	// 即使本轮因停服被取消，已落位文件的日志/通知与补扫登记也不能跳过；
+	// 补扫循环此时可能正随同一次停服取消，目录由关闭流程持久化到下次启动。
+	r.finishRun()
+}
+
+func (r *autoIngestRun) finishRun() {
 	r.notify()
 	r.requestRescan()
 }

@@ -429,6 +429,83 @@ func TestRunServersReportsListenerError(t *testing.T) {
 	}
 }
 
+// 关闭开始后两个监听都应尽快停止接收新连接，不能被某个仍在处理的请求拖住；
+// 在途请求本身仍正常收尾。
+func TestRunServersShutdownClosesListenersWhileRequestInFlight(t *testing.T) {
+	withDataDir(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gwLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = ln.Close()
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		_, _ = w.Write([]byte("ok"))
+	})}
+	gwSrv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("gw"))
+	})}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- runServers(ctx, srv, ln, gwSrv, gwLn, nil) }()
+
+	reqDone := make(chan error, 1)
+	go func() {
+		resp, reqErr := (&http.Client{Timeout: 5 * time.Second}).Get("http://" + ln.Addr().String() + "/slow")
+		if reqErr == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+		reqDone <- reqErr
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("在途请求没有进入处理器")
+	}
+
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		closed := true
+		for _, addr := range []string{ln.Addr().String(), gwLn.Addr().String()} {
+			if c, dialErr := net.DialTimeout("tcp", addr, 100*time.Millisecond); dialErr == nil {
+				_ = c.Close()
+				closed = false
+			}
+		}
+		if closed {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(release)
+			<-done
+			t.Fatal("关闭开始后监听端口仍可连接")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	close(release)
+	if reqErr := <-reqDone; reqErr != nil {
+		t.Fatalf("在途请求应收尾成功：%v", reqErr)
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("正常关闭应返回 0，实际 %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("释放请求后 runServers 应正常返回")
+	}
+}
+
 // shortSockPath 在系统临时目录根下建一个短名子目录再拼 socket 路径。
 // Windows 的 AF_UNIX 有 108 字节上限，t.TempDir() 拼出来往往超限，
 // 会把本该覆盖的分支变成 skip。

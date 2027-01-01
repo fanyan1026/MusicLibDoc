@@ -45,6 +45,9 @@ func TestFPKStopWaitCoversShutdownBudget(t *testing.T) {
 		t.Fatalf("等待秒数不是整数：%v", err)
 	}
 	need := int((shutdownGrace + jobsIdleGrace) / time.Second)
+	if backgroundStopGrace > shutdownGrace {
+		t.Fatalf("后台停止窗口 %v 超过 HTTP 关闭窗口 %v，会拉长优雅关闭总预算", backgroundStopGrace, shutdownGrace)
+	}
 	if wait < need {
 		t.Fatalf("停服只等 %d 秒，小于应用侧优雅关闭最坏 %d 秒（%v + %v）", wait, need, shutdownGrace, jobsIdleGrace)
 	}

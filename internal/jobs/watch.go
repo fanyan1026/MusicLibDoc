@@ -197,8 +197,13 @@ func (m *Manager) StartMusicWatcherContext(ctx context.Context) {
 // StopMusicWatcher 取消由 StartMusicWatcherContext 启动的监听循环并等待其退出。
 // 不取消正在执行的扫描任务（由调用方等待任务空闲收尾）。
 func (m *Manager) StopMusicWatcher() {
+	waitBackgroundDone(context.Background(), m.beginStopMusicWatcher())
+}
+
+// beginStopMusicWatcher 发出取消并返回退出通道，调用方随后按需要限时等待。
+func (m *Manager) beginStopMusicWatcher() chan struct{} {
 	if m == nil {
-		return
+		return nil
 	}
 	m.watchMu.Lock()
 	cancel, done := m.watchCancel, m.watchDone
@@ -206,18 +211,46 @@ func (m *Manager) StopMusicWatcher() {
 	if cancel != nil {
 		cancel()
 	}
-	if done != nil {
-		<-done
+	return done
+}
+
+// waitBackgroundDone 等待后台循环退出通道；ctx 到期返回 false，不把关闭流程
+// 无限拖在卡死的挂载目录或慢速盘文件搬运上。
+func waitBackgroundDone(ctx context.Context, done chan struct{}) bool {
+	if done == nil {
+		return true
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
-// StopBackground 停止会持续产生新任务的进程级后台循环（目录监听/重扫、
-// 自动入库轮询），供优雅关闭在等待任务空闲前调用；不中断已在执行的任务。
-func (m *Manager) StopBackground() {
-	if m != nil {
-		m.StopMusicWatcher()
+// StopBackgroundContext 取消并等待后台循环（目录监听/重扫、自动入库轮询）
+// 退出；同时发出两路取消，再在 ctx 的时限内等待，超时返回 false。返回 false
+// 只表示对应循环尚未退出（通常卡在慢盘 IO），调用方继续走有界的任务收尾窗口，
+// 避免把停服拖到被外部强杀。
+func (m *Manager) StopBackgroundContext(ctx context.Context) bool {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	StopAutoIngest()
+	var dones []chan struct{}
+	if m != nil {
+		dones = append(dones, m.beginStopMusicWatcher())
+	}
+	dones = append(dones, beginStopAutoIngest())
+	ok := true
+	for _, done := range dones {
+		if !waitBackgroundDone(ctx, done) {
+			ok = false
+		}
+	}
+	return ok
 }
 
 // watchSessionOnce 跑一轮监听评估：watch 关闭时按空闲间隔等待后返回，

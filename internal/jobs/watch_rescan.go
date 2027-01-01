@@ -138,6 +138,37 @@ func requeueRescan(dirs []string) {
 	rescanMu.Unlock()
 }
 
+// loadPersistedRescanDirs 在进程启动时合并上次优雅关闭留下的待补扫目录。
+// 文件只是提示，缺失/损坏不影响监听与手动扫描。
+func loadPersistedRescanDirs() {
+	dirs := store.LoadRescanPendingDirs()
+	if len(dirs) == 0 {
+		return
+	}
+	rescanMu.Lock()
+	for _, d := range dirs {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			rescanPending[filepath.Clean(d)] = true
+		}
+	}
+	rescanMu.Unlock()
+}
+
+// PersistRescanPending 把当前尚未消费的补扫目录原子落盘，供下次启动恢复。
+// 优雅关闭在后台循环停止后调用：即使本轮补扫循环已随 ctx 取消而退出，
+// 已落位文件的目录也不会随进程退出丢失。
+func PersistRescanPending() error {
+	rescanMu.Lock()
+	dirs := make([]string, 0, len(rescanPending))
+	for d := range rescanPending {
+		dirs = append(dirs, d)
+	}
+	rescanMu.Unlock()
+	sort.Strings(dirs)
+	return store.SaveRescanPendingDirs(dirs)
+}
+
 // startRescanLoop 由 StartMusicWatcherContext 启动一次：把 RequestRescan 登记的
 // 目录交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。ctx 取消后
 // 循环退出，不再发起新的补扫。
@@ -146,6 +177,7 @@ func startRescanLoop(ctx context.Context, m *Manager) {
 		ctx = context.Background()
 	}
 	rescanLoopOnce.Do(func() {
+		loadPersistedRescanDirs()
 		go func() {
 			t := time.NewTicker(5 * time.Second)
 			defer t.Stop()
