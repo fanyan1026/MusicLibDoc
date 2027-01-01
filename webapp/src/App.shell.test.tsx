@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -592,9 +592,10 @@ describe("App 左侧列表与手机抽屉", () => {
     expect(within(moreSheet).getByRole("link", { name: "无损检测" })).toBeTruthy();
     expect(within(moreSheet).getByRole("link", { name: "音轨分割" })).toBeTruthy();
     expect(within(moreSheet).getByRole("link", { name: "最近入库" })).toBeTruthy();
+    const sheetRemoved = waitForElementToBeRemoved(() => document.querySelector(".sheet"));
     fireEvent.click(within(moreSheet).getByRole("link", { name: "入库统计" }));
+    await sheetRemoved;
     expect(await screen.findByTestId("view-stats")).toBeTruthy();
-    expect(document.querySelector(".sheet")).toBeNull();
   });
 
   it("其它路由页不显示侧栏抽屉按钮，未知路由回落到专辑页", async () => {

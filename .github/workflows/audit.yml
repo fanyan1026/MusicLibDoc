@@ -32,7 +32,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "stable"
+          go-version-file: go.mod
           cache: true
 
       - name: Check compiler
@@ -72,7 +72,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "stable"
+          go-version-file: go.mod
           cache: true
 
       - name: Install ffmpeg
@@ -89,7 +89,7 @@ jobs:
       - name: Coverage gate
         # 按包 ratchet：只拦「比基线更低」，基线在 tools/coverage_baseline.json。
         # 测试增加后运行 python3 tools/check_coverage.py coverage.out --write 刷新。
-        run: python3 tools/check_coverage.py coverage.out
+        run: python3 tools/check_coverage.py coverage.out --targets --strict
 
       - name: Upload coverage
         if: always()
@@ -131,7 +131,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: "stable"
+          go-version-file: go.mod
           cache: true
 
       - name: Install govulncheck

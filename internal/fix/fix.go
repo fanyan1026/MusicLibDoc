@@ -26,6 +26,11 @@ import (
 // 「已处理 N 首」但文件一个字节都没动（预检/抬头已一致等场景）。
 var ErrNoChange = errors.New("无需修改")
 
+var (
+	errLyricNotRegular = errors.New("拒绝读取非普通歌词文件（疑似符号链接）")
+	errLyricReplaced   = errors.New("歌词文件在读取期间被替换")
+)
+
 // WriteTextVerified 写回歌词文本，并做一次「写完读回来比对」的校验：
 // 不一致就自动还原成写入前的内容。校验通过后临时留底立即删除，不产生备份。
 // （音频标签写入本身已经是 staging + verify + rename，见 media.write_tags.go，
@@ -34,10 +39,15 @@ func WriteTextVerified(path, text string) error {
 	// 修歌词时保留原文件的换行风格。以前所有输出统一 LF，Windows/老工具
 	// 生成的 CRLF 歌词会被整份改掉，diff 看起来像全文件重写。
 	final := text
-	if raw, err := readRegularRaw(path); err == nil {
+	raw, rerr := readRegularRaw(path)
+	switch {
+	case rerr == nil:
 		final = applyLRCNewline(text, lrcNewline(raw))
-	} else if errors.Is(err, core.ErrFileTooLarge) {
-		return core.NewDetailError("lrc_write_io", err, model.NoteParams{"path": filepath.Base(path), "detail": err.Error()})
+	case errors.Is(rerr, fs.ErrNotExist):
+		// 新文件没有旧内容可参考换行风格，按传入文本写入。
+	default:
+		werr := fmt.Errorf("未做任何修改：无法读取原歌词（%s）：%w", filepath.Base(path), rerr)
+		return core.NewDetailError("lrc_write_io", werr, model.NoteParams{"path": filepath.Base(path), "detail": werr.Error()})
 	}
 	err := store.TxWriteAtomic(path, final, func(p string) error {
 		got, err := core.ReadRaw(p)
@@ -67,7 +77,7 @@ func readRegularRaw(path string) ([]byte, error) {
 		return nil, err
 	}
 	if !before.Mode().IsRegular() {
-		return nil, fmt.Errorf("拒绝读取非普通歌词文件（疑似符号链接）：%s", filepath.Base(path))
+		return nil, fmt.Errorf("%w：%s", errLyricNotRegular, filepath.Base(path))
 	}
 	f, err := os.Open(path) // #nosec G304 -- 路径由调用方歌词路径锁定，且已校验 Lstat/Stat SameFile 为普通文件
 	if err != nil {
@@ -78,8 +88,11 @@ func readRegularRaw(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return nil, fmt.Errorf("歌词文件在读取期间被替换：%s", filepath.Base(path))
+	if !opened.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w：%s", errLyricNotRegular, filepath.Base(path))
+	}
+	if !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("%w：%s", errLyricReplaced, filepath.Base(path))
 	}
 	if opened.Size() > core.MaxLyricFileBytes {
 		return nil, fmt.Errorf("%w（上限 %d 字节）：%s", core.ErrFileTooLarge, core.MaxLyricFileBytes, filepath.Base(path))

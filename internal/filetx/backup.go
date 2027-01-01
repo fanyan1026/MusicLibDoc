@@ -2,11 +2,15 @@ package filetx
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 )
+
+// ErrTargetNotRegular 表示留底目标存在但不是普通文件（符号链接、目录等）。
+var ErrTargetNotRegular = errors.New("filetx: 留底目标不是普通文件")
 
 // BackupOptions 保存写入前留底的域策略。Prepare 在留底文件关闭后、返回调用方前执行，
 // 用于对齐属主等平台属性。
@@ -24,17 +28,27 @@ type Backup struct {
 // NewBackup 把 target 复制到同目录隐藏留底（.name.mltx-<12hex>）。
 // target 不存在返回空留底且不报错；其它打开/复制/刷盘失败会清理半成品并返回错误。
 func NewBackup(target string, opts BackupOptions) (*Backup, error) {
-	in, err := os.Open(target) // #nosec G304 -- target 为调用方已校验的待写目标文件
+	before, err := os.Lstat(target)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return &Backup{target: target}, nil
 		}
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w：%s", ErrTargetNotRegular, filepath.Base(target))
+	}
+	in, err := os.Open(target) // #nosec G304 -- target 为调用方已校验的待写目标文件
+	if err != nil {
 		return nil, err
 	}
 	defer in.Close()
 	info, err := in.Stat()
 	if err != nil {
 		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		return nil, fmt.Errorf("%w：打开后目标已变化：%s", ErrTargetNotRegular, filepath.Base(target))
 	}
 	stage, out, err := createBackupStage(target, info.Mode().Perm())
 	if err != nil {

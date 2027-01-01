@@ -91,6 +91,46 @@ func TestNewBackupMissingTargetAndFailureCleanup(t *testing.T) {
 	}
 }
 
+func TestNewBackupRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	secretDir := t.TempDir()
+	secret := filepath.Join(secretDir, "secret.lrc")
+	if err := os.WriteFile(secret, []byte("SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "song.lrc")
+	if err := os.Symlink(secret, target); err != nil {
+		t.Skipf("当前环境不能创建文件符号链接：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(target) })
+	if _, err := NewBackup(target, BackupOptions{}); !errors.Is(err, ErrTargetNotRegular) {
+		t.Fatalf("NewBackup 应拒绝符号链接，实际 %v", err)
+	}
+	if left := backupEntries(t, dir); len(left) != 0 {
+		t.Fatalf("拒绝留底后不应生成临时文件：%v", left)
+	}
+	if got, err := os.ReadFile(secret); err != nil || string(got) != "SECRET" {
+		t.Fatalf("库外文件不应被读取或改写：%q err=%v", got, err)
+	}
+	if fi, err := os.Lstat(target); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("拒绝后原符号链接应保持不变：fi=%v err=%v", fi, err)
+	}
+}
+
+func TestNewBackupRejectsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "adir")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewBackup(target, BackupOptions{}); !errors.Is(err, ErrTargetNotRegular) {
+		t.Fatalf("NewBackup 应拒绝目录目标，实际 %v", err)
+	}
+	if left := backupEntries(t, dir); len(left) != 0 {
+		t.Fatalf("拒绝留底后不应生成临时文件：%v", left)
+	}
+}
+
 func TestBackupRestoreFallsBackToCopyOver(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "song.lrc")

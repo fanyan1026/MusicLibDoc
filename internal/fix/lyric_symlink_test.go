@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/media"
 )
 
@@ -45,6 +46,34 @@ func TestWriteTextWithBackupLockedRejectsSymlink(t *testing.T) {
 	}
 	if got, err := os.ReadFile(secret); err != nil || !strings.Contains(string(got), "COOKIE-SECRET") {
 		t.Fatalf("库外文件不应被改写或泄露：%q err=%v", got, err)
+	}
+}
+
+func TestWriteTextVerifiedRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	secretDir := t.TempDir()
+	secret := filepath.Join(secretDir, "config.json")
+	if err := os.WriteFile(secret, []byte(`{"cookies":"COOKIE-SECRET"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "song.lrc")
+	symlinkFileOrSkip(t, secret, target)
+
+	err := WriteTextVerified(target, "[00:01.00]new\n")
+	if err == nil || !strings.Contains(err.Error(), "非普通歌词文件") {
+		t.Fatalf("WriteTextVerified 应拒绝符号链接目标，实际 err=%v", err)
+	}
+	if de, ok := core.DetailErrorOf(err); !ok || de.Code != "lrc_write_io" {
+		t.Fatalf("应返回 lrc_write_io，实际 %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*.mltx-*")); len(left) != 0 {
+		t.Fatalf("拒绝写入后不应生成留底文件：%v", left)
+	}
+	if got, err := os.ReadFile(secret); err != nil || !strings.Contains(string(got), "COOKIE-SECRET") {
+		t.Fatalf("库外文件不应被改写或泄露：%q err=%v", got, err)
+	}
+	if fi, err := os.Lstat(target); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("拒绝后原符号链接应保持不变：fi=%v err=%v", fi, err)
 	}
 }
 
