@@ -39,6 +39,8 @@ func removeStaleSocketWithProbe(path string, probe func(string) (bool, error)) e
 // 之间路径被替换」的竞态。清理前必须保留原 Socket 的 FileInfo，探活确认无人
 // 监听后再复核一次类型与同一文件身份（os.SameFile），不一致就拒绝删除：
 // 宁可启动失败，也不能删掉别的进程刚建立的新 Socket 或普通文件。
+// 探活期间另建硬链接固定旧 inode，防止路径被移除后文件系统复用同一 inode，
+// 让 os.SameFile 把新 Socket 误判成旧 Socket。
 func removeStaleSocketWithOps(path string, probe func(string) (bool, error), lstat func(string) (os.FileInfo, error), remove func(string) error) error {
 	before, err := lstat(path)
 	if os.IsNotExist(err) {
@@ -49,6 +51,19 @@ func removeStaleSocketWithOps(path string, probe func(string) (bool, error), lst
 	}
 	if before.Mode()&os.ModeSocket == 0 {
 		return fmt.Errorf("路径已存在且不是 Unix Socket，拒绝删除：%s", path)
+	}
+	anchor, pinned, perr := pinSocketInode(path)
+	if perr != nil {
+		if errors.Is(perr, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("无法固定 Socket 身份，拒绝删除（%v）：%s", perr, path)
+	}
+	if anchor != "" {
+		defer func() { _ = os.Remove(anchor) }()
+		if !os.SameFile(before, pinned) || pinned.Mode()&os.ModeSocket == 0 {
+			return fmt.Errorf("socket 路径在探活前发生变化，拒绝删除：%s", path)
+		}
 	}
 	// 先探活：能连上说明另一个实例正在监听（典型是双实例启动），此时删掉
 	// 旧 socket 会让两个进程同时写 config/tracks/intake，必须拒绝。

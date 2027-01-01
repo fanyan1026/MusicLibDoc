@@ -96,6 +96,9 @@ func TestRemoveStaleSocketRemovesClosedUnixSocket(t *testing.T) {
 	if _, err := os.Lstat(sock); !os.IsNotExist(err) {
 		t.Fatalf("残留 Socket 应被删除：%v", err)
 	}
+	if entries, err := os.ReadDir(filepath.Dir(sock)); err != nil || len(entries) != 0 {
+		t.Fatalf("清理残留 Socket 后不应留下身份锚点或其他文件：%v，%v", entries, err)
+	}
 }
 
 // 探活期间旧 Socket 被替换成新监听：即使探活返回明确的 ECONNREFUSED，
@@ -136,6 +139,9 @@ func TestRemoveStaleSocketRefusesReplacementDuringProbe(t *testing.T) {
 	alive, aerr := socketAlive(sock)
 	if !alive {
 		t.Fatalf("新建立的活跃监听不得被删除：%v", aerr)
+	}
+	if entries, derr := os.ReadDir(filepath.Dir(sock)); derr != nil || len(entries) != 1 {
+		t.Fatalf("拒绝删除后应只保留新 Socket，不应残留身份锚点：%v，%v", entries, derr)
 	}
 }
 
