@@ -128,12 +128,13 @@ type PendingSettle struct {
 	Hash string
 }
 
-// MarkPendingPlaced 在文件成功落位后补写随行文件列表，供崩溃恢复时一并撤销。
-func (l *Ledger) MarkPendingPlaced(id string, sidecars []string) error {
+// MarkPendingPlaced 在文件成功落位后补写随行文件列表与落位内容指纹，
+// 供崩溃恢复时一并撤销与校验；hash 为空表示该路径不计算内容哈希。
+func (l *Ledger) MarkPendingPlaced(id string, sidecars []string, hash string) error {
 	if id == "" {
 		return nil
 	}
-	return l.MarkPendingPlacedBatch([]PendingSettle{{ID: id, Sidecars: sidecars}})
+	return l.MarkPendingPlacedBatch([]PendingSettle{{ID: id, Sidecars: sidecars, Hash: hash}})
 }
 
 // MarkPendingPlacedBatch 批量补写多条 settle 记录：一次 write + 一次 fsync，

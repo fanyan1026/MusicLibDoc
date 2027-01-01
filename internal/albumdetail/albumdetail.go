@@ -173,6 +173,11 @@ func detailCachedWithFetcher(cfg *provider.Runtime, source, albumID string, fetc
 func abortAlbumDetailFlight(ck string, fly *albumDetailFlight) {
 	AlbumDetailCacheMu.Lock()
 	defer AlbumDetailCacheMu.Unlock()
+	dropAlbumDetailFlightLocked(ck, fly)
+}
+
+// dropAlbumDetailFlightLocked 放弃一条未完成的 flight；调用方必须已持有 AlbumDetailCacheMu。
+func dropAlbumDetailFlightLocked(ck string, fly *albumDetailFlight) {
 	if albumDetailFlys[ck] == fly {
 		delete(albumDetailFlys, ck)
 	}
@@ -187,11 +192,7 @@ func finishAlbumDetailFlight(ck string, fly *albumDetailFlight, det *core.AlbumD
 		// 收尾段自身 panic 时仍要在已持有的锁内清掉 flight 并唤醒等待者，
 		// 然后释放锁让异常继续向上抛；不能再调用会加同一把锁的 abort helper。
 		if !finished {
-			if albumDetailFlys[ck] == fly {
-				delete(albumDetailFlys, ck)
-			}
-			fly.det = nil
-			closeAlbumDetailFlight(fly)
+			dropAlbumDetailFlightLocked(ck, fly)
 		}
 		AlbumDetailCacheMu.Unlock()
 	}()

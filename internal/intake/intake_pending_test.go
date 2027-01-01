@@ -32,7 +32,8 @@ func TestPendingJournalRecoversPlacedEntryAfterCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	sidecar := dst + ".lrc"
-	if err := led.MarkPendingPlaced(e.ID, []string{sidecar}); err != nil {
+	const wantHash = "hash-single-entry"
+	if err := led.MarkPendingPlaced(e.ID, []string{sidecar}, wantHash); err != nil {
 		t.Fatal(err)
 	}
 	// 不调用 AddMany/CommitPending，直接重新打开模拟批量提交前崩溃。
@@ -49,6 +50,9 @@ func TestPendingJournalRecoversPlacedEntryAfterCrash(t *testing.T) {
 	}
 	if len(got.Sidecars) != 1 || got.Sidecars[0] != sidecar {
 		t.Fatalf("恢复记录应保留随行文件列表：%v", got.Sidecars)
+	}
+	if got.Hash != wantHash || got.DstHash != wantHash {
+		t.Fatalf("单条 settle 也应持久化内容哈希：Hash=%q DstHash=%q", got.Hash, got.DstHash)
 	}
 	if got.JobID != "job-1" {
 		t.Fatalf("恢复记录应保留任务 ID：%q", got.JobID)
@@ -457,14 +461,14 @@ func TestBeginPendingBatchWritesBeginsOnceAndSkipsEmptySettle(t *testing.T) {
 	if n := strings.Count(string(raw), "\n"); n != 3 {
 		t.Fatalf("3 条 begin 应一次性写入 3 行，实际 %d 行", n)
 	}
-	if err := led.MarkPendingPlaced(out[0].ID, nil); err != nil {
+	if err := led.MarkPendingPlaced(out[0].ID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(journal)
 	if n := strings.Count(string(raw), "\n"); n != 3 {
 		t.Fatalf("无随行文件不应追加 settle，实际 %d 行", n)
 	}
-	if err := led.MarkPendingPlaced(out[1].ID, []string{filepath.Join(dir, "lib", "b.lrc")}); err != nil {
+	if err := led.MarkPendingPlaced(out[1].ID, []string{filepath.Join(dir, "lib", "b.lrc")}, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(journal)
