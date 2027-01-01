@@ -120,9 +120,10 @@ type Entry struct {
 	// 旧账本没有这两个字段时回退到 Size/MTime。
 	DstSize  int64 `json:"dst_size,omitempty"`
 	DstMTime int64 `json:"dst_mtime,omitempty"`
-	// Hash/DstHash 是落位时与最近一次应用内改写后的目标文件内容 SHA-256。
-	// 撤销时除大小/mtime 外再校验内容指纹，防止同大小替换并改回 mtime 绕过；
-	// 旧账本没有该字段时维持原有大小/mtime 校验口径。
+	// Hash 是落位时计算的目标文件完整 SHA-256；DstHash 是最近一次应用内改写后的
+	// 内容指纹（新版为 s1: 采样指纹，旧账本/未刷新前也可能保留完整 SHA-256）。
+	// 撤销时按大小（缺大小时用 mtime）与内容指纹复核，防止同大小替换并改回
+	// mtime 绕过；旧账本没有内容指纹时维持原有校验口径。
 	Hash    string `json:"hash,omitempty"`
 	DstHash string `json:"dst_hash,omitempty"`
 	Status  string `json:"status"`

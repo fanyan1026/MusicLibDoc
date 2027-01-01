@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/intake"
 	"github.com/fanyan1026/MusicLibDoc/internal/organize"
+	"github.com/fanyan1026/MusicLibDoc/internal/storage"
 )
 
 func TestOrganizeRunOneWritesAndCommitsPendingJournal(t *testing.T) {
@@ -37,6 +38,14 @@ func TestOrganizeRunOneWritesAndCommitsPendingJournal(t *testing.T) {
 	journal := filepath.Join(ledDir, "intake.json.pending")
 	if _, err := os.Stat(journal); err != nil {
 		t.Fatalf("落位后、批量提交前应保留预写日志：%v", err)
+	}
+	// 整理任务必须开启 ComputeHash，落位后内存条目带内容哈希，flush 时随 settle 落日志。
+	wantHash, err := storage.SHA256File(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.pending) != 1 || r.pending[0].out.Hash != wantHash || r.pending[0].entry.Hash != wantHash {
+		t.Fatalf("落位结果应带完整内容哈希：%+v", r.pending)
 	}
 	r.flushLedger()
 	if len(r.pending) != 0 || r.ledgerFailed != 0 {
@@ -316,6 +325,7 @@ func TestOrganizeRunItemsLedgerFailureKeepsJournalForRecovery(t *testing.T) {
 	}
 	oldExec := organizeExecuteItem
 	t.Cleanup(func() { organizeExecuteItem = oldExec })
+	wantHash := strings.Repeat("a", 64)
 	organizeExecuteItem = func(it organize.Item, _ organize.ExecOptions) organize.Outcome {
 		if err := os.WriteFile(it.Dst, []byte("new-song"), 0o644); err != nil {
 			t.Fatalf("write placed: %v", err)
@@ -323,7 +333,7 @@ func TestOrganizeRunItemsLedgerFailureKeepsJournalForRecovery(t *testing.T) {
 		if err := os.Remove(it.Src); err != nil {
 			t.Fatalf("remove src: %v", err)
 		}
-		return organize.Outcome{Item: it, Status: organize.ExecPlaced}
+		return organize.Outcome{Item: it, Status: organize.ExecPlaced, Hash: wantHash}
 	}
 	item := organize.Item{Src: src, DstDir: lib, Dst: dst, DstName: "a.wav"}
 	r := &organizeRun{j: newTestJob(), root: root, items: []organize.Item{item}}
@@ -332,8 +342,12 @@ func TestOrganizeRunItemsLedgerFailureKeepsJournalForRecovery(t *testing.T) {
 		t.Fatalf("账本写盘失败应标 unknown 并计数：failed=%d unknown=%d", r.ledgerFailed, r.sum.Unknown)
 	}
 	journal := filepath.Join(ledDir, "intake.json.pending")
-	if _, err := os.Stat(journal); err != nil {
+	raw, err := os.ReadFile(journal)
+	if err != nil {
 		t.Fatalf("账本写盘失败必须保留预写日志：%v", err)
+	}
+	if !strings.Contains(string(raw), `"op":"settle"`) || !strings.Contains(string(raw), `"hash":"`+wantHash+`"`) {
+		t.Fatalf("预写日志 settle 行应带落位内容哈希：%s", raw)
 	}
 	// 内存账本里的新条目也不能仍是 placed。
 	inMem := led.List(0, intake.SourceInbox, intake.StatusPlaced)
@@ -351,6 +365,9 @@ func TestOrganizeRunItemsLedgerFailureKeepsJournalForRecovery(t *testing.T) {
 	got, found := reopened.FindByDst(dst)
 	if !found || got.Status != intake.StatusUnknown || len(reopened.List(0, intake.SourceInbox, intake.StatusUnknown)) != 1 {
 		t.Fatalf("重开应恢复为待核对 unknown 且可被跟踪：found=%v %+v", found, got)
+	}
+	if got.Hash != wantHash || got.DstHash != wantHash {
+		t.Fatalf("崩溃恢复应保留 settle 写入的内容哈希：Hash=%q DstHash=%q", got.Hash, got.DstHash)
 	}
 	if _, err := os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatalf("恢复落盘后应清理预写日志：%v", err)

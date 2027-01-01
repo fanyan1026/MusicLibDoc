@@ -74,6 +74,54 @@ func TestPendingJournalRecoversPlacedEntryAfterCrash(t *testing.T) {
 	}
 }
 
+func TestPendingJournalRecoversSettleHashWithoutSidecars(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "lib", "a.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e, err := led.BeginPending(Entry{
+		Source: SourceInbox, Src: filepath.Join(dir, "inbox", "a.flac"), Dst: dst, Size: 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("song"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const wantHash = "s1:7336f61a00000000000000000000000000000000000000000000000000000000"
+	// 无随行文件但带内容哈希时也必须写 settle 行，不能按无信息记录跳过。
+	if err := led.MarkPendingPlacedBatch([]PendingSettle{{ID: e.ID, Hash: wantHash}}); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(dir, "intake.json.pending")
+	raw, err := os.ReadFile(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"op":"settle"`) || !strings.Contains(string(raw), `"hash":"`+wantHash+`"`) {
+		t.Fatalf("settle 行应持久化内容哈希：%s", raw)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := reopened.FindByID(e.ID)
+	if !ok {
+		t.Fatal("崩溃后应恢复出记录")
+	}
+	if got.Hash != wantHash || got.DstHash != wantHash {
+		t.Fatalf("恢复记录应带 settle 写入的内容哈希：Hash=%q DstHash=%q", got.Hash, got.DstHash)
+	}
+	if len(got.Sidecars) != 0 {
+		t.Fatalf("恢复记录不应凭空带随行文件：%v", got.Sidecars)
+	}
+}
+
 func TestPendingJournalDropsUnmovedEntry(t *testing.T) {
 	dir := t.TempDir()
 	led, err := Open(dir)

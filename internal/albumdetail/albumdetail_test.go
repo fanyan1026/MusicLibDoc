@@ -2,6 +2,8 @@ package albumdetail
 
 import (
 	"context"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,14 +184,10 @@ func TestAlbumDetailFetchPanicReleasesWaitersAndFlight(t *testing.T) {
 	}()
 	<-entered
 	waiterDone := make(chan *core.AlbumDetail, 1)
-	go func() {
-		waiterDone <- detailCachedWithFetcher(nil, "boom", "album", func(*provider.Runtime, string) *core.AlbumDetail {
-			t.Error("等待者不应重新回源")
-			return nil
-		})
-	}()
-	// 等等待者挂到同一个 flight 上后再让 leader panic。
-	time.Sleep(20 * time.Millisecond)
+	go runAlbumDetailWaiter(waiterDone, t, "boom", "album")
+	// 轮询等待者栈，确认它已阻塞在同一个 flight 的 chan receive 上再让 leader panic；
+	// 不用固定 sleep，避免 CI 繁忙时调度延迟导致等待者错过 flight 后误回源。
+	waitForAlbumDetailWaiter(t)
 	close(release)
 	select {
 	case r := <-leaderDone:
@@ -223,5 +221,93 @@ func TestAlbumDetailFetchPanicReleasesWaitersAndFlight(t *testing.T) {
 	got := detailCachedWithFetcher(nil, "boom", "album", func(*provider.Runtime, string) *core.AlbumDetail { return det })
 	if got != det {
 		t.Fatalf("panic 后同键再次请求应正常返回：%#v", got)
+	}
+}
+
+// 收尾段（已持有 AlbumDetailCacheMu）自身 panic 时不能再次 Lock 造成自锁：
+// 必须清理 flight、唤醒等待者、释放缓存锁后让异常继续向上抛。
+func TestAlbumDetailTailPanicReleasesLockAndWaiters(t *testing.T) {
+	AlbumDetailCacheMu.Lock()
+	oldCache, oldSeq, oldClock, oldFlys := AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys
+	// nil map 写入会触发收尾段 albumDetailPutLocked 内的 panic，用来复现该故障窗口。
+	AlbumDetailCache = nil
+	albumDetailSeq = map[string]uint64{}
+	albumDetailClock = 0
+	albumDetailFlys = map[string]*albumDetailFlight{}
+	AlbumDetailCacheMu.Unlock()
+	t.Cleanup(func() {
+		AlbumDetailCacheMu.Lock()
+		AlbumDetailCache, albumDetailSeq, albumDetailClock, albumDetailFlys = oldCache, oldSeq, oldClock, oldFlys
+		AlbumDetailCacheMu.Unlock()
+	})
+
+	const source, albumID = "tailboom", "album"
+	const key = source + "\x00" + albumID
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	leaderDone := make(chan any, 1)
+	go func() {
+		defer func() { leaderDone <- recover() }()
+		detailCachedWithFetcher(nil, source, albumID, func(*provider.Runtime, string) *core.AlbumDetail {
+			close(entered)
+			<-release
+			return &core.AlbumDetail{Name: "收尾段 panic", Songs: []string{"歌"}}
+		})
+	}()
+	<-entered
+	waiterDone := make(chan *core.AlbumDetail, 1)
+	go runAlbumDetailWaiter(waiterDone, t, source, albumID)
+	waitForAlbumDetailWaiter(t)
+	close(release)
+	select {
+	case r := <-leaderDone:
+		if r == nil {
+			t.Fatal("收尾段 panic 应继续向上传播")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("收尾段 panic 后 leader 未返回（可能自锁）")
+	}
+	select {
+	case got := <-waiterDone:
+		if got != nil {
+			t.Fatalf("收尾段 panic 后等待者应得到 nil：%#v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("收尾段 panic 后等待者未唤醒")
+	}
+	if !AlbumDetailCacheMu.TryLock() {
+		t.Fatal("收尾段 panic 后缓存锁未释放")
+	}
+	_, inFlight := albumDetailFlys[key]
+	AlbumDetailCacheMu.Unlock()
+	if inFlight {
+		t.Fatal("收尾段 panic 后 flight 未清理")
+	}
+}
+
+// runAlbumDetailWaiter 用独立命名函数包一层，便于从 goroutine 栈里唯一识别
+// 等待者（leader 此时阻塞在测试闭包的 release 通道上，不能用通用函数名区分）。
+func runAlbumDetailWaiter(done chan<- *core.AlbumDetail, t *testing.T, source, albumID string) {
+	done <- detailCachedWithFetcher(nil, source, albumID, func(*provider.Runtime, string) *core.AlbumDetail {
+		t.Error("等待者不应重新回源")
+		return nil
+	})
+}
+
+func waitForAlbumDetailWaiter(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	buf := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(buf, true)
+		for _, block := range strings.Split(string(buf[:n]), "\n\n") {
+			if strings.Contains(block, "albumdetail.runAlbumDetailWaiter(") && strings.Contains(block, "chan receive") {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("等待者未进入 singleflight 等待分支：\n%s", buf[:n])
+		}
+		runtime.Gosched()
 	}
 }

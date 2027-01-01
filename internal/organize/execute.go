@@ -79,6 +79,10 @@ type ExecOptions struct {
 	// Alive 可选的手动写入租约检查回调；返回 false 表示槽位已被心跳回收，
 	// 长复制会中止并删除半成品，不会在失去互斥保护后继续提交。
 	Alive func() bool
+	// ComputeHash 复制时顺带流式计算完整 SHA-256 并写入 Outcome.Hash，供
+	// 需要登记内容哈希的入库路径复用；撤销、改路径等不消费 Outcome.Hash 的
+	// 路径保持 false，让无租约复制可走零拷贝快路径、少算一遍哈希。
+	ComputeHash bool
 }
 
 // NotePart 是一条可本地化的执行说明；Text 始终保留中文兜底。
@@ -332,7 +336,13 @@ func (r *execRun) makePart() bool {
 		return r.fail("organize_temp_create_failed", "创建中间文件失败："+detail, model.NoteParams{"detail": detail})
 	}
 	r.part = part
-	partHash, err := copyFileWithModeCheckedAliveHash(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive)
+	var partHash string
+	var err error
+	if r.opt.ComputeHash {
+		partHash, err = copyFileWithModeCheckedAliveHash(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive)
+	} else {
+		err = copyFileWithModeCheckedAlive(r.it.Src, part, r.before.Mode(), r.before, r.opt.Alive)
+	}
 	if err != nil {
 		_ = os.Remove(part)
 		if errors.Is(err, ErrLeaseExpired) {

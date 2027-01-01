@@ -4,9 +4,8 @@
 
 路径规则已统一到 `internal/store.RootPolicy` 与 `internal/pathguard`：
 - 两个旧 SafeInside 函数只保留给 store 内部兼容层与历史测试使用；
-- 符号链接/junction 解析必须走 `internal/pathguard.ResolveSymlinks`（新文件
-  尚不存在需要解析父目录时用 `ResolveSymlinksAllowMissing`），只有
-  `internal/pathguard/` 自身可以调用 `filepath.EvalSymlinks`。
+- 符号链接/junction 解析必须走 `internal/pathguard.ResolveSymlinks`，
+  只有 `internal/pathguard/` 自身可以调用 `filepath.EvalSymlinks`。
 
 作用域：仓库内 `*.go` 生产文件（跳过 `_test.go` 与 node_modules）。
 """
@@ -115,7 +114,7 @@ def main() -> int:
         for lineno, name, label in scan_file(path):
             if label == "filepath.EvalSymlinks":
                 rel = path.relative_to(ROOT).as_posix()
-                bad.append(f"{rel}:{lineno}: 禁止直接调用 filepath.EvalSymlinks，请改用 pathguard.ResolveSymlinks/ResolveSymlinksAllowMissing")
+                bad.append(f"{rel}:{lineno}: 禁止直接调用 filepath.EvalSymlinks，请改用 pathguard.ResolveSymlinks")
                 continue
             if in_store:
                 continue

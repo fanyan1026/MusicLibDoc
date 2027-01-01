@@ -146,40 +146,70 @@ func detailCachedWithFetcher(cfg *provider.Runtime, source, albumID string, fetc
 	albumDetailFlys[ck] = fly
 	AlbumDetailCacheMu.Unlock()
 
-	// fetch panic 时也要清理 in-flight 并唤醒等待者，否则同键等待者会永久阻塞、
+	// fetch panic 时清理 in-flight 并唤醒等待者，否则同键等待者会永久阻塞、
 	// flight 也不会被移除；异常继续向上传播，不把失败写进缓存。
-	defer func() {
-		if r := recover(); r != nil {
-			AlbumDetailCacheMu.Lock()
-			if albumDetailFlys[ck] == fly {
-				delete(albumDetailFlys, ck)
+	// recover 只包住 fetch：fetch 期间未持有缓存锁，清理时加锁不会自锁；
+	// 收尾段自身若 panic 则跳过 recover，由 finishAlbumDetailFlight 的 defer
+	// 释放锁后继续向上抛，避免在已持锁时再次 Lock 造成死锁。
+	det := func() *core.AlbumDetail {
+		defer func() {
+			if r := recover(); r != nil {
+				abortAlbumDetailFlight(ck, fly)
+				panic(r)
 			}
-			fly.det = nil
-			select {
-			case <-fly.done:
-			default:
-				close(fly.done)
-			}
-			AlbumDetailCacheMu.Unlock()
-			panic(r)
-		}
+		}()
+		return fetch(cfg, albumID)
 	}()
-
-	det := fetch(cfg, albumID)
 	// 平台可能返回「成功但 0 曲目」（QQ 风控/专辑下架）：按成功缓存 12 小时会让
 	// has_detail 长期为 false。这里降级成失败，10 分钟后自动重试。
 	if det != nil && len(det.Songs) == 0 && len(det.SongsMeta) == 0 {
 		det = nil
 	}
+	cacheable := det != nil || provider.ContextErr(cfg) == nil
+	finishAlbumDetailFlight(ck, fly, det, cacheable)
+	return det
+}
+
+func abortAlbumDetailFlight(ck string, fly *albumDetailFlight) {
 	AlbumDetailCacheMu.Lock()
-	if det != nil || provider.ContextErr(cfg) == nil {
+	defer AlbumDetailCacheMu.Unlock()
+	if albumDetailFlys[ck] == fly {
+		delete(albumDetailFlys, ck)
+	}
+	fly.det = nil
+	closeAlbumDetailFlight(fly)
+}
+
+func finishAlbumDetailFlight(ck string, fly *albumDetailFlight, det *core.AlbumDetail, cacheable bool) {
+	AlbumDetailCacheMu.Lock()
+	finished := false
+	defer func() {
+		// 收尾段自身 panic 时仍要在已持有的锁内清掉 flight 并唤醒等待者，
+		// 然后释放锁让异常继续向上抛；不能再调用会加同一把锁的 abort helper。
+		if !finished {
+			if albumDetailFlys[ck] == fly {
+				delete(albumDetailFlys, ck)
+			}
+			fly.det = nil
+			closeAlbumDetailFlight(fly)
+		}
+		AlbumDetailCacheMu.Unlock()
+	}()
+	if cacheable {
 		albumDetailPutLocked(ck, AlbumDetailHit{At: time.Now(), Det: det})
 	}
 	if albumDetailFlys[ck] == fly {
 		delete(albumDetailFlys, ck)
 	}
 	fly.det = det
-	close(fly.done)
-	AlbumDetailCacheMu.Unlock()
-	return det
+	closeAlbumDetailFlight(fly)
+	finished = true
+}
+
+func closeAlbumDetailFlight(fly *albumDetailFlight) {
+	select {
+	case <-fly.done:
+	default:
+		close(fly.done)
+	}
 }

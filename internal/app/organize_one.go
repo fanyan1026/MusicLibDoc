@@ -138,7 +138,7 @@ func applyOrganizeOne(cmd OrganizeOneCommand) (*OrganizeOneResult, *OrganizeOneF
 	res.Outcome = organizeOneExecute(organize.Item{
 		Src: src, Dst: dst, DstDir: filepath.Dir(dst), DstName: filepath.Base(dst),
 		Lyric: lyric, Cover: cover,
-	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite, Alive: cmd.Alive})
+	}, organize.ExecOptions{DeleteSource: cmd.DeleteSource, Root: root, Overwrite: cmd.Overwrite, Alive: cmd.Alive, ComputeHash: true})
 	if outcomeHasNoteCode(res.Outcome, "manual_write_lease_expired") {
 		intentSettle(ticket, false, "手动写入租约失效，未落位")
 		return nil, organizeOneLeaseFail()

@@ -49,6 +49,9 @@ type pendingRecord struct {
 	ID       string        `json:"id,omitempty"`
 	IDs      []string      `json:"ids,omitempty"`
 	Sidecars []string      `json:"sidecars,omitempty"`
+	// Hash 是落位成功后算出的目标内容指纹（完整 SHA-256 或 s1: 采样），
+	// 随 settle 行持久化，崩溃恢复出的条目也能直接用于撤销校验。
+	Hash string `json:"hash,omitempty"`
 }
 
 func (l *Ledger) pendingPath() string {
@@ -120,6 +123,9 @@ func (l *Ledger) BeginPendingBatch(entries []Entry) ([]Entry, error) {
 type PendingSettle struct {
 	ID       string
 	Sidecars []string
+	// Hash 是落位成功后的目标内容指纹，写入 settle 行供崩溃恢复补齐
+	// Hash/DstHash；无需账本哈希的路径可留空。
+	Hash string
 }
 
 // MarkPendingPlaced 在文件成功落位后补写随行文件列表，供崩溃恢复时一并撤销。
@@ -131,8 +137,8 @@ func (l *Ledger) MarkPendingPlaced(id string, sidecars []string) error {
 }
 
 // MarkPendingPlacedBatch 批量补写多条 settle 记录：一次 write + 一次 fsync，
-// 避免带歌词/封面的整理批次逐首 fsync 拖慢 NAS。无随行文件或不在 pending
-// 里的条目直接跳过，不写无信息的 settle 行。
+// 避免带歌词/封面的整理批次逐首 fsync 拖慢 NAS。无随行文件、无内容哈希或
+// 不在 pending 里的条目直接跳过，不写无信息的 settle 行。
 func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	if len(settles) == 0 {
 		return nil
@@ -152,14 +158,18 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 		if !ok {
 			continue
 		}
-		if len(s.Sidecars) == 0 && len(pe.Entry.Sidecars) == 0 {
-			// begin 已包含空随行列表，无需再落一条无信息的 settle。
+		if len(s.Sidecars) == 0 && len(pe.Entry.Sidecars) == 0 && s.Hash == "" {
+			// begin 已包含空随行列表且无内容哈希，无需再落一条无信息的 settle。
 			continue
 		}
 		seen[s.ID] = struct{}{}
 		pe.Entry.Sidecars = append([]string(nil), s.Sidecars...)
+		if s.Hash != "" {
+			pe.Entry.Hash = s.Hash
+			pe.Entry.DstHash = s.Hash
+		}
 		l.pending[s.ID] = pe
-		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: pe.Entry.Sidecars})
+		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: pe.Entry.Sidecars, Hash: s.Hash})
 	}
 	if len(records) == 0 {
 		return nil
@@ -454,6 +464,10 @@ func (l *Ledger) replayPendingLines(raw []byte) []string {
 		case pendingOpSettle:
 			if pe, ok := l.pending[rec.ID]; ok {
 				pe.Entry.Sidecars = append([]string(nil), rec.Sidecars...)
+				if rec.Hash != "" {
+					pe.Entry.Hash = rec.Hash
+					pe.Entry.DstHash = rec.Hash
+				}
 				l.pending[rec.ID] = pe
 			}
 		case pendingOpDone:

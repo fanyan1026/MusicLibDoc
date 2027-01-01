@@ -405,7 +405,7 @@ var organizeExecuteItem = organize.ExecuteItem
 
 func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journaled bool) string {
 	out := organizeExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid,
+		DeleteSource: r.deleteSource, Root: r.root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.j.scanSlotLeaseValid, ComputeHash: true,
 	})
 	if out.Status == organize.ExecPlaced {
 		// 随行文件与内容哈希在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），
@@ -472,15 +472,15 @@ func (r *organizeRun) flushLedger() {
 		entries = append(entries, p.entry)
 		overwrite = append(overwrite, organizeOverwrite(p.it))
 		if p.entry.ID != "" {
-			settles = append(settles, intake.PendingSettle{ID: p.entry.ID, Sidecars: p.out.Sidecars})
+			settles = append(settles, intake.PendingSettle{ID: p.entry.ID, Sidecars: p.out.Sidecars, Hash: p.out.Hash})
 		}
 	}
 	if r.ledgerRef == nil {
 		r.failPendingLedger(errors.New("入库账本不可用"))
 		return
 	}
-	// 整批 settled 随行文件列表一次 write + 一次 fsync；失败只记告警，
-	// 文件已经落位，继续走账本落盘（恢复时最多少带随行文件，不影响音频撤销）。
+	// 整批 settle（随行文件列表与落位内容指纹）一次 write + 一次 fsync；失败只记告警，
+	// 文件已经落位，继续走账本落盘（恢复时最多少带随行文件或哈希，不影响音频撤销）。
 	if len(settles) > 0 {
 		if serr := r.ledgerRef.MarkPendingPlacedBatch(settles); serr != nil {
 			r.j.LogP("warn", "整理预写日志更新失败（文件已落位，继续记账）："+serr.Error(),

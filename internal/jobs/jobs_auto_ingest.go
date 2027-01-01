@@ -398,7 +398,7 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 	}
 	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
 	out := organize.ExecuteItem(it, organize.ExecOptions{
-		DeleteSource: r.deleteSource, Root: r.res.Root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.leaseValid,
+		DeleteSource: r.deleteSource, Root: r.res.Root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.leaseValid, ComputeHash: true,
 	})
 	r.settlePlacement(it, failSig, st.Size(), st.ModTime().UnixNano(), out)
 }

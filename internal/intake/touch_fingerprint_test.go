@@ -29,7 +29,7 @@ func TestEntryDestinationFingerprintPrefersTouchedHash(t *testing.T) {
 		t.Fatalf("TouchDstFile 指纹失败清空 DstHash 后不应回落旧 Hash：%q", got)
 	}
 	if sz, mt, h := cleared.DestinationFingerprint(); sz != 300 || mt != 400 || h != "" {
-		t.Fatalf("应退回大小+mtime 口径：%d/%d/%q", sz, mt, h)
+		t.Fatalf("应退回只比较大小的校验口径：%d/%d/%q", sz, mt, h)
 	}
 	if empty := (Entry{}).DestinationHash(); empty != "" {
 		t.Fatalf("无哈希记录应返回空串：%q", empty)
@@ -71,7 +71,7 @@ func TestTouchDstFileHashFailureStillRefreshesStampAndClearsHash(t *testing.T) {
 		t.Fatalf("指纹失败仍应刷新大小/mtime：%d/%d", e.DstSize, e.DstMTime)
 	}
 	if e.DstHash != "" || e.DestinationHash() != "" {
-		t.Fatalf("指纹失败应清空 DstHash 并退回大小+mtime：%q %q", e.DstHash, e.DestinationHash())
+		t.Fatalf("指纹失败应清空 DstHash 并退回只比较大小的校验口径：%q %q", e.DstHash, e.DestinationHash())
 	}
 
 	// 指纹恢复后重新刷新应写入 s1: 采样指纹，不再使用旧版全量哈希。

@@ -65,9 +65,9 @@ func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, ex
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, "", confirmLegacy, alive...)
 }
 
-// RevertItemFingerprint 在大小/mtime 之外再校验内容 SHA-256：即使同大小文件
-// 被替换并把 mtime 改回原值，也会因内容指纹失配拒绝自动撤销。expectHash 为空
-// 时保持旧账本的大小/mtime 校验口径（兼容旧记录）。
+// RevertItemFingerprint 在大小/mtime 之外再校验内容指纹：支持 s1: 采样指纹
+// 与旧版完整 SHA-256，按期望指纹格式分流；大小非零时只比大小、无大小才退回
+// mtime，expectHash 为空时保持旧账本原有校验口径（兼容旧记录）。
 func RevertItemFingerprint(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, expectHash string, confirmLegacy bool, alive ...func() bool) error {
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, expectHash, confirmLegacy, alive...)
 }

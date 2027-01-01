@@ -24,13 +24,10 @@ func sameDstPath(a, b string) bool {
 	return SourceKey(a) == SourceKey(b)
 }
 
-// sampleFingerprintForTest 是采样指纹的测试接缝；生产直接调用
-// SampleFileFingerprint（storage.SampledFingerprint）。
-var sampleFingerprintForTest = SampleFileFingerprint
-
 // TouchDstFile 在应用内改写库内目标文件（标签/内嵌封面/内嵌歌词）后，把账本里
 // 该路径的活跃记录更新到最新大小、修改时间与采样内容指纹；返回是否命中记录。
-// 内容指纹读取失败时仍刷新大小/mtime 并清空 DstHash，退回大小+mtime 口径，
+// 内容指纹读取失败时仍刷新 DstSize/DstMTime 并清空 DstHash，撤销因此退回只比较
+// 目标大小的口径（checkRevertFingerprint 在 expectSize>0 时不再比较 mtime），
 // 不把账本留在旧的落位完整哈希上导致后续撤销被误拒。写盘失败会回滚内存。
 func (l *Ledger) TouchDstFile(path string) (bool, error) {
 	st, err := os.Stat(path)
@@ -79,7 +76,8 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 // DestinationHash 返回撤销指纹校验应使用的内容哈希：优先用标签/封面改写后
 // 刷新的 DstHash；仅当目标指纹尚未刷新（DstSize==0，旧账本）时退回落位 Hash。
 // TouchDstFile 指纹读取失败会清空 DstHash 但保留 DstSize，此时返回空串让撤销
-// 自动退回大小+mtime 口径，而不是继续拿落位旧哈希误拒。
+// 自动退回只比较大小的口径（checkRevertFingerprint 在 expectSize>0 时不看 mtime），
+// 而不是继续拿落位旧哈希误拒。
 func (e Entry) DestinationHash() string {
 	if e.DstHash != "" {
 		return e.DstHash
