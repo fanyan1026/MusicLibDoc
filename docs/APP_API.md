@@ -1,6 +1,6 @@
 # app 应用入口与 HTTP 依赖清单
 
-> 口径：`2026-12-31`（R6 收口后，`httpapi` 生产请求路径依赖注入一致性小修）。本文记录 `internal/app` 对外导出的入口、`internal/readmodel` 的读模型边界，以及 `internal/httpapi` 仍直接依赖的内部包与保留理由。协议形状（JSON/SQLite/HTTP）不变；这里约束的是 Go 侧入口与依赖方向。
+> 口径：`2027-01-01`（最终审核修复后）。本文记录 `internal/app` 对外导出的入口、`internal/readmodel` 的读模型边界，以及 `internal/httpapi` 仍直接依赖的内部包与保留理由。协议形状（JSON/SQLite/HTTP）不变；这里约束的是 Go 侧入口与依赖方向。
 
 ## 1. 规则
 
@@ -54,7 +54,7 @@
 | `StatusStats` | `status_stats.go` | `httpapi/server_system.go` | `/api/status` 的曲库状态统计快照 |
 | `TopDirs` | `topdirs.go` | `httpapi/server_regions.go` | 顶部分区/目录统计 |
 
-### 3.2 `TracksService`（16 方法）
+### 3.2 `TracksService`（17 方法）
 
 | 方法 | 定义 | 主要调用方 | 收口职责 |
 |---|---|---|---|
@@ -67,6 +67,7 @@
 | `SaveAlbumName` | `album_name.go` | `httpapi/server_album_routes.go` | 人工保存专辑名并重挂专辑 |
 | `UnmatchAlbums` | `album_name.go` | `httpapi/server_album_routes.go` | 取消专辑匹配 |
 | `AlbumTagPreview` | `album_preview.go` | `httpapi/server_album_tags.go` | 专辑批量标签修改预览 |
+| `AlbumTagPreviewACL` | `album_preview.go` | `httpapi/server_album_tags.go` | 按访客 ACL 过滤曲目后生成专辑批量标签修改预览 |
 | `TagDetail` | `album_tags.go` | app/httpapi 测试 | 把标签错误映射为 HTTP 失败参数 |
 | `FlagTrack` | `tracks.go` | `httpapi/server_library.go` | 单曲人工标记 |
 | `FlagTracks` | `tracks.go` | `httpapi/server_library.go` | 批量人工标记（含跳过项） |
@@ -194,9 +195,9 @@
 | `ErrUnsupportedFlag` | `tracks.go` | `Tracks` | `httpapi/server_library.go` 错误映射 | 不支持的人工标记值 |
 | `ErrTrackNotFound` | `tracks.go` | `Tracks` | `httpapi/server_library.go` 错误映射 | 曲目不存在的统一错误 |
 
-## 5. `httpapi` 剩余直接依赖（2026-12-31 复核）
+## 5. `httpapi` 剩余直接依赖（2027-01-01 复核）
 
-当前 `httpapi` 生产代码直接 import **21 个内部包**（不追求归零）。分类与处理如下：
+当前 `httpapi` 生产代码直接 import **22 个内部包**（不追求归零）。分类与处理如下：
 
 | 分类 | 内部包（生产文件数/用途） | 处理 | 原因 |
 |---|---|---|---|
@@ -205,7 +206,7 @@
 | 存储/基础设施 | `store`（18 文件） | 收缩后保留（仅协议基础设施，见 §5.1） | 认证会话/登录锁、配置快照与保存、路径 ACL/根策略、操作审计、日志、数据目录/版本、SQLite 诊断快照、分页查询 DTO；不直接调用业务读写仓储方法 |
 | 任务 | `jobs`（16 文件） | 保留 | `HandlerWithManager` 注入、手动写租约适配、任务入队/查询/取消/快照、通知与周期任务 |
 | 领域/只读辅助 | `intake`（3）、`library`（2）、`playback`（3） | 保留 | 入库/整理状态常量与类型；`library.TrackRepository` 只用于默认/注入装配；试听路径与转码判定 |
-| 领域/单点辅助 | `avio`（1）、`coverlib`（1）、`envkeys`（1）、`lyrics`（1）、`media`（1）、`model/codec`（1）、`organize`（1）、`provider`（1）、`scanstats`（1）、`trimapi`（1） | 保留 | 试听文件范围读取、封面 URL/路径、环境键名、歌词常量、媒体类型、曲库缓存 JSON 编解码、整理缓存版本、运行时/凭据类型、`/debug/metrics`、fnOS 网关身份头 |
+| 领域/单点辅助 | `avio`（1）、`coverlib`（1）、`envkeys`（1）、`lyrics`（1）、`media`（1）、`model/codec`（1）、`organize`（1）、`pathguard`（1）、`provider`（1）、`scanstats`（1）、`trimapi`（1） | 保留 | 试听文件范围读取、封面 URL/路径、环境键名、歌词常量、媒体类型、曲库缓存 JSON 编解码、整理缓存版本、共享根 ACL 的真实路径解析、运行时/凭据类型、`/debug/metrics`、fnOS 网关身份头 |
 
 > 复核重点：`httpapi` 对 `store` 的直接 import **不承担曲库业务读写**——没有直接调用曲目/专辑/配置业务写入用例；所有业务读写都经 `app` 子服务。剩余直接使用面如下。
 

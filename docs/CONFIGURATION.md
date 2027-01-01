@@ -15,6 +15,7 @@
 | `music_dirs` | 音乐库绝对路径数组。支持多个目录；不能是根目录或不存在的路径。 |
 | `skip_hidden` | 是否跳过隐藏文件；隐藏目录始终跳过。 |
 | `scan_workers` | 扫描并发数，`0` 表示默认 4；机械盘建议 2，SSD/缓存盘可 4–8，上限 8。 |
+| `scan_pace` | 扫描节流档位：`full`（全速）、`balanced`（均衡，默认）、`gentle`（温和，适合同时跑下载/转码/缩略图的机器）；只影响扫描速度和进程让路，不改变扫描结果。环境变量 `MUSICLIB_SCAN_PACE` 优先于这里的配置。 |
 | `exclude_dirs` | 扫描时跳过的目录名（任意目录层级按目录名精确匹配；只写目录名，不支持路径或前缀），默认包含 `@eaDir`、`.@__thumb`、`#recycle`、`@Recycle`、`lost+found`。 |
 | `rename_audio_with_lrc` | 是否允许按音频元数据的「音轨号 - 歌名 - 歌手」重命名音频文件。默认关闭。 |
 | `write_instrumental_lrc` | 纯音乐是否生成占位 `.lrc`。默认开启。 |
@@ -69,6 +70,7 @@ Cookie 只保存在本机 `config.json`，不会提交到仓库。网页会显�
 | `MUSICLIB_PLAYCACHE_MAX_MB` | `500` | 试听缓存容量上限，允许 `50`–`10240` MB。 |
 | `MUSICLIB_PLAYCACHE_WATERMARK_MB` | 上限的 70% | LRU 回收目标水位，最小 `10` MB；大于等于上限时按 70% 处理。 |
 | `MUSICLIB_COVER_THUMB_TTL_DAYS` | `30` | 封面缩略图自动回收保留天数，允许 `7`–`3650` 天。 |
+| `MUSICLIB_SCAN_PACE` | 配置 `scan_pace` | 临时覆盖扫描节流档位（`full` / `balanced` / `gentle`）；不写配置，无法识别的值按 `balanced` 处理。 |
 
 这些值只影响缓存/外部工具发现，不改变曲库、标签和用户配置。
 

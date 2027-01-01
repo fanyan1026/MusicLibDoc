@@ -19,7 +19,7 @@
 ## 能做什么
 
 - **先体检**：扫一遍曲库（FLAC / MP3 / M4A / OGG / WAV / APE / WMA / DSF / DFF），列出缺歌词、乱码、没时间轴、时间轴错位、标签对不上、歌词配错；结果可导出 CSV。
-- **再修歌词**：从 LRCLIB、网易云、QQ 音乐找词，按歌名、歌手、专辑、时长打分；缺的补、错的换、乱码修好，繁简和双语一起整理。
+- **再修歌词**：从 LRCLIB、网易云、QQ 音乐、酷我、酷狗找词，按歌名、歌手、专辑、时长打分；缺的补、错的换、乱码修好，繁简和双语一起整理。
 - **写进文件**：写前预检，只留一份 `LYRICS`，作词人字段保留；写完读回校验，不对就自动还原。
 - **整理和标签**：专辑 / 歌手视图、批量改标签和封面、自动整理入库；低置信度的进「待确认」复核，「最近入库」里还能改路径、整张入库、撤销确认。
 - **地区分类**：按国家码和内置艺人清单分成华语 / 日韩 / 欧美 / 其它，也能手工归类。
@@ -70,7 +70,7 @@ go vet ./cmd/... ./internal/...
 cd webapp && npm ci && npm run build    # 前端产物写进 cmd/musiclibdoc/web/dist
 python3 tools/check_hardcode.py
 python3 tools/check_docs.py
-python3 tools/check_coverage.py coverage.out   # 覆盖率不倒退，基线见 tools/coverage_baseline.json
+python3 tools/check_coverage.py coverage.out --targets --strict   # 覆盖率不倒退，基线见 tools/coverage_baseline.json
 python3 tools/build_fpk.py --arch all --build
 ```
 
@@ -102,39 +102,13 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 │   ├── main.go / serve.go / bootstrap.go
 │   ├── web/                                       # 前端产物：dist/（Vite 单入口构建：index.html + assets/，含 i18n 词典）
 │   └── ui/                                        # 桌面图标
-├── webapp/                                        # React + Vite 前端源码
-│   └── src/                                       # 页面、组件、动作菜单与样式
-├── internal/
-│   ├── core/                                      # 纯算法：LRC、繁简、匹配打分
-│   ├── model/                                     # 类型化实体与 Obj 边界转换
-│   ├── naming/                                    # 专辑名、数字、艺人名归一
-│   ├── atomicfs/                                  # 原子文件原语
-│   ├── storage/                                   # 目录探测、权限分类、跨盘搬移
-│   ├── store/                                     # 配置、曲库、写入事务、路径安全
-│   ├── library/                                   # 曲目仓储与试听路径自愈
-│   ├── media/                                     # 标签读写、封面/缩略图、M4A box
-│   ├── tagio/                                     # 标签库适配与格式能力表（唯一真源）
-│   ├── avio/                                      # ffmpeg / ffprobe 封装
-│   ├── lyrics/                                    # LRC 读取、摘要与双语合并
-│   ├── playback/                                  # 试听探测、转码与前处理
-│   ├── provider/                                  # LRCLIB / 网易云 / QQ 音乐
-│   ├── match/                                     # 候选打分与专辑槽位
-│   ├── scan/                                      # 扫描、命名、曲库视图
-│   ├── albummeta/                                 # 平台专辑元数据与刮削
-│   ├── auditmeta/                                 # 操作记录动作码
-│   ├── fix/                                       # 本地歌词/标签修复动作
-│   ├── lossless/                                  # 真假无损判据与频谱分析
-│   ├── cue/                                       # CUE 分轨
-│   ├── organize/                                  # 自动整理
-│   ├── intake/                                    # 入库账本
-│   ├── notify/                                    # 邮件与企业微信通知
-│   ├── seed/                                      # 内置歌手/别名清单
-│   ├── jobs/                                      # 任务队列、监听、自动刮削
-│   ├── app/                                       # 曲库读模型与写标记
-│   ├── httpapi/                                   # HTTP 路由、鉴权、试听缓存
-│   ├── trimapi/                                   # 飞牛网关 / ACL 适配
-│   ├── envkeys/                                   # 环境变量名收口
-│   └── sysids/                                    # Unix 属主诊断信息
+├── webapp/src/                                    # React + Vite 前端源码（页面、组件、动作菜单、样式与词典）
+├── internal/                                      # 分层 Go 包；完整包清单与职责见 docs/MODULES.md
+│   ├── core/ naming/ artistkey/ model/ ...        # 纯算法、领域模型与状态分组
+│   ├── atomicfs/ fswalk/ pathguard/ filetx/ ...   # 文件系统、写入事务与任务运行时原语
+│   ├── store/ library/ media/ provider/ scan/ ... # 存储、媒体、扫描、匹配与业务域
+│   ├── readmodel/ app/                            # 纯读模型与 8 个用例服务的组合根
+│   └── httpkit/ httpapi/                          # HTTP 工具与传输层
 ├── testdata/parity/                               # 等值对照测试数据
 ├── fpk/                                           # fnOS 安装包覆盖层
 │   ├── manifest
@@ -142,8 +116,8 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 │   ├── config/                                    # 权限与资源声明
 │   └── wizard/                                    # 安装 / 升级 / 卸载向导
 ├── tools/                                         # 打包、门禁与审计脚本
-├── docs/                                          # 安装、配置、开发、架构、模块、重构与国际化文档
-└── .github/workflows/                             # CI（测试与构建检查，不再发布 Release）
+├── docs/                                          # 安装、配置、开发、架构、模块、应用入口、Track 契约与重构文档
+└── .github/workflows/                             # CI（测试与构建检查）、安全审计与 tag 发布（仅二进制）
 ```
 
 ## 安全与边界
@@ -168,6 +142,9 @@ GitHub Actions 运行测试、静态检查与前端构建校验；推送 `v*` �
 - [开发与发布](docs/DEVELOPMENT.md)
 - [架构说明](docs/ARCHITECTURE.md)
 - [模块规范与门禁](docs/MODULES.md)
+- [应用服务入口与 HTTP 依赖](docs/APP_API.md)
+- [Track 字段所有权](docs/TRACK_OWNERSHIP.md)
+- [Track Codec 契约](docs/TRACK_CODEC_CONTRACT.md)
 - [重构状态与验证基线](docs/REFACTORING.md)
 - [架构决策记录（ADR）](docs/adr/)
 - [国际化文案](docs/I18N.md)
