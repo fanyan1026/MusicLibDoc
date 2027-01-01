@@ -45,7 +45,7 @@ func lowerScanPriority(nice int) func() {
 	}
 	prioMu.Lock()
 	if prioDepth == 0 {
-		base, err := unix.Getpriority(unix.PRIO_PROCESS, 0)
+		base, err := currentNice()
 		if err != nil || !setAllThreadsNice(nice) {
 			prioMu.Unlock()
 			return func() {}
@@ -81,12 +81,27 @@ func lowerScanPriority(nice int) func() {
 			<-done
 		}
 		setAllThreadsNice(baseline)
-		if cur, err := unix.Getpriority(unix.PRIO_PROCESS, 0); err == nil && cur != baseline {
+		if cur, err := currentNice(); err == nil && cur != baseline {
 			logFallback("WARN", fmt.Sprintf(
 				"扫描优先级未能恢复（当前 nice %d，启动基线 %d）：降权后提权需要 root；进程会保持低优先级直到重启",
 				cur, baseline))
 		}
 	}
+}
+
+// Linux 原始 getpriority 系统调用返回 20-nice，而不是 nice 本身；x/sys/unix
+// 直接透传系统调用结果，不能把它当成 nice 值再传给 setpriority，否则基线 0
+// 会被当成 nice 20（内核截到 19），结束扫描后反而把进程降到最低优先级。
+const linuxNiceOffset = 20
+
+func niceFromKernelPriority(raw int) int { return linuxNiceOffset - raw }
+
+func currentNice() (int, error) {
+	raw, err := unix.Getpriority(unix.PRIO_PROCESS, 0)
+	if err != nil {
+		return 0, err
+	}
+	return niceFromKernelPriority(raw), nil
 }
 
 // keepThreadsNice 每秒巡检一次，把扫描期间新长出来的线程也压到目标 nice。

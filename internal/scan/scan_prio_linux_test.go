@@ -87,3 +87,20 @@ func TestNestedPriorityKeepsOuterLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestNiceFromKernelPriority(t *testing.T) {
+	cases := []struct {
+		raw  int
+		want int
+	}{
+		{raw: 40, want: -20},
+		{raw: 20, want: 0},
+		{raw: 10, want: 10},
+		{raw: 1, want: 19},
+	}
+	for _, c := range cases {
+		if got := niceFromKernelPriority(c.raw); got != c.want {
+			t.Fatalf("raw=%d 应换算为 nice %d，实际 %d", c.raw, c.want, got)
+		}
+	}
+}
