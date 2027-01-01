@@ -88,7 +88,7 @@ func TestRewriteMP3RejectsUnknownV22Frame(t *testing.T) {
 	}
 }
 
-// P0 回归：完全没有 ID3v2 的老 MP3（只有 ID3v1 或裸帧）在写标签时，
+// 回归：完全没有 ID3v2 的老 MP3（只有 ID3v1 或裸帧）在写标签时，
 // 读标签头已把文件偏移推到 10，写回必须 Seek 回 0，否则会丢掉开头 10 字节音频。
 func TestRewriteMP3KeepsAudioWhenNoID3Header(t *testing.T) {
 	audio := bytes.Repeat([]byte{0xFF, 0xFB, 0x90, 0x64, 0x00, 0x01}, 34) // 204 字节

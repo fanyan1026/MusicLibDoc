@@ -279,7 +279,7 @@ func statusOfTagFail(fail *app.TagEditFail) int {
 }
 
 func (s *Server) registerOrganizeRoutes(mux *http.ServeMux) {
-	// 自动整理预览：只算路径，不碰文件（P1）。
+	// 自动整理预览：只算路径，不碰文件。
 	// 放在 /api/tracks 之前注册，和曲库读接口归在一起。
 	mux.HandleFunc("/api/organize/preview", RequireAuth(httpkit.Handle(s.organizePreview)))
 	// 执行整理与入库账本。执行是任务化的，前端拿 job_id 看进度；

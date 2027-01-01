@@ -409,7 +409,7 @@ func writeMP3Tagged(path string, src *os.File, tag []byte, audioStart int, texts
 			return err
 		}
 		// 无 ID3v2 时 audioStart 为 0，但上面读标签头已把文件偏移推到 10；
-		// 必须显式 Seek 回标签结束处，否则会把文件开头 10 字节音频丢掉（P0）。
+		// 必须显式 Seek 回标签结束处，否则会把文件开头 10 字节音频丢掉。
 		if _, err := src.Seek(int64(audioStart), io.SeekStart); err != nil {
 			return err
 		}

@@ -11,10 +11,10 @@ import (
 
 // TrackRecord 是曲目唯一的持久化聚合。
 //
-// 当前过渡期组合 model.Track 承载字段形状（300 处 Track 字面量保持不变），
-// 但 JSON/SQLite 的编解码、出现位、Extra 透传、合并与克隆都收口在本包；
-// model 根包不再持有任何编解码实现。R5 字段分组后 TrackRecord 将改为
-// 显式组合 library.Track 与状态值，同时保持本包公开入口不变。
+// 它组合 model.Track 承载字段形状（字面量构造保持不变），JSON/SQLite 的
+// 编解码、Extra 透传、合并与克隆都收口在本包；出现位经
+// model/presence_bridge.go 与 model/presence 维护，字段分组已由
+// model/state 匿名嵌入 model.Track 完成；本包公开入口保持不变。
 type TrackRecord struct {
 	model.Track
 }

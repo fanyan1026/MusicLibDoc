@@ -96,7 +96,7 @@ func TestTrackSearchBackfillsLegacyRows(t *testing.T) {
 	}
 }
 
-// 检索列要折全角（P2-06 同一口径）：全角标签既要用 ASCII 关键词搜到，也要用全角搜到。
+// 检索列要折全角，与写入时的归一化口径一致：全角标签既要用 ASCII 关键词搜到，也要用全角搜到。
 func TestTrackSearchFoldsWidth(t *testing.T) {
 	dir := t.TempDir()
 	repo := &sqliteRepo{path: filepath.Join(dir, "tracks.sqlite"), jsonPath: filepath.Join(dir, "tracks.json")}

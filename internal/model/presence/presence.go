@@ -2,9 +2,8 @@
 //
 // 出现位记录“旧 map 里出现过这个键”，用于保持历史空字符串/false/0 键的
 // JSON/SQLite 往返形状。这些位不落库、不输出 JSON，只由 internal/model/codec
-// 的编解码与状态 setter 桥接维护。放到独立叶子包是为了让 model 与 codec
-// 共享同一份位定义而不产生 import 环；待 R5 状态拆分完成后出现位将随
-// TrackRecord 迁移，届时删除本包。
+// 的编解码与状态 setter 桥接维护。独立叶子包让 model 与 codec 共享同一份
+// 位定义而不产生 import 环；出现位仍由 model/presence_bridge.go 与本包共同维护。
 package presence
 
 // Track 的出现位（按 model.Track 字段解码顺序编号，不能重排）。
