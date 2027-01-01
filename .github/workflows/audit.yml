@@ -135,10 +135,15 @@ jobs:
           cache: true
 
       - name: Install govulncheck
-        # 同样是老版本在新 Go 上装不上（依赖的 x/tools 要求更新的 go 指令），
-        # 升到当前版本；漏洞库本身仍然是运行时从 vuln.go.dev 拉最新。
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+        # 安装当前版本；漏洞库本身仍然是运行时从 vuln.go.dev 拉最新。
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
       - name: Govulncheck
+        # go.mod 的 go 指令仍是 1.26.0、toolchain 是 1.27.5；源码模式会按旧语言
+        # 版本类型检查 1.27 标准库而误报，改为扫描实际构建出的二进制。
         run: |
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          CGO_ENABLED=0 go build -trimpath -o /tmp/musiclibdoc-audit ./cmd/musiclibdoc
+          CGO_ENABLED=0 go build -trimpath -o /tmp/losslessprobe-audit ./cmd/losslessprobe
+          for bin in /tmp/musiclibdoc-audit /tmp/losslessprobe-audit; do
+            "$(go env GOPATH)/bin/govulncheck" -mode=binary "$bin"
+          done

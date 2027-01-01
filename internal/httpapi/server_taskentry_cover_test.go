@@ -92,8 +92,12 @@ func TestOrganizeRunStartsJobAndSnapshotsIt(t *testing.T) {
 	if body["delete_source"] != false {
 		t.Fatalf("delete_source 应回显 false：%v", body["delete_source"])
 	}
-	if core.Str(job["id"]) == "" {
+	if jobID := core.Str(job["id"]); jobID == "" {
 		t.Fatalf("任务快照必须有 id：%v", job)
+	} else {
+		// 等后台任务收尾再让 t.TempDir 清理，否则任务继续写任务日志会让目录
+		// 在 RemoveAll 时出现 "directory not empty" 的偶发失败。
+		waitJobFinished(t, jobID)
 	}
 }
 

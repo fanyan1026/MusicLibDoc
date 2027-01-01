@@ -59,13 +59,11 @@ jobs:
           python3 tools/release_notes.py --check
           python3 tools/check_i18n.py
           npm --prefix webapp audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
-      - name: Vet, staticcheck and govulncheck
+      - name: Vet and staticcheck
         run: |
           go vet ./cmd/... ./internal/...
           go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           "$(go env GOPATH)/bin/staticcheck" ./cmd/... ./internal/...
-          "$(go env GOPATH)/bin/govulncheck" ./cmd/... ./internal/...
       - name: Install ffmpeg
         run: command -v ffmpeg > /dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
       - name: Test with coverage
@@ -80,6 +78,14 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-amd64 ./cmd/musiclibdoc
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-linux-arm64 ./cmd/musiclibdoc
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/MusicLibDoc-windows-amd64.exe ./cmd/musiclibdoc
+      - name: Govulncheck binaries
+        # go.mod 的 go 指令仍是 1.26.0、toolchain 是 1.27.5；源码模式会按旧语言
+        # 版本类型检查 1.27 标准库而误报，改为检查实际发布的二进制。
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          for bin in dist/MusicLibDoc-linux-amd64 dist/MusicLibDoc-linux-arm64 dist/MusicLibDoc-windows-amd64.exe; do
+            "$(go env GOPATH)/bin/govulncheck" -mode=binary "$bin"
+          done
       - name: Checksums
         run: |
           cd dist

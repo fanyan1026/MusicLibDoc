@@ -69,7 +69,9 @@ func TestCaptureOpenTxFileIDDoesNotAdoptReplacement(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(p); err != nil {
+	// 先把旧文件改名留作另一个路径，避免 Linux tmpfs/overlayfs 在 Remove 后
+	// 立刻复用同一 inode，让断言稳定验证“身份不同”而不是依赖 inode 分配。
+	if err := os.Rename(p, filepath.Join(dir, "previous.lrc")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(p, []byte("other"), 0o644); err != nil {
