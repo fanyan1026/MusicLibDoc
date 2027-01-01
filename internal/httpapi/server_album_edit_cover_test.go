@@ -68,6 +68,7 @@ func tagEditFixture(t *testing.T, albumID string) (albumDir string, ids []string
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	albumDir = filepath.Join(root, "歌手", "专辑")
 	if err := os.MkdirAll(albumDir, 0o755); err != nil {
 		t.Fatal(err)

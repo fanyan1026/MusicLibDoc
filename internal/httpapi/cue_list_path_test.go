@@ -148,6 +148,7 @@ func TestCueListDirGuards(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	gone := filepath.Join(root, "不存在")
 	rec = serveAdmin(t, "GET", "/api/cue/list?dir="+gone, "")
 	if rec.Code != 400 || decodeErrCode(t, rec) != "cue_dir_not_found" {

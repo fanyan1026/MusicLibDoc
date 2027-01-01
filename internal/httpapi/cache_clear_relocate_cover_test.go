@@ -143,6 +143,7 @@ func TestAudioSelfHealByFileName(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 
 	albumDir := filepath.Join(root, "专辑A")
 	realPath := filepath.Join(albumDir, "歌曲.wav")

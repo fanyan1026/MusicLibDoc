@@ -310,6 +310,7 @@ func TestDirProbeRoutesContract(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 
 	// 还没体检过：probed=false，不默认给全库打绿勾。
 	body := decodeBody(t, serveAdmin(t, http.MethodGet, "/api/dirprobe", ""))
@@ -485,6 +486,7 @@ func TestDiagAudioSkipsOutsideMusicDirs(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存音乐目录失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	outsidePath := filepath.Join(t.TempDir(), "outside.flac")
 	if err := os.WriteFile(outsidePath, []byte("not-audio"), 0o600); err != nil {
 		t.Fatalf("造库外文件失败：%v", err)

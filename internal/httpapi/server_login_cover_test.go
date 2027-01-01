@@ -129,6 +129,7 @@ func TestLoginFirstSetupFlow(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("首设应成功，实际 %d：%s", rec.Code, rec.Body.String())
 	}
+	waitDirCheckIdle(t)
 	resp := decodeBody(t, rec)
 	if code := core.Str(resp["message_code"]); code != "logged_in" {
 		t.Fatalf("message_code 应为 logged_in，实际 %q", code)

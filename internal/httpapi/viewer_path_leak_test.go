@@ -209,6 +209,7 @@ func TestCueListErrorHidesPathFromViewer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 
 	rec := httptest.NewRecorder()
 	Handler(fstest.MapFS{}).ServeHTTP(rec, viewerGetRequest("/api/cue/list"))
@@ -240,6 +241,7 @@ func TestAudioErrorHidesPathFromViewer(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	tid := scan.TrackID(missing)
 	if err := saveHTTPTestTracks([]map[string]any{{
 		"id": tid, "name": "缺失.flac", "path": missing, "album_dir": albumDir,
@@ -306,6 +308,7 @@ func TestCueListDeniesViewerWithoutACL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	waitDirCheckIdle(t)
 	// 共享授权根指向另一个目录，root 不在授权范围内，checkUserACL 兜底 false → 拒绝。
 	mockACL(t, []string{t.TempDir()}, false)
 

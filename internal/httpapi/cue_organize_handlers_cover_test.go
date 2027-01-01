@@ -56,6 +56,7 @@ func cueEnv(t *testing.T, inbox bool) string {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	return dir
 }
 

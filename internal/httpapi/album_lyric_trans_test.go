@@ -41,6 +41,7 @@ func lyricSaveFixture(t *testing.T, name string, staleTrans interface{}) (map[st
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	audio := filepath.Join(dir, name+".mp3")
 	if err := os.WriteFile(audio, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)

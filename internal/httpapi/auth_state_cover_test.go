@@ -23,6 +23,19 @@ func httpapiEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("TRIM_PKGVAR", t.TempDir())
 	store.InitPathsForTest()
+	waitDirCheckIdle(t)
+}
+
+// waitDirCheckIdle 注册清理：测试结束、临时目录被删除前，等待保存配置触发的
+// 后台新增目录写探测收敛。否则探测可能撞上 t.TempDir 的 RemoveAll 窗口，
+// 或失败后把 WARN 日志写进下一个用例的数据目录，造成偶发 directory not empty。
+func waitDirCheckIdle(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 }
 
 func saveSessions(t *testing.T) {

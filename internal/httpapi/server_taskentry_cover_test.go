@@ -64,6 +64,16 @@ func TestOrganizeRunRejectsViewerAndBadBody(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Logf("空体回 %d %s（按实现口径）", rec.Code, rec.Body.String())
+		// 空体在实现上也会起整理任务；不等它收尾会继续写任务日志，
+		// 导致 t.TempDir 清理偶发 directory not empty。
+		if rec.Code == http.StatusOK {
+			body := decodeBody(t, rec)
+			if job, _ := body["job"].(map[string]any); job != nil {
+				if id := core.Str(job["id"]); id != "" {
+					waitJobFinished(t, id)
+				}
+			}
+		}
 	}
 }
 

@@ -26,6 +26,7 @@ func adminEnv(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 }
 
 func getAdminJSON(t *testing.T, path string) (*httptest.ResponseRecorder, map[string]interface{}) {

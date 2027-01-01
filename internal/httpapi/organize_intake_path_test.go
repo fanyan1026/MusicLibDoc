@@ -41,6 +41,7 @@ func setupIntakeEnv(t *testing.T, verifyIntegrity bool) intakeEnv {
 	}); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
+	waitDirCheckIdle(t)
 	return intakeEnv{root: root, inbox: inbox}
 }
 
