@@ -4,6 +4,7 @@ package jobs
 // 实时会话重复扫，也会在测试里留下后台遍历、把临时目录清不干净。
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -137,20 +138,36 @@ func requeueRescan(dirs []string) {
 	rescanMu.Unlock()
 }
 
-// startRescanLoop 由 StartMusicWatcher 启动一次：把 RequestRescan 登记的目录
-// 交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。
-func startRescanLoop(m *Manager) {
+// startRescanLoop 由 StartMusicWatcherContext 启动一次：把 RequestRescan 登记的
+// 目录交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。ctx 取消后
+// 循环退出，不再发起新的补扫。
+func startRescanLoop(ctx context.Context, m *Manager) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	rescanLoopOnce.Do(func() {
 		go func() {
 			t := time.NewTicker(5 * time.Second)
 			defer t.Stop()
-			for range t.C {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+				if ctx.Err() != nil {
+					return
+				}
 				// 单轮兜底：一次 panic 只该丢这一轮，循环必须活着，
 				// 否则搬过文件的目录再也不会有增量补扫。
 				func() {
 					defer store.RecoverLog("重扫循环", nil)
 					dirs := takeRescanDirs()
 					if len(dirs) == 0 {
+						return
+					}
+					if ctx.Err() != nil {
+						requeueRescan(dirs)
 						return
 					}
 					if m.startWatchScan(dirs) == nil {

@@ -34,6 +34,7 @@ func runBodyEnv(t *testing.T, roots ...string) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("写配置失败：%v", err)
 	}
+	waitDirCheckIdleForTest(t)
 }
 
 // clearTestLibrary 清空内存曲库。这里故意不调 store.ResetDBForTest：它会把

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
@@ -110,6 +111,11 @@ func TestLrcPathOKChecksBothPathsInsideMusicDirs(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("保存配置失败：%v", err)
 	}
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 	outside := filepath.Join(t.TempDir(), "x.flac")
 
 	cases := []struct {

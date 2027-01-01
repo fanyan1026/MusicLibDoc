@@ -32,6 +32,7 @@ func TestRunAutoIngestOnceGuards(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+	waitDirCheckIdleForTest(t)
 
 	// 1) 开关关着：什么都不做，也不占扫描槽位
 	setOrganize(t, map[string]any{"auto_ingest": false})
@@ -66,6 +67,7 @@ func TestRunAutoIngestOnceStopsWhenFFmpegMissing(t *testing.T) {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+	waitDirCheckIdleForTest(t)
 
 	inbox := filepath.Join(dir, "inbox")
 	root := filepath.Join(dir, "lib")

@@ -154,6 +154,13 @@ func TestSecureLogFileCreatesPrivateLog(t *testing.T) {
 func TestApplyMusicDirFlagsMergesDedupesAndOverrides(t *testing.T) {
 	withDataDir(t)
 	base := t.TempDir()
+	// applyMusicDirFlags 保存后等待后台探测收敛；这里再兜底一次，且注册晚于
+	// base 的 TempDir 清理（LIFO），保证等待先执行。
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 	lib1 := filepath.Join(base, "Lib1")
 	lib2 := filepath.Join(base, "Lib2")
 	for _, d := range []string{lib1, lib2} {

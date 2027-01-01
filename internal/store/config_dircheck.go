@@ -164,6 +164,29 @@ func waitDirCheck(dirs []string) []string {
 	}
 }
 
+// WaitDirCheckIdle 等待后台的「新增目录写权限探测」批次全部执行完，最多等 timeout。
+// 探测会在被检查的目录里建一个 .mld-write-test-* 探针文件再删掉。CLI 保存目录后
+// 需要等它收尾再退出，测试也需要在 t.TempDir 清理前等它收尾，否则清理会报
+// "directory not empty"（CI 上偶发）。
+// 返回 false 表示超时：worker 被坏存储卡住或仍有被看门狗放弃、尚未返回的探测，
+// 调用方自行决定是否视为失败；此时不能返回 true，否则调用方会误以为目录已安全。
+func WaitDirCheckIdle(timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		dirCheckMu.Lock()
+		idle := !dirCheckRunning && len(dirCheckQueue) == 0 &&
+			dirCheckInFlight == nil && dirCheckAbandoned == 0
+		dirCheckMu.Unlock()
+		if idle {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // TakePendingDirWarnings 返回并清空超时批次后来才完成的失败提示，
 // 由 /api/dirprobe 随体检结果一起带给前端。
 func TakePendingDirWarnings() []string {

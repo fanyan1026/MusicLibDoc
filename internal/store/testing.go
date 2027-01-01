@@ -1,8 +1,6 @@
 package store
 
 import (
-	"time"
-
 	"github.com/fanyan1026/MusicLibDoc/internal/store/repo"
 )
 
@@ -28,27 +26,6 @@ func InitPathsForTest() {
 // 让测试改写曲库路径之后从新位置重新加载。InitPaths 只换路径，不动内存库，
 // 用例之间会带着上一份曲库继续跑。
 func ResetDBForTest() { repo.ResetDBForTest() }
-
-// WaitDirCheckIdle 等待后台的「新增目录写权限探测」批次全部执行完，最多等 timeout。
-// 探测会在被检查的目录里建一个 .mld-write-test-* 探针文件再删掉。测试把同一个
-// 临时目录既当数据目录又当音乐目录时，如果不等后台收敛就结束测试，探针可能刚好
-// 落在 t.TempDir 的 RemoveAll 窗口里，清理会报 "directory not empty"（CI 上偶发）。
-// 返回 false 表示超时：worker 被坏存储卡住，调用方自行决定是否视为失败。
-func WaitDirCheckIdle(timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for {
-		dirCheckMu.Lock()
-		idle := !dirCheckRunning && len(dirCheckQueue) == 0
-		dirCheckMu.Unlock()
-		if idle {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
 
 // PathLockHeld 报告该路径当前是否还留有锁条目，供测试验证引用计数释放。
 func PathLockHeld(path string) bool {

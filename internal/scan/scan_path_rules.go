@@ -23,10 +23,7 @@ func pathBlockedByScanRules(path string, baseRoots, extraRoots []string, exclude
 	if strings.TrimSpace(path) == "" {
 		return false
 	}
-	resolved := filepath.Clean(path)
-	if real, err := store.ResolveWalkRoot(resolved); err == nil && real != "" {
-		resolved = filepath.Clean(real)
-	}
+	resolved := resolveRulePath(path)
 	roots := collectRuleRoots(baseRoots, extraRoots)
 	best, found := outermostContainingRoot(resolved, roots)
 	if !found {
@@ -65,10 +62,7 @@ func collectRuleRoots(baseRoots, extraRoots []string) []string {
 		if strings.TrimSpace(raw) == "" {
 			return
 		}
-		clean := filepath.Clean(raw)
-		if real, err := store.ResolveWalkRoot(clean); err == nil && real != "" {
-			clean = filepath.Clean(real)
-		}
+		clean := resolveRulePath(raw)
 		out = append(out, clean)
 	}
 	for _, r := range baseRoots {
@@ -78,6 +72,16 @@ func collectRuleRoots(baseRoots, extraRoots []string) []string {
 		add(r)
 	}
 	return out
+}
+
+// resolveRulePath 解析路径本身或最近已存在祖先上的软链，并拼回不存在的尾段。
+// 只对整条路径做 ResolveWalkRoot 会让不存在的子路径保留别名（短路径、软链根），
+// 无法与已解析的真实根对齐；解析失败时退回清理后的原路径，由调用方策略兜底。
+func resolveRulePath(p string) string {
+	if real, ok := store.ResolveForCheck(p); ok && real != "" {
+		return filepath.Clean(real)
+	}
+	return filepath.Clean(p)
 }
 
 // outermostContainingRoot 取最外层（真实路径最短）的包含根：若父目录和其下

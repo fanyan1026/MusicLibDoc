@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/library"
@@ -17,6 +18,18 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model/codec"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
+
+// waitDirCheckIdleForTest 注册清理等待：SaveConfig 会把新增音乐目录的写权限探针
+// 放到后台异步入队，探测会在目录里创建并删除 .mld-write-test-*。必须在 t.TempDir
+// 之后注册（Cleanup 是 LIFO），这样等待会先于临时目录 RemoveAll 执行。
+func waitDirCheckIdleForTest(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛，临时目录清理可能竞态")
+		}
+	})
+}
 
 // libraryWithMusicDir 建一个带 music_dirs 的临时曲库目录，返回该目录。
 func libraryWithMusicDir(t *testing.T) string {
@@ -28,6 +41,7 @@ func libraryWithMusicDir(t *testing.T) string {
 	if err := store.SaveConfig(cfg); err != nil {
 		t.Fatalf("写入配置失败：%v", err)
 	}
+	waitDirCheckIdleForTest(t)
 	return dir
 }
 

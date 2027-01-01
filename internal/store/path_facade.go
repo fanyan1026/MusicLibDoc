@@ -125,6 +125,9 @@ func AllowedSymlinkRoots() []string { return storepath.AllowedSymlinkRoots() }
 // ResolveWalkRoot 解析用于目录遍历的真实根路径。
 func ResolveWalkRoot(dir string) (string, error) { return storepath.ResolveWalkRoot(dir) }
 
+// ResolveForCheck 解析边界检查用路径；尚不存在的尾段会按最近已存在祖先展开软链。
+func ResolveForCheck(path string) (string, bool) { return storepath.ResolveForCheck(path) }
+
 // Relate 判断 path 相对 root 的位置关系。
 func Relate(path, root string) PathRelation { return storepath.Relate(path, root) }
 

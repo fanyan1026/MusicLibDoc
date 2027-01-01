@@ -287,6 +287,13 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 		exitCode = 1
 	}
 
+	// 先取消恢复重试并停掉会持续产生新任务的后台循环（目录监听/重扫、自动入库
+	// 轮询），再关 HTTP 等在途请求收尾，最后等已启动的任务落盘；否则后台循环
+	// 可能在等任务收敛期间继续发起新扫描，拖长或打断优雅关闭。
+	stopRecovery()
+	if mgr != nil {
+		mgr.StopBackground()
+	}
 	shCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	if gwSrv != nil {

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -119,63 +120,137 @@ func isWatchablePathWithPolicy(path string, policy *store.RootPolicy) (string, b
 // 在事件循环里过滤，避免 Syncthing/ACL 工具的权限刷新触发空扫。
 const watchEventMask = fsnotify.Create | fsnotify.Write | fsnotify.Rename | fsnotify.Remove | fsnotify.Chmod
 
+// waitWatchIdle 等待一个监听空闲周期；ctx 取消时立即返回 false，避免优雅关闭
+// 还要白等 30 秒的 watchLoopIdle。
+func waitWatchIdle(ctx context.Context) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timer := time.NewTimer(watchLoopIdle)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 // StartMusicWatcher 常驻监听所有音乐目录。配置变更（目录增删）时自动重建
 // watcher：每 30 秒比对一次配置的目录集合，变化则重订阅。
 func (m *Manager) StartMusicWatcher() {
+	m.StartMusicWatcherContext(context.Background())
+}
+
+// StartMusicWatcherContext 启动常驻监听，ctx 取消时后台循环（含重扫循环与
+// 空闲等待）会尽快退出，不再发起新的监听扫描；幂等：已有监听在跑时直接返回。
+func (m *Manager) StartMusicWatcherContext(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	m.watchMu.Lock()
 	if m.watchRunning {
 		m.watchMu.Unlock()
 		return
 	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	m.watchRunning = true
+	m.watchCancel = cancel
+	m.watchDone = done
 	m.watchMu.Unlock()
 
 	// 接口登记的「搬过文件的目录」由这个循环补扫，与实时会话互不依赖。
-	startRescanLoop(m)
+	startRescanLoop(runCtx, m)
 
 	go func() {
 		defer func() {
+			cancel()
 			m.watchMu.Lock()
-			m.watchRunning = false
+			if m.watchDone == done {
+				m.watchRunning = false
+				m.watchCancel = nil
+				m.watchDone = nil
+			}
 			m.watchMu.Unlock()
+			close(done)
 		}()
-		// 永不主动退出：watch 关闭/配置变化时会话自检返回，这里下一轮循环
-		// 会以 30 秒间隔重新评估，重新开启时自动恢复监听。
+		// 直到 ctx 取消或进程退出：watch 关闭/配置变化时会话自检返回，这里下一轮
+		// 循环会以 30 秒间隔重新评估，重新开启时自动恢复监听。
 		// carry 是上一轮会话退出时因扫描槽位被占而没来得及触发的目录：
 		// 会话对象随后销毁，必须由外层循环保留并交给下一轮，否则变化静默丢失。
 		var carry []string
 		for {
+			if runCtx.Err() != nil {
+				return
+			}
 			// 单次会话单独兜底：fsnotify 或会话逻辑出一次 panic，只该中断这一轮，
 			// 不能让整个监听 goroutine 消失（那之后再也不会有实时检测）。
 			func() {
-				defer store.RecoverLog("目录监听", func() { time.Sleep(watchLoopIdle) })
-				carry = watchSessionOnce(m, carry)
+				defer store.RecoverLog("目录监听", func() { waitWatchIdle(runCtx) })
+				carry = watchSessionOnceContext(runCtx, m, carry)
 			}()
 		}
 	}()
+}
+
+// StopMusicWatcher 取消由 StartMusicWatcherContext 启动的监听循环并等待其退出。
+// 不取消正在执行的扫描任务（由调用方等待任务空闲收尾）。
+func (m *Manager) StopMusicWatcher() {
+	if m == nil {
+		return
+	}
+	m.watchMu.Lock()
+	cancel, done := m.watchCancel, m.watchDone
+	m.watchMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
+// StopBackground 停止会持续产生新任务的进程级后台循环（目录监听/重扫、
+// 自动入库轮询），供优雅关闭在等待任务空闲前调用；不中断已在执行的任务。
+func (m *Manager) StopBackground() {
+	if m != nil {
+		m.StopMusicWatcher()
+	}
+	StopAutoIngest()
 }
 
 // watchSessionOnce 跑一轮监听评估：watch 关闭时按空闲间隔等待后返回，
 // 开启时进入一次 watcher 会话直到配置变化。返回未能立即触发的待扫目录，
 // 交回上层循环保留并重试。
 func watchSessionOnce(m *Manager, carry []string) []string {
+	return watchSessionOnceContext(context.Background(), m, carry)
+}
+
+func watchSessionOnceContext(ctx context.Context, m *Manager, carry []string) []string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	snap := store.LoadConfigSnapshot()
 	if snap == nil || !snap.Watch.Enabled {
 		carry = sortedUniqueDirs(carry)
 		if len(carry) > 0 {
+			if ctx.Err() != nil {
+				return carry
+			}
 			if m.startWatchScan(carry) == nil {
 				// 槽位仍被占用：保留到下一轮重试，不能丢。
-				time.Sleep(watchLoopIdle)
+				waitWatchIdle(ctx)
 				return carry
 			}
 			return nil
 		}
-		time.Sleep(watchLoopIdle)
+		waitWatchIdle(ctx)
 		return nil
 	}
 	// 会话直接消费同一份类型化快照：不再为配置边界克隆整份 map。
 	dirs := snap.MusicRoots()
-	return runWatchSessionWithManager(snap, dirs, watchDebounceFromSnapshot(snap), m, carry)
+	return runWatchSessionWithManagerContext(ctx, snap, dirs, watchDebounceFromSnapshot(snap), m, carry)
 }
 
 // excludeSigSnapshot 把 exclude_dirs 归一成一个可比较的签名（排序后拼接），
@@ -251,6 +326,7 @@ func watchRealRoot(dir string) string {
 // 防抖计时器。会话在配置（目录/防抖/排除）变化时整体结束，由上层重建。
 type watchSession struct {
 	m        *Manager
+	ctx      context.Context
 	dirs     []string
 	policy   *store.RootPolicy
 	debounce time.Duration
@@ -293,9 +369,16 @@ func runWatchSession(cfg *store.Config, dirs []string, debounce time.Duration) [
 }
 
 func runWatchSessionWithManager(cfg *store.Config, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
+	return runWatchSessionWithManagerContext(context.Background(), cfg, dirs, debounce, m, carry)
+}
+
+func runWatchSessionWithManagerContext(ctx context.Context, cfg *store.Config, dirs []string, debounce time.Duration, m *Manager, carry []string) []string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	watchRuntime.sessionStarts.Add(1)
 	s := &watchSession{
-		m: m, dirs: dirs, policy: cfg.RootPolicyForRoots(dirs), debounce: debounce,
+		m: m, ctx: ctx, dirs: dirs, policy: cfg.RootPolicyForRoots(dirs), debounce: debounce,
 		watched:  map[string]bool{},
 		excludes: excludeMapSnapshot(cfg),
 		// 软链根：订阅用 EvalSymlinks 后的真实路径，事件再映射回逻辑路径。
@@ -326,6 +409,10 @@ func runWatchSessionWithManager(cfg *store.Config, dirs []string, debounce time.
 	defer s.stopTimer()
 	for {
 		if s.step(&sig) {
+			if ctx.Err() != nil {
+				s.stopTimer()
+				return s.pendingList()
+			}
 			s.flush()
 			return s.pendingList()
 		}
@@ -341,11 +428,18 @@ func (s *watchSession) pendingList() []string {
 	return out
 }
 
+func (s *watchSession) sessionContext() context.Context {
+	if s != nil && s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
+
 func (s *watchSession) open() bool {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		store.Logf("WARN", "Failed to start realtime watch: "+err.Error())
-		time.Sleep(watchLoopIdle)
+		waitWatchIdle(s.sessionContext())
 		return false
 	}
 	s.watcher = watcher
@@ -363,7 +457,7 @@ func (s *watchSession) subscribe() bool {
 	if len(s.watched) == 0 {
 		if len(s.dirs) == 0 {
 			store.Logf("WARN", "Realtime watch has no music directory to watch")
-			time.Sleep(watchLoopIdle)
+			waitWatchIdle(s.sessionContext())
 			return false
 		}
 		store.Logf("WARN", "Realtime watch has not subscribed to any directory yet; retrying every 30 seconds")
@@ -375,6 +469,8 @@ func (s *watchSession) subscribe() bool {
 // step 处理一次 select；返回 true 表示会话该结束了（调用方负责 flush）。
 func (s *watchSession) step(sig *watchSig) bool {
 	select {
+	case <-s.sessionContext().Done():
+		return true
 	case <-s.tick.C:
 		return s.onConfigTick(sig)
 	case ev, ok := <-s.watcher.Events:

@@ -29,6 +29,8 @@ type Manager struct {
 
 	watchMu      sync.Mutex
 	watchRunning bool
+	watchCancel  context.CancelFunc
+	watchDone    chan struct{}
 	// notifyJob 测试可注入的通知出口；生产为 nil，走 notify.SendJobNotification。
 	notifyJob func(*notify.JobNotice)
 }
@@ -381,8 +383,6 @@ func (m *Manager) activeOfKindLocked(kind string) int {
 // 租约回收只负责落终态与停掉看门狗，必须等旧 worker 真正退出后才允许走到这里。
 func (m *Manager) finish(j *Job) {
 	j.finishOnce.Do(func() {
-		j.finished.Store(true)
-		j.closeFinishCh()
 		j.mu.Lock()
 		if j.Ended.IsZero() {
 			j.Ended = time.Now()
@@ -419,6 +419,11 @@ func (m *Manager) finish(j *Job) {
 		for _, next := range starts {
 			go mgr.Exec(next)
 		}
+		// finished 是「调度收尾已完成」的观察位：终态、槽位释放、清理、Running
+		// 摘除与下一批任务认领都必须先发生；观察方看到 true 时不应再看到中间态。
+		// finishCh 同步关闭给看门狗退出，租约回收提前关闭同样由 Once 保证幂等。
+		j.closeFinishCh()
+		j.finished.Store(true)
 	})
 }
 

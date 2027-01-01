@@ -325,7 +325,7 @@ func (c *pathCheck) resolvedPath() (string, bool) {
 		return "", false
 	}
 	if !c.realDone {
-		c.real, c.realOK = resolveForCheck(pAbs)
+		c.real, c.realOK = ResolveForCheck(pAbs)
 		c.realDone = true
 	}
 	return c.real, c.realOK
@@ -416,7 +416,7 @@ func (r *policyDir) liveReal(regular bool) (string, bool) {
 	if regular && r.lexicalReal.Load() {
 		return r.abs, true
 	}
-	real, ok := resolveForCheck(r.abs)
+	real, ok := ResolveForCheck(r.abs)
 	if ok && regular && real == r.abs {
 		r.lexicalReal.Store(true)
 	}

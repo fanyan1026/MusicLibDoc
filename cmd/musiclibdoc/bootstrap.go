@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/httpapi"
@@ -108,6 +109,12 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 	if err := store.SaveConfig(cfg); err != nil {
 		fmt.Println("写入音乐目录失败：", err)
 		os.Exit(1)
+	}
+	// SaveConfig 对新增目录只异步入队探测：CLI 默认保存后立即退出，不等一下
+	// 会截断正在写探针文件的 goroutine，既可能漏掉不可写提示，也可能留下
+	// .mld-write-test-* 残留；与等待预算一致，最多等 2 秒。
+	if !store.WaitDirCheckIdle(2 * time.Second) {
+		fmt.Println("提示：后台目录权限探测尚未完成，启动服务后可在设置页查看体检结果")
 	}
 	fmt.Println("音乐目录已保存：", strings.Join(dirs, " | "))
 	return serve

@@ -13,6 +13,11 @@ func saveMusicDirs(t *testing.T, root string) {
 	if err := SaveConfig(Obj{"music_dirs": []interface{}{root}}); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if !WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛，临时目录清理可能竞态")
+		}
+	})
 }
 
 func writeSongUnder(t *testing.T, root, name string) string {

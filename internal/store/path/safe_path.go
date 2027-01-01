@@ -80,14 +80,17 @@ func ResolveWalkRoot(dir string) (string, error) {
 	return real, nil
 }
 
-// resolveForCheck 把路径解析成绝对路径，并尽量展开符号链接。
+// ResolveForCheck 把路径解析成绝对路径，并尽量展开符号链接。
 //
 // 目标本身或它的若干层父目录可能还不存在（新建专辑目录、准备新建的 .lrc）。
 // 这时向上找到最近的已存在祖先，解析它的软链，再把尚不存在的层级拼回去：
 //   - 不能因为「目录还没建」就把库内的合法新路径判成库外（手动入库/整理落位
 //     的目标目录几乎都还不存在）；
 //   - 指向库外的软链仍然会在解析已存在祖先时暴露出来，越界照样被拒。
-func resolveForCheck(p string) (string, bool) {
+//
+// 返回 ok=false 表示路径无法确认（悬空软链、成环、权限不足或跨盘/UNC 异常），
+// 调用方必须按失败关闭处理。
+func ResolveForCheck(p string) (string, bool) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", false
@@ -158,11 +161,11 @@ func relatePaths(path, root string, resolveLinks bool) PathRelation {
 		return PathSame
 	}
 	if resolveLinks {
-		p, ok = resolveForCheck(p)
+		p, ok = ResolveForCheck(p)
 		if !ok {
 			return PathUnknown
 		}
-		r, ok = resolveForCheck(r)
+		r, ok = ResolveForCheck(r)
 		if !ok {
 			return PathUnknown
 		}

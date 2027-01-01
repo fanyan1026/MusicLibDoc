@@ -172,3 +172,30 @@ func TestPathBlockedByScanRules(t *testing.T) {
 		t.Fatal("显式配置的隐藏根自身及其普通子目录应豁免隐藏检查")
 	}
 }
+
+func TestPathBlockedByScanRulesSymlinkRootWithMissingDescendants(t *testing.T) {
+	base := t.TempDir()
+	realRoot := filepath.Join(base, "real-music")
+	if err := os.MkdirAll(filepath.Join(realRoot, ".hidden"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(realRoot, "skip"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkRoot := filepath.Join(base, "music-link")
+	symlinkDirOrSkip(t, realRoot, linkRoot)
+
+	cfg := Config{MusicDirs: []string{linkRoot}, ExcludeDirs: []string{"skip"}}
+	if PathBlockedByScanRules(cfg, linkRoot, nil) {
+		t.Fatal("软链音乐根自身应豁免")
+	}
+	if !PathBlockedByScanRules(cfg, filepath.Join(linkRoot, ".hidden", "new-album"), nil) {
+		t.Fatal("经软链根访问尚未创建的隐藏子目录必须拦截")
+	}
+	if !PathBlockedByScanRules(cfg, filepath.Join(linkRoot, "skip", "new-album"), nil) {
+		t.Fatal("经软链根访问尚未创建的排除子目录必须拦截")
+	}
+	if PathBlockedByScanRules(cfg, filepath.Join(linkRoot, "new-album"), nil) {
+		t.Fatal("软链根下尚未创建的普通子目录不应被拦截")
+	}
+}

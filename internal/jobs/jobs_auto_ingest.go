@@ -6,6 +6,7 @@ package jobs
 // 每次只处理一小批，避免 NAS 上突然几千首把磁盘和扫描槽位打满。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -27,7 +28,12 @@ const (
 	autoIngestBatch    = 20
 )
 
-var autoIngestOnce sync.Once
+var (
+	autoIngestOnce   sync.Once
+	autoIngestMu     sync.Mutex
+	autoIngestCancel context.CancelFunc
+	autoIngestDone   chan struct{}
+)
 
 // 完整性校验失败的文件按「路径 + 大小 + 修改时间」记忆：文件没变化前
 // 不重复跑 ffmpeg；用户补完文件后指纹变化，会自然重试。
@@ -115,16 +121,40 @@ func pruneIntegrityFailures() {
 // StartAutoIngest 启动后台轮询。开关在配置里（organize.auto_ingest），默认关闭。
 // 轮询本身是进程级单例，由 Manager 注入不改变轮询生命周期。
 func (m *Manager) StartAutoIngest() {
+	m.StartAutoIngestContext(context.Background())
+}
+
+// StartAutoIngestContext 启动后台自动入库轮询；ctx 取消后轮询循环退出。
+// 单例语义不变：重复调用（无论 ctx）不会启动第二个轮询 goroutine。
+func (m *Manager) StartAutoIngestContext(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	autoIngestOnce.Do(func() {
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		autoIngestMu.Lock()
+		autoIngestCancel = cancel
+		autoIngestDone = done
+		autoIngestMu.Unlock()
 		go func() {
+			defer close(done)
 			// 启动后先等一轮，让扫描/登录等初始化完成，不要抢启动时的磁盘。
 			timer := time.NewTimer(autoIngestInterval)
 			defer timer.Stop()
-			for range timer.C {
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-timer.C:
+				}
+				if runCtx.Err() != nil {
+					return
+				}
 				// 单轮兜底：一轮主逻辑 panic 不该带走整个轮询循环。
 				func() {
 					defer store.RecoverLog("自动入库轮询", nil)
-					runAutoIngestOnce()
+					runAutoIngestOnceContext(runCtx)
 				}()
 				timer.Reset(autoIngestInterval)
 			}
@@ -132,8 +162,23 @@ func (m *Manager) StartAutoIngest() {
 	})
 }
 
+// StopAutoIngest 取消自动入库轮询并等待轮询循环退出；正在执行的一轮会在当前
+// 文件落位完成后尽快停止，不再处理后续文件，更不会开启下一轮。
+func StopAutoIngest() {
+	autoIngestMu.Lock()
+	cancel, done := autoIngestCancel, autoIngestDone
+	autoIngestMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+}
+
 // autoIngestRun 是一轮自动入库的执行状态：配置、规划结果、账本与计数。
 type autoIngestRun struct {
+	ctx    context.Context
 	org    organize.Config
 	policy *store.RootPolicy
 	res    *organize.CollectResult
@@ -161,8 +206,20 @@ type autoIngestRun struct {
 
 // runAutoIngestOnce 跑一轮自动入库：每分钟由定时器调用，不占任务队列。
 func runAutoIngestOnce() {
-	r := &autoIngestRun{}
+	runAutoIngestOnceContext(context.Background())
+}
+
+func runAutoIngestOnceContext(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	r := &autoIngestRun{ctx: ctx}
 	r.run()
+}
+
+// stopped 表示轮询已被取消：在文件之间检查，避免优雅关闭时继续搬下一首。
+func (r *autoIngestRun) stopped() bool {
+	return r != nil && r.ctx != nil && r.ctx.Err() != nil
 }
 
 func (r *autoIngestRun) run() {
@@ -171,6 +228,9 @@ func (r *autoIngestRun) run() {
 	}
 	// 与扫描/手动整理共用槽位：拿到后必须在整轮结束时释放。
 	defer r.releaseScanSlot()
+	if r.stopped() {
+		return
+	}
 	if !r.openLedger() {
 		return
 	}
@@ -178,10 +238,13 @@ func (r *autoIngestRun) run() {
 	// 文件还在但大小或修改时间变了，也删除，让下一轮重新校验。
 	pruneIntegrityFailures()
 	pruneNotifiedFailures()
-	if !r.collect() {
+	if r.stopped() || !r.collect() {
 		return
 	}
 	r.collectLoop()
+	if r.stopped() {
+		return
+	}
 	r.notify()
 	r.requestRescan()
 }
@@ -306,7 +369,7 @@ func (r *autoIngestRun) collect() bool {
 // collectLoop 逐项过三关（撤销/未就绪/完整性）后落位，每轮最多落 autoIngestBatch 首。
 func (r *autoIngestRun) collectLoop() {
 	for _, it := range r.res.Items {
-		if r.processed >= autoIngestBatch {
+		if r.processed >= autoIngestBatch || r.stopped() {
 			return
 		}
 		if !r.leaseValid() {
@@ -321,7 +384,7 @@ func (r *autoIngestRun) collectLoop() {
 		if stop {
 			return
 		}
-		if !ok || !r.leaseValid() {
+		if !ok || !r.leaseValid() || r.stopped() {
 			continue
 		}
 		r.processed++

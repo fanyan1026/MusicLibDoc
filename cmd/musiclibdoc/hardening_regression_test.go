@@ -338,6 +338,11 @@ func TestLocalLyricHelpersRejectOutsidePath(t *testing.T) {
 	if err := store.SaveConfig(map[string]any{"music_dirs": []interface{}{musicDir}}); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if !store.WaitDirCheckIdle(5 * time.Second) {
+			t.Errorf("后台目录探测未在 5s 内收敛")
+		}
+	})
 	rec := map[string]any{"path": audio, "lrc_path": outside}
 	if got := jobs.PreviewLocalLyric(codec.TrackFromObj(rec), library.Tracks); got != "" {
 		t.Fatalf("预览读到了音乐目录外歌词：%q", got)
