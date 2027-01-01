@@ -1,6 +1,6 @@
 # Track 字段所有权与边界契约
 
-> 性质：本文是 `model.Track` 字段所有权与边界契约，并记录 R5 落地后的现状。R5 已完成：核心身份/路径/标签/歌词元数据保留在 `model.Track`，上下文与派生状态值位于 `internal/model/state` 并按组匿名嵌入 `model.Track`；后续按本文约束维护，不再使用“迁移前可能仍存在过渡字段”的口径。
+> 性质：本文是 `model.Track` 字段所有权与边界契约，并记录阶段 5（Track 字段分组）落地后的现状。阶段 5 已完成：核心身份/路径/标签/歌词元数据保留在 `model.Track`，上下文与派生状态值位于 `internal/model/state` 并按组匿名嵌入 `model.Track`；后续按本文约束维护，不再使用“迁移前可能仍存在过渡字段”的口径。
 >
 > 相关文档：[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[MODULES.md](MODULES.md)、[REFACTORING.md](REFACTORING.md)。
 

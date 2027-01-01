@@ -1,6 +1,6 @@
 # Track Codec 契约
 
-> 性质：`internal/model/codec` 的契约与后续维护规则。R2–R5 已完成：Track/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、`TrackRecord`、状态对象 helper 与三方合并已收口；`model` 根包不再保留编解码实现，状态值位于 `internal/model/state` 并按组匿名嵌入 `model.Track`，出现位经 `model/presence_bridge.go` 维护。后续改动不得恢复重复 codec 实现。
+> 性质：`internal/model/codec` 的契约与后续维护规则。阶段 2-1 至 2-3、阶段 5（见 REFACTORING.md §4.6）已完成：Track/Album/Library/Issue 的 `Obj/FromObj`、`MarshalJSON`、`TrackRecord`、状态对象 helper 与三方合并已收口；`model` 根包不再保留编解码实现，状态值位于 `internal/model/state` 并按组匿名嵌入 `model.Track`，出现位经 `model/presence_bridge.go` 维护。后续改动不得恢复重复 codec 实现。
 
 ## 1. 包与依赖
 
@@ -59,10 +59,10 @@
 
 ## 4. 迁移步骤与兼容规则
 
-1. **R2a（已完成）**：建立 `internal/model/codec`，先迁入三方合并 `MergeTrack`；`library.MergeTrackSave` 只保留薄兼容入口委托到 codec。该阶段不改 300 处 `model.Track{...}` 字面量。
-2. **R2b（已完成）**：迁入 `TrackRecord`、`present` 出现位桥接、`Obj/FromObj`、`MarshalJSON`、合并所需的字段编解码，删除 `model/codec.go`；仓储 JSON/SQLite 边界统一调用 codec 的 `Obj/TrackFromObj` 并补充黄金/嵌套形状契约测试。`TrackRecord` 组合 `model.Track` 字段容器，字面量构造保持不变；物理字段分组已由 R5 完成。
-3. **R2c（已完成）**：状态 setter 不直接读写位域，出现位操作统一经 `model/presence_bridge.go`；`Track.Verify/Compare/Lossless` 提供统一 `Set*/Clear*` 并在 `jobs`/`scan` 收口直接赋值；`model` 根包旧 `codec.go` 已删除，`model.Track.Clone` 保留为领域值深拷贝 helper。
-4. **R5（已完成）**：核心身份/路径/标签/歌词元数据保留在 `model.Track`；上下文与派生状态值移入 `internal/model/state` 并按组匿名嵌入 `model.Track`；字面量构造与外部 JSON/SQLite 形状不变，不拆表。
+1. **阶段 2-1（已完成，编解码合并）**：建立 `internal/model/codec`，先迁入三方合并 `MergeTrack`；`library.MergeTrackSave` 只保留薄兼容入口委托到 codec。该阶段不改 300 处 `model.Track{...}` 字面量。
+2. **阶段 2-2（已完成，持久化聚合）**：迁入 `TrackRecord`、`present` 出现位桥接、`Obj/FromObj`、`MarshalJSON`、合并所需的字段编解码，删除 `model/codec.go`；仓储 JSON/SQLite 边界统一调用 codec 的 `Obj/TrackFromObj` 并补充黄金/嵌套形状契约测试。`TrackRecord` 组合 `model.Track` 字段容器，字面量构造保持不变；物理字段分组已由阶段 5 完成。
+3. **阶段 2-3（已完成，状态与出现位）**：状态 setter 不直接读写位域，出现位操作统一经 `model/presence_bridge.go`；`Track.Verify/Compare/Lossless` 提供统一 `Set*/Clear*` 并在 `jobs`/`scan` 收口直接赋值；`model` 根包旧 `codec.go` 已删除，`model.Track.Clone` 保留为领域值深拷贝 helper。
+4. **阶段 5（已完成，Track 字段分组）**：核心身份/路径/标签/歌词元数据保留在 `model.Track`；上下文与派生状态值移入 `internal/model/state` 并按组匿名嵌入 `model.Track`；字面量构造与外部 JSON/SQLite 形状不变，不拆表。
 
 兼容规则：
 

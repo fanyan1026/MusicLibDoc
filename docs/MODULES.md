@@ -5,7 +5,7 @@
 这份文档定义“什么样的模块算合格”，以及仓库里的自动门禁分别代表什么。
 它优先于单个文件的行数、覆盖率数字，也优先于“先拆出来再说”的临时做法。
 
-> 规范化契约与维护声明（R1–R6 已完成）：`Track` 字段所有权、单一持久化聚合 `TrackRecord`、核心 `model.Track`（嵌入 `model/state` 状态组）、读模型与 HTTP 按用例下沉以 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 及 `REFACTORING.md` §4 为准。本文与门禁脚本作为维护期护栏；硬安全门禁与对外兼容契约继续守住，不再以结构指标为由继续拆包或新增抽象层。
+> 规范化契约与维护声明（阶段 1–6 已完成）：`Track` 字段所有权、单一持久化聚合 `TrackRecord`、核心 `model.Track`（嵌入 `model/state` 状态组）、读模型与 HTTP 按用例下沉以 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 及 `REFACTORING.md` §4 为准。本文与门禁脚本作为维护期护栏；硬安全门禁与对外兼容契约继续守住，不再以结构指标为由继续拆包或新增抽象层。
 
 ## 1. 门禁是谁定的
 

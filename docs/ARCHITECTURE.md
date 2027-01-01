@@ -2,7 +2,7 @@
 
 > 文档分工：本文只描述运行时分层、依赖方向和主要数据流；模块规范、门禁口径与当前模块清单以 [MODULES.md](MODULES.md) 为准；重构状态、验证基线与例外以 [REFACTORING.md](REFACTORING.md) 为准；历史决策见 [adr/](adr/)，`docs/archive/` 仅作历史追溯，不作为现状依据。
 >
-> R1–R6 结构规范化已收口：单一持久化聚合 `codec.TrackRecord`、核心 `model.Track`（按组匿名字段嵌入 `model/state`）、纯读模型 `readmodel`、HTTP 按用例调用 `app` 8 个服务、全局状态显式注入。字段所有权与编码契约以 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 为准，实施与验证状态见 `REFACTORING.md`；后续停止继续拆包和新增抽象层，按这些边界维护。
+> 结构规范化（阶段 1–6）已收口：单一持久化聚合 `codec.TrackRecord`、核心 `model.Track`（按组匿名字段嵌入 `model/state`）、纯读模型 `readmodel`、HTTP 按用例调用 `app` 8 个服务、全局状态显式注入。字段所有权与编码契约以 [TRACK_OWNERSHIP.md](TRACK_OWNERSHIP.md)、[TRACK_CODEC_CONTRACT.md](TRACK_CODEC_CONTRACT.md) 为准，实施与验证状态见 `REFACTORING.md`；后续停止继续拆包和新增抽象层，按这些边界维护。
 
 ## 总览
 
