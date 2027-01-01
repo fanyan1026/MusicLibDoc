@@ -278,15 +278,13 @@ func (l *Ledger) CommitPending(ids []string) error {
 			}
 		}
 	}
-	for _, id := range matched {
-		delete(l.pending, id)
-	}
 	if err := l.appendPendingRecordLocked(pendingRecord{Op: pendingOpDone, IDs: matched}); err != nil {
-		// done 标记没写成功时仍尝试压缩：若压缩也失败，旧记录会留在日志里，
-		// 但下一次打开会按账本里的 ID 去重，不会生成重复条目。
-		_ = l.compactPendingLocked()
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
+	}
+	// done 行落盘成功后再清理内存，写日志失败时仍保留待处理项供重试/恢复。
+	for _, id := range matched {
+		delete(l.pending, id)
 	}
 	if err := l.compactPendingLocked(); err != nil {
 		return core.NewDetailError("intake_journal_write_failed", err,

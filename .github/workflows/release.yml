@@ -32,7 +32,7 @@ jobs:
         # 发布前重建前端并对比仓库里的 web/dist，避免二进制嵌入旧页面。
         run: |
           npm --prefix webapp ci
-          npm --prefix webapp test
+          npm --prefix webapp run coverage
           npm --prefix webapp run build
           stray=$(git status --porcelain --untracked-files=all -- cmd/musiclibdoc/web/dist)
           if [ -n "$stray" ]; then
@@ -49,15 +49,20 @@ jobs:
           python3 tools/check_docs.py
           python3 tools/check_hardcode.py
           python3 tools/check_structure.py --strict
+          python3 tools/check_legacy_path_calls.py
+          python3 tools/check_primitive_calls.py
+          python3 -m unittest tools/test_check_primitive_calls.py
           python3 tools/test_fpk_permissions.py
           python3 tools/check_dead_exports.py
           python3 -m unittest tools/test_check_dead_exports.py
           python3 tools/check_errkind.py
           python3 -m unittest tools/test_check_errkind.py
           python3 tools/check_typed_boundaries.py --strict
+          python3 -m unittest tools/test_check_typed_boundaries.py
           python3 tools/check_module_deps.py
           python3 tools/release_notes.py --check
           python3 tools/check_i18n.py
+          npm ci && npm run lint
           npm --prefix webapp audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
       - name: Vet and staticcheck
         run: |
@@ -71,7 +76,7 @@ jobs:
           go test -count=1 -shuffle=on -coverprofile=coverage.out ./cmd/... ./internal/...
           python3 tools/check_coverage.py coverage.out --targets --strict
       - name: Race detector
-        run: go test -race -count=1 -shuffle=on ./internal/jobs ./internal/scan ./internal/store ./internal/httpapi
+        run: go test -race -count=1 -shuffle=on ./internal/jobs ./internal/scan ./internal/store/... ./internal/httpapi
       - name: Build binaries
         run: |
           mkdir -p dist

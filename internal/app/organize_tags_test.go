@@ -27,10 +27,12 @@ func TestOrganizeTagBatchValidation(t *testing.T) {
 	if _, fail := New().Organize.ApplyTagBatch(context.Background(), "", nil, OrganizeTagBatch{Updates: map[string]string{"album": "x"}}); fail == nil || fail.Code != "organize_files_empty" {
 		t.Fatalf("空文件列表应失败：%#v", fail)
 	}
-	if fail := organizeTagBatchOne("/vol/inbox", "/vol/out/a.flac"); fail == nil || fail.Code != "batch_outside_unsorted" {
+	inbox := t.TempDir()
+	outside := t.TempDir()
+	if fail := organizeTagBatchOne(inbox, filepath.Join(outside, "a.flac")); fail == nil || fail.Code != "batch_outside_unsorted" {
 		t.Fatalf("目录外文件应失败：%#v", fail)
 	}
-	if fail := organizeTagBatchOne("/vol/inbox", "/vol/inbox/missing.flac"); fail == nil || fail.Code != "file_not_regular" {
+	if fail := organizeTagBatchOne(inbox, filepath.Join(inbox, "missing.flac")); fail == nil || fail.Code != "file_not_regular" {
 		t.Fatalf("不存在文件应失败：%#v", fail)
 	}
 }

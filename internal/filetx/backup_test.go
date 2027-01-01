@@ -117,6 +117,25 @@ func TestNewBackupRejectsSymlink(t *testing.T) {
 	}
 }
 
+func TestNewBackupRejectsDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "song.lrc")
+	missing := filepath.Join(t.TempDir(), "missing.lrc")
+	if err := os.Symlink(missing, target); err != nil {
+		t.Skipf("当前环境不能创建文件符号链接：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(target) })
+	if _, err := NewBackup(target, BackupOptions{}); !errors.Is(err, ErrTargetNotRegular) {
+		t.Fatalf("NewBackup 应拒绝悬空符号链接，实际 %v", err)
+	}
+	if left := backupEntries(t, dir); len(left) != 0 {
+		t.Fatalf("拒绝留底后不应生成临时文件：%v", left)
+	}
+	if fi, err := os.Lstat(target); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("拒绝后原悬空符号链接应保持不变：fi=%v err=%v", fi, err)
+	}
+}
+
 func TestNewBackupRejectsDirectory(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "adir")
@@ -154,5 +173,39 @@ func TestBackupRestoreFallsBackToCopyOver(t *testing.T) {
 	b.Discard()
 	if left := backupEntries(t, dir); len(left) != 0 {
 		t.Fatalf("清理后不应残留留底：%v", left)
+	}
+}
+
+func TestBackupRestoreFallbackRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "song.lrc")
+	if err := os.WriteFile(target, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewBackup(target, BackupOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretDir := t.TempDir()
+	secret := filepath.Join(secretDir, "secret.lrc")
+	if err := os.WriteFile(secret, []byte("SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, target); err != nil {
+		t.Skipf("当前环境不能创建文件符号链接：%v", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(target) })
+	swapOps(t, func(o *ops) { o.renameRetry = func(string, string) error { return errors.New("rename failed") } })
+	if err := b.Restore(); !errors.Is(err, ErrTargetNotRegular) {
+		t.Fatalf("复制还原回退应拒绝软链目标，实际 %v", err)
+	}
+	if got, err := os.ReadFile(secret); err != nil || string(got) != "SECRET" {
+		t.Fatalf("库外文件不应被改写：%q err=%v", got, err)
+	}
+	if fi, err := os.Lstat(target); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("拒绝后原符号链接应保持不变：fi=%v err=%v", fi, err)
 	}
 }

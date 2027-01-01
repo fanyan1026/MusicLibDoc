@@ -153,18 +153,26 @@ func TestSecureLogFileCreatesPrivateLog(t *testing.T) {
 
 func TestApplyMusicDirFlagsMergesDedupesAndOverrides(t *testing.T) {
 	withDataDir(t)
+	base := t.TempDir()
+	lib1 := filepath.Join(base, "Lib1")
+	lib2 := filepath.Join(base, "Lib2")
+	for _, d := range []string{lib1, lib2} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if ok := applyMusicDirFlags("", "", true); !ok {
 		t.Fatal("两个参数都为空时应继续起服务")
 	}
-	if err := store.SaveConfig(map[string]any{"music_dirs": []any{"D:\\Lib1"}}); err != nil {
+	if err := store.SaveConfig(map[string]any{"music_dirs": []any{lib1}}); err != nil {
 		t.Fatal(err)
 	}
 	// 追加：保留旧目录、忽略空段、重复只记一次；serve=false 表示动作完成后不再起服务
-	if ok := applyMusicDirFlags(" D:\\Lib1 ; D:\\Lib2\nD:\\Lib2;; ", "", false); ok {
+	if ok := applyMusicDirFlags(" "+lib1+" ; "+lib2+"\n"+lib2+";; ", "", false); ok {
 		t.Fatal("--add-music-dir 且未带 --serve 时应返回 false")
 	}
 	dirs := store.MusicDirs(store.LoadConfig())
-	if len(dirs) != 2 || dirs[0] != "D:\\Lib1" || dirs[1] != "D:\\Lib2" {
+	if len(dirs) != 2 || dirs[0] != lib1 || dirs[1] != lib2 {
 		t.Fatalf("追加音乐目录结果异常：%v", dirs)
 	}
 	cfg := store.LoadConfig()
@@ -176,24 +184,53 @@ func TestApplyMusicDirFlagsMergesDedupesAndOverrides(t *testing.T) {
 	}
 
 	// 覆盖：丢弃旧目录
-	if ok := applyMusicDirFlags("", "E:\\OnlyA\r\nE:\\OnlyB", true); !ok {
+	onlyA := filepath.Join(base, "OnlyA")
+	onlyB := filepath.Join(base, "OnlyB")
+	if ok := applyMusicDirFlags("", onlyA+"\r\n"+onlyB, true); !ok {
 		t.Fatal("带 --serve 时应继续起服务")
 	}
 	dirs = store.MusicDirs(store.LoadConfig())
-	if len(dirs) != 2 || dirs[0] != "E:\\OnlyA" || dirs[1] != "E:\\OnlyB" {
+	if len(dirs) != 2 || dirs[0] != onlyA || dirs[1] != onlyB {
 		t.Fatalf("--set-music-dirs 应整体覆盖，实际 %v", dirs)
+	}
+}
+
+func TestResolveMusicDirFlagsRejectsInvalidInputs(t *testing.T) {
+	valid := filepath.Join(t.TempDir(), "music")
+	for _, tc := range []struct {
+		name     string
+		add, set string
+		existing []string
+	}{
+		{"相对路径", "relative/music", "", nil},
+		{"相对父目录", "..", "", nil},
+		{"根目录", string(os.PathSeparator), "", nil},
+		{"空覆盖", "", " ; \n ", []string{valid}},
+		{"空追加", " ; \n ", "", []string{valid}},
+	} {
+		if _, err := resolveMusicDirFlags(tc.add, tc.set, tc.existing); err == nil {
+			t.Fatalf("%s 应被拒绝", tc.name)
+		}
+	}
+	dirs, err := resolveMusicDirFlags(" "+valid+" ; "+valid+" ;", "", nil)
+	if err != nil {
+		t.Fatalf("合法绝对路径不应被拒绝：%v", err)
+	}
+	if len(dirs) != 1 || dirs[0] != filepath.Clean(valid) {
+		t.Fatalf("合法路径应去重并规范化，实际 %v", dirs)
 	}
 }
 
 // 同时传多个管理动作且没带 --serve：前面的动作返回 false 不能把后面的动作跳过。
 func TestApplyCLIActionsRunsAllActionsBeforeStopping(t *testing.T) {
 	withDataDir(t)
-	o := &cliOptions{setMusic: `D:\CLILib`, username: "engineer", serve: false}
+	cliLib := filepath.Join(t.TempDir(), "CLILib")
+	o := &cliOptions{setMusic: cliLib, username: "engineer", serve: false}
 	if applyCLIActions(o) {
 		t.Fatal("管理动作完成且未带 --serve 时应返回 false，不再起服务")
 	}
 	cfg := store.LoadConfig()
-	if dirs := store.MusicDirs(cfg); len(dirs) != 1 || dirs[0] != `D:\CLILib` {
+	if dirs := store.MusicDirs(cfg); len(dirs) != 1 || dirs[0] != cliLib {
 		t.Fatalf("音乐目录动作被跳过：%v", dirs)
 	}
 	if got := core.CfgStr(cfg, "username"); got != "engineer" {

@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
@@ -40,6 +41,44 @@ func applyRepairDBFlag(repair, serve bool) bool {
 	return serve
 }
 
+// resolveMusicDirFlags 合并/校验 --add-music-dir 与 --set-music-dirs 的输入。
+// 新输入必须是通过配置根校验的绝对路径（离线目录按语法保留），避免相对路径
+// 进入配置后被 RootPolicy 按进程工作目录解析。
+func resolveMusicDirFlags(addMusicDir, setMusicDirs string, existing []string) ([]string, error) {
+	var dirs []string
+	src := addMusicDir
+	if setMusicDirs != "" {
+		src = setMusicDirs
+	} else {
+		dirs = append(dirs, existing...)
+	}
+	seen := make(map[string]bool, len(dirs))
+	for _, d := range dirs {
+		seen[filepath.Clean(strings.TrimSpace(d))] = true
+	}
+	provided := 0
+	for _, part := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		provided++
+		p = filepath.Clean(p)
+		if !store.ValidConfiguredRoot(p) {
+			return nil, fmt.Errorf("音乐目录不存在或不是合法的绝对路径目录：%s", p)
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		dirs = append(dirs, p)
+	}
+	if provided == 0 {
+		return nil, fmt.Errorf("未提供有效的音乐目录")
+	}
+	return dirs, nil
+}
+
 // applyMusicDirFlags 处理 --add-music-dir / --set-music-dirs。
 // 返回 false 表示动作已完成且不需要继续起服务。
 func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
@@ -47,29 +86,10 @@ func applyMusicDirFlags(addMusicDir, setMusicDirs string, serve bool) bool {
 		return true
 	}
 	cfg := store.LoadConfig()
-	var dirs []string
-	src := addMusicDir
-	if setMusicDirs != "" {
-		src = setMusicDirs
-		dirs = nil
-	} else {
-		dirs = append(dirs, store.MusicDirs(cfg)...)
-	}
-	for _, part := range strings.FieldsFunc(src, func(r rune) bool { return r == '\n' || r == '\r' || r == ';' }) {
-		p := strings.TrimSpace(part)
-		if p == "" {
-			continue
-		}
-		dup := false
-		for _, d := range dirs {
-			if d == p {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			dirs = append(dirs, p)
-		}
+	dirs, err := resolveMusicDirFlags(addMusicDir, setMusicDirs, store.MusicDirs(cfg))
+	if err != nil {
+		fmt.Println("音乐目录参数无效：", err)
+		os.Exit(1)
 	}
 	cfg["music_dirs"] = toAnySlice(dirs)
 	store.MarkMusicDirsUserSet(cfg)

@@ -144,6 +144,48 @@ func TestRootPolicyRejectsRootReplacedByFilesystemRootSymlink(t *testing.T) {
 	}
 }
 
+func TestRootPolicyRejectsRelativeRoots(t *testing.T) {
+	dir := t.TempDir()
+	relDir := filepath.Join(dir, "relative", "music")
+	if err := os.MkdirAll(relDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	insideFile := filepath.Join(dir, "inside.flac")
+	if err := os.WriteFile(insideFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	relFile := filepath.Join(relDir, "song.flac")
+	if err := os.WriteFile(relFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(oldWD) })
+
+	// 相对目录不能按进程 CWD 解析成合法音乐根；".." 尤其会把父目录打开。
+	for _, tc := range []struct {
+		raw   string
+		probe string
+	}{
+		{"..", insideFile},
+		{".", insideFile},
+		{"relative/music", relFile},
+	} {
+		policy := NewRootPolicy([]string{tc.raw})
+		if dec := policy.CheckStrict(tc.probe); dec.Allow {
+			t.Fatalf("相对音乐根 %q 不应放行 %q：%+v", tc.raw, tc.probe, dec)
+		}
+		if dec := policy.CheckLoose(tc.probe); dec.Allow {
+			t.Fatalf("相对音乐根 %q 宽松模式也不应放行 %q：%+v", tc.raw, tc.probe, dec)
+		}
+	}
+}
+
 func TestRootPolicyLexicalCacheRevalidatesRoot(t *testing.T) {
 	root := t.TempDir()
 	song := filepath.Join(root, "song.flac")

@@ -461,16 +461,29 @@ func TestIntakePageAndSourceAllowed(t *testing.T) {
 		t.Fatalf("专辑键应为目录的斜杠形式，实际 %q", got)
 	}
 
-	root := filepath.Join("vol", "lib")
-	inbox := filepath.Join("vol", "inbox")
+	base := t.TempDir()
+	root := filepath.Join(base, "lib")
+	inbox := filepath.Join(base, "inbox")
+	other := filepath.Join(base, "other")
+	inInbox := filepath.Join(inbox, "a.mp3")
+	inRoot := filepath.Join(root, "a.mp3")
+	inOther := filepath.Join(other, "a.mp3")
+	for _, p := range []string{inInbox, inRoot, inOther} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cfg := store.Obj{"organize": store.Obj{"inbox": inbox}}
-	if !intakeSourceAllowed(cfg, root, filepath.Join(inbox, "a.mp3")) {
+	if !intakeSourceAllowed(cfg, root, inInbox) {
 		t.Fatal("待整理目录内的源应允许")
 	}
-	if !intakeSourceAllowed(cfg, root, filepath.Join(root, "a.mp3")) {
+	if !intakeSourceAllowed(cfg, root, inRoot) {
 		t.Fatal("库内的源应允许")
 	}
-	if intakeSourceAllowed(cfg, root, filepath.Join("vol", "other", "a.mp3")) {
+	if intakeSourceAllowed(cfg, root, inOther) {
 		t.Fatal("库外源必须拒绝")
 	}
 }

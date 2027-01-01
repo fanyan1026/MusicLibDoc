@@ -128,7 +128,7 @@ func copyOver(src, dst string) error {
 	if info, statErr := in.Stat(); statErr == nil {
 		mode = info.Mode().Perm()
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, mode) // #nosec G304 -- dst 为待还原目标
+	out, err := openRestoreTarget(dst, mode)
 	if err != nil {
 		return err
 	}
@@ -145,4 +145,38 @@ func copyOver(src, dst string) error {
 	}
 	syncDirQuiet(filepath.Dir(dst))
 	return nil
+}
+
+// openRestoreTarget 以与 NewBackup 相同的非普通文件防护打开还原目标：
+// 先 Lstat 拒绝软链/目录，打开后复核仍是同一个普通文件再截断写入；
+// 目标原本不存在时用 O_EXCL 创建，避免并发出现的软链或同名文件被覆盖。
+func openRestoreTarget(dst string, mode os.FileMode) (*os.File, error) {
+	before, err := os.Lstat(dst)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) // #nosec G304 -- dst 为待还原目标
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w：%s", ErrTargetNotRegular, filepath.Base(dst))
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY, 0) // #nosec G304 -- dst 为待还原目标，Lstat 已拒绝非普通文件
+	if err != nil {
+		return nil, err
+	}
+	info, err := out.Stat()
+	if err != nil {
+		_ = fileOps.close(out)
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(before, info) {
+		_ = fileOps.close(out)
+		return nil, fmt.Errorf("%w：打开后目标已变化：%s", ErrTargetNotRegular, filepath.Base(dst))
+	}
+	if err := out.Truncate(0); err != nil {
+		_ = fileOps.close(out)
+		return nil, err
+	}
+	return out, nil
 }

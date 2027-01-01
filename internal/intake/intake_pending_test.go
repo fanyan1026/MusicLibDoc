@@ -629,6 +629,12 @@ func TestPendingJournalFailureKeepsMemoryUnchanged(t *testing.T) {
 	if _, ok := led.pending[e.ID]; !ok {
 		t.Fatal("done 写盘失败不应提前删除内存 pending")
 	}
+	if err := led.CommitPending([]string{e.ID}); err == nil {
+		t.Fatal("commit 写失败应返回错误")
+	}
+	if _, ok := led.pending[e.ID]; !ok {
+		t.Fatal("commit 写盘失败不应提前删除内存 pending")
+	}
 }
 
 func dstForTest(dir string) string {

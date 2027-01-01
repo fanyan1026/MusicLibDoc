@@ -39,14 +39,12 @@ func TestCaseInsensitiveLinuxMountTypes(t *testing.T) {
 }
 
 func TestCaseInsensitiveLinuxStatfsFailureStopsAtRoot(t *testing.T) {
-	orig := statfsForCase
-	t.Cleanup(func() { statfsForCase = orig })
 	calls := 0
-	statfsForCase = func(string, *syscall.Statfs_t) error {
+	fakeStatfs := func(string, *syscall.Statfs_t) error {
 		calls++
 		return errors.New("statfs failed")
 	}
-	if CaseInsensitive(filepath.Join(t.TempDir(), "missing", "child")) {
+	if caseInsensitive(filepath.Join(t.TempDir(), "missing", "child"), fakeStatfs) {
 		t.Fatal("statfs 持续失败时应按大小写敏感处理")
 	}
 	if calls < 2 {

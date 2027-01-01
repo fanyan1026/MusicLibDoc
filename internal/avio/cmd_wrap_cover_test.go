@@ -75,13 +75,12 @@ func TestRunTimeoutKillsProcess(t *testing.T) {
 	t.Setenv("AVIO_HELPER", "sleep")
 	beat := filepath.Join(t.TempDir(), "beat")
 	t.Setenv("AVIO_HELPER_BEAT", beat)
-	_, err := Run(os.Args[0], 200*time.Millisecond, helperArgs()...)
-	if err == nil || !strings.Contains(err.Error(), "timeout") {
-		t.Fatalf("超时应返回 timeout 错误，实际 %v", err)
+	_, err := Run(os.Args[0], 2*time.Second, helperArgs()...)
+	if !errors.Is(err, ErrTimeout) {
+		t.Fatalf("超时应返回 ErrTimeout，实际 %v", err)
 	}
 	// 断言的语义是「Kill 真的生效」，所以看子进程返回后心跳文件还长不长。
-	// 以前这里卡 15 秒墙钟：Windows 冷启动 + 杀毒扫描 + -race 全量并行时，
-	// 光把 helper 拉起来就能超过阈值，测试会假红。
+	// 超时窗口留到 2s：不拿 Windows 冷启动、杀毒扫描或全量 -race 的调度速度赌测试稳定性。
 	before := beatSize(beat)
 	time.Sleep(700 * time.Millisecond)
 	if after := beatSize(beat); after != before {
