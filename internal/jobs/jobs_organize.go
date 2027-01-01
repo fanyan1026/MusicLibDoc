@@ -32,6 +32,21 @@ const organizeExecuteLimit = 500
 const organizeLedgerBatchDefault = 20
 const organizeLedgerBatchMax = 200
 
+// organizeResolvedIntakeHash 给待核对记录补内容指纹：优先复用执行结果自带的哈希，
+// 没有时（例如发布结果不明的分支）对当前目标文件补算一次，供后续撤销校验。
+func organizeResolvedIntakeHash(dst, outHash string) string {
+	if outHash != "" {
+		return outHash
+	}
+	if dst == "" {
+		return ""
+	}
+	if h, err := intake.HashFile(dst); err == nil {
+		return h
+	}
+	return ""
+}
+
 // pendingIntake 是一条已落位、等待批量记账的文件。
 type pendingIntake struct {
 	it    organize.Item
@@ -430,6 +445,9 @@ func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journ
 			unknown := entry
 			unknown.Status = intake.StatusUnknown
 			unknown.Note = out.Note
+			if hash := organizeResolvedIntakeHash(it.Dst, out.Hash); hash != "" {
+				unknown.Hash, unknown.DstHash = hash, hash
+			}
 			if len(out.Notes) > 0 {
 				unknown.NoteParts = make([]intake.NotePart, 0, len(out.Notes))
 				for _, n := range out.Notes {

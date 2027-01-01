@@ -469,6 +469,7 @@ func (r *execRun) failOverwritePublish(out filetx.OverwriteOutcome) bool {
 			params["displaced"] = r.part
 		}
 		r.out.TargetMayBeNew = true
+		r.out.Hash = r.partHash
 		return r.unknown("organize_commit_exists_unknown", "提交时目标被并发替换且交换未能回退，结果不明："+out.Err.Error(), params)
 	}
 	detail := storage.WrapDirWriteErrorDir(out.Err, r.it.DstDir).Error()

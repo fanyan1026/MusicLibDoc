@@ -115,6 +115,9 @@ func (s *LyricsService) SaveLyrics(track model.Track, text string, dryRun bool, 
 		return LrcSaveResponse{}, &UseCaseError{Status: 400, Code: "lyrics_text_empty", Message: "歌词内容为空，已拒绝写入空文件"}
 	}
 	target := lyrics.TargetPath(track)
+	if uerr := checkLyricsPathPolicy(track, target); uerr != nil {
+		return LrcSaveResponse{}, uerr
+	}
 	lines := lyrics.LineCount(text)
 	if dryRun {
 		if uerr := lyricsTargetTooLargeError(target); uerr != nil {
@@ -157,6 +160,9 @@ func (s *LyricsService) OffsetLyrics(track model.Track, offsetMS int, commit Lyr
 	if offsetMS == 0 {
 		return LrcOffsetResponse{}, &UseCaseError{Status: 400, Code: "lyrics_offset_no_change", Message: "偏移量为 0，歌词未改动"}
 	}
+	if uerr := checkLyricsPathPolicy(track, target); uerr != nil {
+		return LrcOffsetResponse{}, uerr
+	}
 	// 路径锁覆盖「读-校验-写-落库」整段，与保存/任务路径互斥。
 	unlock := store.LockPath(target)
 	defer unlock()
@@ -175,6 +181,16 @@ func (s *LyricsService) OffsetLyrics(track model.Track, offsetMS int, commit Lyr
 		return LrcOffsetResponse{}, uerr
 	}
 	return offsetSavedResponse(check, offsetMS, text, target), nil
+}
+
+// checkLyricsPathPolicy 在服务层兜底复核音频与歌词目标仍在音乐目录内；
+// 尤其是 LrcPath 为空时推导出的同目录 .lrc 可能已被外部替换成符号链接。
+func checkLyricsPathPolicy(track model.Track, target string) *UseCaseError {
+	policy := store.LoadRootPolicy()
+	if !policy.CheckLoose(track.Path).Allow || !policy.CheckLoose(target).Allow {
+		return &UseCaseError{Status: 403, Code: "track_path_outside_library", Message: "曲目或歌词路径不在音乐目录内"}
+	}
+	return nil
 }
 
 func writeAndCommitLyrics(rec, base model.Track, text, target string, commit LyricsCommitFunc) *UseCaseError {

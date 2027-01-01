@@ -144,6 +144,13 @@ func TestOrganizeRunOneUnknownMayBeNewSupersedesOldRecord(t *testing.T) {
 	if len(unknowns) != 1 || unknowns[0].Dst != dst || unknowns[0].ID == old.ID {
 		t.Fatalf("同目标应只保留新的待核对记录：%+v", unknowns)
 	}
+	wantHash, err := intake.HashFile(dst)
+	if err != nil || wantHash == "" {
+		t.Fatalf("准备目标哈希失败：%q err=%v", wantHash, err)
+	}
+	if unknowns[0].Hash != wantHash || unknowns[0].DstHash != wantHash {
+		t.Fatalf("整理待核对记录应带目标哈希：Hash=%q DstHash=%q want=%q", unknowns[0].Hash, unknowns[0].DstHash, wantHash)
+	}
 	if got, err := os.ReadFile(dst); err != nil || string(got) != "new-song" {
 		t.Fatalf("新文件应保持原样：%q err=%v", got, err)
 	}

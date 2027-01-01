@@ -35,8 +35,23 @@ const searchNormSelect = `SELECT tkey, COALESCE(title,''), COALESCE(name,''), CO
 // searchNormText 是检索列的口径，必须与内存回退 matchBaseTrack 的拼接顺序、
 // 大小写与全半角处理逐字一致，否则 SQLite 与 JSON 两条路径又会分叉。
 func searchNormText(rec map[string]any) string {
-	return strings.ToLower(core.FoldWidth(core.Str(rec["title"]) + " " + core.Str(rec["name"]) + " " +
-		core.Str(rec["album_name"]) + " " + core.Str(rec["artist"]) + " " + core.Str(rec["path"])))
+	return searchNormTextFrom(core.Str(rec["title"]), core.Str(rec["name"]),
+		core.Str(rec["album_name"]), core.Str(rec["artist"]), core.Str(rec["path"]))
+}
+
+// searchPublicNormText 与 searchNormText 同口径但不含 path，供只读访客检索，
+// 防止通过命中数反推曲库绝对路径。
+func searchPublicNormText(rec map[string]any) string {
+	return searchPublicNormTextFrom(core.Str(rec["title"]), core.Str(rec["name"]),
+		core.Str(rec["album_name"]), core.Str(rec["artist"]))
+}
+
+func searchNormTextFrom(title, name, album, artist, path string) string {
+	return strings.ToLower(core.FoldWidth(title + " " + name + " " + album + " " + artist + " " + path))
+}
+
+func searchPublicNormTextFrom(title, name, album, artist string) string {
+	return strings.ToLower(core.FoldWidth(title + " " + name + " " + album + " " + artist))
 }
 
 func (r *sqliteRepo) readSearchNormRows(query string, args ...interface{}) ([]searchNormRow, error) {
@@ -68,15 +83,15 @@ func (r *sqliteRepo) writeSearchNorm(batch []searchNormRow) error {
 	if err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`UPDATE tracks SET search_norm = ? WHERE tkey = ?`)
+	stmt, err := tx.Prepare(`UPDATE tracks SET search_norm = ?, search_public_norm = ? WHERE tkey = ?`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	for _, it := range batch {
-		norm := searchNormText(map[string]any{"title": it.title, "name": it.name,
-			"album_name": it.album, "artist": it.artist, "path": it.path})
-		if _, err := stmt.Exec(norm, it.tkey); err != nil {
+		norm := searchNormTextFrom(it.title, it.name, it.album, it.artist, it.path)
+		publicNorm := searchPublicNormTextFrom(it.title, it.name, it.album, it.artist)
+		if _, err := stmt.Exec(norm, publicNorm, it.tkey); err != nil {
 			_ = stmt.Close()
 			_ = tx.Rollback()
 			return err
@@ -89,10 +104,13 @@ func (r *sqliteRepo) writeSearchNorm(batch []searchNormRow) error {
 	return tx.Commit()
 }
 
-// ensureSearchNorm 补 search_norm 列并回填旧库。回填是幂等的：只处理 NULL 行，
-// 中途断电/取消后下次打开继续。
+// ensureSearchNorm 补 search_norm / search_public_norm 列并回填旧库。回填是幂等的：
+// 只处理 NULL 行，中途断电/取消后下次打开继续。
 func (r *sqliteRepo) ensureSearchNorm() error {
 	if err := r.ensureTrackColumn("search_norm", "TEXT"); err != nil {
+		return err
+	}
+	if err := r.ensureTrackColumn("search_public_norm", "TEXT"); err != nil {
 		return err
 	}
 	// 绝大多数启动时表里没有 NULL 行；没有这个部分索引，下面的回填探测每次
@@ -100,8 +118,23 @@ func (r *sqliteRepo) ensureSearchNorm() error {
 	if _, err := r.db.Exec(`CREATE INDEX IF NOT EXISTS idx_tracks_search_norm_null ON tracks(tkey) WHERE search_norm IS NULL`); err != nil {
 		return err
 	}
+	if _, err := r.db.Exec(`CREATE INDEX IF NOT EXISTS idx_tracks_search_public_norm_null ON tracks(tkey) WHERE search_public_norm IS NULL`); err != nil {
+		return err
+	}
 	for {
 		batch, err := r.readSearchNormRows(searchNormSelect+` WHERE search_norm IS NULL LIMIT ?`, searchNormBatch)
+		if err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		if err := r.writeSearchNorm(batch); err != nil {
+			return err
+		}
+	}
+	for {
+		batch, err := r.readSearchNormRows(searchNormSelect+` WHERE search_public_norm IS NULL LIMIT ?`, searchNormBatch)
 		if err != nil {
 			return err
 		}

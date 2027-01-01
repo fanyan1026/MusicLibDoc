@@ -35,6 +35,11 @@ func encodeTrackRow(tkey string, rec map[string]any) ([]interface{}, error) {
 			args[i] = searchNormText(rec)
 			continue
 		}
+		if col.name == "search_public_norm" {
+			// 访客检索列不含 path，避免通过搜索命中数反推曲库绝对路径。
+			args[i] = searchPublicNormText(rec)
+			continue
+		}
 		v, ok := extra[col.name]
 		if !ok {
 			continue
@@ -111,7 +116,7 @@ func scanTrackRow(rows *sql.Rows) (string, map[string]any, error) {
 		if col.name == "tkey" {
 			continue
 		}
-		if vals[i] == nil || col.name == "extra_json" || col.name == "lossless_level" || col.name == "search_norm" {
+		if vals[i] == nil || col.name == "extra_json" || col.name == "lossless_level" || col.name == "search_norm" || col.name == "search_public_norm" {
 			continue
 		}
 		if col.kind == trackColText {

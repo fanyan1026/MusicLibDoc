@@ -310,6 +310,9 @@ func ActExportInline(track *model.Track, issue model.Issue, dryRun bool, logf ..
 	inline := audio.Lyrics[0]
 	text := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(inline.Text, "\r\n", "\n"), "\r", "\n")) + "\n"
 	dest := filepath.Join(filepath.Dir(p), strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))+".lrc")
+	if err := requireMusicPath(dest); err != nil {
+		return "", err
+	}
 	exists := false
 	if _, err := os.Stat(dest); err == nil {
 		exists = true

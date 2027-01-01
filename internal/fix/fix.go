@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func WriteTextVerified(path, text string) error {
 	// 修歌词时保留原文件的换行风格。以前所有输出统一 LF，Windows/老工具
 	// 生成的 CRLF 歌词会被整份改掉，diff 看起来像全文件重写。
 	final := text
-	if raw, err := core.ReadRaw(path); err == nil {
+	if raw, err := readRegularRaw(path); err == nil {
 		final = applyLRCNewline(text, lrcNewline(raw))
 	} else if errors.Is(err, core.ErrFileTooLarge) {
 		return core.NewDetailError("lrc_write_io", err, model.NoteParams{"path": filepath.Base(path), "detail": err.Error()})
@@ -58,10 +59,43 @@ func WriteTextVerified(path, text string) error {
 	return nil
 }
 
-// readLyricRaw 读取原歌词并保留错误类型；测试可注入读失败，验证不会在无备份时覆盖。
-var readLyricRaw = func(path string) ([]byte, error) {
-	return core.ReadRaw(path)
+// readRegularRaw 只读取普通文件，显式拒绝符号链接并用 SameFile 复核打开前后
+// 是同一个 inode，避免歌词备份先跟随软链读出库外敏感文件再落到 .bak。
+func readRegularRaw(path string) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, fmt.Errorf("拒绝读取非普通歌词文件（疑似符号链接）：%s", filepath.Base(path))
+	}
+	f, err := os.Open(path) // #nosec G304 -- 路径由调用方歌词路径锁定，且已校验 Lstat/Stat SameFile 为普通文件
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	opened, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return nil, fmt.Errorf("歌词文件在读取期间被替换：%s", filepath.Base(path))
+	}
+	if opened.Size() > core.MaxLyricFileBytes {
+		return nil, fmt.Errorf("%w（上限 %d 字节）：%s", core.ErrFileTooLarge, core.MaxLyricFileBytes, filepath.Base(path))
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, core.MaxLyricFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > core.MaxLyricFileBytes {
+		return nil, fmt.Errorf("%w（上限 %d 字节）：%s", core.ErrFileTooLarge, core.MaxLyricFileBytes, filepath.Base(path))
+	}
+	return raw, nil
 }
+
+// readLyricRaw 读取原歌词并保留错误类型；测试可注入读失败，验证不会在无备份时覆盖。
+var readLyricRaw = readRegularRaw
 
 // WriteTextWithBackupLocked 在调用方已持有 store.LockPath(path) 时覆盖已有歌词：
 // 先留一份 .bak，再做带校验的写入。调用前必须持有该目标路径锁；未持锁请用

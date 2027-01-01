@@ -602,6 +602,35 @@ func TestPendingJournalAppendsNewlineAfterTruncatedTail(t *testing.T) {
 	}
 }
 
+// 预写日志写失败时，内存 pending 不能被提前更新或删除，否则内存视图与磁盘日志不一致。
+func TestPendingJournalFailureKeepsMemoryUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	led := &Ledger{dir: filepath.Join(dir, "data")}
+	e, err := led.BeginPending(Entry{Source: SourceInbox, Src: filepath.Join(dir, "src.flac"), Dst: filepath.Join(dir, "dst.flac"), Size: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(dir, "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	led.dir = blocker // 日志目录变成普通文件，追加和压缩都会失败
+	wantSidecar := e.Dst + ".lrc"
+	if err := led.MarkPendingPlaced(e.ID, []string{wantSidecar}, "h-new"); err == nil {
+		t.Fatal("日志写失败应返回错误")
+	}
+	got := led.pending[e.ID]
+	if len(got.Entry.Sidecars) != 0 || got.Entry.Hash != "" || got.Entry.DstHash != "" {
+		t.Fatalf("settle 写盘失败不应提前改内存：%+v", got.Entry)
+	}
+	if err := led.DiscardPending(e.ID); err == nil {
+		t.Fatal("done 写失败应返回错误")
+	}
+	if _, ok := led.pending[e.ID]; !ok {
+		t.Fatal("done 写盘失败不应提前删除内存 pending")
+	}
+}
+
 func dstForTest(dir string) string {
 	return filepath.Join(dir, "lib")
 }

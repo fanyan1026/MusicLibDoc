@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS tracks(
   status TEXT,
   lossless_level TEXT,
   search_norm TEXT,
+  search_public_norm TEXT,
   extra_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_tracks_album_id ON tracks(album_id);
@@ -124,6 +125,7 @@ var trackColumns = []trackColumn{
 	{"status", trackColText},
 	{"lossless_level", trackColText},
 	{"search_norm", trackColText},
+	{"search_public_norm", trackColText},
 	{"extra_json", trackColText},
 }
 

@@ -147,6 +147,12 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	records := make([]pendingRecord, 0, len(settles))
+	type pendingUpdate struct {
+		id       string
+		sidecars []string
+		hash     string
+	}
+	updates := make([]pendingUpdate, 0, len(settles))
 	seen := map[string]struct{}{}
 	for _, s := range settles {
 		if s.ID == "" {
@@ -164,13 +170,9 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 			continue
 		}
 		seen[s.ID] = struct{}{}
-		pe.Entry.Sidecars = append([]string(nil), s.Sidecars...)
-		if s.Hash != "" {
-			pe.Entry.Hash = s.Hash
-			pe.Entry.DstHash = s.Hash
-		}
-		l.pending[s.ID] = pe
-		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: pe.Entry.Sidecars, Hash: s.Hash})
+		sidecars := append([]string(nil), s.Sidecars...)
+		updates = append(updates, pendingUpdate{id: s.ID, sidecars: sidecars, hash: s.Hash})
+		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: sidecars, Hash: s.Hash})
 	}
 	if len(records) == 0 {
 		return nil
@@ -178,6 +180,16 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	if err := l.appendPendingRecordsLocked(records); err != nil {
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
+	}
+	// 只有 settle 行成功写盘后才更新内存视图，避免日志写失败时内存与磁盘各说各话。
+	for _, u := range updates {
+		pe := l.pending[u.id]
+		pe.Entry.Sidecars = u.sidecars
+		if u.hash != "" {
+			pe.Entry.Hash = u.hash
+			pe.Entry.DstHash = u.hash
+		}
+		l.pending[u.id] = pe
 	}
 	return nil
 }
@@ -206,7 +218,6 @@ func (l *Ledger) DiscardPendingMany(ids []string) error {
 		}
 		seen[id] = struct{}{}
 		matched = append(matched, id)
-		delete(l.pending, id)
 	}
 	if len(matched) == 0 {
 		return nil
@@ -218,6 +229,10 @@ func (l *Ledger) DiscardPendingMany(ids []string) error {
 	if err := l.appendPendingRecordLocked(rec); err != nil {
 		return core.NewDetailError("intake_journal_write_failed", err,
 			model.NoteParams{"detail": err.Error()})
+	}
+	// done 行落盘成功后再清理内存，写日志失败时仍保留待处理项供重试/恢复。
+	for _, id := range matched {
+		delete(l.pending, id)
 	}
 	if len(l.pending) == 0 {
 		if err := l.compactPendingLocked(); err != nil {

@@ -249,15 +249,7 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtim
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,
 	}
-	// 哈希优先复用整理执行器复制时流式计算的结果；只有测试/兼容注入的执行器
-	// 没带哈希时才回退读一次目标文件。
-	hash := out.Hash
-	if hash == "" {
-		if h, herr := intake.HashFile(dst); herr == nil {
-			hash = h
-		}
-	}
-	if hash != "" {
+	if hash := resolveOrganizeOneHash(dst, out.Hash); hash != "" {
 		entry.Hash, entry.DstHash = hash, hash
 	}
 	if _, aerr := led.AddManyWithSupersede([]intake.Entry{entry}, []bool{cmd.Overwrite}); aerr != nil {
@@ -265,6 +257,18 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtim
 			intake.IntegrityParams{Detail: aerr.Error()}
 	}
 	return "", "", intake.IntegrityParams{}
+}
+
+// resolveOrganizeOneHash 优先复用整理执行器流式计算的内容指纹；测试/兼容注入
+// 的执行器或异常分支没带哈希时，目标文件存在则回退读一次目标文件。
+func resolveOrganizeOneHash(dst, outHash string) string {
+	if outHash != "" {
+		return outHash
+	}
+	if h, err := intake.HashFile(dst); err == nil {
+		return h
+	}
+	return ""
 }
 
 // recordOrganizeOneUnresolved 把手动入库「结果不明且目标可能已是新文件」登记为
@@ -279,6 +283,9 @@ func recordOrganizeOneUnresolved(src, dst string, size, mtime int64, out organiz
 		Source: intake.SourceInbox, Src: src, Dst: dst, Size: size, MTime: mtime,
 		DstSize: size, DstMTime: mtime,
 		Note: out.Note, JobID: "manual", Sidecars: out.Sidecars,
+	}
+	if hash := resolveOrganizeOneHash(dst, out.Hash); hash != "" {
+		entry.Hash, entry.DstHash = hash, hash
 	}
 	if len(out.Notes) > 0 {
 		for _, n := range out.Notes {

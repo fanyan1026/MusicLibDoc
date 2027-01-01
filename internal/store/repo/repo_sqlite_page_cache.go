@@ -78,7 +78,12 @@ func (r *sqliteRepo) pageCacheVersion() string {
 
 func pageCacheKey(q TrackPageQuery) string {
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
-	return normDir(q.Dir) + "\x00" + needle
+	scope := "admin"
+	if q.PublicSearch {
+		// 访客与管理员共用同一关键词/目录时过滤口径不同，缓存键必须隔开。
+		scope = "public"
+	}
+	return scope + "\x00" + queryDir(q) + "\x00" + needle
 }
 
 // fillPageTotals 填充无损分布与 total：无损分布命中缓存时直接推导筛选后的

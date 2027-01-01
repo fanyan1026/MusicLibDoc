@@ -196,6 +196,12 @@ type TrackPageView struct {
 // TracksPage 按目录/搜索/无损结论在 SQLite 索引上分页查询曲目。
 // 只读访客会逐条裁剪敏感路径字段，与全量 Tracks 的脱敏口径一致。
 func (s *CatalogService) TracksPage(viewer bool, q store.TrackPageQuery) (TrackPageView, error) {
+	if viewer {
+		// 访客只能搜索不含 path 的公开字段，且不接受目录前缀过滤，避免
+		// 通过 total/命中变化推断 NAS 绝对路径。
+		q.PublicSearch = true
+		q.Dir = ""
+	}
 	res, err := store.TrackPage(q)
 	if err != nil {
 		return TrackPageView{}, err

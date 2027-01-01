@@ -45,6 +45,7 @@ func TestConfigProjectionMasksSecretsAndPaths(t *testing.T) {
 		"access_token":         "TOKEN-SECRET",
 		"setup_code_hash":      "SETUP-HASH",
 		"access_token_hash":    "TOKEN-HASH",
+		"legacy_plugin_secret": "PLUGIN-SECRET",
 		"music_dirs":           []interface{}{"/vol1/music/a", "/vol1/music/b"},
 		"exclude_dirs":         []interface{}{"/vol1/private"},
 		"allowed_symlink_dirs": []interface{}{"/vol1/link"},
@@ -71,7 +72,7 @@ func TestConfigProjectionMasksSecretsAndPaths(t *testing.T) {
 	if client["listen_port"] != 8099 || client["listen_port_saved"] != 8098 || client["listen_port_restart_required"] != true {
 		t.Fatalf("端口投影字段不对：%+v", client)
 	}
-	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash", "music_dirs_user_set"} {
+	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash", "music_dirs_user_set", "legacy_plugin_secret"} {
 		if _, ok := client[k]; ok {
 			t.Fatalf("客户端投影不应保留 %s", k)
 		}

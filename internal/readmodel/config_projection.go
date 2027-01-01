@@ -11,15 +11,36 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
 )
 
+// clientConfigTopKeyAllowed 是 GET /api/config 下发客户端时的顶层字段白名单。
+// 除明确列出的配置项与投影运行时字段外，旧版本/手改配置/插件残留的未知顶层键
+// 一律丢弃，避免黑名单漏项把未知凭据原样带回页面。
+func clientConfigTopKeyAllowed(k string) bool {
+	switch k {
+	case "music_dirs", "allowed_symlink_dirs", "providers", "cookies", "artist_aliases",
+		"artist_alias_seed", "net", "lrclib", "min_match_score", "skip_hidden",
+		"scan_workers", "scan_pace", "exclude_dirs", "rename_audio_with_lrc",
+		"verify_skip_instrumental", "write_instrumental_lrc", "tag_write", "username",
+		"gateway_admins", "jobs", "auto_scrape", "watch", "organize", "notify",
+		"trusted_proxies", "must_change_password",
+		"listen_port", "listen_port_saved", "listen_port_restart_required":
+		return true
+	}
+	return false
+}
+
 // ProjectClientConfig 脱敏页面可见配置：去掉口令哈希、第三方凭据与写保护字段。
 // shownPort/savedPort/restartRequired 来自实际运行端口与已保存端口的对比。
 func ProjectClientConfig(cp map[string]any, shownPort, savedPort int, restartRequired bool) map[string]any {
+	projected := make(map[string]any, len(cp))
+	for k, v := range cp {
+		if clientConfigTopKeyAllowed(k) {
+			projected[k] = v
+		}
+	}
+	cp = projected
 	cp["listen_port"] = shownPort
 	cp["listen_port_saved"] = savedPort
 	cp["listen_port_restart_required"] = restartRequired
-	for _, k := range []string{"access_token", "access_token_hash", "setup_code_hash", "music_dirs_user_set"} {
-		delete(cp, k)
-	}
 	if n, ok := cp["notify"].(map[string]any); ok {
 		n2 := core.CopyObj(n)
 		n2["email_pass_set"] = core.Str(n2["email_pass"]) != ""

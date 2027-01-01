@@ -28,6 +28,8 @@ const (
 	// 俄文/德文/希腊文标题用小写关键词搜不到，与 JSON 回退（Go strings.ToLower）
 	// 结果不一致。归一化统一在 Go 侧做，写入时落库。
 	trackSearchSQL = `COALESCE(search_norm,'')`
+	// trackPublicSearchSQL 读访客检索列：口径不含 path，避免命中数泄露部署路径。
+	trackPublicSearchSQL = `COALESCE(search_public_norm,'')`
 )
 
 // trackOrderTerms 是曲库列表的排序口径。ORDER BY 与排序索引都从这一份拼出来：
@@ -60,6 +62,9 @@ type TrackPageQuery struct {
 	PageSize     int
 	WithLossless bool
 	IDsOnly      bool
+	// PublicSearch 供只读访客查询使用：搜索只匹配不含 path 的公开字段，
+	// 并忽略 Dir 过滤，避免通过总数/命中变化反推目录结构。
+	PublicSearch bool
 }
 
 // LosslessCounts 是全部曲目（仅受目录/搜索词影响）的无损结论分布。
@@ -127,10 +132,17 @@ type pageFilter struct {
 	fts   bool // where 里含 tracks_fts MATCH，允许外层走 rowid 主键反查
 }
 
+func queryDir(q TrackPageQuery) string {
+	if q.PublicSearch {
+		return ""
+	}
+	return normDir(q.Dir)
+}
+
 func buildTrackFilter(q TrackPageQuery, includeLossless bool) pageFilter {
 	var parts []string
 	var args []interface{}
-	if dir := normDir(q.Dir); dir != "" {
+	if dir := queryDir(q); dir != "" {
 		// 走生成列 album_dir_norm 的索引：等值 + 前缀区间。
 		// 为什么不用 substr(…,1,length(?)+1)=?：表达式比较用不上索引，5 万首每次点目录
 		// 都要全表扫一遍（实测 57 ms）。dir+"/" 到 dir+"0" 正好覆盖「dir/ 开头的全部」，
@@ -139,10 +151,14 @@ func buildTrackFilter(q TrackPageQuery, includeLossless bool) pageFilter {
 		args = append(args, dir, dir+"/", dir+"0")
 	}
 	if needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q))); needle != "" {
-		// search_norm 已在写入时统一小写并折叠全半角，用 instr 做字面量子串匹配：
-		// 不需要 LIKE 的通配符转义和 ASCII 大小写逐字符比较，短关键词全表扫描
-		// 实测快约 10%~15%，且 % / _ / \ 都是普通字符。
-		parts = append(parts, `instr(`+trackSearchSQL+`, ?) > 0`)
+		// search_norm / search_public_norm 已在写入时统一小写并折叠全半角，用 instr
+		// 做字面量子串匹配：不需要 LIKE 的通配符转义和 ASCII 大小写逐字符比较，
+		// 短关键词全表扫描实测快约 10%~15%，且 % / _ / \ 都是普通字符。
+		searchCol := trackSearchSQL
+		if q.PublicSearch {
+			searchCol = trackPublicSearchSQL
+		}
+		parts = append(parts, `instr(`+searchCol+`, ?) > 0`)
 		args = append(args, needle)
 	}
 	if includeLossless {
@@ -192,7 +208,7 @@ func (r *sqliteRepo) trackFTSReady() bool {
 // trigram 最小长度，仍走 instr 全表扫描；目录+关键词已有目录索引先收窄，
 // 也保持 instr，避免两种过滤计划打架。
 func (r *sqliteRepo) ftsMatchArg(q TrackPageQuery) (string, bool) {
-	if normDir(q.Dir) != "" || !r.trackFTSReady() {
+	if queryDir(q) != "" || !r.trackFTSReady() {
 		return "", false
 	}
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
@@ -209,7 +225,12 @@ func (r *sqliteRepo) pageFilterFor(q TrackPageQuery, includeLossless bool) pageF
 	if !ok {
 		return buildTrackFilter(q, includeLossless)
 	}
-	base := buildTrackFilter(TrackPageQuery{Dir: q.Dir, Lossless: q.Lossless}, includeLossless)
+	baseQ := TrackPageQuery{Dir: q.Dir, Lossless: q.Lossless, PublicSearch: q.PublicSearch}
+	if q.PublicSearch {
+		// FTS 的 search_norm 含 path，只作候选集；访客还必须命中公开字段列。
+		baseQ.Q = q.Q
+	}
+	base := buildTrackFilter(baseQ, includeLossless)
 	cond := `rowid IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?)`
 	if base.where == "" {
 		return pageFilter{where: " WHERE " + cond, args: []interface{}{match}, fts: true}
@@ -269,7 +290,7 @@ func safeOffset(page, size int) (int, bool) {
 // 目录条件是前缀区间，几百行就收窄完（<1 ms），仍然交给索引。
 // 无损「未检测」用 COALESCE 包着判不了索引，同样按扫表处理。
 func trackScanFrom(q TrackPageQuery, flt pageFilter) string {
-	if flt.where == "" || normDir(q.Dir) != "" {
+	if flt.where == "" || queryDir(q) != "" {
 		return "tracks"
 	}
 	// FTS 子查询给出候选 rowid，外层必须允许走 INTEGER PRIMARY KEY 反查；
@@ -410,7 +431,7 @@ var selectTrackColumns = func() string {
 	return strings.Join(cols, ",")
 }()
 
-func matchBaseTrack(t model.Track, dir, needle string) bool {
+func matchBaseTrack(t model.Track, dir, needle string, public bool) bool {
 	tdir := normDir(t.AlbumDir)
 	if dir != "" && tdir != dir && !strings.HasPrefix(tdir, dir+"/") {
 		return false
@@ -418,9 +439,11 @@ func matchBaseTrack(t model.Track, dir, needle string) bool {
 	if needle == "" {
 		return true
 	}
-	hay := strings.ToLower(core.FoldWidth(t.Title + " " + t.Name + " " +
-		t.AlbumName + " " + t.Artist + " " + t.Path))
-	return strings.Contains(hay, needle)
+	hay := t.Title + " " + t.Name + " " + t.AlbumName + " " + t.Artist
+	if !public {
+		hay += " " + t.Path
+	}
+	return strings.Contains(strings.ToLower(core.FoldWidth(hay)), needle)
 }
 
 func matchLosslessFilter(level, filter string) bool {
@@ -501,8 +524,8 @@ type memoryTrackRow struct {
 }
 
 func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]memoryTrackRow, []memoryTrackRow) {
-	dir := normDir(q.Dir)
-	// 口径必须跟 SQLite 路径（:124）和 matchBaseTrack 的 haystack 一把尺：
+	dir := queryDir(q)
+	// 口径必须跟 SQLite 路径和 matchBaseTrack 的 haystack 一把尺：
 	// 那边都折了全角，needle 只小写的话输入全角「ＡＢ」在内存回退里永远搜不到。
 	needle := strings.ToLower(core.FoldWidth(strings.TrimSpace(q.Q)))
 	var all, filtered []memoryTrackRow
@@ -510,7 +533,7 @@ func collectMemoryTracks(lib *model.Library, q TrackPageQuery) ([]memoryTrackRow
 		return all, filtered
 	}
 	for key, t := range lib.Tracks {
-		if !matchBaseTrack(t, dir, needle) {
+		if !matchBaseTrack(t, dir, needle, q.PublicSearch) {
 			continue
 		}
 		row := memoryTrackRow{key: key, track: t}

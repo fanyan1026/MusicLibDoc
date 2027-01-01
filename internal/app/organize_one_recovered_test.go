@@ -77,6 +77,17 @@ func TestApplyOrganizeOneUnknownRecordsUnresolvedAndSupersedesOld(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dst, "new-target-content")
+	wantHash, err := intake.HashFile(dst)
+	if err != nil || wantHash == "" {
+		t.Fatalf("准备目标哈希失败：%q err=%v", wantHash, err)
+	}
+	if got := resolveOrganizeOneHash(dst, "executor-hash"); got != "executor-hash" {
+		t.Fatalf("应优先复用执行器哈希，实际 %q", got)
+	}
 	oldExec := organizeOneExecute
 	t.Cleanup(func() { organizeOneExecute = oldExec })
 	organizeOneExecute = func(organize.Item, organize.ExecOptions) organize.Outcome {
@@ -110,5 +121,8 @@ func TestApplyOrganizeOneUnknownRecordsUnresolvedAndSupersedesOld(t *testing.T) 
 	}
 	if len(pending[0].NoteParts) == 0 || pending[0].NoteParts[0].Code != "organize_commit_exists_unknown" {
 		t.Fatalf("待核对记录应保留结构化备注：%+v", pending[0].NoteParts)
+	}
+	if pending[0].Hash != wantHash || pending[0].DstHash != wantHash {
+		t.Fatalf("待核对记录应带目标内容哈希：Hash=%q DstHash=%q want=%q", pending[0].Hash, pending[0].DstHash, wantHash)
 	}
 }

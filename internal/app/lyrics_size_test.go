@@ -11,6 +11,7 @@ import (
 
 func TestSaveLyricsRefusesOversizedExistingFile(t *testing.T) {
 	dir := t.TempDir()
+	useTempConfig(t, map[string]any{"music_dirs": []string{dir}})
 	target := filepath.Join(dir, "huge.lrc")
 	f, err := os.Create(target)
 	if err != nil {

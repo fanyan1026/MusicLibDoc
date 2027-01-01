@@ -14,6 +14,7 @@ import (
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
 	"github.com/fanyan1026/MusicLibDoc/internal/naming"
 	"github.com/fanyan1026/MusicLibDoc/internal/provider"
+	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
 // albumCoverBytes 取用于写入音频的封面：优先平台封面，其次专辑目录封面。
@@ -243,9 +244,25 @@ func (s *tagScrape) precheck(rec model.Track, updates map[string]string, cover [
 	}
 }
 
+func tagScrapePathError(path string) error {
+	if strings.TrimSpace(path) == "" {
+		return fmt.Errorf("音频路径为空")
+	}
+	if !store.LoadRootPolicy().CheckLoose(path).Allow {
+		return fmt.Errorf("曲目路径不在音乐目录内")
+	}
+	return nil
+}
+
 // write 真正写标签+封面并打日志。写失败只 warn 并跳过这首。
 // 标签写入本身是 staging + 校验 + rename（失败时原文件不受影响），不再额外做备份。
 func (s *tagScrape) write(rec model.Track, updates map[string]string, cover []byte) bool {
+	if err := tagScrapePathError(rec.Path); err != nil {
+		if s.j != nil {
+			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", rec.Name, err.Error()), "tag_scrape_write_failed", model.NoteParams{"name": rec.Name, "detail": err.Error()})
+		}
+		return false
+	}
 	if err := media.WriteAudioTagsWithCover(rec.Path, updates, cover, nil, false); err != nil {
 		if s.j != nil {
 			s.j.LogP("warn", fmt.Sprintf("%s · 写标签/封面失败：%s", rec.Name, err.Error()), "tag_scrape_write_failed", model.NoteParams{"name": rec.Name, "detail": err.Error()})

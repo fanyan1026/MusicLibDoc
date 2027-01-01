@@ -513,6 +513,9 @@ func (r *autoIngestRun) recordUnresolved(it organize.Item, size, mtime int64, ou
 		Source: intake.SourceAuto, Src: it.Src, Dst: it.Dst, Size: size, MTime: mtime,
 		Sidecars: out.Sidecars, Note: note,
 	}
+	if hash := organizeResolvedIntakeHash(it.Dst, out.Hash); hash != "" {
+		entry.Hash, entry.DstHash = hash, hash
+	}
 	if len(out.Notes) > 0 {
 		for _, n := range out.Notes {
 			entry.NoteParts = append(entry.NoteParts, intake.NotePart{Text: n.Text, Code: n.Code, Params: n.Params})
