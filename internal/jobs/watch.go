@@ -161,11 +161,16 @@ func (m *Manager) StartMusicWatcherContext(ctx context.Context) {
 	m.watchMu.Unlock()
 
 	// 接口登记的「搬过文件的目录」由这个循环补扫，与实时会话互不依赖。
-	startRescanLoop(runCtx, m)
+	// 记录本次拉起的补扫退出通道，监听循环退出时先等它收尾，保证停止后
+	// 可以立即重新启动，不会撞上尚未复位状态的旧补扫循环。
+	rescanDone := startRescanLoop(runCtx, m)
 
 	go func() {
 		defer func() {
 			cancel()
+			if rescanDone != nil {
+				<-rescanDone
+			}
 			m.watchMu.Lock()
 			if m.watchDone == done {
 				m.watchRunning = false
@@ -243,6 +248,7 @@ func (m *Manager) StopBackgroundContext(ctx context.Context) bool {
 	if m != nil {
 		dones = append(dones, m.beginStopMusicWatcher())
 	}
+	dones = append(dones, beginStopRescanLoop())
 	dones = append(dones, beginStopAutoIngest())
 	ok := true
 	for _, done := range dones {

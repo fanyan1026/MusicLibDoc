@@ -29,7 +29,6 @@ const (
 )
 
 var (
-	autoIngestOnce   sync.Once
 	autoIngestMu     sync.Mutex
 	autoIngestCancel context.CancelFunc
 	autoIngestDone   chan struct{}
@@ -125,41 +124,49 @@ func (m *Manager) StartAutoIngest() {
 }
 
 // StartAutoIngestContext 启动后台自动入库轮询；ctx 取消后轮询循环退出。
-// 单例语义不变：重复调用（无论 ctx）不会启动第二个轮询 goroutine。
+// 运行中重复调用是幂等 no-op；停止后再次调用会重新拉起。
 func (m *Manager) StartAutoIngestContext(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	autoIngestOnce.Do(func() {
-		runCtx, cancel := context.WithCancel(ctx)
-		done := make(chan struct{})
-		autoIngestMu.Lock()
-		autoIngestCancel = cancel
-		autoIngestDone = done
+	autoIngestMu.Lock()
+	if autoIngestCancel != nil { // 运行中：幂等，不覆盖现有实例
 		autoIngestMu.Unlock()
-		go func() {
-			defer close(done)
-			// 启动后先等一轮，让扫描/登录等初始化完成，不要抢启动时的磁盘。
-			timer := time.NewTimer(autoIngestInterval)
-			defer timer.Stop()
-			for {
-				select {
-				case <-runCtx.Done():
-					return
-				case <-timer.C:
-				}
-				if runCtx.Err() != nil {
-					return
-				}
-				// 单轮兜底：一轮主逻辑 panic 不该带走整个轮询循环。
-				func() {
-					defer store.RecoverLog("自动入库轮询", nil)
-					runAutoIngestOnceContext(runCtx)
-				}()
-				timer.Reset(autoIngestInterval)
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	autoIngestCancel, autoIngestDone = cancel, done
+	autoIngestMu.Unlock()
+	go func() {
+		defer func() {
+			autoIngestMu.Lock()
+			if autoIngestDone == done { // 只清自己这轮，防止旧实例误清新实例
+				autoIngestCancel, autoIngestDone = nil, nil
 			}
+			autoIngestMu.Unlock()
+			close(done)
 		}()
-	})
+		// 启动后先等一轮，让扫描/登录等初始化完成，不要抢启动时的磁盘。
+		timer := time.NewTimer(autoIngestInterval)
+		defer timer.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-timer.C:
+			}
+			if runCtx.Err() != nil {
+				return
+			}
+			// 单轮兜底：一轮主逻辑 panic 不该带走整个轮询循环。
+			func() {
+				defer store.RecoverLog("自动入库轮询", nil)
+				runAutoIngestOnceContext(runCtx)
+			}()
+			timer.Reset(autoIngestInterval)
+		}
+	}()
 }
 
 // beginStopAutoIngest 取消自动入库轮询并返回退出通道；正在执行的一轮会在当前

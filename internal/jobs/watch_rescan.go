@@ -23,9 +23,11 @@ import (
 )
 
 var (
-	rescanMu       sync.Mutex
-	rescanPending  = map[string]bool{}
-	rescanLoopOnce sync.Once
+	rescanMu      sync.Mutex
+	rescanPending = map[string]bool{}
+	rescanLoopMu  sync.Mutex
+	rescanRunning bool
+	rescanDone    chan struct{}
 
 	// 实时监控自动刮削的待处理曲目：某一批失败/超时时，本批及后续批次不能直接丢弃，
 	// 留给下一次监控事件或重扫触发时继续处理。
@@ -169,46 +171,73 @@ func PersistRescanPending() error {
 	return store.SaveRescanPendingDirs(dirs)
 }
 
-// startRescanLoop 由 StartMusicWatcherContext 启动一次：把 RequestRescan 登记的
-// 目录交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。ctx 取消后
-// 循环退出，不再发起新的补扫。
-func startRescanLoop(ctx context.Context, m *Manager) {
+// startRescanLoop 由 StartMusicWatcherContext 启动补扫循环：把 RequestRescan
+// 登记的目录交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。
+// ctx 取消后循环退出；监听重启时若已停止会重新拉起（含持久化目录合并）。
+// 返回本次拉起的退出通道（供监听收尾等待）；已有实例在运行时返回 nil。
+func startRescanLoop(ctx context.Context, m *Manager) chan struct{} {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	rescanLoopOnce.Do(func() {
-		loadPersistedRescanDirs()
-		go func() {
-			t := time.NewTicker(5 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
+	rescanLoopMu.Lock()
+	if rescanRunning { // 已在运行：幂等
+		rescanLoopMu.Unlock()
+		return nil
+	}
+	rescanRunning = true
+	done := make(chan struct{})
+	rescanDone = done
+	rescanLoopMu.Unlock()
+	loadPersistedRescanDirs() // 重启路径也要合并持久化目录
+	go func() {
+		defer func() {
+			rescanLoopMu.Lock()
+			if rescanDone == done {
+				rescanRunning = false
+				rescanDone = nil
+			}
+			rescanLoopMu.Unlock()
+			close(done)
+		}()
+		// 继续直接用传入的 ctx（挂 watcher runCtx 下），取消由监听 ctx 传播。
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// 单轮兜底：一次 panic 只该丢这一轮，循环必须活着，
+			// 否则搬过文件的目录再也不会有增量补扫。
+			func() {
+				defer store.RecoverLog("重扫循环", nil)
+				dirs := takeRescanDirs()
+				if len(dirs) == 0 {
 					return
-				case <-t.C:
 				}
 				if ctx.Err() != nil {
+					requeueRescan(dirs)
 					return
 				}
-				// 单轮兜底：一次 panic 只该丢这一轮，循环必须活着，
-				// 否则搬过文件的目录再也不会有增量补扫。
-				func() {
-					defer store.RecoverLog("重扫循环", nil)
-					dirs := takeRescanDirs()
-					if len(dirs) == 0 {
-						return
-					}
-					if ctx.Err() != nil {
-						requeueRescan(dirs)
-						return
-					}
-					if m.startWatchScan(dirs) == nil {
-						requeueRescan(dirs)
-					}
-				}()
-			}
-		}()
-	})
+				if m.startWatchScan(dirs) == nil {
+					requeueRescan(dirs)
+				}
+			}()
+		}
+	}()
+	return done
+}
+
+// beginStopRescanLoop 返回补扫循环退出通道，供停服限时等待；取消本身由
+// 监听 ctx 的取消触发（StopBackgroundContext 已先 beginStopMusicWatcher）。
+func beginStopRescanLoop() chan struct{} {
+	rescanLoopMu.Lock()
+	defer rescanLoopMu.Unlock()
+	return rescanDone
 }
 
 // mergeWatchScanTracks 在写锁内按当前曲库合并本次扫描到的曲目，不改动 tracks。

@@ -71,16 +71,28 @@ func TestStartMusicWatcherContextStopsOnCancel(t *testing.T) {
 	if done2 == nil {
 		t.Fatal("停止后再次启动应建立新的监听循环")
 	}
+	rescanLoopMu.Lock()
+	rescanUp := rescanRunning && rescanDone != nil
+	rescanLoopMu.Unlock()
+	if !rescanUp {
+		t.Fatal("重启监听后应重新拉起补扫循环（消除旧 Once 盲区）")
+	}
 	m.StopMusicWatcher()
 	select {
 	case <-done2:
 	default:
 		t.Fatal("StopMusicWatcher 返回时新循环应已退出")
 	}
+	rescanLoopMu.Lock()
+	stillRescanning := rescanRunning || rescanDone != nil
+	rescanLoopMu.Unlock()
+	if stillRescanning {
+		t.Fatal("监听退出后补扫循环状态应复位")
+	}
 }
 
-// 自动入库轮询在 ctx 取消或 StopAutoIngest 调用后退出，不能常驻到进程结束。
-// sync.Once 保证全进程只有一个轮询，测试只断言停止不会卡住且重复调用幂等。
+// 自动入库轮询在 ctx 取消或停止调用后退出，不能常驻到进程结束；
+// 状态机保证运行中重复启动幂等，停止后可重新拉起。
 func TestStopAutoIngestStopsPollingLoop(t *testing.T) {
 	newTestManager(t)
 	if err := store.SaveConfig(store.Obj{"organize": map[string]any{"auto_ingest": false}}); err != nil {
@@ -102,6 +114,37 @@ func TestStopAutoIngestStopsPollingLoop(t *testing.T) {
 	// 再次停止应保持幂等，不重复等待已关闭的通道。
 	if !waitBackgroundDone(context.Background(), beginStopAutoIngest()) {
 		t.Fatal("已停止的自动入库轮询应可重复等待")
+	}
+
+	// 停止后重启：状态复位后重新拉起，再次停止仍能等待退出。
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	Default.StartAutoIngestContext(ctx2)
+	autoIngestMu.Lock()
+	restarted := autoIngestCancel != nil
+	autoIngestMu.Unlock()
+	if !restarted {
+		t.Fatal("停止后再次启动应重新拉起轮询循环")
+	}
+	// 运行中重复启动仍是幂等 no-op，不能替换现有完成通道。
+	autoIngestMu.Lock()
+	beforeDone := autoIngestDone
+	autoIngestMu.Unlock()
+	Default.StartAutoIngestContext(context.Background())
+	autoIngestMu.Lock()
+	sameInstance := autoIngestCancel != nil && autoIngestDone == beforeDone
+	autoIngestMu.Unlock()
+	if !sameInstance {
+		t.Fatal("运行中重复启动自动入库不应替换现有轮询实例")
+	}
+	if !waitBackgroundDone(context.Background(), beginStopAutoIngest()) {
+		t.Fatal("再次停止自动入库轮询不应阻塞")
+	}
+	autoIngestMu.Lock()
+	cleared := autoIngestCancel == nil && autoIngestDone == nil
+	autoIngestMu.Unlock()
+	if !cleared {
+		t.Fatal("再次停止后状态应复位，允许下一次重启")
 	}
 }
 
