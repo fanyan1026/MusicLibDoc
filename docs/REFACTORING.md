@@ -10,7 +10,7 @@
 
 按“领域层公开面不再收发 raw map”的标准，**已完成**：此前显示 `domain 0` 是分类口径错误（部分理由含糊为“按调用频率评估是否类型化”的函数被归入 `json`）。`internal/fix` 的 23 项、`internal/match` 的 7 项、`internal/scan` 的 20 项、`internal/albummeta` 的 6 项与 `internal/provider` 的 6 项迁移已完成（match 另 1 项联网别名建议结果识别为 job summary/API JSON 载荷）；随后再次审计剩余 `json` 条目，把 `core` 的 6 个歌词/匹配 raw-map helper 与 `model.AlbumMetaFields` 重新如实归类为 `domain` 债务；`core` 6 项已迁到 `core.TrackMeta` 参数（`model.Track.Meta()` 显式投影），`model.AlbumMetaFields` 已删除并由现有 `model.Album` 承载（动态字段留在 `Extra`），专辑编辑、迁移与清理流程统一走类型化记录。当前门禁基线为 **domain 0 项 + boundary 78 项**（json 62 / config 7 / error 9，共 78 项）。`scan` 包级钩子与 `albummeta` manual 负载已迁到 `model.Track` / `model.Manual`，装配层旧 raw 适配器已删除（见 §4.1）。
 
-结构规范化阶段**已收口**，停止继续拆包和新增抽象层；“零动态 map、所有遍历与 rename 形式统一”不是目标，明确保留的边界见 §5。当前剩余仅为交付收尾：推送 `origin/main`、远端 CI、最终 FPK 打包/升级回滚验证、最终提交上的 `run_go_coverage.py --strict` 复核，以及默认 `balanced` 扫描节流档在 fnOS 测试环境的实测。
+结构规范化阶段**已收口**，停止继续拆包和新增抽象层；“零动态 map、所有遍历与 rename 形式统一”不是目标，明确保留的边界见 §5。最终 FPK 打包/升级回滚验证与默认 `balanced` 档 fnOS 实测已完成；当前剩余仅为推送 `origin/main`、远端 CI 和最终提交上的 `run_go_coverage.py --strict` 复核。
 
 | 验收维度 | 状态 |
 |---|---|
@@ -18,7 +18,7 @@
 | 构建、全量测试、静态检查、仓库门禁 | 已通过（2027-01-01 基线；改动包 `-race` 通过，全量 `-race` 以 Linux CI 为准，见 §3） |
 | 领域类型化（typed-boundary） | `domain` 债务归零、`boundary` 78 项；`fix`、`match`、`scan`、`albummeta`、`provider`、`core` 与 `model.AlbumMetaFields` 历史债务均已完成；`scan` 包级钩子与 `albummeta` manual 负载已迁到 `model.Track` / `model.Manual` |
 | 外围统一（大包 / 所有遍历与 rename） | 有意保留部分边界，不追求形式统一 |
-| 交付验证 | fnOS 测试虚拟机回归、10 万首基准、浏览器 10 页验收、Samba/CIFS 只读挂载已完成；推送/远端 CI、最终 FPK 打包与升级回滚验证、默认 `balanced` 档实测待完成 |
+| 交付验证 | fnOS 测试虚拟机回归、10 万首基准、浏览器 10 页验收、Samba/CIFS 只读挂载、最终 FPK 打包/升级回滚验证与默认 `balanced` 档实测已完成；推送/远端 CI 与最终 strict coverage 待完成 |
 
 ## 2. 已落地的核心不变量
 
@@ -43,7 +43,9 @@
 - 仓库 Python 门禁：除需要新覆盖率报告的 `check_coverage.py` 外，`check_module_deps.py`、`check_typed_boundaries.py --strict`（domain 0 / boundary 78）、`check_structure.py --strict`、`check_docs.py`、`check_errkind.py`、`check_i18n.py`、`check_legacy_path_calls.py`、`check_primitive_calls.py`、`check_dead_exports.py`、`check_hardcode.py`、`check_version.py`、`release_notes.py --check`，以及 `python -m unittest discover -s tools -p 'test_*.py'`（42 个辅助测试）全部通过；最终提交上仍需重跑 `tools/run_go_coverage.py --strict`
 - 前端 `npm test`（50 个测试文件、335 个用例）、`npm run typecheck`、`npm run coverage`（行/语句 96%、分支 85%、函数 73%）通过；`App.shell.test.tsx` 的抽屉移除断言改用 `waitForElementToBeRemoved`，coverage 插桩下连续 3 次通过
 - fnOS 测试虚拟机验证通过：官方 E2E 39/39、API 回归（访客搜索脱敏、访客写接口 403、配置白名单、共享根 ACL）、浏览器 10 个页面与专辑详情/搜索验收（0 控制台错误/异常/失败请求）、Samba + CIFS 只读挂载测试
-- 10 万首曲库基准（全速档）：扫描 97.51s（约 1025.5 首/秒），峰值 RSS 约 1260.3 MB；默认 `balanced` 档尚未实测
+- 10 万首曲库基准（全速档）：扫描 97.51s（约 1025.5 首/秒），峰值 RSS 约 1260.3 MB；默认 `balanced` 档在 fnOS 测试虚拟机 6085 首合成库实测：6085 首耗时 76.0s、80.1 首/秒，脚本墙钟 81.16s，峰值 RSS 176.5 MB，扫描期间平均 CPU 6.0%
+- 2027-01-01 扫描优先级修复（`b704fff`）：修正 Linux `getpriority` 原始值（`20 - nice`）被当成 nice 基线的问题；Windows 全量 `go test ./...` 与仓库门禁通过，Linux 交叉编译测试在 fnOS 虚拟机以普通账号和 root 分别通过（root 恢复基线、普通账号保持 nice 10 并如实告警）
+- 最终签名 FPK 验证（`b704fff`，2.3.21 amd64）：fnOS Web UI 从 2.3.21 升级到修复代码的 2.3.22 临时测试包成功；按平台不支持原位降级的约束，卸载测试版后安装最终 2.3.21 包完成回滚，配置与曲库数据保留（46 首），网关 Web UI 页面正常打开
 
 ## 4. 已落地边界与明确保留项
 
@@ -163,8 +165,8 @@
 - [x] 已回退 `internal/jobs` 的 `TaskContext`/`Scheduler` 单实现接口与 `scheduleTask` 包装：任务直接使用 `*Job`，提交走 `Manager.SubmitTask`，保留 `Task`/`TaskFunc`；任务族仍留 `jobs` 包，待出现独立依赖/测试节奏/变更频率证据再评估 `jobs/tasks/xxx`
 - [x] fnOS 测试虚拟机回归：官方 E2E 39/39、API 回归（访客搜索脱敏/写接口 403/配置白名单/共享根 ACL）、浏览器 10 页与专辑详情/搜索验收、Samba + CIFS 只读挂载测试通过
 - [x] 10 万首曲库基准（全速档）：扫描 97.51s（约 1025.5 首/秒），峰值 RSS 约 1260.3 MB
-- [ ] 默认 `balanced` 扫描节流档在 fnOS 测试环境实测
-- [ ] 基于最终提交重新打包 FPK 并验证升级/回滚
+- [x] 默认 `balanced` 扫描节流档在 fnOS 测试环境实测（6085 首，76.0s，80.1 首/秒）
+- [x] 基于最终提交重新打包 FPK 并验证升级/回滚（2.3.21 → 2.3.22 升级，卸载测试版后安装最终 2.3.21 回滚，数据保留）
 - [ ] 将本地提交推送到 `origin/main`，确认远端 CI 通过
 - [ ] 在最终提交上重跑 `tools/run_go_coverage.py --strict` 并确认覆盖率门禁通过
 - [x] 第 4.5 节两个上下文绑定项已处理（`cookieCheck` 绑定请求上下文、`ActReplaceLyric` 绑定任务上下文），并补对应回归测试
