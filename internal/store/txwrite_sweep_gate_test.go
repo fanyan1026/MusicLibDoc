@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 )
 
 func TestSweepGateKeyFollowsPlatformCaseSemantics(t *testing.T) {
@@ -15,20 +16,29 @@ func TestSweepGateKeyFollowsPlatformCaseSemantics(t *testing.T) {
 	a := filepath.Join(dir, "Album")
 	b := filepath.Join(dir, "album")
 	ka, kb := sweepGateKey(a), sweepGateKey(b)
-	switch runtime.GOOS {
-	case "windows":
+	if pathguard.CaseInsensitive(dir) {
 		if ka != kb {
-			t.Fatalf("Windows 上同一目录不同大小写应归一为同一 key：%q vs %q", ka, kb)
+			t.Fatalf("大小写不敏感文件系统上同一目录不同大小写应归一为同一 key：%q vs %q", ka, kb)
 		}
 		if ka != strings.ToLower(ka) {
-			t.Fatalf("Windows 上 key 应为小写：%q", ka)
+			t.Fatalf("大小写不敏感文件系统上 key 应为小写：%q", ka)
 		}
-	case "darwin":
-		// 保持平台既有口径，仅验证稳定生成 key。
-	default:
-		if ka == kb {
-			t.Fatalf("大小写敏感平台不应合并不同目录 key：%q", ka)
-		}
+	} else if ka == kb {
+		t.Fatalf("大小写敏感文件系统不应合并不同目录 key：%q", ka)
+	}
+}
+
+func TestSweepGateKeyUsesCaseInsensitiveProbe(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "Album")
+	b := filepath.Join(dir, "album")
+	insensitive := func(string) bool { return true }
+	if sweepGateKeyFor(a, insensitive) != sweepGateKeyFor(b, insensitive) {
+		t.Fatal("探针判定大小写不敏感时应归一为同一 key")
+	}
+	sensitive := func(string) bool { return false }
+	if sweepGateKeyFor(a, sensitive) == sweepGateKeyFor(b, sensitive) {
+		t.Fatal("探针判定大小写敏感时不应折叠路径")
 	}
 }
 

@@ -365,7 +365,6 @@ func normalizeWatchRootsWithConfig(snap *store.Config, dirs []string) []string {
 	if len(dirs) == 0 {
 		return scan.CanonicalRoots(rawCfg, configured)
 	}
-	excludes := excludeMapSnapshot(snap)
 	policy := snap.RootPolicyForRoots(configured)
 	valid := map[string]bool{}
 	for _, d := range configured {
@@ -378,7 +377,9 @@ func normalizeWatchRootsWithConfig(snap *store.Config, dirs []string) []string {
 		if !valid[d] && !policy.CheckLoose(d).Allow {
 			continue
 		}
-		if excludes[filepath.Base(d)] {
+		// 显式配置的根自身豁免；其余路径按解析后的真实目标检查隐藏目录与
+		// exclude_dirs，正常名字的软链指向排除目录时不能成为新的监听根。
+		if !valid[d] && scan.PathBlockedByScanRules(rawCfg, d, policy.AllowedSymlinkRoots()) {
 			continue
 		}
 		if seen[d] {

@@ -50,3 +50,5 @@ func PublishOverwrite(src, dst, backup string) error {
 // RestoreOverwrite 回滚旧文件同样不能用覆盖式 rename：目标若在失败窗口被并发创建，
 // 必须返回 ErrExist 让上层保留并发文件并报 unknown（备份路径会交给用户）。
 func RestoreOverwrite(src, dst string) error { return atomicfs.RenameNoReplace(src, dst) }
+
+func overwriteSupportsExchange() bool { return true }

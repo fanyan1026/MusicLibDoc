@@ -257,28 +257,73 @@ def _cert_rsa_public_key(cert_der):
     return int.from_bytes(values[0][1], "big"), int.from_bytes(values[1][1], "big")
 
 
-def verify_fpk_package(path):
-    """校验包内权限、manifest app.tgz MD5、checksums 与签名；返回问题列表。"""
+def _compare_layout(label, expected, actual, problems, optional=()):
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected) - set(optional))
+    if missing:
+        problems.append("%s文件清单缺少：%s" % (label, ", ".join(missing)))
+    if extra:
+        problems.append("%s文件清单多出：%s" % (label, ", ".join(extra)))
+
+
+def verify_fpk_package(
+    path,
+    expected_outer=None,
+    expected_inner=None,
+    expected_version=None,
+    expected_platform=None,
+    optional_inner=(),
+):
+    """校验包内文件清单、权限、manifest 元数据/app.tgz MD5、checksums 与签名；返回问题列表。
+
+    expected_outer / expected_inner 传入期望的文件路径集合时，额外核对清单完全一致
+    （外层允许 fnpack 签名附带的 META-INF 文件）；不传时保持旧的宽松模式。
+    """
     problems = []
     with open(path, "rb") as fh:
         outer_raw = gzip.decompress(fh.read())
     members, files = _read_tar_members(outer_raw)
     for member in members:
+        if not member.isdir() and not member.isfile():
+            problems.append("外层包含不支持的条目类型：%s" % member.name)
         want = 0o755 if member.isdir() else _wanted_outer_mode(member.name)
         if member.mode != want:
             problems.append("外层权限 %s=%o（应为 %o）" % (member.name, member.mode, want))
     if "app.tgz" not in files or "manifest" not in files:
         return problems + ["缺少 app.tgz 或 manifest"]
+    if expected_outer is not None:
+        actual_outer = {
+            m.name for m in members
+            if m.isfile() and not m.name.startswith("META-INF/")
+        }
+        _compare_layout("外层", expected_outer, actual_outer, problems)
 
     inner_raw = gzip.decompress(files["app.tgz"])
     with tarfile.open(fileobj=io.BytesIO(inner_raw), mode="r:") as inner:
         inner_members = inner.getmembers()
     for member in inner_members:
+        if not member.isdir() and not member.isfile():
+            problems.append("内层包含不支持的条目类型：%s" % member.name)
         want = 0o755 if member.isdir() else _wanted_inner_mode(member.name)
         if member.mode != want:
             problems.append("内层权限 %s=%o（应为 %o）" % (member.name, member.mode, want))
+    if expected_inner is not None:
+        actual_inner = {m.name for m in inner_members if m.isfile()}
+        _compare_layout("内层", expected_inner, actual_inner, problems, optional_inner)
 
-    mm = re.search(rb"(?m)^checksum\s*=\s*([0-9a-fA-F]+)", files["manifest"])
+    manifest = files["manifest"]
+    if expected_version is not None:
+        vm = re.search(rb"(?m)^version\s*=\s*(\S+)\s*$", manifest)
+        if not vm or vm.group(1).decode("ascii", "replace") != expected_version:
+            got = vm.group(1).decode("ascii", "replace") if vm else "缺失"
+            problems.append("manifest version=%s（应为 %s）" % (got, expected_version))
+    if expected_platform is not None:
+        pm = re.search(rb"(?m)^platform\s*=\s*(\S+)\s*$", manifest)
+        if not pm or pm.group(1).decode("ascii", "replace") != expected_platform:
+            got = pm.group(1).decode("ascii", "replace") if pm else "缺失"
+            problems.append("manifest platform=%s（应为 %s）" % (got, expected_platform))
+
+    mm = re.search(rb"(?m)^checksum\s*=\s*([0-9a-fA-F]+)", manifest)
     if not mm:
         problems.append("manifest 缺少 checksum")
     elif mm.group(1).lower() != hashlib.md5(files["app.tgz"]).hexdigest().encode():
@@ -286,12 +331,18 @@ def verify_fpk_package(path):
 
     if "META-INF/checksums.json" in files:
         checksums = json.loads(files["META-INF/checksums.json"].decode("utf-8"))
+        listed = set()
         for entry in checksums.get("files", []):
             name = entry.get("path")
+            listed.add(name)
             if name not in files:
                 problems.append("checksums 引用了缺失文件 %s" % name)
             elif hashlib.sha256(files[name]).hexdigest() != entry.get("sha256"):
                 problems.append("checksums 哈希不一致 %s" % name)
+        if expected_outer is not None:
+            missing = sorted(set(expected_outer) - listed)
+            if missing:
+                problems.append("checksums 未登记文件：%s" % ", ".join(missing))
         if "META-INF/signature.json" in files and "META-INF/developer.crt" in files:
             sig_obj = json.loads(files["META-INF/signature.json"].decode("utf-8"))
             cert_der = ssl.PEM_cert_to_DER_cert(

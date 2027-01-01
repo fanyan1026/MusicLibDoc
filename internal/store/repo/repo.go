@@ -29,6 +29,9 @@ var (
 	// ErrRepoReplaced 表示运行期间 SQLite 库文件被外部删除/截断/替换并已重建空库，
 	// 增量写入可能丢失旧数据，必须等整库快照重写或重新加载后再写。
 	ErrRepoReplaced = errors.New("曲库文件已被外部替换或重建，需要整库重写")
+	// ErrSchemaTooNew 表示 SQLite 库的 schema 版本高于当前程序支持的上限：
+	// 数据可能来自更新版本的 MusicLibDoc，旧程序必须以只读失败关闭，绝不能降级改写。
+	ErrSchemaTooNew = errors.New("曲库数据库版本高于当前程序支持")
 )
 
 // Repo 是曲库持久层接口。实现必须保证 Save 是原子的：
@@ -446,6 +449,19 @@ func (r *sqliteRepo) openLocked() error {
 			return nil
 		}
 		if r.ready.Load() && r.connFileCurrent() {
+			// 复用连接也必须复核版本上限：库文件可能被更新版本的程序原地升级；
+			// 发现版本过新立即关闭并清掉就绪标记，后续所有读写继续失败关闭。
+			ver, verr := querySchemaVersion(r.db)
+			if verr != nil {
+				return verr
+			}
+			if ver > sqliteSchemaVersion {
+				_ = r.closeLocked()
+				r.ready.Store(false)
+				r.ftsState.Store(0)
+				r.pageCache.reset()
+				return schemaTooNewError(ver)
+			}
 			return nil
 		}
 		// 复用连接发现库文件被删/替换/截断：关闭旧句柄重建 schema，并清掉分页缓存
@@ -476,8 +492,22 @@ func (r *sqliteRepo) openLocked() error {
 			return err
 		}
 	}
+	// 版本检查必须发生在 ready 复用判断、WAL 切换和 ensureSchema 之前：
+	// 更新版本的库可能含旧程序不认识的表/列/触发器，旧程序降级写入会破坏数据。
+	ver, err := querySchemaVersion(db)
+	if err != nil {
+		_ = db.Close()
+		return err
+	}
+	if ver > sqliteSchemaVersion {
+		_ = db.Close()
+		r.ready.Store(false)
+		r.ftsState.Store(0)
+		r.pageCache.reset()
+		return schemaTooNewError(ver)
+	}
 	// ready 只是一份进程内缓存，磁盘上的库文件可能被外部删除、截断或替换。
-	// 每次重新打开都先用一条只读查询核对 schema 版本与核心表是否存在；一旦
+	// 每次重新打开都先用一条只读查询核对 schema 版本与核心对象是否完整；一旦
 	// 不匹配就重新执行 WAL/建表/迁移，避免后续写入永久报 no such table。
 	if r.ready.Load() && r.schemaUsable(db) {
 		r.db = db
@@ -509,21 +539,124 @@ func (r *sqliteRepo) openLocked() error {
 	return nil
 }
 
-// schemaUsable 判断当前打开的数据库是否已经完成本版本初始化。
-// 只读检查，不修改数据库；文件被删成空库/换成旧库时返回 false，由调用方重跑
-// PRAGMA journal_mode=WAL 与 ensureSchema。
-func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
+func querySchemaVersion(db *sql.DB) (int, error) {
 	var ver int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return 0, err
+	}
+	return ver, nil
+}
+
+func schemaTooNewError(ver int) error {
+	return fmt.Errorf("%w: 数据库 schema 为 v%d，当前程序最高支持 v%d，请升级 MusicLibDoc 后再打开该数据目录",
+		ErrSchemaTooNew, ver, sqliteSchemaVersion)
+}
+
+// schemaUsable 判断当前打开的数据库是否已经完成本版本初始化。
+// 只读检查，不修改数据库；缺表、缺列、缺索引、旧版 FTS 触发器或版本不匹配
+// 都返回 false，由调用方重跑 WAL/ensureSchema 修复。极简环境没有 FTS5 时
+// 表与触发器同时不存在属于合法的 LIKE 回退状态，不能误判为需要重建。
+func (r *sqliteRepo) schemaUsable(db *sql.DB) bool {
+	ver, err := querySchemaVersion(db)
+	if err != nil {
 		return false
 	}
-	if ver < sqliteSchemaVersion {
+	if ver != sqliteSchemaVersion {
 		return false
 	}
-	var tables int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
-		WHERE type='table' AND name IN ('tracks','albums','album_meta','meta','scan_checkpoint','scan_checkpoint_tracks')`).Scan(&tables); err != nil {
+	if !sqliteHasObjects(db, "table", []string{
+		"tracks", "albums", "album_meta", "meta", "scan_checkpoint", "scan_checkpoint_tracks",
+	}) {
 		return false
 	}
-	return tables == 6
+	requiredCols := make([]string, 0, len(trackColumns)+1)
+	for _, col := range trackColumns {
+		requiredCols = append(requiredCols, col.name)
+	}
+	// album_dir_norm 是 VIRTUAL 生成列，PRAGMA table_info 看不到，必须查 table_xinfo。
+	requiredCols = append(requiredCols, "album_dir_norm")
+	if !tracksHaveColumns(db, requiredCols) {
+		return false
+	}
+	if !sqliteHasObjects(db, "index", []string{
+		"idx_tracks_album_id",
+		"idx_tracks_album_artist",
+		"idx_tracks_artist",
+		"idx_tracks_artist_id",
+		"idx_tracks_path",
+		"idx_tracks_lrc_path",
+		"idx_tracks_title",
+		"idx_tracks_mtime",
+		"idx_tracks_lossless",
+		"idx_tracks_search_norm_null",
+		"idx_tracks_search_public_norm_null",
+		"idx_tracks_dir_norm",
+		"idx_tracks_order",
+	}) {
+		return false
+	}
+	hasTable, triggers, auCurrent, err := querySearchFTSState(db)
+	if err != nil {
+		return false
+	}
+	if !hasTable && triggers == 0 {
+		return true
+	}
+	return hasTable && triggers == 3 && auCurrent
+}
+
+func sqliteHasObjects(db *sql.DB, typ string, required []string) bool {
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type=?`, typ)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	have := make([]string, 0, len(required)+4)
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false
+		}
+		have = append(have, name)
+	}
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	return namesContainAll(have, required)
+}
+
+func tracksHaveColumns(db *sql.DB, required []string) bool {
+	rows, err := db.Query(`SELECT name FROM pragma_table_xinfo('tracks')`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	have := make([]string, 0, len(required))
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return false
+		}
+		have = append(have, name)
+	}
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	return namesContainAll(have, required)
+}
+
+func namesContainAll(have, required []string) bool {
+	for _, want := range required {
+		found := false
+		for _, got := range have {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

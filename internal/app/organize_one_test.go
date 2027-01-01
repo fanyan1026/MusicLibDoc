@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -18,6 +19,9 @@ func TestOrganizeOneLedgerOverwriteSupersedesPreviousActiveRecords(t *testing.T)
 		t.Fatal(err)
 	}
 	dst := filepath.Join(t.TempDir(), "same.mp3")
+	if err := os.WriteFile(dst, []byte("placed-audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	first, err := led.Add(intake.Entry{Src: "src1", Dst: dst, Status: intake.StatusPlaced})
 	if err != nil {
 		t.Fatal(err)

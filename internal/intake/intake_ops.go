@@ -25,10 +25,10 @@ func sameDstPath(a, b string) bool {
 }
 
 // TouchDstFile 在应用内改写库内目标文件（标签/内嵌封面/内嵌歌词）后，把账本里
-// 该路径的活跃记录更新到最新大小、修改时间与采样内容指纹；返回是否命中记录。
-// 内容指纹读取失败时仍刷新 DstSize/DstMTime 并清空 DstHash，撤销因此退回只比较
-// 目标大小的口径（checkRevertFingerprint 在 expectSize>0 时不再比较 mtime），
-// 不把账本留在旧的落位完整哈希上导致后续撤销被误拒。写盘失败会回滚内存。
+// 该路径的所有活跃记录更新到最新大小、修改时间与采样内容指纹；返回是否命中记录。
+// 内容指纹只采样一次；采样失败时整条记录保持原样并返回错误（fail-closed），
+// 不能用空哈希或只刷新大小冒充“已验证”，撤销会因此要求人工确认。
+// 写盘失败会回滚内存。
 func (l *Ledger) TouchDstFile(path string) (bool, error) {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
@@ -50,34 +50,41 @@ func (l *Ledger) TouchDstFile(path string) (bool, error) {
 	}
 	hash, herr := sampleFingerprintForTest(path)
 	if herr != nil {
-		hash = ""
+		return true, herr
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	var old []Entry
+	changed := false
 	for i := range l.entries {
 		e := &l.entries[i]
 		if !IsActionable(*e) || !sameDstPath(e.Dst, path) {
 			continue
 		}
 		if e.DstSize == size && e.DstMTime == mtime && e.DstHash == hash {
-			return true, herr
+			continue
 		}
-		old := cloneEntries(l.entries)
+		if old == nil {
+			old = cloneEntries(l.entries)
+		}
 		e.DstSize, e.DstMTime, e.DstHash = size, mtime, hash
-		if err := l.saveLocked(); err != nil {
-			l.entries = old
-			return true, err
-		}
-		return true, herr
+		changed = true
 	}
-	return false, nil
+	if !changed {
+		// 至少命中一条活跃记录时保持 hit=true，字段已一致则不做无意义写盘。
+		return true, nil
+	}
+	if err := l.saveLocked(); err != nil {
+		l.entries = old
+		return true, err
+	}
+	return true, nil
 }
 
 // DestinationHash 返回撤销指纹校验应使用的内容哈希：优先用标签/封面改写后
 // 刷新的 DstHash；仅当目标指纹尚未刷新（DstSize==0，旧账本）时退回落位 Hash。
-// TouchDstFile 指纹读取失败会清空 DstHash 但保留 DstSize，此时返回空串让撤销
-// 自动退回只比较大小的口径（checkRevertFingerprint 在 expectSize>0 时不看 mtime），
-// 而不是继续拿落位旧哈希误拒。
+// DstHash 为空而 DstSize>0 表示记录没有可用的目标内容指纹（旧版刷新失败留下的
+// 记录），返回空串让撤销按缺少指纹处理，要求人工确认。
 func (e Entry) DestinationHash() string {
 	if e.DstHash != "" {
 		return e.DstHash

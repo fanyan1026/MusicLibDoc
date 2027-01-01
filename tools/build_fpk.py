@@ -102,6 +102,57 @@ def check_versions(version):
         )
 
 
+def overlay_static_files(sub):
+    """列出 fpk/<sub>/ 下应打进包里的正式文件（排除隐藏文件与编辑器临时文件）。"""
+    sdir = os.path.join(OVERLAY, sub)
+    if not os.path.isdir(sdir):
+        return []
+    names = []
+    for name in sorted(os.listdir(sdir)):
+        fp = os.path.join(sdir, name)
+        if not os.path.isfile(fp):
+            continue
+        if name.startswith((".", "__")) or name.endswith((".pyc", ".swp", ".tmp", "~")):
+            continue
+        names.append(name)
+    return names
+
+
+def expected_package_layout():
+    """返回 FPK 应包含的外层/内层文件清单，供打包后自检逐项比对。"""
+    outer = {"app.tgz", "manifest", "ICON.PNG", "ICON_256.PNG"}
+    for sub in ("cmd", "config", "wizard"):
+        outer.update(sub + "/" + name for name in overlay_static_files(sub))
+    inner = {
+        "server/MusicLibDoc",
+        "ui/config",
+        "ui/images/icon-64.png",
+        "ui/images/icon-256.png",
+    }
+    return sorted(outer), sorted(inner)
+
+
+def verify_built_package(out, version, platform, fnpack_mode=False):
+    outer, inner = expected_package_layout()
+    # 旧版 fnpack 会把顶层 config/ 同时打进 app.tgz；允许这两个已知文件出现，
+    # 但其余任何多出/缺失条目都按清单不一致处理。
+    optional_inner = tuple("config/" + n for n in overlay_static_files("config")) if fnpack_mode else ()
+    return verify_fpk_package(
+        out,
+        expected_outer=outer,
+        expected_inner=inner,
+        expected_version=version,
+        expected_platform=platform,
+        optional_inner=optional_inner,
+    )
+
+
+def verify_built_package_or_die(out, version, platform, fnpack_mode=False):
+    problems = verify_built_package(out, version, platform, fnpack_mode=fnpack_mode)
+    if problems:
+        raise SystemExit("FPK 自检失败：\n  - " + "\n  - ".join(problems))
+
+
 def add_bytes(tar, name, data, mode=0o644):
     info = tarfile.TarInfo(name)
     info.size = len(data)
@@ -290,12 +341,8 @@ def prepare_fnpack_source(arch, binary, manifest_source, workdir):
     # 与 fpk_permissions.py 的校验口径一致。
     for sub in ("cmd", "config", "wizard"):
         sdir = os.path.join(OVERLAY, sub)
-        for name in sorted(os.listdir(sdir)):
+        for name in overlay_static_files(sub):
             fp = os.path.join(sdir, name)
-            if not os.path.isfile(fp):
-                continue
-            if name.startswith((".", "__")) or name.endswith((".pyc", ".swp", ".tmp", "~")):
-                continue
             dest = os.path.join(workdir, sub, name)
             shutil.copy2(fp, dest)
             if sub == "cmd":
@@ -342,9 +389,7 @@ def build_package_fnpack(arch, binary, version, manifest_source, fnpack, nosign=
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "MusicLibDoc-%s%s.fpk" % (version, suffix))
     shutil.copy2(made, out)
-    problems = verify_fpk_package(out)
-    if problems:
-        raise SystemExit("FPK 自检失败：\n  - " + "\n  - ".join(problems))
+    verify_built_package_or_die(out, version, platform, fnpack_mode=True)
     report_package(out, arch, platform)
     return out
 
@@ -395,15 +440,7 @@ def build_package_legacy(arch, binary, version, manifest_source):
 
     entries = ["manifest", "ICON.PNG", "ICON_256.PNG"]
     for d in ("cmd", "config", "wizard"):
-        dpath = os.path.join(OVERLAY, d)
-        if not os.path.isdir(dpath):
-            continue
-        for f in sorted(os.listdir(dpath)):
-            fp = os.path.join(dpath, f)
-            if not os.path.isfile(fp):
-                continue
-            if f.startswith((".", "__")) or f.endswith((".pyc", ".swp", ".tmp", "~")):
-                continue
+        for f in overlay_static_files(d):
             entries.append(d + "/" + f)
 
     outer = io.BytesIO()
@@ -433,9 +470,7 @@ def build_package_legacy(arch, binary, version, manifest_source):
     with open(out, "wb") as fh:
         with gzip.GzipFile(filename=os.path.basename(out), mode="wb", mtime=0, fileobj=fh) as gz:
             gz.write(raw)
-    problems = verify_fpk_package(out)
-    if problems:
-        raise SystemExit("FPK 自检失败：\n  - " + "\n  - ".join(problems))
+    verify_built_package_or_die(out, version, platform)
     report_package(out, arch, platform)
     return out
 

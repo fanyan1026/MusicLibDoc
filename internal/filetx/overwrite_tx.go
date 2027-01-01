@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 )
 
@@ -40,8 +39,8 @@ type OverwriteOutcome struct {
 }
 
 // PrepareOverwrite 为已存在的目标创建备份并把旧文件从目标位移出/硬链接备份。
-// 非 Windows 上优先硬链接保留目标原 inode，发布时原子顶替；其余平台或文件系统
-// 不支持硬链接时退回改名，保持跨平台语义一致。
+// Linux/macOS 上优先硬链接保留目标原 inode，发布时用原子交换顶替；其它平台
+// 或文件系统不支持硬链接时退回改名，为后续 no-replace 发布腾出目标名。
 func PrepareOverwrite(dst string) (*OverwriteTx, error) {
 	backup, err := overwriteBackupPath(dst)
 	if err != nil {
@@ -168,10 +167,11 @@ func overwriteBackupPath(dst string) (string, error) {
 	return name, nil
 }
 
-// linkOverwriteBackup 用硬链接给 src 建备份名，src 原样保留；不支持硬链接
-// （或 Windows 需要先腾空目标名）时返回 linked=false 让调用方退回改名。
+// linkOverwriteBackup 用硬链接给 src 建备份名，src 原样保留；只在支持原子交换
+// 发布的平台（Linux/macOS）保留目标原位，其它平台需要先把旧文件改名挪走，为
+// no-replace 发布腾出目标名，因此返回 linked=false 让调用方退回改名。
 func linkOverwriteBackup(src, dst string) (bool, error) {
-	if runtime.GOOS == "windows" {
+	if !overwriteSupportsExchange() {
 		return false, nil
 	}
 	if err := os.Link(src, dst); err != nil {

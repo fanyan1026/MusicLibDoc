@@ -2,7 +2,6 @@ package store
 
 import (
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -25,10 +24,15 @@ var (
 	pathLocks   = map[string]*pathLockEntry{}
 )
 
-// normalizeLockKey 把路径统一成「绝对 + 解析软链 + Windows 大小写归一」的锁键。
+// normalizeLockKey 把路径统一成「绝对 + 解析软链 + 大小写不敏感文件系统归一」
+// 的锁键（Windows、macOS、Linux 上的 SMB/CIFS 等共用 pathguard 判定）。
 // 只影响锁的 key，不改变实际写入路径；否则同一文件经软链或大小写不同的路径
 // 并发写入会拿到两把不同的锁，互相覆盖。
 func normalizeLockKey(path string) string {
+	return normalizeLockKeyFor(path, pathguard.CaseInsensitive)
+}
+
+func normalizeLockKeyFor(path string, caseInsensitive func(string) bool) string {
 	key, err := filepath.Abs(path)
 	if err != nil {
 		key = filepath.Clean(path)
@@ -39,7 +43,7 @@ func normalizeLockKey(path string) string {
 		// 新建 .lrc 时目标还不存在，解析会失败；至少解析父目录的软链/junction。
 		key = filepath.Join(resolvedDir, filepath.Base(key))
 	}
-	if runtime.GOOS == "windows" {
+	if caseInsensitive(key) {
 		key = strings.ToLower(key)
 	}
 	return key

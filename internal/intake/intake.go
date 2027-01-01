@@ -122,8 +122,8 @@ type Entry struct {
 	DstMTime int64 `json:"dst_mtime,omitempty"`
 	// Hash 是落位时计算的目标文件完整 SHA-256；DstHash 是最近一次应用内改写后的
 	// 内容指纹（新版为 s1: 采样指纹，旧账本/未刷新前也可能保留完整 SHA-256）。
-	// 撤销时按大小（缺大小时用 mtime）与内容指纹复核，防止同大小替换并改回
-	// mtime 绕过；旧账本没有内容指纹时维持原有校验口径。
+	// 撤销时按内容指纹与大小复核，防止同大小替换绕过；缺少内容指纹时默认要求
+	// 人工确认，只有旧账本确认路径才允许按大小/mtime 辅助判断。
 	Hash    string `json:"hash,omitempty"`
 	DstHash string `json:"dst_hash,omitempty"`
 	Status  string `json:"status"`
@@ -135,6 +135,9 @@ type Entry struct {
 	// Sidecars 是这次跟着一起落位的随行文件目标路径（歌词、封面）。
 	// 撤销时要把它们一并退回原目录，否则库里会留下孤立的 .lrc 和封面。
 	Sidecars []string `json:"sidecars,omitempty"`
+	// SidecarsSet 区分“明确落位时没有随行文件”与旧记录/旧预写日志里没有该字段：
+	// 后者合并 settle 时要保留 begin 已记录的随行列表，前者才允许清空。
+	SidecarsSet bool `json:"sidecars_set,omitempty"`
 	// Review 是「人工确认」标记："" 表示还没人看过（进了最近入库的待确认队列），
 	// ReviewOK 表示用户已确认这条落位没问题。它不影响状态机，只决定这条记录
 	// 还要不要留在工作台的待确认列表里。

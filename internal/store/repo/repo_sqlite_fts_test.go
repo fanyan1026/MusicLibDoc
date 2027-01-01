@@ -186,6 +186,8 @@ func TestSearchFTSRebuiltOnV7Upgrade(t *testing.T) {
 
 // v8 旧库已有 FTS 表/索引，升 v9 只替换更新触发器为条件触发，不能重建表或
 // 丢索引；触发器 SQL 必须带 search_norm 变化判断，避免非检索字段更新写放大。
+// 夹具必须真的缺 search_public_norm 列（后续版本才加的列），否则测不到回填
+// search_public_norm 时是否会误触旧版 AFTER UPDATE OF search_norm 触发器。
 func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
 	repo := ftsRepo(t)
 	src := codec.LibraryFromObj(map[string]any{
@@ -197,7 +199,9 @@ func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
 	if err := repo.Save(nil, src); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	// 模拟 v8 库：保留 FTS 表和数据，但更新触发器是旧的「任何更新都重建」版本。
+	// 模拟真实 v8 库：保留 FTS 表/索引和数据，但缺 search_public_norm 列，且更新
+	// 触发器是旧版「任何 UPDATE OF search_norm 都重建 FTS 行」；额外挂一个探针
+	// 触发器记录 search_norm 被更新的次数，确保升级回填不会触发它。
 	raw, err := sql.Open("sqlite", repo.path)
 	if err != nil {
 		t.Fatalf("raw open: %v", err)
@@ -207,6 +211,12 @@ func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
 		`CREATE TRIGGER tracks_fts_au AFTER UPDATE OF search_norm ON tracks BEGIN
 			INSERT INTO tracks_fts(tracks_fts, rowid, search_norm) VALUES('delete', old.rowid, old.search_norm);
 			INSERT INTO tracks_fts(rowid, search_norm) VALUES (new.rowid, new.search_norm);
+		END`,
+		`DROP INDEX IF EXISTS idx_tracks_search_public_norm_null`,
+		`ALTER TABLE tracks DROP COLUMN search_public_norm`,
+		`CREATE TABLE v8_search_norm_update_probe (n INTEGER NOT NULL)`,
+		`CREATE TRIGGER v8_search_norm_update_probe_au AFTER UPDATE OF search_norm ON tracks BEGIN
+			INSERT INTO v8_search_norm_update_probe(n) VALUES(1);
 		END`,
 		`PRAGMA user_version = 8`,
 	} {
@@ -225,13 +235,26 @@ func TestSearchFTSTriggerUpgradedOnV8(t *testing.T) {
 		t.Fatalf("reopen raw: %v", err)
 	}
 	defer raw2.Close()
-	var ver, triggers int
+	var ver, triggers, probes int
 	var triggerSQL string
 	if err := raw2.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil || ver != sqliteSchemaVersion {
 		t.Fatalf("user_version 应为 %d：ver=%d err=%v", sqliteSchemaVersion, ver, err)
 	}
 	if err := raw2.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au')`).Scan(&triggers); err != nil || triggers != 3 {
 		t.Fatalf("升级后应保留 3 个 FTS 触发器：triggers=%d err=%v", triggers, err)
+	}
+	if err := raw2.QueryRow(`SELECT COUNT(*) FROM v8_search_norm_update_probe`).Scan(&probes); err != nil {
+		t.Fatalf("count v8 probe: %v", err)
+	}
+	if probes != 0 {
+		t.Fatalf("v8 回填 search_public_norm 不应更新 search_norm 触发旧 FTS 触发器，实际触发 %d 次", probes)
+	}
+	var publicNorm sql.NullString
+	if err := raw2.QueryRow(`SELECT search_public_norm FROM tracks WHERE tkey='k1'`).Scan(&publicNorm); err != nil {
+		t.Fatalf("read search_public_norm: %v", err)
+	}
+	if want := searchPublicNormTextFrom("Starlight", "", "", "Muse"); !publicNorm.Valid || publicNorm.String != want {
+		t.Fatalf("search_public_norm 回填值错误：got=%v want=%q", publicNorm, want)
 	}
 	if err := raw2.QueryRow(`SELECT sql FROM sqlite_master WHERE type='trigger' AND name='tracks_fts_au'`).Scan(&triggerSQL); err != nil {
 		t.Fatalf("read trigger sql: %v", err)

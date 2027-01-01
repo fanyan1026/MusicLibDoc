@@ -26,7 +26,7 @@ func TestEntryDestinationFingerprintPrefersTouchedHash(t *testing.T) {
 	}
 	cleared := Entry{Hash: "old-hash", DstSize: 300, DstMTime: 400, DstHash: ""}
 	if got := cleared.DestinationHash(); got != "" {
-		t.Fatalf("TouchDstFile 指纹失败清空 DstHash 后不应回落旧 Hash：%q", got)
+		t.Fatalf("旧版刷新失败清空 DstHash 后不应回落旧 Hash：%q", got)
 	}
 	if sz, mt, h := cleared.DestinationFingerprint(); sz != 300 || mt != 400 || h != "" {
 		t.Fatalf("应退回只比较大小的校验口径：%d/%d/%q", sz, mt, h)
@@ -36,7 +36,7 @@ func TestEntryDestinationFingerprintPrefersTouchedHash(t *testing.T) {
 	}
 }
 
-func TestTouchDstFileHashFailureStillRefreshesStampAndClearsHash(t *testing.T) {
+func TestTouchDstFileHashFailureLeavesRecordUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	led, err := Open(dir)
 	if err != nil {
@@ -49,10 +49,11 @@ func TestTouchDstFileHashFailureStillRefreshesStampAndClearsHash(t *testing.T) {
 	if err := os.WriteFile(dst, []byte("tagged-content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := led.Add(Entry{
+	added, err := led.Add(Entry{
 		Source: SourceInbox, Src: filepath.Join(dir, "inbox", "song.flac"), Dst: dst,
 		Size: 10, MTime: 20, DstSize: 10, DstMTime: 20, Hash: "legacy-full-hash", DstHash: "legacy-full-hash",
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	oldSample := sampleFingerprintForTest
@@ -62,16 +63,12 @@ func TestTouchDstFileHashFailureStillRefreshesStampAndClearsHash(t *testing.T) {
 	if !hit || herr == nil {
 		t.Fatalf("指纹读取失败时应命中记录并返回错误：hit=%v err=%v", hit, herr)
 	}
-	e, ok := led.FindByDst(dst)
+	e, ok := led.FindByID(added.ID)
 	if !ok {
 		t.Fatal("记录丢失")
 	}
-	st, _ := os.Stat(dst)
-	if e.DstSize != st.Size() || e.DstMTime != st.ModTime().UnixNano() {
-		t.Fatalf("指纹失败仍应刷新大小/mtime：%d/%d", e.DstSize, e.DstMTime)
-	}
-	if e.DstHash != "" || e.DestinationHash() != "" {
-		t.Fatalf("指纹失败应清空 DstHash 并退回只比较大小的校验口径：%q %q", e.DstHash, e.DestinationHash())
+	if e.DstSize != 10 || e.DstMTime != 20 || e.DstHash != "legacy-full-hash" || e.DestinationHash() != "legacy-full-hash" {
+		t.Fatalf("指纹失败不应改写或清空原有可信指纹：size=%d mtime=%d hash=%q", e.DstSize, e.DstMTime, e.DstHash)
 	}
 
 	// 指纹恢复后重新刷新应写入 s1: 采样指纹，不再使用旧版全量哈希。
@@ -80,7 +77,7 @@ func TestTouchDstFileHashFailureStillRefreshesStampAndClearsHash(t *testing.T) {
 	if !hit || herr != nil {
 		t.Fatalf("恢复后刷新失败：hit=%v err=%v", hit, herr)
 	}
-	e2, _ := led.FindByDst(dst)
+	e2, _ := led.FindByID(added.ID)
 	if !strings.HasPrefix(e2.DstHash, "s1:") || e2.DestinationHash() != e2.DstHash {
 		t.Fatalf("刷新后应写入采样指纹：%q", e2.DstHash)
 	}

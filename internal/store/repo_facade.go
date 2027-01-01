@@ -49,6 +49,8 @@ var (
 	ErrRepoCorrupt = repo.ErrRepoCorrupt
 	// ErrRepoReadFail 表示 I/O 失败，原文件仍在，不能改名。
 	ErrRepoReadFail = repo.ErrRepoReadFail
+	// ErrSchemaTooNew 表示 SQLite 库版本高于当前程序支持，必须升级程序而不是降级写入。
+	ErrSchemaTooNew = repo.ErrSchemaTooNew
 	// ErrCorruptRecoveryIncomplete 表示损坏库恢复被拒绝（扫描不完整）。
 	ErrCorruptRecoveryIncomplete = repo.ErrCorruptRecoveryIncomplete
 )

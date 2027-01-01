@@ -27,8 +27,9 @@ import (
 // 自动撤销可能搬错歌，必须交人工确认后处理。
 var ErrRevertNeedsConfirm = errors.New("撤销需要人工确认")
 
-// ErrRevertLegacyNoFingerprint 表示旧账本缺少 size/mtime 指纹；与指纹不符不同，
-// 这类记录允许用户二次确认后撤销，界面应显示为“可确认撤销”。
+// ErrRevertLegacyNoFingerprint 表示旧账本或旧版刷新失败留下的记录缺少内容指纹；
+// 与指纹不符不同，这类记录允许用户二次确认后按大小/mtime 辅助判断再撤销，
+// 界面应显示为“可确认撤销”。
 var ErrRevertLegacyNoFingerprint = errors.New("旧账本缺少文件指纹，可确认后撤销")
 
 // ErrRevertPartial 表示音频已退回原目录，但执行过程带备注（例如库内源文件
@@ -60,14 +61,15 @@ func RevertItem(src, dst, root string, srcDirs []string, expectSize, expectMTime
 }
 
 // RevertItemConfirmed 与 RevertItem 相同，但允许 confirmLegacy 为 true 时对
-// 缺少 size/mtime 的旧账本放行；指纹不符（有指纹但与当前文件不一致）仍拒绝。
+// 缺少内容指纹的旧账本或旧版刷新失败记录放行（用户已二次确认）；
+// 指纹不符（有指纹但与当前文件不一致）仍拒绝。
 func RevertItemConfirmed(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, confirmLegacy bool, alive ...func() bool) error {
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, "", confirmLegacy, alive...)
 }
 
 // RevertItemFingerprint 在大小/mtime 之外再校验内容指纹：支持 s1: 采样指纹
-// 与旧版完整 SHA-256，按期望指纹格式分流；大小非零时只比大小、无大小才退回
-// mtime，expectHash 为空时保持旧账本原有校验口径（兼容旧记录）。
+// 与旧版完整 SHA-256，按期望指纹格式分流；expectHash 为空表示账本缺少内容指纹，
+// 默认要求人工确认（confirmLegacy=true）才允许继续按大小/mtime 辅助判断。
 func RevertItemFingerprint(src, dst, root string, srcDirs []string, expectSize, expectMTime int64, expectHash string, confirmLegacy bool, alive ...func() bool) error {
 	return revertItem(src, dst, root, srcDirs, expectSize, expectMTime, expectHash, confirmLegacy, alive...)
 }
@@ -131,8 +133,10 @@ func checkRevertFingerprint(path string, st os.FileInfo, expectSize, expectMTime
 			ErrRevertNeedsConfirm, st.Size(), expectSize)
 	case expectSize <= 0 && expectMTime > 0 && st.ModTime().UnixNano() != expectMTime:
 		return fmt.Errorf("%w：库里该路径的文件修改时间与入库记录不一致，已拒绝撤销，以免搬错歌", ErrRevertNeedsConfirm)
-	case expectSize <= 0 && expectMTime <= 0 && expectHash == "" && !confirmLegacy:
-		return fmt.Errorf("%w：%w：入库记录缺少文件大小和修改时间，无法确认仍是同一首，已拒绝自动撤销",
+	case expectHash == "" && !confirmLegacy:
+		// 没有内容哈希就无法确认同大小文件仍是同一首；旧账本只能由用户明确确认后
+		// 才按大小/mtime 辅助判断，不能自动放行。
+		return fmt.Errorf("%w：%w：入库记录缺少内容指纹，无法确认仍是同一首，请确认后再撤销",
 			ErrRevertNeedsConfirm, ErrRevertLegacyNoFingerprint)
 	}
 	if expectHash != "" {

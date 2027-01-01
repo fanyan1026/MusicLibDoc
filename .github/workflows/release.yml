@@ -14,7 +14,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  fpk:
+    name: FPK package gate (unsigned)
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: Install webapp dependencies
+        run: npm --prefix webapp ci
+      - name: Build and verify FPK (both arches)
+        # 打包失败或清单/权限/校验和不一致会直接失败，阻断后续发布 job。
+        run: python3 tools/build_fpk.py --arch all --build --legacy
+      - name: Upload unsigned FPK verification artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpk-unsigned
+          path: dist/*.fpk
+          if-no-files-found: error
   build:
+    needs: fpk
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

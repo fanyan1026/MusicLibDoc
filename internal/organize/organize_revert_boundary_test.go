@@ -64,7 +64,7 @@ func TestRevertItemRestoresTargetInsideAllowedDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
+	if err := RevertItemConfirmed(src, dst, root, []string{root, inbox}, st.Size(), 0, true); err != nil {
 		t.Fatalf("合法的撤销不应被边界检查拒绝：%v", err)
 	}
 	got, err := os.ReadFile(src)
@@ -100,7 +100,7 @@ func TestRevertItemFinishesPartialWhenSourceAlreadyRestored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
+	if err := RevertItemConfirmed(src, dst, root, []string{root, inbox}, st.Size(), 0, true); err != nil {
 		t.Fatalf("部分完成重试应成功：%v", err)
 	}
 	if _, err := os.Stat(src); err != nil {
@@ -125,7 +125,7 @@ func TestRevertItemRetryAfterTargetAlreadyMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(root, "专辑", "歌.wav")
-	if err := RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0); err != nil {
+	if err := RevertItemConfirmed(src, dst, root, []string{root, inbox}, st.Size(), 0, true); err != nil {
 		t.Fatalf("目标已退回原处时重试应幂等成功：%v", err)
 	}
 	if _, err := os.Stat(src); err != nil {
@@ -158,7 +158,7 @@ func TestRevertItemPartialKeepsBothWhenContentsDiffer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = RevertItem(src, dst, root, []string{root, inbox}, st.Size(), 0)
+	err = RevertItemConfirmed(src, dst, root, []string{root, inbox}, st.Size(), 0, true)
 	if !errors.Is(err, ErrRevertPartial) || !errors.Is(err, ErrRevertConflict) {
 		t.Fatalf("内容不同应返回 ErrRevertPartial + ErrRevertConflict，实际 %v", err)
 	}

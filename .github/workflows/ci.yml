@@ -183,6 +183,57 @@ jobs:
       - name: Build
         run: go build -trimpath ./cmd/... ./internal/...
 
+      - name: Cross-platform build check (darwin/freebsd)
+        # macOS 用 renameatx_np、BSD 用硬链接 no-replace 实现；纯交叉编译挡住 build tag 写错。
+        if: runner.os == 'Linux'
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in darwin/amd64 darwin/arm64 freebsd/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} go build ./cmd/... ./internal/...
+          done
+
+  fpk:
+    name: FPK package (unsigned verification)
+    runs-on: ubuntu-latest
+
+    env:
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+
+      - name: Install webapp dependencies
+        run: npm ci
+        working-directory: webapp
+
+      - name: Build and verify FPK (both arches)
+        # --legacy 产出未签名包，只用于每次提交验证打包脚本与 overlay 产物：
+        # 文件清单、Unix 权限、manifest 版本/platform/checksum、内层二进制架构全部自检。
+        # 正式 FPK 仍由本机 fnpack 用开发者证书签名，不在 CI 产出。
+        run: python3 tools/build_fpk.py --arch all --build --legacy
+
+      - name: Upload unsigned FPK verification artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpk-unsigned
+          path: dist/*.fpk
+          if-no-files-found: error
+
   frontend:
     name: Frontend build / sync
     runs-on: ubuntu-latest

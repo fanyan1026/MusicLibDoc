@@ -85,6 +85,11 @@ func loadDB() *model.Library {
 	// 文件被锁，或文件读到了但解析失败/结构异常。一律进入写保护，避免
 	// 内存空库在后续扫描/保存时把原文件覆盖掉。
 	dbCorrupt.Store(true)
+	if errors.Is(err, ErrSchemaTooNew) {
+		// 库来自更新版本的 MusicLibDoc：不改名、不重建、不降级写入，等用户升级程序。
+		logf("ERROR", "Library SQLite schema is newer than this program supports; automatic library writes paused. Upgrade MusicLibDoc before opening this data directory: "+err.Error())
+		return emptyLibrary()
+	}
 	if errors.Is(err, ErrRepoCorrupt) {
 		// 解析失败或结构异常：改名留档，避免后续写操作覆盖原始内容。
 		r := activeRepo()

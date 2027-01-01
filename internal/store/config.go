@@ -4,6 +4,7 @@ package store
 // 旧版 tracks.json 只作为历史数据导入来源，不再作为主存储。
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -417,6 +418,17 @@ func readConfigFromDisk(cfgLocked bool, sig configSig) (Obj, bool) {
 		// null / {} 都是合法 JSON 但不是有效配置：按损坏处理，不能静默当默认
 		// 配置并覆盖 lastgood 快照，否则用户原有设置与管理员凭据会被悄悄清空。
 		if uerr == nil && stored != nil && len(stored) > 0 {
+			// 旧版相对根目录先做一次性迁移：唯一有效候选才改写为绝对路径并备份旧配置；
+			// 候选不存在或不唯一时保留原值并记录明确错误，由用户手动改为绝对路径。
+			migrated, migratedRaw, stale, merr := migrateLegacyRelativeConfig(cfgLocked, path, b, stored)
+			if stale {
+				return cfg, true
+			}
+			if merr != nil {
+				Logf("ERROR", "Config contains legacy relative root paths that cannot be migrated automatically; please change them to absolute paths manually: "+merr.Error())
+			} else if !bytes.Equal(migratedRaw, b) {
+				stored, b = migrated, migratedRaw
+			}
 			// 管理员手工修复 config.json 后，读到有效配置就解除损坏保护；
 			// 只清读失败不够，否则恢复后仍会一直拒绝保存配置。
 			clearConfigCorrupt()

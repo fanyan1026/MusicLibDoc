@@ -3,7 +3,10 @@ package repo
 // 曲库列表的查询索引：生成列 + 两条索引的建表侧逻辑。表达式口径在
 // repo_sqlite_query.go（albumDirNormSQL / trackOrderSQL），这里只负责把结构补齐。
 
-import "database/sql"
+import (
+	"database/sql"
+	"strings"
+)
 
 // ensureTrackGeneratedColumn 补一个生成列。不能复用 ensureTrackColumn：
 // PRAGMA table_info 不列生成列（只有 table_xinfo 列），拿 table_info 判存在性会
@@ -44,11 +47,11 @@ func (r *sqliteRepo) ensureQueryIndexes() error {
 // 万级库不需要它，但十万级里稀有关键词可从全表扫描降到毫秒级。
 // 极端环境没有 FTS5/trigram 时记录 WARN 并回退 LIKE，不阻止应用启动。
 func (r *sqliteRepo) ensureSearchFTS() error {
-	ver, hasTable, triggers, err := r.searchFTSState()
+	ver, hasTable, triggers, auCurrent, err := r.searchFTSState()
 	if err != nil {
 		return err
 	}
-	if ver >= sqliteSchemaVersion && hasTable == 1 && triggers == 3 {
+	if ver >= sqliteSchemaVersion && hasTable && triggers == 3 && auCurrent {
 		return nil
 	}
 	tx, err := r.db.Begin()
@@ -56,16 +59,17 @@ func (r *sqliteRepo) ensureSearchFTS() error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// 旧库没有 FTS 表时先建表；已有表（v8→v9 只换触发器）不重建表，避免
-	// 十万首升级时白跑一次 rebuild。AI/AD 用幂等 IF NOT EXISTS，AU 主动替换
-	// 成带 WHEN 的新定义。所有 DDL 放同一事务，失败整体回滚并回退 LIKE。
-	if hasTable == 0 {
+	// 旧库没有 FTS 表时先建表；已有表（v8→v9 只换触发器、或 user_version 被
+	// 提前写成 9 但 AU 仍是旧定义）不重建表，避免十万首升级时白跑一次 rebuild。
+	// AI/AD 用幂等 IF NOT EXISTS，AU 主动替换成带 WHEN 的新定义。所有 DDL 放
+	// 同一事务，失败整体回滚并回退 LIKE。
+	if !hasTable {
 		if err := createSearchFTSTable(tx); err != nil {
 			logf("WARN", "SQLite FTS5 检索索引不可用，已回退 LIKE 扫描: "+err.Error())
 			return nil
 		}
 	}
-	if err := ensureSearchFTSObjects(tx, hasTable == 0 || triggers < 3); err != nil {
+	if err := ensureSearchFTSObjects(tx, !hasTable || triggers < 3); err != nil {
 		logf("WARN", "SQLite FTS5 检索索引不可用，已回退 LIKE 扫描: "+err.Error())
 		return nil
 	}
@@ -76,17 +80,49 @@ func (r *sqliteRepo) ensureSearchFTS() error {
 	return nil
 }
 
-func (r *sqliteRepo) searchFTSState() (ver, hasTable, triggers int, err error) {
+func (r *sqliteRepo) searchFTSState() (ver int, hasTable bool, triggers int, auCurrent bool, err error) {
 	if err = r.db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
 		return
 	}
-	if err = r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
-		WHERE type='table' AND name='tracks_fts'`).Scan(&hasTable); err != nil {
+	hasTable, triggers, auCurrent, err = querySearchFTSState(r.db)
+	return
+}
+
+// querySearchFTSState 读取 FTS 表与三个同步触发器的现状；AU 触发器必须是
+// 只在 search_norm 真变化时才维护索引的 v9 定义，旧定义会导致更新非检索字段
+// 也重写 trigram。
+func querySearchFTSState(db *sql.DB) (hasTable bool, triggers int, auCurrent bool, err error) {
+	var n int
+	if err = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type='table' AND name='tracks_fts'`).Scan(&n); err != nil {
 		return
 	}
-	err = r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
-		WHERE type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au')`).Scan(&triggers)
+	hasTable = n == 1
+	rows, qerr := db.Query(`SELECT name, COALESCE(sql,'') FROM sqlite_master
+		WHERE type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au')`)
+	if qerr != nil {
+		err = qerr
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, sqlText string
+		if serr := rows.Scan(&name, &sqlText); serr != nil {
+			err = serr
+			return
+		}
+		triggers++
+		if name == "tracks_fts_au" {
+			auCurrent = ftsUpdateTriggerCurrent(sqlText)
+		}
+	}
+	err = rows.Err()
 	return
+}
+
+func ftsUpdateTriggerCurrent(sqlText string) bool {
+	norm := strings.ToLower(strings.Join(strings.Fields(sqlText), " "))
+	return strings.Contains(norm, "when old.search_norm is not new.search_norm")
 }
 
 func createSearchFTSTable(tx *sql.Tx) error {

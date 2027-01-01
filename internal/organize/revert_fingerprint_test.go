@@ -26,14 +26,14 @@ func TestRevertItemMTimeFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := filepath.Join(inbox, "歌.wav")
-	err = RevertItem(src, dst, root, []string{root, inbox}, 0, st.ModTime().Add(time.Second).UnixNano())
+	err = RevertItemConfirmed(src, dst, root, []string{root, inbox}, 0, st.ModTime().Add(time.Second).UnixNano(), true)
 	if !errors.Is(err, ErrRevertNeedsConfirm) {
 		t.Fatalf("mtime 不一致应要求确认：%v", err)
 	}
 	if _, statErr := os.Stat(dst); statErr != nil {
 		t.Fatalf("拒绝时不应移动文件：%v", statErr)
 	}
-	if err := RevertItem(src, dst, root, []string{root, inbox}, 0, st.ModTime().UnixNano()); err != nil {
+	if err := RevertItemConfirmed(src, dst, root, []string{root, inbox}, 0, st.ModTime().UnixNano(), true); err != nil {
 		t.Fatalf("mtime 一致应允许撤销：%v", err)
 	}
 	if _, err := os.Stat(src); err != nil {

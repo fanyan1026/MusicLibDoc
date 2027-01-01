@@ -92,6 +92,7 @@ func maskOrganizePreviewItems(viewer bool, items []OrganizePreviewItem) []Organi
 		out[i].Reason = readmodel.MaskViewerNoteText(true, orig.Reason, hints...)
 		out[i].DirHint = readmodel.MaskViewerNoteText(true, orig.DirHint, hints...)
 		out[i].Reused = readmodel.MaskViewerNoteText(true, orig.Reused, hints...)
+		out[i].ReadError = readmodel.MaskViewerNoteText(true, orig.ReadError, hints...)
 		if len(orig.Notes) > 0 {
 			out[i].Notes = make([]string, len(orig.Notes))
 			for j, note := range orig.Notes {

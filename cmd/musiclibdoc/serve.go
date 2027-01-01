@@ -32,14 +32,22 @@ func removeStaleSocket(path string) error {
 }
 
 func removeStaleSocketWithProbe(path string, probe func(string) (bool, error)) error {
-	st, err := os.Lstat(path)
+	return removeStaleSocketWithOps(path, probe, os.Lstat, os.Remove)
+}
+
+// removeStaleSocketWithOps 把文件系统操作作为参数注入，便于测试「Lstat 与删除
+// 之间路径被替换」的竞态。清理前必须保留原 Socket 的 FileInfo，探活确认无人
+// 监听后再复核一次类型与同一文件身份（os.SameFile），不一致就拒绝删除：
+// 宁可启动失败，也不能删掉别的进程刚建立的新 Socket 或普通文件。
+func removeStaleSocketWithOps(path string, probe func(string) (bool, error), lstat func(string) (os.FileInfo, error), remove func(string) error) error {
+	before, err := lstat(path)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if st.Mode()&os.ModeSocket == 0 {
+	if before.Mode()&os.ModeSocket == 0 {
 		return fmt.Errorf("路径已存在且不是 Unix Socket，拒绝删除：%s", path)
 	}
 	// 先探活：能连上说明另一个实例正在监听（典型是双实例启动），此时删掉
@@ -60,7 +68,26 @@ func removeStaleSocketWithProbe(path string, probe func(string) (bool, error)) e
 	if !isStaleSocketDialError(derr) {
 		return fmt.Errorf("无法确认网关 Socket 是否可清理（%v），拒绝删除：%s", derr, path)
 	}
-	return os.Remove(path)
+	// 探活期间路径可能被替换（新实例重建、外部脚本覆盖等）。删除前复核：
+	// 仍是 Socket 且与最初 Lstat 是同一个文件，才允许删除。
+	after, aerr := lstat(path)
+	if os.IsNotExist(aerr) {
+		// 已被其他进程清理掉：无需再删，也不能对可能新出现的路径动手。
+		return nil
+	}
+	if aerr != nil {
+		return fmt.Errorf("清理前复核 Socket 状态失败（%v），拒绝删除：%s", aerr, path)
+	}
+	if after.Mode()&os.ModeSocket == 0 {
+		return fmt.Errorf("socket 路径在探活期间被替换为非 Socket 文件，拒绝删除：%s", path)
+	}
+	if !os.SameFile(before, after) {
+		return fmt.Errorf("socket 路径在探活期间被替换为新文件，拒绝删除：%s", path)
+	}
+	if err := remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // socketAlive 用一次短超时拨号判断 Unix Socket 背后是否还有进程。
@@ -145,6 +172,15 @@ func newHTTPServer(h http.Handler) *http.Server {
 }
 
 func startServers(port int, bind, socketPath string) {
+	// 进程级实例锁覆盖整个启动关键区（以及运行期）：同一数据目录只允许一个
+	// 服务实例，防止双实例同时清理对方刚建立的 Socket 或并发改写账本/配置。
+	instanceLock, lockErr := acquireInstanceLock(store.DataDir())
+	if lockErr != nil {
+		fmt.Println("获取实例锁失败（可能已有另一个 MusicLibDoc 实例在运行）：", lockErr)
+		store.SyncLogs()
+		os.Exit(1)
+	}
+	defer instanceLock.Release()
 	// 官方授权路径：系统设置里授权给本应用的目录自动成为音乐目录候选。
 	store.AdoptAuthorizedPaths()
 	// 上次进程在 CUE 覆盖提交的两次 rename 之间被杀时，正式分轨名会短暂缺失、

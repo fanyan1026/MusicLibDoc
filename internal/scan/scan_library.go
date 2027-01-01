@@ -10,6 +10,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/model"
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 	"github.com/fanyan1026/MusicLibDoc/internal/tracksig"
 )
@@ -36,6 +37,10 @@ var errDuplicateDirSkipped = errors.New("duplicate directory real path: preserve
 // errSymlinkDirUnauthorized 表示库内目录软链的目标既不在已配置音乐根内，也不在
 // 管理员显式授权的 allowed_symlink_dirs 中，必须停止跟进（不读取/不索引/不清理）。
 var errSymlinkDirUnauthorized = errors.New("symlink directory target is not allowed: skipped")
+
+// errSymlinkTargetExcluded 表示库内目录软链解析后的真实目标落在隐藏/排除目录里，
+// 软链授权只决定能否越出音乐根，不能绕过隐藏目录与 exclude_dirs 规则。
+var errSymlinkTargetExcluded = errors.New("symlink directory target is hidden or excluded: skipped")
 
 // skippedDir 记录遍历中因权限等原因读不了、被跳过的子目录/文件。
 // 单个子目录不可访问不应拖垮整个音乐根目录：直接跳过并把路径和原因写进
@@ -82,14 +87,24 @@ func iterFilesIn(root string, allowedRoots []string, skipHidden bool, excludes m
 			}
 			// 隐藏目录无条件跳过：.acltest / .git / 系统临时目录这类不该进曲库，
 			// 也不该因为读不了就把整棵扫描判失败（skip_hidden 只管隐藏文件）。
-			if strings.HasPrefix(name, ".") || excludes[name] {
+			if strings.HasPrefix(name, ".") || nameExcluded(name, excludes, pathguard.CaseInsensitive(p)) {
 				return filepath.SkipDir
 			}
 			// 目录软链/junction 必须指向已配置音乐根或管理员显式授权的目标目录；
 			// 未授权软链在这里就停止递归，不能先读目录、也不能把库外曲目送进扫描池。
-			if sk, bad := unauthorizedDirSkip(p, policy); bad {
-				skipped = append(skipped, sk)
-				return filepath.SkipDir
+			if isDirLinkPath(p) {
+				if sk, bad := unauthorizedDirSkip(p, policy); bad {
+					skipped = append(skipped, sk)
+					return filepath.SkipDir
+				}
+				// 即使目标已授权，只要解析后的真实路径经过隐藏目录或 exclude_dirs
+				// 命中的子目录，也不能借软链别名把这些内容扫进曲库。
+				if pathBlockedByScanRules(p, allowedRoots, policy.AllowedSymlinkRoots(), excludes) {
+					skipped = append(skipped, skippedDir{
+						path: p, err: errSymlinkTargetExcluded.Error(), benign: true,
+					})
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}

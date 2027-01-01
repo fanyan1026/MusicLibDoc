@@ -16,6 +16,7 @@ import (
 
 	"github.com/fanyan1026/MusicLibDoc/internal/core"
 	"github.com/fanyan1026/MusicLibDoc/internal/fswalk"
+	"github.com/fanyan1026/MusicLibDoc/internal/scan"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -78,6 +79,19 @@ func watchAllowedRoots(root string, dirs []string) []string {
 		out = appendUniqueRoot(out, seen, d)
 	}
 	return out
+}
+
+// watchRuleConfig 把监听遍历使用的允许根与排除目录名投影成扫描规则配置，
+// 供 LinkAllowed 复用与全库扫描一致的隐藏/排除目录判定。
+func watchRuleConfig(allowedRoots []string, excludes map[string]bool) scan.Config {
+	excluded := make([]string, 0, len(excludes))
+	for name := range excludes {
+		if name != "" {
+			excluded = append(excluded, name)
+		}
+	}
+	sort.Strings(excluded)
+	return scan.Config{MusicDirs: allowedRoots, ExcludeDirs: excluded}
 }
 
 // watchRetryAllowedRoots 汇集失败目录重试时的允许根：既包括配置的逻辑音乐根，
@@ -189,11 +203,17 @@ func addWatchTreeWithAllowed(watcher *fsnotify.Watcher, root string, watched map
 	}
 	allowedRoots := watchAllowedRoots(root, dirs)
 	policy := store.NewRootPolicy(allowedRoots)
+	ruleCfg := watchRuleConfig(allowedRoots, excludes)
 	added := 0
 	_ = fswalk.Walk(root, fswalk.Options{
 		FollowDirLinks: true,
 		LinkAllowed: func(p string) bool {
-			return policy.CheckLoose(p).Allow
+			if !policy.CheckLoose(p).Allow {
+				return false
+			}
+			// 软链授权只决定能否越出音乐根；解析后的目标经过隐藏/排除目录时
+			// 同样不能订阅，避免 watch 增量把扫描已跳过的目录重新入库。
+			return !scan.PathBlockedByScanRules(ruleCfg, p, policy.AllowedSymlinkRoots())
 		},
 		SkipName: func(name string, _ bool) bool {
 			return strings.HasPrefix(name, ".") || excludes[name]

@@ -425,16 +425,25 @@ func (r *organizeRun) runOnePrepared(it organize.Item, entry intake.Entry, journ
 	if out.Status == organize.ExecPlaced {
 		// 随行文件与内容哈希在 flushLedger 里与整批 settle 一起落预写日志（一次 fsync），
 		// 不再逐首 MarkPendingPlaced 造成 NAS 上每首一次 fsync。哈希来自执行器复制时
-		// 的流式计算，零额外读盘。
+		// 的流式计算，零额外读盘；注入执行器/异常分支未带哈希时补读一次目标文件。
 		entry.Sidecars = out.Sidecars
-		if out.Hash != "" {
-			entry.Hash, entry.DstHash = out.Hash, out.Hash
+		hash := organizeResolvedIntakeHash(it.Dst, out.Hash)
+		if hash == "" {
+			// 新落位记录必须有内容指纹，不能写一条无哈希的 placed 记录；目标已落位
+			// 则降级为待核对记录，保留文件与账本互斥关系，等待人工确认。
+			out.Status = organize.ExecUnknown
+			out.TargetMayBeNew = true
+			out.Hash = ""
+			out.AddNote("intake_note_organize_unknown", "文件已落位，但无法读取内容指纹，已转为待核对", nil)
+		} else {
+			out.Hash = hash
+			entry.Hash, entry.DstHash = hash, hash
+			r.pending = append(r.pending, pendingIntake{it: it, entry: entry, out: out})
+			if len(r.pending) >= r.ledgerBatchSize() {
+				r.flushLedger()
+			}
+			return ""
 		}
-		r.pending = append(r.pending, pendingIntake{it: it, entry: entry, out: out})
-		if len(r.pending) >= r.ledgerBatchSize() {
-			r.flushLedger()
-		}
-		return ""
 	}
 	if journaled && entry.ID != "" {
 		if out.Status == organize.ExecUnknown && out.TargetMayBeNew {
@@ -490,7 +499,7 @@ func (r *organizeRun) flushLedger() {
 		entries = append(entries, p.entry)
 		overwrite = append(overwrite, organizeOverwrite(p.it))
 		if p.entry.ID != "" {
-			settles = append(settles, intake.PendingSettle{ID: p.entry.ID, Sidecars: p.out.Sidecars, Hash: p.out.Hash})
+			settles = append(settles, intake.PendingSettle{ID: p.entry.ID, Sidecars: p.out.Sidecars, SidecarsSet: true, Hash: p.out.Hash})
 		}
 	}
 	if r.ledgerRef == nil {

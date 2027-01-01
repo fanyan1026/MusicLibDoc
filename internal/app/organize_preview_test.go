@@ -94,7 +94,8 @@ func TestBuildOrganizePreviewMasksViewerPaths(t *testing.T) {
 		Root:  "/vol1/1000/music",
 		Items: []organize.Item{{
 			Src: "/vol1/1000/inbox/a.flac", Dst: "/vol1/1000/music/a.flac", DstDir: "/vol1/1000/music",
-			Reason: "open /vol1/1000/inbox/a.flac: denied",
+			Reason:    "open /vol1/1000/inbox/a.flac: denied",
+			ReadError: "open /vol1/1000/inbox/a.flac: input/output error", ReadErrorCode: "read_failed",
 		}},
 		Warnings: []string{"无法进入 /vol1/1000/inbox/secret"},
 	}
@@ -102,11 +103,14 @@ func TestBuildOrganizePreviewMasksViewerPaths(t *testing.T) {
 	if viewer.Inbox != "inbox" || viewer.Root != "music" || len(viewer.Items) != 1 {
 		t.Fatalf("访客路径应脱敏为名称：%+v", viewer)
 	}
-	if strings.Contains(viewer.Items[0].Reason, "/vol1") || strings.Contains(viewer.Warnings[0], "/vol1") {
-		t.Fatalf("访客备注/警告仍泄漏绝对路径：%+v", viewer)
+	if strings.Contains(viewer.Items[0].Reason, "/vol1") || strings.Contains(viewer.Items[0].ReadError, "/vol1") || strings.Contains(viewer.Warnings[0], "/vol1") {
+		t.Fatalf("访客备注/读取错误/警告仍泄漏绝对路径：%+v", viewer)
+	}
+	if viewer.Items[0].ReadErrorCode != "read_failed" || !strings.Contains(viewer.Items[0].ReadError, "a.flac") {
+		t.Fatalf("访客读取错误应保留错误码和文件名：%+v", viewer.Items[0])
 	}
 	admin := New().Organize.BuildPreview(res, false)
-	if admin.Inbox != res.Inbox || admin.Root != res.Root || admin.Items[0].Reason != res.Items[0].Reason {
+	if admin.Inbox != res.Inbox || admin.Root != res.Root || admin.Items[0].Reason != res.Items[0].Reason || admin.Items[0].ReadError != res.Items[0].ReadError {
 		t.Fatalf("管理员预览不应被脱敏：%+v", admin)
 	}
 }

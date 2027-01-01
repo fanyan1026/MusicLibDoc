@@ -422,7 +422,11 @@ func TestRevertIntakeKeepsMtimeAndAdvancesLedgerAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size()})
+	contentHash, hashErr := intake.HashFile(dst)
+	if hashErr != nil {
+		t.Fatal(hashErr)
+	}
+	e, err := led.Add(intake.Entry{Source: intake.SourceInbox, Src: src, Dst: dst, Size: fi.Size(), Hash: contentHash, DstHash: contentHash})
 	if err != nil {
 		t.Fatal(err)
 	}

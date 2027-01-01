@@ -231,7 +231,8 @@ func TestAutoIngestPlaceOnePlacesAndRecords(t *testing.T) {
 		DstName: "place.wav",
 	}
 
-	led, err := intake.Open(t.TempDir())
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +254,168 @@ func TestAutoIngestPlaceOnePlacesAndRecords(t *testing.T) {
 	entries := led.List(0, intake.SourceAuto, intake.StatusPlaced)
 	if len(entries) != 1 || entries[0].Src != src || entries[0].Dst != item.Dst {
 		t.Fatalf("账本应记下这条自动入库：%+v", entries)
+	}
+	if entries[0].DstHash == "" {
+		t.Fatalf("落位记录应带目标内容哈希：%+v", entries[0])
+	}
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("账本保存成功后应清理预写日志：%v", err)
+	}
+}
+
+// 移动前必须先把 begin 写入预写日志；日志写不进去时文件必须原地不动。
+func TestAutoIngestPendingJournalWriteFailureBlocksMove(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "journalfail.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	item := organize.Item{Src: src, DstDir: dstDir, Dst: filepath.Join(dstDir, "journalfail.wav"), DstName: "journalfail.wav"}
+
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(ledDir, "intake.json.pending"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(item)
+
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("预写失败时源文件不得移动：%v", err)
+	}
+	if _, err := os.Stat(item.Dst); !os.IsNotExist(err) {
+		t.Fatalf("预写失败时不得创建目标文件：%v", err)
+	}
+	if r.placed != 0 || r.failed != 1 || r.newFailed != 1 || !strings.Contains(r.firstFail, "预写日志") {
+		t.Fatalf("预写失败应计失败并说明未移动：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
+	}
+}
+
+// 文件已落位但正式账本写盘失败：预写日志必须保留，重启打开账本时恢复为待核对，
+// 且恢复条目的 ID/哈希与预写一致，旧同目标记录被作废。
+func TestAutoIngestLedgerFailureLeavesPendingForRecovery(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "recover.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(root, "lib", "歌手", "专辑")
+	dst := filepath.Join(dstDir, "recover.wav")
+	item := organize.Item{Src: src, DstDir: dstDir, Dst: dst, DstName: "recover.wav"}
+
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(ledDir, "intake.json")
+	if err := os.Mkdir(blocker, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}, deleteSource: false}
+	r.placeOne(item)
+	if r.placed != 0 || r.failed != 1 || !strings.Contains(r.firstFail, "写入入库记录失败") {
+		t.Fatalf("账本失败应计失败：placed=%d failed=%d 原因=%q", r.placed, r.failed, r.firstFail)
+	}
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); err != nil {
+		t.Fatalf("账本写盘失败必须保留预写日志：%v", err)
+	}
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatalf("重新打开账本失败：%v", err)
+	}
+	unknown := reopened.List(10, intake.SourceAuto, intake.StatusUnknown)
+	if len(unknown) != 1 || unknown[0].Dst != dst || unknown[0].Src != src {
+		t.Fatalf("预写日志应恢复为一条待核对记录：%+v", unknown)
+	}
+	if unknown[0].ID == "" || unknown[0].DstHash == "" || unknown[0].DstHash != unknown[0].Hash {
+		t.Fatalf("恢复条目应保留 ID 与目标哈希：%+v", unknown[0])
+	}
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("恢复完成后应清理预写日志：%v", err)
+	}
+}
+
+// 跳过/未知但目标未改动/明确失败都必须丢弃预写日志，否则每次跳过都会留下待核对垃圾。
+func TestAutoIngestSettleDiscardsOrCommitsPending(t *testing.T) {
+	ledDir := t.TempDir()
+	led, err := intake.Open(ledDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	src := filepath.Join(root, "inbox", "conflict.wav")
+	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTestWAV(src, 1); err != nil {
+		t.Fatal(err)
+	}
+	r := &autoIngestRun{led: led, res: &organize.CollectResult{Root: root}}
+	r.placeOne(organize.Item{
+		Src: src, DstDir: filepath.Join(root, "lib"), Dst: filepath.Join(root, "lib", "conflict.wav"),
+		DstName: "conflict.wav", Conflict: "exists",
+	})
+	if r.skipped != 1 {
+		t.Fatalf("冲突应跳过：skipped=%d", r.skipped)
+	}
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("跳过项应丢弃预写日志：%v", err)
+	}
+
+	st, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := led.BeginPending(intake.Entry{
+		Source: intake.SourceAuto, Src: src, Dst: filepath.Join(root, "lib", "unknown.wav"),
+		Size: st.Size(), MTime: st.ModTime().UnixNano(), Status: intake.StatusPlaced,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknownDst := prepared.Dst
+	if err := os.MkdirAll(filepath.Dir(unknownDst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unknownDst, []byte("new-target"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	it := organize.Item{Src: src, Dst: unknownDst}
+	r.settlePlacementWithPending(it, integrityFailureSig{Size: st.Size(), MTime: st.ModTime().Unix()}, st.Size(), st.ModTime().UnixNano(),
+		organize.Outcome{Status: organize.ExecUnknown, TargetMayBeNew: true, Note: "结果不明"}, prepared)
+	got, _ := led.FindByID(prepared.ID)
+	if got.Status != intake.StatusUnknown {
+		t.Fatalf("unknown 应按预写 ID 落为待核对：%+v", got)
+	}
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("待核对记录落盘后应清理预写日志：%v", err)
+	}
+
+	prepared2, err := led.BeginPending(intake.Entry{
+		Source: intake.SourceAuto, Src: src, Dst: filepath.Join(root, "lib", "failed.wav"),
+		Size: st.Size(), MTime: st.ModTime().UnixNano(), Status: intake.StatusPlaced,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.settlePlacementWithPending(organize.Item{Src: src, Dst: prepared2.Dst}, integrityFailureSig{Size: st.Size(), MTime: st.ModTime().Unix()},
+		st.Size(), st.ModTime().UnixNano(), organize.Outcome{Status: organize.ExecFailed, Note: "权限不足"}, prepared2)
+	if _, err := os.Stat(filepath.Join(ledDir, "intake.json.pending")); !os.IsNotExist(err) {
+		t.Fatalf("明确失败项应丢弃预写日志：%v", err)
 	}
 }
 

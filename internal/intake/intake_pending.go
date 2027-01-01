@@ -49,6 +49,9 @@ type pendingRecord struct {
 	ID       string        `json:"id,omitempty"`
 	IDs      []string      `json:"ids,omitempty"`
 	Sidecars []string      `json:"sidecars,omitempty"`
+	// SidecarsSet 只在新版 settle 行出现（显式写 true，空列表也写）；旧日志行
+	// 缺该字段时按“未记录”处理，合并时保留 begin 已带的随行文件。
+	SidecarsSet bool `json:"sidecars_set,omitempty"`
 	// Hash 是落位成功后算出的目标内容指纹（完整 SHA-256 或 s1: 采样），
 	// 随 settle 行持久化，崩溃恢复出的条目也能直接用于撤销校验。
 	Hash string `json:"hash,omitempty"`
@@ -123,23 +126,28 @@ func (l *Ledger) BeginPendingBatch(entries []Entry) ([]Entry, error) {
 type PendingSettle struct {
 	ID       string
 	Sidecars []string
+	// SidecarsSet 为 true 表示 Sidecars 是落位后的完整结果（空也代表清空）；
+	// false 表示旧调用方未确认是否记录了随行文件，合并时保留 begin 原值。
+	SidecarsSet bool
 	// Hash 是落位成功后的目标内容指纹，写入 settle 行供崩溃恢复补齐
 	// Hash/DstHash；无需账本哈希的路径可留空。
 	Hash string
 }
 
 // MarkPendingPlaced 在文件成功落位后补写随行文件列表与落位内容指纹，
-// 供崩溃恢复时一并撤销与校验；hash 为空表示该路径不计算内容哈希。
+// 供崩溃恢复时一并撤销与校验；sidecars 是落位后的完整结果（可为空），
+// 总会写入带 sidecars_set:true 的 settle 行，避免旧日志合并语义误保留 begin 的随行文件。
 func (l *Ledger) MarkPendingPlaced(id string, sidecars []string, hash string) error {
 	if id == "" {
 		return nil
 	}
-	return l.MarkPendingPlacedBatch([]PendingSettle{{ID: id, Sidecars: sidecars, Hash: hash}})
+	return l.MarkPendingPlacedBatch([]PendingSettle{{ID: id, Sidecars: sidecars, SidecarsSet: true, Hash: hash}})
 }
 
 // MarkPendingPlacedBatch 批量补写多条 settle 记录：一次 write + 一次 fsync，
-// 避免带歌词/封面的整理批次逐首 fsync 拖慢 NAS。无随行文件、无内容哈希或
-// 不在 pending 里的条目直接跳过，不写无信息的 settle 行。
+// 避免带歌词/封面的整理批次逐首 fsync 拖慢 NAS。SidecarsSet=true 的项即使
+// 随行文件为空也写 settle 行以显式表达“已落位且无随行文件”；旧式调用
+// （SidecarsSet=false）没有任何随行文件或哈希时不写无信息的 settle 行。
 func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	if len(settles) == 0 {
 		return nil
@@ -148,9 +156,10 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	defer l.mu.Unlock()
 	records := make([]pendingRecord, 0, len(settles))
 	type pendingUpdate struct {
-		id       string
-		sidecars []string
-		hash     string
+		id          string
+		sidecars    []string
+		sidecarsSet bool
+		hash        string
 	}
 	updates := make([]pendingUpdate, 0, len(settles))
 	seen := map[string]struct{}{}
@@ -161,18 +170,17 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 		if _, dup := seen[s.ID]; dup {
 			continue
 		}
-		pe, ok := l.pending[s.ID]
-		if !ok {
+		if _, ok := l.pending[s.ID]; !ok {
 			continue
 		}
-		if len(s.Sidecars) == 0 && len(pe.Entry.Sidecars) == 0 && s.Hash == "" {
-			// begin 已包含空随行列表且无内容哈希，无需再落一条无信息的 settle。
+		if !s.SidecarsSet && len(s.Sidecars) == 0 && s.Hash == "" {
+			// begin 已包含空随行列表且无内容哈希，无需再落一条无信息的旧式 settle。
 			continue
 		}
 		seen[s.ID] = struct{}{}
 		sidecars := append([]string(nil), s.Sidecars...)
-		updates = append(updates, pendingUpdate{id: s.ID, sidecars: sidecars, hash: s.Hash})
-		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: sidecars, Hash: s.Hash})
+		updates = append(updates, pendingUpdate{id: s.ID, sidecars: sidecars, sidecarsSet: s.SidecarsSet, hash: s.Hash})
+		records = append(records, pendingRecord{Op: pendingOpSettle, ID: s.ID, Sidecars: sidecars, SidecarsSet: s.SidecarsSet, Hash: s.Hash})
 	}
 	if len(records) == 0 {
 		return nil
@@ -184,7 +192,10 @@ func (l *Ledger) MarkPendingPlacedBatch(settles []PendingSettle) error {
 	// 只有 settle 行成功写盘后才更新内存视图，避免日志写失败时内存与磁盘各说各话。
 	for _, u := range updates {
 		pe := l.pending[u.id]
-		pe.Entry.Sidecars = u.sidecars
+		if u.sidecarsSet {
+			pe.Entry.Sidecars = u.sidecars
+			pe.Entry.SidecarsSet = true
+		}
 		if u.hash != "" {
 			pe.Entry.Hash = u.hash
 			pe.Entry.DstHash = u.hash
@@ -477,7 +488,12 @@ func (l *Ledger) replayPendingLines(raw []byte) []string {
 			l.pending[id] = *rec.Pending
 		case pendingOpSettle:
 			if pe, ok := l.pending[rec.ID]; ok {
-				pe.Entry.Sidecars = append([]string(nil), rec.Sidecars...)
+				// 旧版 settle 行没有 sidecars_set 字段：不能把空 Sidecars 当成
+				// “明确没有随行文件”，否则会抹掉 begin 已记录的随行文件。
+				if rec.SidecarsSet {
+					pe.Entry.Sidecars = append([]string(nil), rec.Sidecars...)
+					pe.Entry.SidecarsSet = true
+				}
 				if rec.Hash != "" {
 					pe.Entry.Hash = rec.Hash
 					pe.Entry.DstHash = rec.Hash

@@ -187,16 +187,13 @@ func (r *sqliteRepo) trackFTSReady() bool {
 	case 2:
 		return false
 	}
-	var n int
-	err := r.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
-		WHERE (type='table' AND name='tracks_fts')
-		   OR (type='trigger' AND name IN ('tracks_fts_ai','tracks_fts_ad','tracks_fts_au'))`).Scan(&n)
+	hasTable, triggers, auCurrent, err := querySearchFTSState(r.db)
 	if err != nil {
 		// 瞬时 SQLITE_BUSY/IO 错误不能写成「永久没有 FTS」：否则本进程内所有
 		// 长关键词查询都会一直回退全表扫描，直到重启。
 		return false
 	}
-	if n == 4 {
+	if hasTable && triggers == 3 && auCurrent {
 		r.ftsState.Store(1)
 		return true
 	}

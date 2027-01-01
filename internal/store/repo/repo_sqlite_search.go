@@ -79,19 +79,39 @@ func (r *sqliteRepo) readSearchNormRows(query string, args ...interface{}) ([]se
 }
 
 func (r *sqliteRepo) writeSearchNorm(batch []searchNormRow) error {
+	return r.updateSearchNormBatch(batch, `UPDATE tracks SET search_norm = ?, search_public_norm = ? WHERE tkey = ?`,
+		func(it searchNormRow) []interface{} {
+			return []interface{}{
+				searchNormTextFrom(it.title, it.name, it.album, it.artist, it.path),
+				searchPublicNormTextFrom(it.title, it.name, it.album, it.artist),
+				it.tkey,
+			}
+		})
+}
+
+// writePublicSearchNorm 只补 search_public_norm，不能把 search_norm 放进 SET 列表：
+// v8 旧库的 tracks_fts_au 触发器是 AFTER UPDATE OF search_norm（无 WHEN），只要更新
+// 列里出现 search_norm 就会逐行删插 FTS；此时 ensureSearchFTS 还没替换旧触发器，
+// 会把「只补公开检索列」放大成全量 trigram 索引重写。
+func (r *sqliteRepo) writePublicSearchNorm(batch []searchNormRow) error {
+	return r.updateSearchNormBatch(batch, `UPDATE tracks SET search_public_norm = ? WHERE tkey = ?`,
+		func(it searchNormRow) []interface{} {
+			return []interface{}{searchPublicNormTextFrom(it.title, it.name, it.album, it.artist), it.tkey}
+		})
+}
+
+func (r *sqliteRepo) updateSearchNormBatch(batch []searchNormRow, query string, args func(searchNormRow) []interface{}) error {
 	tx, err := r.db.Begin()
 	if err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`UPDATE tracks SET search_norm = ?, search_public_norm = ? WHERE tkey = ?`)
+	stmt, err := tx.Prepare(query)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	for _, it := range batch {
-		norm := searchNormTextFrom(it.title, it.name, it.album, it.artist, it.path)
-		publicNorm := searchPublicNormTextFrom(it.title, it.name, it.album, it.artist)
-		if _, err := stmt.Exec(norm, publicNorm, it.tkey); err != nil {
+		if _, err := stmt.Exec(args(it)...); err != nil {
 			_ = stmt.Close()
 			_ = tx.Rollback()
 			return err
@@ -141,7 +161,7 @@ func (r *sqliteRepo) ensureSearchNorm() error {
 		if len(batch) == 0 {
 			return nil
 		}
-		if err := r.writeSearchNorm(batch); err != nil {
+		if err := r.writePublicSearchNorm(batch); err != nil {
 			return err
 		}
 	}

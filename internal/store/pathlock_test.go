@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 )
 
 func TestLockPathsBlocksAndUnlocksAll(t *testing.T) {
@@ -32,6 +34,46 @@ func TestLockPathsBlocksAndUnlocksAll(t *testing.T) {
 		u()
 	case <-time.After(time.Second):
 		t.Fatal("释放后 LockPath 应能拿到路径锁")
+	}
+}
+
+func TestNormalizeLockKeyFollowsFilesystemCaseSemantics(t *testing.T) {
+	dir := t.TempDir()
+	upper := filepath.Join(dir, "Track.LRC")
+	lower := filepath.Join(dir, "track.lrc")
+	insensitive := func(string) bool { return true }
+	sensitive := func(string) bool { return false }
+	if gotUpper, gotLower := normalizeLockKeyFor(upper, insensitive), normalizeLockKeyFor(lower, insensitive); gotUpper != gotLower {
+		t.Fatalf("大小写不敏感文件系统应归一为同一锁键：%q vs %q", gotUpper, gotLower)
+	}
+	if gotUpper, gotLower := normalizeLockKeyFor(upper, sensitive), normalizeLockKeyFor(lower, sensitive); gotUpper == gotLower {
+		t.Fatalf("大小写敏感文件系统不应折叠不同路径：%q", gotUpper)
+	}
+}
+
+func TestLockPathsBlocksCaseVariantOnInsensitiveFS(t *testing.T) {
+	dir := t.TempDir()
+	if !pathguard.CaseInsensitive(dir) {
+		t.Skip("当前临时目录所在文件系统大小写敏感，跳过实际锁验证")
+	}
+	upper := filepath.Join(dir, "Track.LRC")
+	lower := filepath.Join(dir, "track.lrc")
+	unlock := LockPath(upper)
+	acquired := make(chan func(), 1)
+	go func() { acquired <- LockPath(lower) }()
+	select {
+	case u := <-acquired:
+		u()
+		unlock()
+		t.Fatal("大小写变体路径不应拿到另一把锁")
+	case <-time.After(60 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case u := <-acquired:
+		u()
+	case <-time.After(time.Second):
+		t.Fatal("释放后大小写变体路径应能拿到锁")
 	}
 }
 

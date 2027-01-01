@@ -85,8 +85,8 @@ type IntakeMoveCommand struct {
 	Alive func() bool
 }
 
-// Revert 撤销入库；ConfirmLegacy 为 true 时允许用户已二次确认的旧账本
-// （缺少 size/mtime）撤销，指纹不符的记录仍然拒绝。
+// Revert 撤销入库；ConfirmLegacy 为 true 时允许用户已二次确认的、缺少内容指纹的
+// 旧账本或旧版刷新失败记录撤销，指纹不符的记录仍然拒绝。
 func (s *IntakeService) Revert(cmd IntakeRevertCommand) (IntakeRevertResult, *IntakeError) {
 	return revertIntake(cmd.ID, cmd.ConfirmLegacy, cmd.Alive)
 }

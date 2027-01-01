@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -43,9 +42,6 @@ func TestRestoreOverwriteWhenTargetAbsent(t *testing.T) {
 }
 
 func TestRestoreOverwriteConcurrentTarget(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
-		t.Skip("该平台没有 no-replace 改名原语")
-	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "backup")
 	dst := filepath.Join(dir, "dst")

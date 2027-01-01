@@ -82,6 +82,65 @@ func TestTouchDstFileRefreshesDestinationStamp(t *testing.T) {
 	}
 }
 
+// 同一目标存在多条活跃记录时，一次刷新必须全部更新，不能更新第一条就返回；
+// 字段都已一致时保持命中但不重写账本文件。
+func TestTouchDstFileUpdatesAllMatchingRecordsOnceAndSkipsIdempotentWrite(t *testing.T) {
+	dir := t.TempDir()
+	led, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, "music", "song.flac")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("tagged-content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHash, err := sampleFingerprintForTest(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale, err := led.Add(Entry{Source: SourceInbox, Src: filepath.Join(dir, "inbox", "a.flac"), Dst: dst,
+		Status: StatusPlaced, DstSize: 1, DstMTime: 2, DstHash: "old-hash"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := led.Add(Entry{Source: SourceInbox, Src: filepath.Join(dir, "inbox", "b.flac"), Dst: dst,
+		Status: StatusScanned, DstSize: st.Size(), DstMTime: st.ModTime().UnixNano(), DstHash: wantHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.TouchDstFile(dst); !hit || err != nil {
+		t.Fatalf("刷新失败：hit=%v err=%v", hit, err)
+	}
+	for _, id := range []string{stale.ID, current.ID} {
+		e, ok := led.FindByID(id)
+		if !ok || e.DstSize != st.Size() || e.DstMTime != st.ModTime().UnixNano() || e.DstHash != wantHash {
+			t.Fatalf("同目标活跃记录 %s 应全部刷新到最新指纹：%+v", id, e)
+		}
+	}
+	ledgerPath := filepath.Join(dir, "intake.json")
+	before, err := os.Stat(ledgerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hit, err := led.TouchDstFile(dst); !hit || err != nil {
+		t.Fatalf("幂等刷新失败：hit=%v err=%v", hit, err)
+	}
+	after, err := os.Stat(ledgerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Fatal("所有字段已一致时不应重写账本文件")
+	}
+}
+
 func TestDestinationStampFallsBackToIntakeStamp(t *testing.T) {
 	e := Entry{Size: 100, MTime: 200, DstSize: 0, DstMTime: 300}
 	if sz, mt := e.DestinationStamp(); sz != 100 || mt != 200 {

@@ -53,6 +53,12 @@ DEFAULT_TOLERANCE = 0.5
 # 新包（profile 里有、基线里没有）的最低覆盖率。ratchet 只拦「比基线更低」，
 # 不设这条的话，新拆出来的包删掉全部断言也能通过。
 NEW_PACKAGE_MIN = 40.0
+# 重点包硬门槛：不套 tolerance，直接按包级实际覆盖率判定（--strict 下失败）。
+# internal/store/repo 承担 schema 迁移、FTS、损坏恢复与分页缓存，本轮从 76% 起步，
+# 后续补测试提高实测值后再逐步上调这里，避免整体覆盖率掩盖该包倒退。
+PACKAGE_HARD_FLOORS = {
+    "internal/store/repo": 76.0,
+}
 # 纯常量包：没有可执行语句，写测试没有意义。
 NO_TEST_PACKAGES = {"internal/envkeys", "internal/model/presence"}
 # node_modules 里的 Go 代码（flatted 自带的替换实现）不属于本仓库，不纳入门禁；
@@ -283,6 +289,16 @@ def main() -> int:
             budget_failures.append(
                 f"{pkg} 覆盖率 {actual:.1f}% 低于基线 {floor:.1f}%（容差 {tolerance}%，多为删了断言或漏跑测试）")
         rows.append((actual, pkg, covered, total, floor))
+
+    for pkg, hard_floor in sorted(PACKAGE_HARD_FLOORS.items()):
+        stat = packages.get(pkg)
+        if stat is None:
+            continue
+        actual = percent(*stat)
+        if actual < hard_floor:
+            budget_failures.append(
+                f"{pkg} 重点包覆盖率 {actual:.2f}% 低于包级硬门槛 {hard_floor:.1f}%"
+                f"（不套容差；请补高风险分支测试或经确认后调整门槛）")
 
     for pkg, floor in sorted(floors.items()):
         if pkg not in packages:

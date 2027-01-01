@@ -249,9 +249,23 @@ func recordOrganizeOneLedger(cmd OrganizeOneCommand, src, dst string, size, mtim
 		NoteParts: []intake.NotePart{{Text: "手动入库", Code: "intake_note_manual"}},
 		JobID:     "manual", Sidecars: out.Sidecars,
 	}
-	if hash := resolveOrganizeOneHash(dst, out.Hash); hash != "" {
-		entry.Hash, entry.DstHash = hash, hash
+	hash := resolveOrganizeOneHash(dst, out.Hash)
+	if hash == "" {
+		// 文件已实际落位，但不能落一条没有内容哈希的 placed 记录（同大小替换会
+		// 绕过撤销校验）；登记为待人工核对并显式告知未生成可直接撤销的记录。
+		entry.Status = intake.StatusUnknown
+		entry.Note += "；文件已落位，但无法读取内容指纹，待人工核对"
+		entry.NoteParts = append(entry.NoteParts, intake.NotePart{
+			Text: "文件已落位，但无法读取内容指纹，待人工核对", Code: "intake_note_organize_unknown",
+		})
+		if _, uerr := led.RecordUnresolved(entry, cmd.Overwrite); uerr != nil {
+			return "入库账本保存失败（无法读取内容指纹且待核对记录保存失败）：" + uerr.Error(), "intake_ledger_save_failed",
+				intake.IntegrityParams{Detail: uerr.Error()}
+		}
+		return "文件已落位，但无法读取内容指纹，已转入待核对；未生成可直接撤销的入库记录",
+			"organize_hash_failed", intake.IntegrityParams{Detail: "无法读取目标文件内容指纹"}
 	}
+	entry.Hash, entry.DstHash = hash, hash
 	if _, aerr := led.AddManyWithSupersede([]intake.Entry{entry}, []bool{cmd.Overwrite}); aerr != nil {
 		return "入库账本保存失败（撤销记录可能丢失）：" + aerr.Error(), "intake_ledger_save_failed",
 			intake.IntegrityParams{Detail: aerr.Error()}

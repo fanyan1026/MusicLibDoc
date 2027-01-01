@@ -397,40 +397,95 @@ func (r *autoIngestRun) placeOne(it organize.Item) {
 		return
 	}
 	failSig := integritySigOf(st.Size(), st.ModTime().Unix())
+	if r.led == nil {
+		r.recordFail(it.Src, failSig, fileBase(it.Src)+"：入库账本不可用，未移动文件", true)
+		return
+	}
+	// 移动前先写轻量预写日志：写失败绝不能落位，否则进程崩溃或账本写盘失败后
+	// 文件已在曲库中却没有任何可恢复的撤销记录。ID/At 随预写一起确定，后续
+	// 落盘账本、settle 行与恢复条目都复用同一个 ID。
+	prepared, jerr := r.led.BeginPending(intake.Entry{
+		Source:   intake.SourceAuto,
+		Src:      it.Src,
+		Dst:      it.Dst,
+		Size:     st.Size(),
+		MTime:    st.ModTime().UnixNano(),
+		DstSize:  st.Size(),
+		DstMTime: st.ModTime().UnixNano(),
+		Status:   intake.StatusPlaced,
+	})
+	if jerr != nil {
+		detail := fileBase(it.Src) + "：落位前写入预写日志失败，未移动文件：" + jerr.Error()
+		r.recordFail(it.Src, failSig, detail, true)
+		store.Logf("WARN", "Auto import: failed to write the intake intent journal; file left in place: "+jerr.Error())
+		return
+	}
 	out := organize.ExecuteItem(it, organize.ExecOptions{
 		DeleteSource: r.deleteSource, Root: r.res.Root, Policy: r.policy, Overwrite: organizeOverwrite(it), Alive: r.leaseValid, ComputeHash: true,
 	})
-	r.settlePlacement(it, failSig, st.Size(), st.ModTime().UnixNano(), out)
+	r.settlePlacementWithPending(it, failSig, st.Size(), st.ModTime().UnixNano(), out, prepared)
 }
 
-// settlePlacement 按执行结果统计、记账并记录告警：unknown 必须按失败通知，
-// 不能和普通跳过一样静默吞掉（失败原因里可能带隐藏备份路径，需要人工恢复）。
+// settlePlacement 保留给无需预写日志的直接调用（单元测试夹具）。
 func (r *autoIngestRun) settlePlacement(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome) {
+	r.settlePlacementWithPending(it, failSig, size, mtime, out, intake.Entry{})
+}
+
+// settlePlacementWithPending 按执行结果统计、记账并记录告警：unknown 必须按失败通知，
+// 不能和普通跳过一样静默吞掉（失败原因里可能带隐藏备份路径，需要人工恢复）。
+// prepared 为 BeginPending 返回的条目；为零值表示本次没有预写日志。
+func (r *autoIngestRun) settlePlacementWithPending(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome, prepared intake.Entry) {
 	switch out.Status {
 	case organize.ExecPlaced:
-		r.settlePlaced(it, failSig, size, mtime, out)
+		r.settlePlaced(it, failSig, size, mtime, out, prepared)
 	case organize.ExecFailed:
+		// 明确失败且未产生新目标：丢弃 begin 记录，避免重启时被误恢复成待核对。
+		r.discardPending(prepared.ID)
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+out.Note, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s failed: %s", filepath.Base(it.Src), out.Note))
 	case organize.ExecUnknown:
 		detail := filepath.Base(it.Src) + "：" + out.Note
 		if out.TargetMayBeNew && r.led != nil {
-			if uerr := r.recordUnresolved(it, size, mtime, out); uerr != nil {
+			if uerr := r.recordUnresolved(it, size, mtime, out, prepared); uerr != nil {
 				detail += "；待核对记录保存失败：" + uerr.Error()
 				store.Logf("WARN", "Auto import: failed to record the unresolved intake: "+uerr.Error())
+			} else {
+				r.commitPending(prepared.ID)
 			}
+		} else {
+			r.discardPending(prepared.ID)
 		}
 		r.recordFail(it.Src, failSig, detail, true)
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s needs manual verification: %s", filepath.Base(it.Src), out.Note))
 	default:
+		r.discardPending(prepared.ID)
 		r.skipped++
+	}
+}
+
+func (r *autoIngestRun) discardPending(id string) {
+	if id == "" || r.led == nil {
+		return
+	}
+	if err := r.led.DiscardPending(id); err != nil {
+		store.Logf("WARN", "Auto import: failed to discard the intake intent journal: "+err.Error())
+	}
+}
+
+func (r *autoIngestRun) commitPending(id string) {
+	if id == "" || r.led == nil {
+		return
+	}
+	if err := r.led.CommitPending([]string{id}); err != nil {
+		// 账本已经落盘，清理日志失败最多让下次打开时按 ID 去重，不影响本次结果。
+		store.Logf("WARN", "Auto import: failed to clear the intake intent journal: "+err.Error())
 	}
 }
 
 // settlePlaced 处理落位成功后的补扫登记、账本写入与旧记录作废。
 // 文件已经实际移动/覆盖，账本记录必须保留用于撤销与防重放，不能因 lease 失效
 // 回滚；下一项开始前 collectLoop/placeOne 会按 lease 检查停止继续搬运。
-func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome) {
+func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureSig, size, mtime int64, out organize.Outcome, prepared intake.Entry) {
 	if d := filepath.Dir(out.Item.Dst); d != "" && d != "." {
 		if r.rescanDirs == nil {
 			r.rescanDirs = map[string]bool{}
@@ -440,17 +495,16 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 	// 已经成功落位，旧的失败记录不再有意义。
 	autoIngestNotifiedFailures.Delete(it.Src)
 	note, noteParts := autoIngestPlacedNote(out)
-	entry := intake.Entry{
-		Source:    intake.SourceAuto,
-		Src:       it.Src,
-		Dst:       it.Dst,
-		Size:      size,
-		MTime:     mtime,
-		Status:    intake.StatusPlaced,
-		Sidecars:  out.Sidecars,
-		Note:      note,
-		NoteParts: noteParts,
-	}
+	entry := prepared
+	entry.Source = intake.SourceAuto
+	entry.Src = it.Src
+	entry.Dst = it.Dst
+	entry.Size = size
+	entry.MTime = mtime
+	entry.Status = intake.StatusPlaced
+	entry.Sidecars = out.Sidecars
+	entry.Note = note
+	entry.NoteParts = noteParts
 	// 落位成功后立即记录目标指纹与内容哈希：哈希优先复用执行器复制时流式计算
 	// 的结果，不再对目标文件整首重读；只有注入执行器未带哈希的兼容路径才回退。
 	dstSize, dstMTime := size, mtime
@@ -466,18 +520,47 @@ func (r *autoIngestRun) settlePlaced(it organize.Item, failSig integrityFailureS
 		}
 	}
 	entry.DstSize, entry.DstMTime = dstSize, dstMTime
-	if hash != "" {
-		entry.Hash, entry.DstHash = hash, hash
+	if hash == "" {
+		// 无法读取目标内容指纹时不能落一条没有哈希的 placed 记录，否则同大小替换
+		// 就能绕过撤销校验；文件已实际落位，只能登记为待人工核对并保留预写日志
+		// 一致收口，不把这条算作自动入库成功。
+		hashMsg := "自动入库：文件已落位，但无法读取内容指纹，待人工核对"
+		entry.Status = intake.StatusUnknown
+		entry.Note = hashMsg
+		entry.NoteParts = []intake.NotePart{{Text: "文件已落位，但无法读取内容指纹，待人工核对", Code: "intake_note_organize_unknown"}}
+		if _, uerr := r.led.RecordUnresolved(entry, true); uerr != nil {
+			r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但无法读取内容指纹且待核对记录保存失败："+uerr.Error(), true)
+			return
+		}
+		r.commitPending(entry.ID)
+		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"："+hashMsg, true)
+		store.Logf("WARN", fmt.Sprintf("Auto import: %s placed but content fingerprint is unavailable; left for manual verification", filepath.Base(it.Src)))
+		return
+	}
+	entry.Hash, entry.DstHash = hash, hash
+	if entry.ID != "" {
+		// 把随行文件与内容指纹先补进预写日志，崩溃恢复出的待核对条目也能直接撤销。
+		// 写失败只告警：文件已落位，仍继续写正式账本。
+		if serr := r.led.MarkPendingPlaced(entry.ID, out.Sidecars, hash); serr != nil {
+			store.Logf("WARN", "Auto import: failed to update the intake intent journal after placement (continuing with ledger write): "+serr.Error())
+		}
 	}
 	// 覆盖入库的旧记录作废与新增记录在同一次落盘里原子完成；失败时
 	// AddManyWithSupersede 保留内存 unknown + 旧记录 superseded 的互斥视图。
-	if _, err := r.led.AddManyWithSupersede([]intake.Entry{entry}, []bool{organizeOverwrite(it)}); err != nil {
+	saved, err := r.led.AddManyWithSupersede([]intake.Entry{entry}, []bool{organizeOverwrite(it)})
+	if err != nil {
 		// 文件虽然已经搬进曲库，但账本没记上：不能报成「已入库」的成功，
 		// 必须计入失败并在通知/状态里说明，提醒用户检查数据目录写权限。
+		// 预写日志保留不清理，下次打开账本会恢复为待核对。
 		store.Logf("WARN", "Auto import: failed to record the intake (file already placed): "+err.Error())
 		r.recordFail(it.Src, failSig, filepath.Base(it.Src)+"：已落位但写入入库记录失败："+err.Error(), true)
 		return
 	}
+	commitID := entry.ID
+	if len(saved) > 0 && saved[0].ID != "" {
+		commitID = saved[0].ID
+	}
+	r.commitPending(commitID)
 	if len(out.Notes) > 0 {
 		store.Logf("WARN", fmt.Sprintf("Auto import: %s placed with warnings: %s", filepath.Base(it.Src), out.Note))
 	}
@@ -504,15 +587,20 @@ func autoIngestPlacedNote(out organize.Outcome) (string, []intake.NotePart) {
 
 // recordUnresolved 把自动入库「目标可能已是新文件但结果不明」的条目登记为
 // 待核对记录，并原子作废旧同目标记录，避免旧记录仍可撤销误搬新文件。
-func (r *autoIngestRun) recordUnresolved(it organize.Item, size, mtime int64, out organize.Outcome) error {
+func (r *autoIngestRun) recordUnresolved(it organize.Item, size, mtime int64, out organize.Outcome, prepared intake.Entry) error {
 	note := out.Note
 	if note == "" {
 		note = "自动入库结果不明，待人工核对"
 	}
-	entry := intake.Entry{
-		Source: intake.SourceAuto, Src: it.Src, Dst: it.Dst, Size: size, MTime: mtime,
-		Sidecars: out.Sidecars, Note: note,
-	}
+	entry := prepared
+	entry.Source = intake.SourceAuto
+	entry.Src = it.Src
+	entry.Dst = it.Dst
+	entry.Size = size
+	entry.MTime = mtime
+	entry.Sidecars = out.Sidecars
+	entry.Note = note
+	entry.NoteParts = nil
 	if hash := organizeResolvedIntakeHash(it.Dst, out.Hash); hash != "" {
 		entry.Hash, entry.DstHash = hash, hash
 	}

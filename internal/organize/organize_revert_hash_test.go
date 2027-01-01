@@ -47,8 +47,13 @@ func TestCheckRevertFingerprintRejectsSameSizeSameMTimeContentSwap(t *testing.T)
 	if !errors.Is(err, ErrRevertNeedsConfirm) {
 		t.Fatalf("内容指纹失配应拒绝自动撤销，实际 %v", err)
 	}
-	// 旧账本没有哈希时保持大小/mtime 兼容口径。
-	if err := checkRevertFingerprint(p, st2, st2.Size(), st2.ModTime().UnixNano(), "", false); err != nil {
-		t.Fatalf("无哈希旧记录应按旧口径放行：%v", err)
+	// 旧账本没有哈希时默认 fail-closed：同大小替换不能靠大小自动通过，必须人工确认。
+	err = checkRevertFingerprint(p, st2, st2.Size(), st2.ModTime().UnixNano(), "", false)
+	if !errors.Is(err, ErrRevertNeedsConfirm) || !errors.Is(err, ErrRevertLegacyNoFingerprint) {
+		t.Fatalf("无哈希记录默认应要求人工确认，实际 %v", err)
+	}
+	// 用户明确确认旧账本后仍兼容按大小/mtime 辅助判断。
+	if err := checkRevertFingerprint(p, st2, st2.Size(), st2.ModTime().UnixNano(), "", true); err != nil {
+		t.Fatalf("旧账本确认后应允许按大小校验：%v", err)
 	}
 }

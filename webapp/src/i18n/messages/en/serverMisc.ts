@@ -101,6 +101,7 @@ export const enServerMisc: Record<string, string> = {
   "organize.organize_cover_source_unreadable": "Cover was not copied (source file unreadable): {detail}",
   "organize.organize_cover_target_appeared": "Cover was not copied (a same-name file appeared at the target during copy; not overwritten, source kept): {path}",
   "organize.organize_delete_source_failed": "Placed, but failed to delete the source file: {detail}",
+  "organize.organize_hash_failed": "The file was placed, but its content fingerprint could not be read, so it was moved to manual review; no direct undo record was created.",
   "organize.organize_ledger_journal_failed": "Failed to write or clean up the intake pre-write journal: {detail}",
   "organize.organize_lyric_copy_failed": "Lyrics were not copied: {detail}",
   "organize.organize_lyric_differs": "Same-name lyrics already exist in the library but content differs; kept the library copy (source lyrics not deleted).",

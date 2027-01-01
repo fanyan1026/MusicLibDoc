@@ -130,6 +130,9 @@ func (r *sqliteRepo) Load() (*model.Library, error) {
 // loadOpenFailure 区分库文件真损坏与可恢复的打开失败：只有格式损坏才交给
 // 上层改名留档，其余按读取失败返回（失败关闭但不搬文件）。
 func (r *sqliteRepo) loadOpenFailure(err error) (*model.Library, error) {
+	if errors.Is(err, ErrSchemaTooNew) {
+		return nil, err
+	}
 	_, serr := os.Stat(r.path)
 	switch {
 	case serr == nil:
@@ -250,6 +253,9 @@ func (r *sqliteRepo) migrateFromJSON() (*model.Library, error) {
 		return nil, perr // ErrRepoCorrupt：交给上层改名留档，不迁移坏数据
 	}
 	if err := r.openLocked(); err != nil {
+		if errors.Is(err, ErrSchemaTooNew) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %v", ErrRepoReadFail, err)
 	}
 	defer r.closeAfterOpLocked()

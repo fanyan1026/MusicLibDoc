@@ -10,3 +10,5 @@ import "github.com/fanyan1026/MusicLibDoc/internal/atomicfs"
 func PublishOverwrite(src, dst, _ string) error { return atomicfs.RenameNoReplace(src, dst) }
 
 func RestoreOverwrite(src, dst string) error { return atomicfs.RenameNoReplace(src, dst) }
+
+func overwriteSupportsExchange() bool { return false }

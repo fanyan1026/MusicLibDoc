@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fanyan1026/MusicLibDoc/internal/pathguard"
 	"github.com/fanyan1026/MusicLibDoc/internal/store"
 )
 
@@ -164,11 +165,12 @@ func scanCoversChild(cfg Config, parent, child string) bool {
 		return true
 	}
 	excludes := cfg.excludeSet()
+	caseInsensitive := pathguard.CaseInsensitive(child)
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "" {
 			continue
 		}
-		if strings.HasPrefix(part, ".") || excludes[part] {
+		if nameHiddenOrExcluded(part, excludes, caseInsensitive) {
 			return false
 		}
 	}

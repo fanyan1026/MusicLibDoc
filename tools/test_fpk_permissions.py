@@ -16,6 +16,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_fpk as bf  # noqa: E402
 import fpk_permissions as fp  # noqa: E402
 
 # 仅用于单元测试的固定 RSA 密钥/证书，不对应任何真实开发者账号。
@@ -233,6 +234,89 @@ class RepairPermissionsTest(unittest.TestCase):
         actual = pow(int.from_bytes(base64.b64decode(sig_obj["signature"]), "big"), e, n)
         self.assertEqual(actual.to_bytes(size, "big"), expected)
         self.assertEqual(fp.verify_fpk_package(self.path), [])
+
+
+class PackageLayoutVerificationTest(unittest.TestCase):
+    """打包后自检必须核对文件清单、版本/platform 与 checksums 覆盖。"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "Test.fpk")
+        with open(self.path, "wb") as fh:
+            fh.write(_make_package(signed=False))
+        fp.repair_fpk_permissions(self.path, fnpack=None)
+        self.outer = ["app.tgz", "manifest", "cmd/main", "cmd/install_init", "config/privilege"]
+        self.inner = ["server/MusicLibDoc", "ui/config"]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_expected_layout_matches_overlay_and_package(self):
+        self.assertEqual(
+            fp.verify_fpk_package(
+                self.path,
+                expected_outer=self.outer,
+                expected_inner=self.inner,
+                expected_version="1.0.0",
+            ),
+            [],
+        )
+        outer, inner = bf.expected_package_layout()
+        self.assertIn("cmd/main", outer)
+        self.assertIn("cmd/install_init", outer)
+        self.assertIn("config/privilege", outer)
+        self.assertIn("wizard/install", outer)
+        self.assertIn("app.tgz", outer)
+        self.assertEqual(sorted(inner), sorted([
+            "server/MusicLibDoc",
+            "ui/config",
+            "ui/images/icon-64.png",
+            "ui/images/icon-256.png",
+        ]))
+        self.assertFalse(any(name.endswith((".pyc", ".tmp", ".swp", "~")) for name in outer))
+
+    def test_missing_and_extra_files_are_reported(self):
+        problems = fp.verify_fpk_package(
+            self.path,
+            expected_outer=self.outer + ["cmd/missing"],
+            expected_inner=self.inner + ["ui/images/missing.png"],
+        )
+        text = "\n".join(problems)
+        self.assertIn("外层文件清单缺少：cmd/missing", text)
+        self.assertIn("内层文件清单缺少：ui/images/missing.png", text)
+
+        problems = fp.verify_fpk_package(
+            self.path,
+            expected_outer=[n for n in self.outer if n != "config/privilege"],
+            expected_inner=["server/MusicLibDoc"],
+        )
+        text = "\n".join(problems)
+        self.assertIn("外层文件清单多出：config/privilege", text)
+        self.assertIn("内层文件清单多出：ui/config", text)
+
+    def test_manifest_version_and_platform_are_checked(self):
+        problems = fp.verify_fpk_package(
+            self.path,
+            expected_outer=self.outer,
+            expected_inner=self.inner,
+            expected_version="2.0.0",
+            expected_platform="x86",
+        )
+        text = "\n".join(problems)
+        self.assertIn("manifest version=1.0.0（应为 2.0.0）", text)
+        self.assertIn("manifest platform=缺失（应为 x86）", text)
+
+    def test_signed_checksums_must_cover_expected_outer_files(self):
+        signed = os.path.join(self.tmp, "Signed.fpk")
+        with open(signed, "wb") as fh:
+            fh.write(_make_package(signed=True))
+        # 该测试包故意保留 0666 权限，只核对清单/checksums 逻辑会报出未登记文件。
+        problems = fp.verify_fpk_package(
+            signed,
+            expected_outer=self.outer + ["ICON.PNG"],
+            expected_inner=self.inner,
+        )
+        self.assertIn("checksums 未登记文件：ICON.PNG", "\n".join(problems))
 
 
 class LifecycleScriptTest(unittest.TestCase):

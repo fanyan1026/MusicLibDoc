@@ -432,8 +432,9 @@ func TestPendingJournalRecoverySupersedesOldActiveRecord(t *testing.T) {
 	}
 }
 
-// 一批预写只写一次日志文件；无随行文件时 MarkPendingPlaced 不再追加 settle。
-func TestBeginPendingBatchWritesBeginsOnceAndSkipsEmptySettle(t *testing.T) {
+// 一批预写只写一次日志文件；落位后即使没有随行文件，MarkPendingPlaced 也要写
+// 带 sidecars_set:true 的 settle 行，明确表达“没有随行文件”。
+func TestBeginPendingBatchWritesBeginsOnceAndSettlesSidecarsExplicitly(t *testing.T) {
 	dir := t.TempDir()
 	led, err := Open(dir)
 	if err != nil {
@@ -465,14 +466,18 @@ func TestBeginPendingBatchWritesBeginsOnceAndSkipsEmptySettle(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(journal)
-	if n := strings.Count(string(raw), "\n"); n != 3 {
-		t.Fatalf("无随行文件不应追加 settle，实际 %d 行", n)
+	if n := strings.Count(string(raw), "\n"); n != 4 {
+		t.Fatalf("显式空随行文件也应追加 settle，实际 %d 行", n)
+	}
+	last := strings.TrimSpace(strings.Split(strings.TrimSpace(string(raw)), "\n")[3])
+	if !strings.Contains(last, `"op":"settle"`) || !strings.Contains(last, `"sidecars_set":true`) {
+		t.Fatalf("空随行文件 settle 行应显式带 sidecars_set:true：%s", last)
 	}
 	if err := led.MarkPendingPlaced(out[1].ID, []string{filepath.Join(dir, "lib", "b.lrc")}, ""); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ = os.ReadFile(journal)
-	if n := strings.Count(string(raw), "\n"); n != 4 {
+	if n := strings.Count(string(raw), "\n"); n != 5 {
 		t.Fatalf("有随行文件应追加一条 settle，实际 %d 行", n)
 	}
 	if err := led.DiscardPendingMany([]string{out[0].ID, out[1].ID, out[2].ID}); err != nil {
@@ -481,6 +486,84 @@ func TestBeginPendingBatchWritesBeginsOnceAndSkipsEmptySettle(t *testing.T) {
 	if _, err := os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatalf("全部收口后应清理日志：%v", err)
 	}
+}
+
+// 旧 settle 行没有 sidecars_set 字段时保留 begin 的随行文件；新版
+// sidecars_set:true 且随行列表为空时清空，避免把“覆盖后没有随行文件”误留旧列表。
+func TestPendingJournalSettleSidecarsSetMerge(t *testing.T) {
+	setup := func(t *testing.T, dir string) (*Ledger, string, Entry) {
+		t.Helper()
+		led, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := filepath.Join(dir, "lib", "a.flac")
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sidecar := filepath.Join(dir, "lib", "a.lrc")
+		e, err := led.BeginPending(Entry{
+			Source: SourceInbox, Src: filepath.Join(dir, "inbox", "a.flac"), Dst: dst,
+			Size: 4, Sidecars: []string{sidecar},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, []byte("song"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return led, sidecar, e
+	}
+	t.Run("legacy settle keeps begin sidecars", func(t *testing.T) {
+		dir := t.TempDir()
+		led, sidecar, e := setup(t, dir)
+		if err := led.MarkPendingPlacedBatch([]PendingSettle{{ID: e.ID, Hash: "legacy-hash"}}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "intake.json.pending"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `"sidecars_set"`) {
+			t.Fatalf("旧式 settle 行不应写 sidecars_set：%s", raw)
+		}
+		reopened, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := reopened.FindByID(e.ID)
+		if !ok || len(got.Sidecars) != 1 || got.Sidecars[0] != sidecar {
+			t.Fatalf("旧 settle 行应保留 begin 的随行文件：%+v", got)
+		}
+		if got.Hash != "legacy-hash" {
+			t.Fatalf("旧 settle 行仍应合并内容哈希：%q", got.Hash)
+		}
+	})
+	t.Run("explicit empty sidecars clears begin sidecars", func(t *testing.T) {
+		dir := t.TempDir()
+		led, _, e := setup(t, dir)
+		if err := led.MarkPendingPlaced(e.ID, nil, "new-hash"); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "intake.json.pending"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"sidecars_set":true`) {
+			t.Fatalf("新版 settle 行应显式带 sidecars_set:true：%s", raw)
+		}
+		reopened, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := reopened.FindByID(e.ID)
+		if !ok || len(got.Sidecars) != 0 {
+			t.Fatalf("新 settle 明确空随行文件时应清空 begin 列表：%+v", got)
+		}
+		if got.Hash != "new-hash" {
+			t.Fatalf("新 settle 应写入内容哈希：%q", got.Hash)
+		}
+	})
 }
 
 // 覆盖批次的新记录与旧记录作废在同一次保存里完成；写盘失败时内存也保持互斥。
