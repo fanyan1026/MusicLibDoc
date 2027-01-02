@@ -1,4 +1,4 @@
-# 重构状态跟踪 · MusicLibDoc 2.3.21
+# 重构状态跟踪 · MusicLibDoc 2.3.22
 
 > 性质：本文是重构实施状态、验证基线与剩余交付项的**单一来源**；模块规范和门禁口径见 [MODULES.md](MODULES.md)，运行时分层见 [ARCHITECTURE.md](ARCHITECTURE.md)，应用入口与依赖见 [APP_API.md](APP_API.md)，决策记录见 `docs/adr/0001`–`0005`，历史版本记录与安全审计见 `docs/archive/`，仅作追溯，不作为当前任务清单。
 >

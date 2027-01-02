@@ -85,7 +85,7 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 
 ## 版本号
 
-版本号固定为 `2.3.21`，后续改动不自增；更新内容补在 `CHANGELOG.md` 的 `## 2.3.21` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
+版本号固定为 `2.3.22`，后续改动不自增；更新内容补在 `CHANGELOG.md` 的 `## 2.3.22` 段落里，并同步 `fpk/manifest` 的 `changelog` 一行摘要。
 
 模块职责、公开接口和门禁性质见 [`docs/MODULES.md`](MODULES.md)。结构检查（`tools/check_structure.py`）是**防碎片化的粗粒度护栏**，不是需要靠硬拆去满足的规范：Go 单文件 1200 行、单函数 200 行、单包 200 个非测试文件、前端 `webapp/src` 单文件 1000 行（`legacyText.ts` 为冻结兼容边界，单独登记）。重构和类型化迁移优先按职责/不变量拆分，不要为了行数预算写出 `part1/part2`、空包或纯转发层；预算放宽正是为了给配置/路径/运行时等唯一实现点留空间。本地默认只提示，CI 用 `--strict` 阻塞极端超限；白名单只登记仍超出现行预算的冻结条目，已不超限的旧条目应删除。
 
@@ -98,11 +98,11 @@ FPK 内部仍然是中文显示名「乐库医生」，外层文件名使用 ASC
 ```bash
 git switch main
 git pull
-# 修改 CHANGELOG.md 的 2.3.21 段落（以及 fpk/manifest 摘要）
+# 修改 CHANGELOG.md 的 2.3.22 段落（以及 fpk/manifest 摘要）
 go test ./cmd/... ./internal/...
 go vet ./cmd/... ./internal/...
 git add .
-git commit -m "feat: 2.3.21 更新说明"
+git commit -m "feat: 2.3.22 更新说明"
 git push origin main
 ```
 
