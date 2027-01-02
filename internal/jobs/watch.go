@@ -180,23 +180,31 @@ func (m *Manager) StartMusicWatcherContext(ctx context.Context) {
 			m.watchMu.Unlock()
 			close(done)
 		}()
-		// 直到 ctx 取消或进程退出：watch 关闭/配置变化时会话自检返回，这里下一轮
-		// 循环会以 30 秒间隔重新评估，重新开启时自动恢复监听。
-		// carry 是上一轮会话退出时因扫描槽位被占而没来得及触发的目录：
-		// 会话对象随后销毁，必须由外层循环保留并交给下一轮，否则变化静默丢失。
-		var carry []string
-		for {
-			if runCtx.Err() != nil {
-				return
-			}
-			// 单次会话单独兜底：fsnotify 或会话逻辑出一次 panic，只该中断这一轮，
-			// 不能让整个监听 goroutine 消失（那之后再也不会有实时检测）。
-			func() {
-				defer store.RecoverLog("目录监听", func() { waitWatchIdle(runCtx) })
-				carry = watchSessionOnceContext(runCtx, m, carry)
-			}()
-		}
+		runMusicWatchLoop(runCtx, m, watchSessionOnceContext)
 	}()
+}
+
+// runMusicWatchLoop 反复运行监听会话，直到 ctx 取消或进程退出：watch 关闭/
+// 配置变化时会话自检返回，这里下一轮会以 30 秒间隔重新评估，重新开启时自动
+// 恢复监听。carry 是上一轮会话退出时因扫描槽位被占而没来得及触发的目录：
+// 会话对象随后销毁，必须由外层循环保留并交给下一轮；ctx 在会话退出瞬间
+// 已取消时，来不及再开下一轮，也要把 carry 登记到补扫队列，交给停服持久化。
+func runMusicWatchLoop(runCtx context.Context, m *Manager, runSession func(context.Context, *Manager, []string) []string) {
+	var carry []string
+	for {
+		if runCtx.Err() != nil {
+			if len(carry) > 0 {
+				RequestRescan(carry...)
+			}
+			return
+		}
+		// 单次会话单独兜底：fsnotify 或会话逻辑出一次 panic，只该中断这一轮，
+		// 不能让整个监听循环消失（那之后再也不会有实时检测）。
+		func() {
+			defer store.RecoverLog("目录监听", func() { waitWatchIdle(runCtx) })
+			carry = runSession(runCtx, m, carry)
+		}()
+	}
 }
 
 // StopMusicWatcher 取消由 StartMusicWatcherContext 启动的监听循环并等待其退出。

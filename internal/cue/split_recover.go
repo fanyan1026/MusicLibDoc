@@ -386,8 +386,15 @@ func RecoverPending() error {
 
 // StartRecoveryRetry 在服务生命周期内周期重试未收尾的 CUE 恢复清单。
 // 目标目录离线时清单原样保留，挂载恢复后自动搬回，无需重启应用。
-func StartRecoveryRetry(ctx context.Context) {
-	go recoveryRetryLoop(ctx, cueRecoveryRetryInterval)
+// 返回循环退出通道：ctx 取消后若正在执行 RecoverPending，通道要等这一轮
+// 收尾才关闭，停服可据此限时等待，避免把进行中的恢复操作截断。
+func StartRecoveryRetry(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		recoveryRetryLoop(ctx, cueRecoveryRetryInterval)
+	}()
+	return done
 }
 
 func recoveryRetryLoop(ctx context.Context, interval time.Duration) {

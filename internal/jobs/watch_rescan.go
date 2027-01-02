@@ -29,6 +29,11 @@ var (
 	rescanRunning bool
 	rescanDone    chan struct{}
 
+	// 持久化补扫目录只在进程内首次拉起补扫循环时合并一次。监听停止再启动
+	// 沿用内存队列即可，重复读盘会把旧提示目录再次并入，产生多余增量扫描。
+	rescanPersistLoadMu sync.Mutex
+	rescanPersistLoaded bool
+
 	// 实时监控自动刮削的待处理曲目：某一批失败/超时时，本批及后续批次不能直接丢弃，
 	// 留给下一次监控事件或重扫触发时继续处理。
 	watchAutoPendingMu sync.Mutex
@@ -140,6 +145,19 @@ func requeueRescan(dirs []string) {
 	rescanMu.Unlock()
 }
 
+// ensurePersistedRescanLoaded 保证磁盘上的待补扫提示在进程内只合并一次；
+// 监听重启时由内存队列继续承接，不重复读盘。
+func ensurePersistedRescanLoaded() {
+	rescanPersistLoadMu.Lock()
+	if rescanPersistLoaded {
+		rescanPersistLoadMu.Unlock()
+		return
+	}
+	rescanPersistLoaded = true
+	rescanPersistLoadMu.Unlock()
+	loadPersistedRescanDirs()
+}
+
 // loadPersistedRescanDirs 在进程启动时合并上次优雅关闭留下的待补扫目录。
 // 文件只是提示，缺失/损坏不影响监听与手动扫描。
 func loadPersistedRescanDirs() {
@@ -173,7 +191,8 @@ func PersistRescanPending() error {
 
 // startRescanLoop 由 StartMusicWatcherContext 启动补扫循环：把 RequestRescan
 // 登记的目录交给增量扫描；扫描槽位被占时放回队列，下一轮（5 秒后）再试。
-// ctx 取消后循环退出；监听重启时若已停止会重新拉起（含持久化目录合并）。
+// ctx 取消后循环退出；监听重启时若已停止会重新拉起（持久化目录只在进程内
+// 首次拉起时合并一次，重启沿用内存队列）。
 // 返回本次拉起的退出通道（供监听收尾等待）；已有实例在运行时返回 nil。
 func startRescanLoop(ctx context.Context, m *Manager) chan struct{} {
 	if ctx == nil {
@@ -188,7 +207,7 @@ func startRescanLoop(ctx context.Context, m *Manager) chan struct{} {
 	done := make(chan struct{})
 	rescanDone = done
 	rescanLoopMu.Unlock()
-	loadPersistedRescanDirs() // 重启路径也要合并持久化目录
+	ensurePersistedRescanLoaded() // 进程内只读盘一次，重启沿用内存队列
 	go func() {
 		defer func() {
 			rescanLoopMu.Lock()

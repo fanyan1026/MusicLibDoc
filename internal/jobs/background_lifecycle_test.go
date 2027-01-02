@@ -220,6 +220,70 @@ func TestPersistRescanPendingRoundTrip(t *testing.T) {
 	}
 }
 
+// 监听取消瞬间会话退出携带的未触发目录，外层循环在下一次判断前必须先登记
+// 补扫队列，否则停服持久化看不到它，下次启动也不会补扫。
+func TestRunMusicWatchLoopRegistersCarryOnCancel(t *testing.T) {
+	newTestManager(t)
+	takeRescanDirs()
+	t.Cleanup(func() {
+		takeRescanDirs()
+		_ = PersistRescanPending()
+	})
+	dir := filepath.Join(t.TempDir(), "lib", "专辑")
+	ctx, cancel := context.WithCancel(context.Background())
+	m := NewManager()
+	runMusicWatchLoop(ctx, m, func(context.Context, *Manager, []string) []string {
+		cancel()
+		return []string{dir}
+	})
+	if err := PersistRescanPending(); err != nil {
+		t.Fatalf("持久化待补扫目录失败：%v", err)
+	}
+	persisted := store.LoadRescanPendingDirs()
+	if len(persisted) != 1 || persisted[0] != filepath.Clean(dir) {
+		t.Fatalf("取消退出时未触发的目录应进入持久化队列，实际 %v", persisted)
+	}
+	got := takeRescanDirs()
+	if len(got) != 1 || got[0] != filepath.Clean(dir) {
+		t.Fatalf("取消退出时应把 carry 目录登记到补扫队列，实际 %v", got)
+	}
+}
+
+// 同进程停止监听后再启动只应合并一次磁盘提示；旧 rescan-pending.json
+// 还在磁盘上时不能重复并入已经消费过的目录。
+func TestEnsurePersistedRescanLoadedOnlyOnce(t *testing.T) {
+	newTestManager(t)
+	takeRescanDirs()
+	rescanPersistLoadMu.Lock()
+	oldLoaded := rescanPersistLoaded
+	rescanPersistLoaded = false
+	rescanPersistLoadMu.Unlock()
+	t.Cleanup(func() {
+		takeRescanDirs()
+		_ = PersistRescanPending()
+		rescanPersistLoadMu.Lock()
+		rescanPersistLoaded = oldLoaded
+		rescanPersistLoadMu.Unlock()
+	})
+	dir := filepath.Join(t.TempDir(), "lib", "专辑")
+	RequestRescan(dir)
+	if err := PersistRescanPending(); err != nil {
+		t.Fatalf("持久化待补扫目录失败：%v", err)
+	}
+	if got := takeRescanDirs(); len(got) != 1 {
+		t.Fatalf("清理内存队列失败，实际 %v", got)
+	}
+	ensurePersistedRescanLoaded()
+	if got := takeRescanDirs(); len(got) != 1 || got[0] != filepath.Clean(dir) {
+		t.Fatalf("首次拉起应合并磁盘提示，实际 %v", got)
+	}
+	// 提示文件仍在磁盘上，模拟同进程再次启动监听：不应重复合并。
+	ensurePersistedRescanLoaded()
+	if got := takeRescanDirs(); len(got) != 0 {
+		t.Fatalf("同进程重启不应重复合并磁盘提示，实际 %v", got)
+	}
+}
+
 // 有界停止：后台退出通道卡住时按 ctx 超时返回 false，不无限阻塞停服。
 func TestStopBackgroundContextHonorsDeadline(t *testing.T) {
 	m := &Manager{watchRunning: true, watchCancel: func() {}, watchDone: make(chan struct{})}

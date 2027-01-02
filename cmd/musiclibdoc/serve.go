@@ -267,7 +267,7 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 	// 启动后外接盘/NAS 目录才挂载到位时，周期重试保留的 CUE 恢复清单。
 	runCtx, stopRecovery := context.WithCancel(ctx)
 	defer stopRecovery()
-	cue.StartRecoveryRetry(runCtx)
+	recoveryDone := cue.StartRecoveryRetry(runCtx)
 	errCh := make(chan error, 2)
 	go func() {
 		if err := srv.Serve(tcpLn); err != nil && err != http.ErrServerClosed {
@@ -313,6 +313,13 @@ func runServers(ctx context.Context, srv *http.Server, tcpLn net.Listener, gwSrv
 		}
 	}
 	<-httpDone
+	// 恢复重试可能正执行一轮 RecoverPending，在 HTTP 关闭窗口内等它退出；
+	// 超过窗口只告警，不额外拉长停服预算，清单会留待下次启动继续处理。
+	select {
+	case <-recoveryDone:
+	case <-shCtx.Done():
+		store.Logf("WARN", "CUE 恢复重试未在关闭等待上限内退出")
+	}
 	// 正常停止与监听器异常退出都要等在途写任务落盘，避免半截写入留给下次启动。
 	waitJobsIdle(jobsIdleGrace, mgr)
 	if err := jobs.PersistRescanPending(); err != nil {

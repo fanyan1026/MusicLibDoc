@@ -294,6 +294,18 @@ func TestRecoveryRetryRestoresWhenTargetBecomesAvailable(t *testing.T) {
 	}
 }
 
+func TestStartRecoveryRetryStopsOnCancel(t *testing.T) {
+	isolateCueRecoveryDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := StartRecoveryRetry(ctx)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("取消后恢复重试循环应及时退出并关闭完成通道")
+	}
+}
+
 func TestRecoverPendingCleansStaleTempFiles(t *testing.T) {
 	isolateCueRecoveryDir(t)
 	dir := cueRecoveryDir()
