@@ -21,7 +21,9 @@ func wireAlbumMeta(t *testing.T) {
 // waitJobEnd 等任务进入终态，超时即失败（避免用例挂住）。
 func waitJobEnd(t *testing.T, j *Job) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	// Windows CI 与其它包并行且带覆盖率插桩时，真实扫描任务可能超过 5 秒；
+	// 这里只防真卡死，不做性能断言。
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		switch s := j.GetStatus(); s {
 		case "done", "error", "cancelled":
@@ -29,7 +31,7 @@ func waitJobEnd(t *testing.T, j *Job) string {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("任务没有在 5s 内结束，状态 %q", j.GetStatus())
+	t.Fatalf("任务没有在 20s 内结束，状态 %q", j.GetStatus())
 	return ""
 }
 

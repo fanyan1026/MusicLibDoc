@@ -25,8 +25,9 @@ import (
 func waitDirCheckIdleForTest(t *testing.T) {
 	t.Helper()
 	t.Cleanup(func() {
-		if !store.WaitDirCheckIdle(5 * time.Second) {
-			t.Errorf("后台目录探测未在 5s 内收敛，临时目录清理可能竞态")
+		// Windows CI 慢盘/高负载下后台探测可能超过 5s；只防真卡死，不做性能断言。
+		if !store.WaitDirCheckIdle(20 * time.Second) {
+			t.Errorf("后台目录探测未在 20s 内收敛，临时目录清理可能竞态")
 		}
 	})
 }

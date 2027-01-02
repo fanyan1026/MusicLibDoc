@@ -6,6 +6,7 @@ package jobs
 // 抢磁盘。这里逐个断言它的四条前置守卫。
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -116,8 +117,11 @@ func TestStartAutoIngestIsIdempotent(t *testing.T) {
 	setupAutoScrapeEnv(t)
 	resetSlotFlags()
 	t.Cleanup(resetSlotFlags)
+	t.Cleanup(func() {
+		waitBackgroundDone(context.Background(), beginStopAutoIngest())
+	})
 	setOrganize(t, map[string]any{"auto_ingest": false})
-	// sync.Once：连调两次只应起一个轮询协程；这里只验证不 panic、不重复占槽。
+	// 连调两次只应保持一个轮询协程；这里只验证不 panic、不重复占槽。
 	Default.StartAutoIngest()
 	Default.StartAutoIngest()
 	if ScanSlotHeld() {
